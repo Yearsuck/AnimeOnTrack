@@ -127,7 +127,7 @@ Scan/refresh progress is pushed from Rust via Tauri events (`refresh-progress` f
 ## Delegation (orchestrating agents only)
 
 If you are the orchestrating agent (Claude, Codex, ...) and not an `agy` agent launched from a
-`.agy-spec-*.md` file: whenever possible and the model quota is not exhausted, investigate and
+`.agy-spec-*.md` file: when the work is worth it (more than ~3 files, lots to read, or parallelisable; small edits stay inline) and the model quota is not exhausted, investigate and
 implement through `agy` (or `copilot`) agents with the `agent-delegation` skill (`~/.claude/skills/agent-delegation/SKILL.md`).
 agy models: `gemini-3.8-flash-high` (default) or `claude-opus-4-6-thinking`; one out of quota -> use
 the other, or switch to `copilot` (model per subtask: skill `references/copilot-models.md`). Long prompts go in a spec `.md` inside the agent's worktree (templates in the skill),
