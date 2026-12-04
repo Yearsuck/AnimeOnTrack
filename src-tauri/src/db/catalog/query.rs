@@ -172,9 +172,12 @@ impl Db {
         let mut rows = stmt
             .query_map(rusqlite::params_from_iter(params.iter()), Self::row_to_catalog_anime)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let ids: Vec<i64> = rows.iter().map(|a| a.id).collect();
+        let mut genres = self.list_catalog_genres_for(&ids)?;
+        let mut tags = self.list_catalog_tags_for(&ids)?;
         for anime in &mut rows {
-            anime.genres = self.list_catalog_genres(anime.id)?;
-            anime.tags = self.list_catalog_tags(anime.id)?;
+            anime.genres = genres.remove(&anime.id).unwrap_or_default();
+            anime.tags = tags.remove(&anime.id).unwrap_or_default();
         }
         Ok(rows)
     }
@@ -564,9 +567,8 @@ impl Db {
     /// in popularity order (it's partitioned by id/date for completeness —
     /// see anilist.rs) — entries with no synced popularity (partial sync,
     /// or a title AniList reports no popularity for) sort last, tie-broken
-    /// by id for stable pagination. Genres aren't joined in bulk here (kept
-    /// to the simple per-row `list_catalog_genres` pattern already used for
-    /// `series_genres` elsewhere) — fine at page-sized (30ish) result sets.
+    /// by id for stable pagination. Genres and tags are loaded in bulk, one
+    /// query per table for the whole page.
     ///
     /// Test-only: production always goes through `list_catalog_filtered`
     /// (the Catálogo tab always passes a filter, even an empty one); this

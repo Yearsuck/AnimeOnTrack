@@ -3511,3 +3511,37 @@ fn catalog_genre_filter_lookups_use_nocase_indexes() {
         "tag lookup must use the NOCASE index, plan was: {tag:?}"
     );
 }
+
+static PAGE_STMT_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn count_page_stmt(_sql: &str) {
+    PAGE_STMT_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// A Catálogo page costs the page query plus one genre and one tag query,
+/// not two per row, and keeps each row's genre/tag ordering.
+#[test]
+fn catalog_page_batches_genre_and_tag_queries() {
+    let mut db = Db::open(":memory:").unwrap();
+    for id in 1..=30i64 {
+        let own = format!("Own{id}");
+        let mut anime =
+            catalog_anime_with_popularity(id, &format!("T{id}"), &[own.as_str(), "Action"], Some(1000 - id));
+        anime.tags = [("Zeta", 90), (own.as_str(), 40), ("Alpha", 90)]
+            .map(|(name, rank)| crate::anilist::CatalogTag { name: name.into(), rank })
+            .to_vec();
+        db.upsert_catalog_anime(&anime, 0).unwrap();
+    }
+    PAGE_STMT_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+    db.conn.trace(Some(count_page_stmt));
+    let page = db.list_catalog_filtered(1, 30, &CatalogFilter::default()).unwrap();
+    db.conn.trace(None);
+    let n = PAGE_STMT_COUNT.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(page.len(), 30);
+    for anime in &page {
+        let own = format!("Own{}", anime.id);
+        assert_eq!(anime.genres, ["Action", own.as_str()]);
+        let tags: Vec<&str> = anime.tags.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(tags, ["Alpha", "Zeta", own.as_str()]);
+    }
+    assert_eq!(n, 3, "page query + one genre query + one tag query");
+}
