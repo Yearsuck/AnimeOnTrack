@@ -261,6 +261,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::scan_airing,
             commands::list_airing,
+            commands::has_source,
             commands::list_airing_season,
             commands::get_series_banner,
             commands::list_library,
