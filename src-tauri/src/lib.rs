@@ -178,6 +178,7 @@ pub fn run() {
                 catalog_sync_running: std::sync::atomic::AtomicBool::new(false),
                 backup_running: std::sync::atomic::AtomicBool::new(false),
                 extras_guard: extras_guard::ExtrasGuard::default(),
+                airing_meta_cache: Mutex::new(None),
             });
 
             // On Android, retrieve the wrapped data key from Android KeyStore via

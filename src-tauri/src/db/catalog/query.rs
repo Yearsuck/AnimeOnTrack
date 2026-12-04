@@ -375,6 +375,18 @@ impl Db {
         Ok(rows)
     }
 
+    /// Cheap change key for `anilist_catalog`: a counter bumped by triggers on every
+    /// INSERT/UPDATE/DELETE (see `init_schema`). Callers cache `build_catalog_airing_meta`
+    /// output and skip the full SELECT while it is unchanged. It over-invalidates on writes to
+    /// columns the airing meta does not read, but never misses a change.
+    pub fn catalog_meta_version(&self) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT n FROM anilist_catalog_writes WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Pure transform from raw catalog metadata rows to the normalized-title lookup maps.
     /// Normalizes each title variant once, preserving first-variant-encountered semantics.
     pub fn build_catalog_airing_meta(rows: Vec<CatalogMetaRow>) -> CatalogAiringMeta {
