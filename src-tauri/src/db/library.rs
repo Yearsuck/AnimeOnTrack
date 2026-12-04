@@ -117,24 +117,41 @@ impl Db {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        // Fetch all seen episodes for contributing series in one pass
+        // Every episode number of the contributing series in one pass: the
+        // seen ones feed the watermark, all of them feed the row alignment
+        // (`row_align` reads the row's highest episode, seen or not).
         let mut ep_stmt = self.conn.prepare(
-            "SELECT e.series_id, e.number
+            "SELECT e.series_id, e.number, e.seen
              FROM episodes e
              JOIN series s ON s.id = e.series_id
-             WHERE e.seen = 1
-               AND (s.followed=1 OR s.watched_externally=1 OR s.backlog_status='want')",
+             WHERE s.followed=1 OR s.watched_externally=1 OR s.backlog_status='want'",
         )?;
         let mut seen_numbers_by_series: HashMap<i64, Vec<String>> = HashMap::new();
-        let ep_rows = ep_stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut all_numbers_by_series: HashMap<i64, Vec<String>> = HashMap::new();
+        let ep_rows = ep_stmt.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)? != 0))
+        })?;
         for ep in ep_rows {
-            let (sid, num) = ep?;
-            seen_numbers_by_series.entry(sid).or_default().push(num);
+            let (sid, num, seen) = ep?;
+            if seen {
+                seen_numbers_by_series.entry(sid).or_default().push(num.clone());
+            }
+            all_numbers_by_series.entry(sid).or_default().push(num);
         }
+
+        // Episode-map facts for every linked row in two statements instead of
+        // a `row_align` round trip per row (same decision, see AlignPreload).
+        let mut anilist_ids: Vec<i64> = rows.iter().filter_map(|r| r.anilist_id).collect();
+        anilist_ids.sort_unstable();
+        anilist_ids.dedup();
+        let preload = self.align_preload(&anilist_ids, now)?;
 
         let mut grouped: HashMap<String, LibraryEntry> = HashMap::new();
         for row in rows {
-            let align = self.row_align(row.id, now)?;
+            let align = preload.row_align(
+                row.anilist_id,
+                all_numbers_by_series.get(&row.id).into_iter().flatten().map(|n| n.as_str()),
+            );
             let mut row_watermark = 0.0f64;
             if let Some(nums) = seen_numbers_by_series.get(&row.id) {
                 for num_str in nums {
@@ -2054,5 +2071,39 @@ mod tests {
         // Row D's episodes must have advanced to 5!
         let eps_d = db.list_series_episodes(row_d).unwrap();
         assert_eq!(eps_d.iter().filter(|e| e.seen).count(), 5, "same-season twins still advance");
+    }
+
+    static LIB_STMT_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    fn count_lib_stmt(_sql: &str) {
+        LIB_STMT_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Rebuilding the library (every launch and every cloud sync) must cost a
+    /// bounded number of SQL statements, not a row_align round trip per row.
+    #[test]
+    fn sync_library_statement_count_is_bounded() {
+        let mut db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+        let now = chrono::Utc::now().timestamp();
+        for i in 0..60i64 {
+            let al = 5000 + i;
+            let entries: Vec<crate::anizip::MapEntry> = (1..=4)
+                .map(|e| crate::anizip::MapEntry { episode: e, season: 2, absolute: Some(e + 12), air_at: Some(now - 86400) })
+                .collect();
+            db.replace_episode_map(al, &entries, now).unwrap();
+            // Cumulative rows (1..16 vs a 4-episode season offset 12): seen up to
+            // raw 14 is canonical episode 2 of this season.
+            seed_followed(&db, a, &format!("s{i}"), &format!("Show {i}"), Some(al), 14, 16);
+        }
+        LIB_STMT_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+        db.conn.trace(Some(count_lib_stmt));
+        db.sync_library_from_series().unwrap();
+        db.conn.trace(None);
+        let n = LIB_STMT_COUNT.load(std::sync::atomic::Ordering::SeqCst);
+        eprintln!("sync_library_from_series statements: {n}");
+        let lib = db.list_library_entries().unwrap();
+        assert_eq!(lib.len(), 60);
+        assert!(lib.iter().all(|e| e.seen_watermark == 2.0), "cumulative alignment applied");
+        assert!(n <= 80, "statement count must not grow ~4x with rows, got {n}");
     }
 }

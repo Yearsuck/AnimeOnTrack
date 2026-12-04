@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0270">What's New in v0.27.0</a></li>
+    <li><a href="#whats-new-in-v0271">What's New in v0.27.1</a></li>
+    <li><a href="#previous-release-v0270">Previous release: v0.27.0</a></li>
     <li><a href="#previous-release-v0260">Previous release: v0.26.0</a></li>
     <li><a href="#previous-release-v0250">Previous release: v0.25.0</a></li>
     <li><a href="#previous-release-v0243">Previous release: v0.24.3</a></li>
@@ -365,7 +366,19 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.27.0
+## What's New in v0.27.1
+
+* **Faster**: Pending, Stats, the library rebuild and startup run far fewer database queries, airing season titles are cached, and the Catalog genre filter has proper indexes.
+* **No crash on a poisoned database lock**: sync and download commands return an error instead.
+* **Internal cleanup**: refactors and tests with no change in behaviour.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0270"></a>
+
+## Previous release: v0.27.0
 
 * **En emisión sorted by score**: airing shows can be ordered by their AniList score, shown as a badge on each card.
 * **Episode sources as chips**: opening an episode in Pendientes shows one chip per streaming site, with your main site tagged "Principal".

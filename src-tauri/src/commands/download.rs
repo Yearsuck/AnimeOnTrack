@@ -47,18 +47,42 @@ pub async fn download_episode(
 
 /// Validate, mark `downloading` and hand the episode to the background task.
 /// Shared by the single-episode command and the "download all pending" batch.
+/// Run `f` with the DB locked from a `DlError` context. A poisoned lock fails
+/// the download with `DlError::Io("internal error: database lock poisoned")`.
+fn dl_db<T>(state: &AppState, f: impl FnOnce(&Db) -> Result<T, DlError>) -> Result<T, DlError> {
+    state
+        .with_db(|db| Ok(f(db)))
+        .map_err(|e| DlError::Io(e.to_string()))
+        .and_then(|r| r)
+}
+
+/// Best-effort DB write for the spawned task (which returns `()`): a poisoned
+/// lock skips the write and is logged instead of panicking.
+fn task_db_write(state: &AppState, episode_id: i64, f: impl FnOnce(&Db)) {
+    if let Err(e) = state.with_db(|db| {
+        f(db);
+        Ok(())
+    }) {
+        crate::file_log::warn(&format!(
+            "download: DB write skipped for episode {episode_id}: {e}"
+        ));
+    }
+}
+
 fn enqueue(app: &AppHandle, episode_id: i64) -> Result<(), String> {
     {
         let state = app.state::<AppState>();
-        let db = state.db.lock().unwrap();
-        let ep = db.get_episode(episode_id).map_err(|e| e.to_string())?;
-        if ep.download_status.as_deref() == Some("downloading") {
-            return Err("Already downloading this episode".into());
-        }
-        if ep.download_status.as_deref() == Some("downloaded") {
-            return Err("Episode is already downloaded".into());
-        }
-        db.set_download_status(episode_id, "downloading", None).map_err(|e| e.to_string())?;
+        state.with_db(|db| {
+            let ep = db.get_episode(episode_id)?;
+            if ep.download_status.as_deref() == Some("downloading") {
+                return Err(crate::error::AppError::Other("Already downloading this episode".into()));
+            }
+            if ep.download_status.as_deref() == Some("downloaded") {
+                return Err(crate::error::AppError::Other("Episode is already downloaded".into()));
+            }
+            db.set_download_status(episode_id, "downloading", None)?;
+            Ok(())
+        })?;
     }
 
     let cancel = Arc::new(AtomicBool::new(false));
@@ -85,7 +109,9 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<(), String> {
             Err(join_err) => {
                 crate::file_log::warn(&format!("download task panicked: episode {episode_id}: {join_err}"));
                 let state = app.state::<AppState>();
-                let _ = state.db.lock().unwrap().set_download_status(episode_id, "failed", None);
+                task_db_write(&state, episode_id, |db| {
+                    let _ = db.set_download_status(episode_id, "failed", None);
+                });
                 emit(&app, episode_id, "failed", None, Some("download task panicked".into()));
                 return;
             }
@@ -97,13 +123,24 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<(), String> {
                 // The cancel flag is read while holding the DB lock and right before
                 // the row is written, so a cancel/delete that lands any earlier is
                 // always honoured and the window left is a few instructions wide.
-                let committed = {
-                    let db = state.db.lock().unwrap();
-                    if cancel_task.load(Ordering::SeqCst) {
+                let committed = state.with_db(|db| {
+                    Ok(if cancel_task.load(Ordering::SeqCst) {
                         false
                     } else {
                         let _ = db.set_download_status(episode_id, "downloaded", Some(&path));
                         true
+                    })
+                });
+                let committed = match committed {
+                    Ok(c) => c,
+                    Err(e) => {
+                        // Poisoned lock: the row could not be written. Leave the
+                        // file alone and report the failure instead of panicking.
+                        crate::file_log::warn(&format!(
+                            "download: DB write skipped for episode {episode_id}: {e}"
+                        ));
+                        emit(&app, episode_id, "failed", None, Some(e.to_string()));
+                        return;
                     }
                 };
                 if !committed {
@@ -116,7 +153,9 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<(), String> {
                             }
                         }
                     }
-                    let _ = state.db.lock().unwrap().clear_download_columns(&[episode_id]);
+                    task_db_write(&state, episode_id, |db| {
+                        let _ = db.clear_download_columns(&[episode_id]);
+                    });
                     emit(&app, episode_id, "cancelled", None, None);
                 } else {
                     crate::file_log::info(&format!("download finished: episode {episode_id}"));
@@ -124,11 +163,15 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<(), String> {
                 }
             }
             Err(DlError::Cancelled) => {
-                let _ = state.db.lock().unwrap().clear_download_columns(&[episode_id]);
+                task_db_write(&state, episode_id, |db| {
+                    let _ = db.clear_download_columns(&[episode_id]);
+                });
                 emit(&app, episode_id, "cancelled", None, None);
             }
             Err(e) => {
-                let _ = state.db.lock().unwrap().set_download_status(episode_id, "failed", None);
+                task_db_write(&state, episode_id, |db| {
+                    let _ = db.set_download_status(episode_id, "failed", None);
+                });
                 crate::file_log::warn(&format!("download failed: episode {episode_id}: {e}"));
                 emit(&app, episode_id, "failed", None, Some(e.to_string()));
             }
@@ -246,11 +289,12 @@ pub async fn download_pending(
     series_id: i64,
 ) -> Result<DownloadBatch, String> {
     let (episodes, priority) = {
-        let db = state.db.lock().unwrap();
-        let eps = db.list_series_episodes(series_id).map_err(|e| e.to_string())?;
-        let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
-        let priority = db.get_site_priority(&known).unwrap_or_default();
-        (eps, priority)
+        state.with_db(|db| {
+            let eps = db.list_series_episodes(series_id)?;
+            let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
+            let priority = db.get_site_priority(&known).unwrap_or_default();
+            Ok((eps, priority))
+        })?
     };
     let mut batch = DownloadBatch { queued: 0, unsupported: 0, already: 0 };
     let mut cached_sids: Option<Vec<i64>> = None;
@@ -264,23 +308,18 @@ pub async fn download_pending(
                     let sids = match &cached_sids {
                         Some(s) => s.as_slice(),
                         None => {
-                            let s = {
-                                let db = state.db.lock().unwrap();
-                                db.canonical_series_ids(series_id)
-                                    .map_err(|e| e.to_string())?
-                            };
+                            let s = state.with_db(|db| Ok(db.canonical_series_ids(series_id)?))?;
                             cached_sids = Some(s);
                             cached_sids.as_deref().unwrap()
                         }
                     };
-                    let siblings = {
-                        let db = state.db.lock().unwrap();
-                        db.sibling_episodes_in(ep.id, sids)
-                            .map_err(|e| e.to_string())?
+                    let siblings = state.with_db(|db| {
+                        Ok(db
+                            .sibling_episodes_in(ep.id, sids)?
                             .into_iter()
                             .map(|s| (s.site_id, s.url))
-                            .collect::<Vec<_>>()
-                    };
+                            .collect::<Vec<_>>())
+                    })?;
                     !plan_download_urls(&ep.url, &siblings, &priority).is_empty()
                 };
 
@@ -305,10 +344,11 @@ pub async fn delete_series_downloads(
     series_id: i64,
 ) -> Result<u32, String> {
     let (episodes, downloads_dir) = {
-        let db = state.db.lock().unwrap();
-        let eps = db.list_series_episodes(series_id).map_err(|e| e.to_string())?;
-        let dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
-        (eps, dir)
+        state.with_db(|db| {
+            let eps = db.list_series_episodes(series_id)?;
+            let dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
+            Ok((eps, dir))
+        })?
     };
     let mut cleaned = 0u32;
     for ep in &episodes {
@@ -320,8 +360,7 @@ pub async fn delete_series_downloads(
             match flag {
                 Some(flag) => flag.store(true, Ordering::SeqCst),
                 None => {
-                    let db = state.db.lock().unwrap();
-                    db.clear_download_columns(&[ep.id]).map_err(|e| e.to_string())?;
+                    state.with_db(|db| Ok(db.clear_download_columns(&[ep.id])?))?;
                 }
             }
             cleaned += 1;
@@ -348,8 +387,7 @@ pub async fn delete_series_downloads(
                     }
                 }
             }
-            let db = state.db.lock().unwrap();
-            db.clear_download_columns(&[ep.id]).map_err(|e| e.to_string())?;
+            state.with_db(|db| Ok(db.clear_download_columns(&[ep.id])?))?;
             cleaned += 1;
         }
     }
@@ -419,9 +457,10 @@ async fn scrape_and_try_siblings(
 
     let to_scrape = {
         let state = app.state::<AppState>();
-        let db = state.db.lock().unwrap();
-        db.siblings_to_scrape(episode_id)
-            .map_err(|e| DlError::Io(e.to_string()))?
+        dl_db(&state, |db| {
+            db.siblings_to_scrape(episode_id)
+                .map_err(|e| DlError::Io(e.to_string()))
+        })?
     };
 
     crate::file_log::info(&format!(
@@ -535,32 +574,39 @@ async fn scrape_and_try_siblings(
 
         {
             let state = app.state::<AppState>();
-            let db = state.db.lock().unwrap();
-            if let Err(e) = db.apply_episode_diff(row.series_id, None, &episodes) {
-                crate::file_log::info(&format!(
-                    "download fallback: apply diff failed for series {} on {site}: {e}",
-                    row.series_id
-                ));
+            let applied = dl_db(&state, |db| {
+                if let Err(e) = db.apply_episode_diff(row.series_id, None, &episodes) {
+                    crate::file_log::info(&format!(
+                        "download fallback: apply diff failed for series {} on {site}: {e}",
+                        row.series_id
+                    ));
+                    return Ok(Some(e.to_string()));
+                }
+                // Same as the episode fallback after a refetch: carry the watched
+                // progress of the sibling's twins onto the freshly inserted rows so
+                // they do not surface as unseen in Pendientes.
+                let _ = db.sync_seen_progress_across_sites();
+                Ok(None)
+            })?;
+            if let Some(e) = applied {
                 errors.push((
                     site,
                     DlError::Net(format!("could not load episode list: {e}")),
                 ));
                 continue;
             }
-            // Same as the episode fallback after a refetch: carry the watched
-            // progress of the sibling's twins onto the freshly inserted rows so
-            // they do not surface as unseen in Pendientes.
-            let _ = db.sync_seen_progress_across_sites();
         }
 
         let updated_siblings = {
             let state = app.state::<AppState>();
-            let db = state.db.lock().unwrap();
-            db.sibling_episodes(episode_id)
-                .map_err(|e| DlError::Io(e.to_string()))?
-                .into_iter()
-                .map(|s| (s.site_id, s.url))
-                .collect::<Vec<_>>()
+            dl_db(&state, |db| {
+                Ok(db
+                    .sibling_episodes(episode_id)
+                    .map_err(|e| DlError::Io(e.to_string()))?
+                    .into_iter()
+                    .map(|s| (s.site_id, s.url))
+                    .collect::<Vec<_>>())
+            })?
         };
 
         let new_candidates: Vec<String> = plan_download_urls(episode_url, &updated_siblings, priority)
@@ -637,9 +683,10 @@ async fn search_other_sites_and_try(
 
     let context = {
         let state = app.state::<AppState>();
-        let db = state.db.lock().unwrap();
-        db.download_search_context(episode_id)
-            .map_err(|e| DlError::Io(e.to_string()))?
+        dl_db(&state, |db| {
+            db.download_search_context(episode_id)
+                .map_err(|e| DlError::Io(e.to_string()))
+        })?
     };
 
     let Some(context) = context else {
@@ -679,11 +726,12 @@ async fn search_other_sites_and_try(
 
         let mirrors = {
             let state = app.state::<AppState>();
-            let db = state.db.lock().unwrap();
-            crate::commands::mirrors::load_mirrors(&db, site.id)
-                .ok()
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| vec![site.default_base_url.to_string()])
+            dl_db(&state, |db| {
+                Ok(crate::commands::mirrors::load_mirrors(db, site.id)
+                    .ok()
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| vec![site.default_base_url.to_string()]))
+            })?
         };
 
         crate::file_log::info(&format!(
@@ -839,24 +887,25 @@ async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>
 
     let (episode_url, series_id, siblings, priority, preferred_height) = {
         let state = app.state::<AppState>();
-        let db = state.db.lock().unwrap();
-        let ep = db.get_episode(episode_id).map_err(|e| DlError::Io(e.to_string()))?;
-        let siblings = db
-            .sibling_episodes(episode_id)
-            .map_err(|e| DlError::Io(e.to_string()))?
-            .into_iter()
-            .map(|s| (s.site_id, s.url))
-            .collect::<Vec<_>>();
-        let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
-        let priority = db.get_site_priority(&known).unwrap_or_default();
-        let quality_str = db.get_download_quality().unwrap_or_else(|_| "best".to_string());
-        let pref_h = match quality_str.as_str() {
-            "1080" => Some(1080),
-            "720" => Some(720),
-            "480" => Some(480),
-            _ => None,
-        };
-        (ep.url, ep.series_id, siblings, priority, pref_h)
+        dl_db(&state, |db| {
+            let ep = db.get_episode(episode_id).map_err(|e| DlError::Io(e.to_string()))?;
+            let siblings = db
+                .sibling_episodes(episode_id)
+                .map_err(|e| DlError::Io(e.to_string()))?
+                .into_iter()
+                .map(|s| (s.site_id, s.url))
+                .collect::<Vec<_>>();
+            let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
+            let priority = db.get_site_priority(&known).unwrap_or_default();
+            let quality_str = db.get_download_quality().unwrap_or_else(|_| "best".to_string());
+            let pref_h = match quality_str.as_str() {
+                "1080" => Some(1080),
+                "720" => Some(720),
+                "480" => Some(480),
+                _ => None,
+            };
+            Ok((ep.url, ep.series_id, siblings, priority, pref_h))
+        })?
     };
     let dir = app
         .path()
@@ -1314,13 +1363,13 @@ pub async fn play_download(
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let path = {
-        let db = state.db.lock().unwrap();
-        db.downloaded_paths(&[episode_id])
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .next()
-            .map(|(_, p)| p)
-            .ok_or_else(|| "this episode is not downloaded".to_string())?
+        state.with_db(|db| {
+            db.downloaded_paths(&[episode_id])?
+                .into_iter()
+                .next()
+                .map(|(_, p)| p)
+                .ok_or_else(|| crate::error::AppError::Other("this episode is not downloaded".to_string()))
+        })?
     };
     let downloads = app.path().app_data_dir().map_err(|e| e.to_string())?.join("downloads");
     let file = std::path::PathBuf::from(&path);
@@ -1345,8 +1394,8 @@ pub async fn cancel_download(
             Ok(())
         }
         None => {
-            let db = state.db.lock().unwrap();
-            db.clear_download_columns(&[episode_id]).map_err(|e| e.to_string())
+            state.with_db(|db| Ok(db.clear_download_columns(&[episode_id])?))?;
+            Ok(())
         }
     }
 }
@@ -1365,10 +1414,11 @@ pub async fn delete_download(
         return Ok(());
     }
     let (paths, downloads_dir) = {
-        let db = state.db.lock().unwrap();
-        let paths = db.downloaded_paths(&[episode_id]).unwrap_or_default();
-        let dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
-        (paths, dir)
+        state.with_db(|db| {
+            let paths = db.downloaded_paths(&[episode_id]).unwrap_or_default();
+            let dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
+            Ok((paths, dir))
+        })?
     };
     for (_, path) in &paths {
         let p = std::path::Path::new(path);
@@ -1398,9 +1448,8 @@ pub async fn delete_download(
         // A path outside the downloads dir is never ours to delete; only the
         // row is cleared below, exactly as before.
     }
-    let db = state.db.lock().unwrap();
-    db.clear_download_columns(&[episode_id])
-        .map_err(|e| e.to_string())
+    state.with_db(|db| Ok(db.clear_download_columns(&[episode_id])?))?;
+    Ok(())
 }
 
 /// Total disk space used by all downloaded episode files.
@@ -1408,8 +1457,7 @@ pub async fn delete_download(
 pub async fn get_downloads_size(
     state: State<'_, AppState>,
 ) -> Result<u64, String> {
-    let db = state.db.lock().unwrap();
-    db.downloads_disk_size().map_err(|e| e.to_string())
+    Ok(state.with_db(|db| Ok(db.downloads_disk_size()?))?)
 }
 
 /// Delete ALL downloaded files and clear their DB columns.
@@ -1425,8 +1473,7 @@ pub async fn clear_all_downloads(
         .join("downloads");
     // Running transfers would otherwise finish after the wipe and bring files back.
     cancel_active(&active_episode_ids().into_iter().collect::<Vec<_>>());
-    let db = state.db.lock().unwrap();
-    db.clear_all_downloads(&dir).map_err(|e| e.to_string())
+    Ok(state.with_db(|db| Ok(db.clear_all_downloads(&dir)?))?)
 }
 
 #[cfg(test)]

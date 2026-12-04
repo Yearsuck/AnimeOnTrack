@@ -3445,3 +3445,69 @@ fn a_colon_subtitle_never_inherits_airing_short_show_link() {
     db.link_series_to_catalog().unwrap();
     assert_eq!(linked_id(&db, s2), None);
 }
+
+#[test]
+fn catalog_meta_version_tracks_changes_used_by_airing_meta() {
+    let db = Db::open(":memory:").unwrap();
+    let empty = db.catalog_meta_version().unwrap();
+    assert_eq!(db.catalog_meta_version().unwrap(), empty, "read is a no-op");
+
+    let mut a = catalog_anime_with_popularity(1, "2nd Season X", &[], Some(10));
+    db.upsert_catalog_anime(&a, 0).unwrap();
+    let v1 = db.catalog_meta_version().unwrap();
+    assert_ne!(v1, empty, "insert");
+    assert_eq!(db.catalog_meta_version().unwrap(), v1, "plain read");
+    let _ = db.catalog_airing_meta_rows().unwrap();
+    assert_eq!(db.catalog_meta_version().unwrap(), v1, "meta rows read");
+
+    a.title = "3rd Season X".into(); // same length
+    db.upsert_catalog_anime(&a, 0).unwrap();
+    let v2 = db.catalog_meta_version().unwrap();
+    assert_ne!(v2, v1, "same-length title change");
+
+    db.conn
+        .execute(
+            "UPDATE anilist_catalog SET banner_url = 'https://cdn/b.jpg' WHERE id = 1",
+            [],
+        )
+        .unwrap();
+    let v3 = db.catalog_meta_version().unwrap();
+    assert_ne!(v3, v2, "banner update");
+
+    db.conn.execute("DELETE FROM anilist_catalog WHERE id = 1", []).unwrap();
+    assert_ne!(db.catalog_meta_version().unwrap(), v3, "delete");
+}
+
+#[test]
+fn catalog_meta_version_survives_schema_reinit() {
+    let db = Db::open(":memory:").unwrap();
+    db.upsert_catalog_anime(&catalog_anime_with_popularity(1, "T", &[], None), 0).unwrap();
+    let v = db.catalog_meta_version().unwrap();
+    db.init_schema().unwrap();
+    assert_eq!(db.catalog_meta_version().unwrap(), v);
+}
+
+#[test]
+fn catalog_genre_filter_lookups_use_nocase_indexes() {
+    let db = Db::open(":memory:").unwrap();
+    let plan_of = |sql: &str| -> Vec<String> {
+        db.conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(["Action"], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    // Same subqueries as the Catálogo genre filter (`catalog/query.rs`).
+    let genre = plan_of("SELECT anilist_id FROM anilist_catalog_genres WHERE genre = ? COLLATE NOCASE");
+    assert!(
+        genre.iter().any(|d| d.contains("idx_catalog_genre_nocase")),
+        "genre lookup must use the NOCASE index, plan was: {genre:?}"
+    );
+    let tag = plan_of("SELECT anilist_id FROM anilist_catalog_tags WHERE tag = ? COLLATE NOCASE");
+    assert!(
+        tag.iter().any(|d| d.contains("idx_catalog_tags_tag_nocase")),
+        "tag lookup must use the NOCASE index, plan was: {tag:?}"
+    );
+}

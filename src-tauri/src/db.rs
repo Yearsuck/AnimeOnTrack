@@ -329,6 +329,19 @@ impl Db {
                 url TEXT NOT NULL,
                 sort_order INTEGER NOT NULL
             );
+            -- Write counter bumped by triggers on every anilist_catalog change; it exists
+            -- only to key the airing-meta cache (`catalog_meta_version`).
+            CREATE TABLE IF NOT EXISTS anilist_catalog_writes (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                n INTEGER NOT NULL
+            );
+            INSERT OR IGNORE INTO anilist_catalog_writes (id, n) VALUES (1, 0);
+            CREATE TRIGGER IF NOT EXISTS anilist_catalog_writes_ins AFTER INSERT ON anilist_catalog
+            BEGIN UPDATE anilist_catalog_writes SET n = n + 1 WHERE id = 1; END;
+            CREATE TRIGGER IF NOT EXISTS anilist_catalog_writes_upd AFTER UPDATE ON anilist_catalog
+            BEGIN UPDATE anilist_catalog_writes SET n = n + 1 WHERE id = 1; END;
+            CREATE TRIGGER IF NOT EXISTS anilist_catalog_writes_del AFTER DELETE ON anilist_catalog
+            BEGIN UPDATE anilist_catalog_writes SET n = n + 1 WHERE id = 1; END;
             CREATE TABLE IF NOT EXISTS anilist_catalog_genres (
                 anilist_id INTEGER NOT NULL REFERENCES anilist_catalog(id),
                 genre TEXT NOT NULL,
@@ -434,6 +447,10 @@ impl Db {
         self.conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_catalog_popularity ON anilist_catalog(popularity DESC);
              CREATE INDEX IF NOT EXISTS idx_catalog_genre ON anilist_catalog_genres(genre);
+             -- The Catálogo genre filter compares with COLLATE NOCASE, which the BINARY
+             -- index above cannot serve (deck.rs still does a BINARY `genre = ?`).
+             CREATE INDEX IF NOT EXISTS idx_catalog_genre_nocase ON anilist_catalog_genres(genre COLLATE NOCASE);
+             CREATE INDEX IF NOT EXISTS idx_catalog_tags_tag_nocase ON anilist_catalog_tags(tag COLLATE NOCASE);
              CREATE INDEX IF NOT EXISTS idx_catalog_relations_related ON anilist_catalog_relations(related_id);",
         )?;
         // series.completion_reconciled: apply-once guard for
@@ -682,7 +699,7 @@ pub(crate) mod episode_align;
 pub mod sync_state;
 
 pub use series::SwipeHistoryRow;
-pub use catalog::CatalogFilter;
+pub use catalog::{CatalogAiringMeta, CatalogFilter};
 pub use airing::{EpisodeSourceCandidate, PendingSort};
 pub(crate) use airing::is_csp_displayable_cover;
 pub(crate) use episodes::parse_ep_number;
