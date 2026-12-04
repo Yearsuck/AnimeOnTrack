@@ -25,7 +25,7 @@ export function HistoryRow({
   ];
   return (
     <div className={`disc-recent-item decision-${item.decision}`}>
-      {posterSrc ? <img src={posterSrc} alt="" /> : <span className="disc-recent-ph" aria-hidden="true" />}
+      {posterSrc ? <img src={posterSrc} alt="" width={40} height={56} loading="lazy" decoding="async" /> : <span className="disc-recent-ph" aria-hidden="true" />}
       <div className="disc-recent-text">
         <span className="disc-recent-title" title={item.title}>
           {item.title}

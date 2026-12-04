@@ -1082,7 +1082,7 @@ function ShowCard({
   return (
     <section className="graph-card" aria-label={show.title}>
       <header className="graph-card-header">
-        {cover && !failed && <img className="graph-card-cover" src={cover} alt="" onError={markFailed} />}
+        {cover && !failed && <img className="graph-card-cover" src={cover} alt="" width={56} height={80} loading="lazy" decoding="async" onError={markFailed} />}
         <h3 className="graph-card-title">{show.title}</h3>
         <button type="button" className="graph-card-close" onClick={onClose} aria-label={t("stats.graphClose")}>
           ✕
