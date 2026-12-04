@@ -106,7 +106,7 @@
      it stays visible against both a flat surface and a filled button. */
   --focus-ring: 0 0 0 3px var(--accent-dim);
 
-  /* Inter ships bundled (see main.tsx); the system stack behind it is the
+  /* Inter ships bundled (see styles/fonts.css); the system stack behind it is the
      fallback for the split second before it decodes, and for a build where
      the font asset is missing. */
   --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,

@@ -73,7 +73,8 @@ fn extends_with_season_marker(candidate: &str, base: &str) -> bool {
 
 impl Db {
     /// Rebuild the canonical `library` table as a projection of the per-site
-    /// `series` state. Idempotent (full rebuild), so it can run on every open
+    /// `series` state. Idempotent (full rebuild, skipped when the result equals what is
+    /// stored), so it can run on every open
     /// while `series` is still the source of truth (phases 1-3); a later phase
     /// flips the write path to make `library` authoritative.
     ///
@@ -195,6 +196,25 @@ impl Db {
             }
         }
 
+        // A follow (or watch) clears any leftover backlog tag: you don't
+        // "want to watch" what you already follow.
+        for e in grouped.values_mut() {
+            if e.followed || e.watched_externally {
+                e.backlog_status = None;
+            }
+        }
+
+        // This runs on every launch and usually nothing moved: leave the table
+        // alone then. Row ids are not part of the projection.
+        let stored = self.list_library_entries()?;
+        if stored.len() == grouped.len()
+            && stored
+                .into_iter()
+                .all(|e| grouped.get(&e.canon_key) == Some(&LibraryEntry { id: 0, ..e.clone() }))
+        {
+            return Ok(());
+        }
+
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM library", [])?;
         {
@@ -204,12 +224,9 @@ impl Db {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
             for e in grouped.into_values() {
-                // A follow (or watch) clears any leftover backlog tag: you don't
-                // "want to watch" what you already follow.
-                let backlog = if e.followed || e.watched_externally { None } else { e.backlog_status };
                 ins.execute((
                     &e.canon_key, e.anilist_id, &e.display_title,
-                    e.followed as i64, &backlog, e.watched_externally as i64, e.seen_watermark,
+                    e.followed as i64, &e.backlog_status, e.watched_externally as i64, e.seen_watermark,
                 ))?;
             }
         }
@@ -2071,6 +2088,50 @@ mod tests {
         // Row D's episodes must have advanced to 5!
         let eps_d = db.list_series_episodes(row_d).unwrap();
         assert_eq!(eps_d.iter().filter(|e| e.seen).count(), 5, "same-season twins still advance");
+    }
+
+    fn total_changes(db: &Db) -> i64 {
+        db.conn.query_row("SELECT total_changes()", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn unchanged_library_sync_writes_no_rows() {
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+        seed_followed(&db, a, "op", "One Piece", Some(21), 5, 10);
+        seed_followed(&db, a, "x", "Some Show", None, 0, 3);
+        db.sync_library_from_series().unwrap();
+        let stored = db.list_library_entries().unwrap();
+
+        let before = total_changes(&db);
+        db.sync_library_from_series().unwrap();
+        assert_eq!(total_changes(&db) - before, 0, "nothing changed, nothing to write");
+        assert_eq!(db.list_library_entries().unwrap(), stored);
+    }
+
+    #[test]
+    fn changed_library_is_still_rewritten() {
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+        let op = seed_followed(&db, a, "op", "One Piece", Some(21), 5, 10);
+        let x = seed_followed(&db, a, "x", "Some Show", None, 0, 3);
+        db.sync_library_from_series().unwrap();
+
+        // Same row count, different content.
+        db.set_seen_cascade(op, "7", true).unwrap();
+        db.sync_library_from_series().unwrap();
+        let lib = db.list_library_entries().unwrap();
+        assert_eq!(lib.iter().find(|e| e.anilist_id == Some(21)).unwrap().seen_watermark, 7.0);
+
+        // A removed entry (computed is a strict subset of stored).
+        db.set_followed(x, false).unwrap();
+        db.sync_library_from_series().unwrap();
+        assert_eq!(db.list_library_entries().unwrap().len(), 1);
+
+        // An added entry (stored is a strict subset of computed).
+        db.set_followed(x, true).unwrap();
+        db.sync_library_from_series().unwrap();
+        assert_eq!(db.list_library_entries().unwrap().len(), 2);
     }
 
     static LIB_STMT_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
