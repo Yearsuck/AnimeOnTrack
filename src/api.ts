@@ -47,6 +47,8 @@ export const scanAiring = (baseUrl: string) =>
   invoke<Series[]>("scan_airing", { baseUrl });
 
 export const listAiring = () => invoke<Series[]>("list_airing");
+// Cheap startup check (one mutex read): is a source configured yet?
+export const hasSource = () => invoke<boolean>("has_source");
 
 // Same series/order as listAiring, each paired with its parsed first-episode
 // date (when known) — feeds AiringGrid's "Esta temporada" filter.

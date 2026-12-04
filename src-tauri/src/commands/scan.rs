@@ -392,6 +392,41 @@ pub async fn rescan_airing(app: AppHandle, state: State<'_, AppState>) -> Result
     scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await
 }
 
+/// Whether a source is configured: one mutex read, so startup can pick
+/// onboarding vs Pendientes without running the whole airing query.
+fn source_configured(source_id: &std::sync::Mutex<Option<i64>>) -> Result<bool, crate::error::AppError> {
+    crate::commands::with_lock(source_id, |s| Ok(s.is_some()))
+}
+
+#[tauri::command]
+pub fn has_source(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(source_configured(&state.source_id)?)
+}
+
+#[cfg(test)]
+mod has_source_tests {
+    use super::source_configured;
+    use std::sync::Mutex;
+
+    #[test]
+    fn reports_whether_a_source_is_set() {
+        assert!(!source_configured(&Mutex::new(None)).unwrap());
+        assert!(source_configured(&Mutex::new(Some(3))).unwrap());
+    }
+
+    #[test]
+    fn poisoned_lock_is_an_error_not_a_panic() {
+        let m = std::sync::Arc::new(Mutex::new(Some(1)));
+        let m2 = m.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = m2.lock().unwrap();
+            panic!("poison");
+        })
+        .join();
+        assert!(source_configured(&m).is_err());
+    }
+}
+
 #[tauri::command]
 pub async fn list_airing(state: State<'_, AppState>) -> Result<Vec<Series>, String> {
     let src = get_source_id(&state)?;

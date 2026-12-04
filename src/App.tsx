@@ -29,7 +29,7 @@ import { installInteractionTracker, posterOfLastInteraction, transitionTo } from
 import { pop } from "./lib/motion";
 import { shortcutFor, shouldNavigateToCatalogOnSearch } from "./lib/shortcuts";
 import {
-  listAiring,
+  hasSource,
   refresh,
   rescanAiring,
   pendingCount,
@@ -97,7 +97,7 @@ type View =
  * steps are each paced at ~28.6 req/min against a 30/min cap, so
  * overlapping them would just earn 429s.
  * Also called right after Onboarding: a brand-new install never reaches the startup call
- * (listAiring throws first), so without this the catalog would not start syncing until the
+ * (hasSource is false first), so without this the catalog would not start syncing until the
  * next launch and "Esta temporada" would stay empty.
  */
 async function runCatalogMaintenance() {
@@ -236,7 +236,7 @@ export default function App() {
     startedRef.current = true;
     (async () => {
       try {
-        await listAiring(); // throws if no source configured
+        if (!(await hasSource())) throw new Error("no source configured");
         setView("pending");
         maybeAutoShowTutorial();
         setRefreshing(true);
