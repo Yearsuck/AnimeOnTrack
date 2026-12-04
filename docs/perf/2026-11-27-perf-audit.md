@@ -1,6 +1,6 @@
 # Performance audit, 2026-11-27 (research only, nothing measured at runtime)
 
-> Estado (2026-12-04): instantánea del 2026-11-27. Hecho: hallazgo 1 (#213) y 4 (#212). El resto sigue abierto; ver "Siguiente" en `STATE.md`.
+> Estado (2026-12-04): instantánea del 2026-11-27. Hecho: hallazgos 1 (#213), 2 (#216), 3 (#217), 4 (#212) y 5 (#215). El resto sigue abierto; ver "Siguiente" en `STATE.md`.
 
 Scope: `src-tauri/src` (rusqlite behind one `Mutex<Db>`) and `src/` (React 19 + Vite).
 Method: static reading only. No `node_modules` and no `target/` in the worktree, so `npm run build` and

@@ -18,6 +18,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
+- Rendimiento (2): el arranque comprueba la fuente con `has_source` en vez de calcular toda la lista En emisión (#215); `list_airing_season` cachea los mapas de títulos del catálogo, invalidados por un contador de escrituras con triggers sobre `anilist_catalog` (tabla nueva `anilist_catalog_writes`, #216); la reconstrucción de la biblioteca al abrir la base agrupa la alineación (306 a 68 sentencias con 60 filas, #217).
 - Rendimiento: Pendientes agrupa la alineación de episodios (452 consultas SQL a 4 con 100 filas, #213); Estadísticas carga los géneros en lote (2 consultas en vez de una por serie, #212).
 - Escaneo y fallback con `with_db`: un lock envenenado da error en vez de pánico; la mayoría de sitios cortan la pasada con `?`, y los bloques por serie del refresco y del backfill y los pasos del resolver del fallback lo registran y siguen (#209, sin test de esos caminos); `db/catalog.rs` partido en submódulos sin cambiar código (#210).
 - Los comandos de sync y descargas ya no hacen `lock().unwrap()` sobre la base de datos: devuelven el error; la tarea de descarga lo registra y termina con `failed`, y el auto-sync lo registra y sigue (#206). Los caminos con el lock envenenado no tienen test.
@@ -25,7 +26,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Sin verificar de v0.26.0: sincronización entre dos dispositivos reales y con Drive real (probada en sandbox con carpeta). Sin verificar de v0.25.0: visor en un segundo monitor con otra escala, AnimeLand y AnimoraTV en vivo.
 
 ## Siguiente
-- Rendimiento: hallazgos pendientes de `docs/perf/2026-11-27-perf-audit.md` (sección "Ranking"): #2 caché de mapas de títulos en `list_airing_season`, #3 mismo N+1 de `row_align` en `sync_library_from_series` (reutilizar `align_preload` de #213), #5 sondeo barato `has_source` al arrancar, #6 índices NOCASE en el filtro de Catálogo (cambio de esquema).
+- Rendimiento: hallazgo #6 de `docs/perf/2026-11-27-perf-audit.md` (índices NOCASE en el filtro de Catálogo; cambio de esquema) y después #7-#12 según su "Ranking".
 - Arquitectura: Hito 3.3-3.5 (puerto `SiteFetcher`, `buffer_unordered`, `ProgressSink`); trocear `db/series.rs` y `db/airing.rs` como catalog (#210).
 
 ## Abierto
