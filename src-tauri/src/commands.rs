@@ -150,6 +150,9 @@ pub struct AppState {
     pub backup_running: std::sync::atomic::AtomicBool,
     /// Failure memory + in-flight dedupe for `get_anime_extras`.
     pub extras_guard: crate::extras_guard::ExtrasGuard,
+    /// Normalized catalog lookup maps for `list_airing_season`, keyed by
+    /// `Db::catalog_meta_version`; rebuilt only when the catalog changed.
+    pub airing_meta_cache: Mutex<Option<(i64, std::sync::Arc<crate::db::CatalogAiringMeta>)>>,
 }
 
 /// Run `f` under `m`'s lock. A poisoned mutex (a previous holder panicked,

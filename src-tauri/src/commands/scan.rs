@@ -433,6 +433,31 @@ pub async fn list_airing(state: State<'_, AppState>) -> Result<Vec<Series>, Stri
     Ok(state.with_db(|db| Ok(db.list_airing(src)?))?)
 }
 
+/// Cached value when `version` matches the stored key.
+fn meta_cache_get<M>(
+    cache: &std::sync::Mutex<Option<(i64, std::sync::Arc<M>)>>,
+    version: i64,
+) -> Result<Option<std::sync::Arc<M>>, AppError> {
+    with_lock(cache, |c| {
+        Ok(match c {
+            Some((v, m)) if *v == version => Some(m.clone()),
+            _ => None,
+        })
+    })
+}
+
+fn meta_cache_put<M>(
+    cache: &std::sync::Mutex<Option<(i64, std::sync::Arc<M>)>>,
+    version: i64,
+    meta: std::sync::Arc<M>,
+) -> Result<(), AppError> {
+    let mut g = cache
+        .lock()
+        .map_err(|_| AppError::Internal("airing meta cache lock poisoned".into()))?;
+    *g = Some((version, meta));
+    Ok(())
+}
+
 /// Same series/order as `list_airing`, each paired with a real premiere date
 /// (when known) for the frontend's "Esta temporada" filter. See
 /// docs/superpowers/specs/2026-07-13-airing-this-season-design.md and its
@@ -451,21 +476,35 @@ pub async fn list_airing(state: State<'_, AppState>) -> Result<Vec<Series>, Stri
 #[tauri::command]
 pub async fn list_airing_season(state: State<'_, AppState>) -> Result<Vec<AiringItem>, String> {
     let src = get_source_id(&state)?;
-    let (series, rolled, first_dates, meta_rows, banners_and_scores) = {
+    let (series, rolled, first_dates, version, cached, banners_and_scores) = {
         state.with_db(|db| {
             let (series, rolled) = db.list_airing_with_rolled(src)?;
             let first_dates = db.first_episode_dates(src)?;
-            let meta_rows = db.catalog_airing_meta_rows()?;
+            let version = db.catalog_meta_version()?;
+            // Hit: the cached maps. Miss: the raw rows to build them from.
+            let cached = match meta_cache_get(&state.airing_meta_cache, version)? {
+                Some(meta) => Ok(meta),
+                None => Err(db.catalog_airing_meta_rows()?),
+            };
             let airing_ids: Vec<i64> = series.iter().map(|s| s.id).collect();
             let banners_and_scores = db.series_banners_and_scores(&airing_ids)?;
-            Ok((series, rolled, first_dates, meta_rows, banners_and_scores))
+            Ok((series, rolled, first_dates, version, cached, banners_and_scores))
         })?
     };
-    let meta = tauri::async_runtime::spawn_blocking(move || {
-        Db::build_catalog_airing_meta(meta_rows)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let meta = match cached {
+        Ok(meta) => meta,
+        Err(rows) => {
+            let built = std::sync::Arc::new(
+                tauri::async_runtime::spawn_blocking(move || {
+                    Db::build_catalog_airing_meta(rows)
+                })
+                .await
+                .map_err(|e| e.to_string())?,
+            );
+            meta_cache_put(&state.airing_meta_cache, version, built.clone())?;
+            built
+        }
+    };
     Ok(series
         .into_iter()
         .map(|mut s| {
@@ -1523,5 +1562,31 @@ mod tests {
             url, "https://site.example/show-b",
             "url must not be overwritten by stale backfill"
         );
+    }
+}
+
+#[cfg(test)]
+mod airing_meta_cache_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn cache_reused_for_same_version_and_rebuilt_after_change() {
+        let cache: Mutex<Option<(i64, Arc<u32>)>> = Mutex::new(None);
+        let mut builds = 0;
+        let mut get = |v: i64| {
+            if let Some(m) = meta_cache_get(&cache, v).unwrap() {
+                return m;
+            }
+            builds += 1;
+            let m = Arc::new(builds);
+            meta_cache_put(&cache, v, m.clone()).unwrap();
+            m
+        };
+        assert_eq!(*get(1), 1);
+        assert_eq!(*get(1), 1);
+        assert_eq!(*get(2), 2);
+        assert_eq!(*get(2), 2);
+        assert_eq!(builds, 2);
     }
 }
