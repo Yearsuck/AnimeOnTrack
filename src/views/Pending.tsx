@@ -22,7 +22,7 @@ function PendingPoster({ title, coverUrl }: { title: string; coverUrl: string | 
       </div>
     );
   }
-  return <img src={src} alt="" onError={markFailed} />;
+  return <img src={src} alt="" width={120} height={180} loading="lazy" decoding="async" onError={markFailed} />;
 }
 
 
@@ -59,11 +59,13 @@ export function Pending({
   const [openSources, setOpenSources] = useState<Set<number>>(new Set());
   const [sourcesCache, setSourcesCache] = useState<Map<number, EpisodeSource[]>>(new Map());
   const [activeSiteId, setActiveSiteId] = useState<string | null>(null);
+  // Once per mount: the only site switch is in Settings, and this view is unmounted
+  // while Settings is showing.
   useEffect(() => {
     getActiveSite()
       .then((site) => setActiveSiteId(site.id))
       .catch(() => setActiveSiteId(null));
-  }, [refreshSignal]);
+  }, []);
   const [loadingSources, setLoadingSources] = useState<Set<number>>(new Set());
 
   function toggleExpanded(seriesId: number) {

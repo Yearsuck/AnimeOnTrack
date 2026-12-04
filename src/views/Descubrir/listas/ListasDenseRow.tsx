@@ -121,6 +121,7 @@ export function ListasDenseRow({
             src={resolvedCover!}
             alt={series.title}
             loading="lazy"
+            decoding="async"
             onError={markFailed}
           />
         )}
