@@ -18,6 +18,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
+- Rendimiento (3): índices NOCASE para el filtro de géneros del Catálogo (el plan de consulta mostraba `SCAN anilist_catalog_genres`, sin índice usable; tiempo no medido; índices nuevos `idx_catalog_genre_nocase` e `idx_catalog_tags_tag_nocase`, #218).
 - Rendimiento (2): el arranque comprueba la fuente con `has_source` en vez de calcular toda la lista En emisión (#215); `list_airing_season` cachea los mapas de títulos del catálogo, invalidados por un contador de escrituras con triggers sobre `anilist_catalog` (tabla nueva `anilist_catalog_writes`, #216); la reconstrucción de la biblioteca al abrir la base agrupa la alineación (306 a 68 sentencias con 60 filas, #217).
 - Rendimiento: Pendientes agrupa la alineación de episodios (452 consultas SQL a 4 con 100 filas, #213); Estadísticas carga los géneros en lote (2 consultas en vez de una por serie, #212).
 - Escaneo y fallback con `with_db`: un lock envenenado da error en vez de pánico; la mayoría de sitios cortan la pasada con `?`, y los bloques por serie del refresco y del backfill y los pasos del resolver del fallback lo registran y siguen (#209, sin test de esos caminos); `db/catalog.rs` partido en submódulos sin cambiar código (#210).
@@ -26,7 +27,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Sin verificar de v0.26.0: sincronización entre dos dispositivos reales y con Drive real (probada en sandbox con carpeta). Sin verificar de v0.25.0: visor en un segundo monitor con otra escala, AnimeLand y AnimoraTV en vivo.
 
 ## Siguiente
-- Rendimiento: hallazgo #6 de `docs/perf/2026-11-27-perf-audit.md` (índices NOCASE en el filtro de Catálogo; cambio de esquema) y después #7-#12 según su "Ranking".
+- Rendimiento: hallazgos #7-#12 de `docs/perf/2026-11-27-perf-audit.md` según su "Ranking" (el #8, búsqueda libre del Catálogo, sin confirmar: medir antes).
 - Arquitectura: Hito 3.3-3.5 (puerto `SiteFetcher`, `buffer_unordered`, `ProgressSink`); trocear `db/series.rs` y `db/airing.rs` como catalog (#210).
 
 ## Abierto
