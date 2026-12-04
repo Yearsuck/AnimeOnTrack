@@ -3486,3 +3486,28 @@ fn catalog_meta_version_survives_schema_reinit() {
     db.init_schema().unwrap();
     assert_eq!(db.catalog_meta_version().unwrap(), v);
 }
+
+#[test]
+fn catalog_genre_filter_lookups_use_nocase_indexes() {
+    let db = Db::open(":memory:").unwrap();
+    let plan_of = |sql: &str| -> Vec<String> {
+        db.conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(["Action"], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    // Same subqueries as the Catálogo genre filter (`catalog/query.rs`).
+    let genre = plan_of("SELECT anilist_id FROM anilist_catalog_genres WHERE genre = ? COLLATE NOCASE");
+    assert!(
+        genre.iter().any(|d| d.contains("idx_catalog_genre_nocase")),
+        "genre lookup must use the NOCASE index, plan was: {genre:?}"
+    );
+    let tag = plan_of("SELECT anilist_id FROM anilist_catalog_tags WHERE tag = ? COLLATE NOCASE");
+    assert!(
+        tag.iter().any(|d| d.contains("idx_catalog_tags_tag_nocase")),
+        "tag lookup must use the NOCASE index, plan was: {tag:?}"
+    );
+}

@@ -447,6 +447,10 @@ impl Db {
         self.conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_catalog_popularity ON anilist_catalog(popularity DESC);
              CREATE INDEX IF NOT EXISTS idx_catalog_genre ON anilist_catalog_genres(genre);
+             -- The Catálogo genre filter compares with COLLATE NOCASE, which the BINARY
+             -- index above cannot serve (deck.rs still does a BINARY `genre = ?`).
+             CREATE INDEX IF NOT EXISTS idx_catalog_genre_nocase ON anilist_catalog_genres(genre COLLATE NOCASE);
+             CREATE INDEX IF NOT EXISTS idx_catalog_tags_tag_nocase ON anilist_catalog_tags(tag COLLATE NOCASE);
              CREATE INDEX IF NOT EXISTS idx_catalog_relations_related ON anilist_catalog_relations(related_id);",
         )?;
         // series.completion_reconciled: apply-once guard for
