@@ -1,6 +1,6 @@
 # Performance audit, 2026-11-27 (research only, nothing measured at runtime)
 
-> Estado (2026-12-04): instantánea del 2026-11-27. Hecho: hallazgos 1 (#213), 2 (#216), 3 (#217), 4 (#212), 5 (#215) y 6 (#218). El resto sigue abierto; ver "Siguiente" en `STATE.md`.
+> Estado (2026-12-05): instantánea del 2026-11-27. Hecho: hallazgos 1 (#213), 2 (#216), 3 (#217), 4 (#212), 5 (#215), 6 (#218), 7 (#221; sin índices de orden: ganaban 3-5 ms), 8 (#223), 10 (#220; sin `React.memo`) y 12 (#222; solo fuentes y biblioteca). Abiertos: 9 (propuesta en `docs/superpowers/plans/2026-12-05-list-pending-grouped.md`) y 11 (medir antes la espera del lock).
 
 Scope: `src-tauri/src` (rusqlite behind one `Mutex<Db>`) and `src/` (React 19 + Vite).
 Method: static reading only. No `node_modules` and no `target/` in the worktree, so `npm run build` and
