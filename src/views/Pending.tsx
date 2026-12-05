@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { episodeSources, getActiveSite, listPending, playDownload, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
-import type { EpisodeSource, PendingItem, Series } from "../types";
+import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { CheckMark } from "../components/CheckMark";
 import { watchTarget } from "../lib/watchTarget";
@@ -49,7 +49,7 @@ export function Pending({
   onGoDiscover?: () => void;
 }) {
   const t = useT();
-  const [items, setItems] = useState<PendingItem[]>([]);
+  const [groups, setGroups] = useState<PendingGroup[]>([]);
   // False until the first listPending settles, so the empty state (and its
   // CTA) never flashes before data arrives.
   const [loaded, setLoaded] = useState(false);
@@ -109,7 +109,7 @@ export function Pending({
 
   const load = useCallback(async () => {
     try {
-      setItems(await listPending(sort));
+      setGroups(await listPending(sort));
     } finally {
       setLoaded(true);
     }
@@ -124,50 +124,50 @@ export function Pending({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, refreshSignal]);
 
-  async function watch(it: PendingItem, origin: Element) {
-    if (watchTarget(it.episode) === "download") {
+  async function watch(series: Series, episode: Episode, origin: Element) {
+    if (watchTarget(episode) === "download") {
       try {
-        await playDownload(it.episode.id);
+        await playDownload(episode.id);
         return;
       } catch (e) {
         console.error("playDownload failed, opening site:", e);
       }
     }
-    let targetUrl = it.episode.url;
+    let targetUrl = episode.url;
     try {
-      const cached = sourcesCache.get(it.episode.id);
-      const sources = cached ?? (await episodeSources(it.episode.id));
+      const cached = sourcesCache.get(episode.id);
+      const sources = cached ?? (await episodeSources(episode.id));
       if (!cached && sources) {
-        setSourcesCache((prev) => new Map(prev).set(it.episode.id, sources));
+        setSourcesCache((prev) => new Map(prev).set(episode.id, sources));
       }
       if (sources && sources.length > 0 && sources[0].url) {
         targetUrl = sources[0].url;
       }
     } catch {
-      // on failure or empty list fall back to it.episode.url
+      // on failure or empty list fall back to episode.url
     }
     await launchEpisode({
       url: targetUrl,
       origin,
-      title: it.series.title,
-      episode: it.episode.number,
-      cover: resolveCoverUrl(it.series.cover_url),
+      title: series.title,
+      episode: episode.number,
+      cover: resolveCoverUrl(series.cover_url),
     });
   }
 
-  function markSeen(it: PendingItem) {
-    setRemoving((r) => new Set(r).add(it.episode.id));
+  function markSeen(episode: Episode) {
+    setRemoving((r) => new Set(r).add(episode.id));
     setOpenSources((prev) => {
       const next = new Set(prev);
-      next.delete(it.episode.id);
+      next.delete(episode.id);
       return next;
     });
     setTimeout(async () => {
       try {
-        // A PendingItem's `series` is the representative row for the show,
-        // but its `episode` can belong to another site's row (`episode.series_id`
+        // A PendingGroup's `series` is the representative row for the show,
+        // but an episode can belong to another site's row (`episode.series_id`
         // differs). Target the owning series row so episode numbering aligns.
-        await setSeenCascade(it.episode.series_id, it.episode.number, true);
+        await setSeenCascade(episode.series_id, episode.number, true);
         await load();
         onChanged();
       } catch (e) {
@@ -182,32 +182,22 @@ export function Pending({
         // it either.
         setRemoving((r) => {
           const next = new Set(r);
-          next.delete(it.episode.id);
+          next.delete(episode.id);
           return next;
         });
       }
     }, REMOVE_MS);
   }
 
-  // Keyed by series id, not by title: two distinct `series` rows can carry
-  // the same title (one show scraped under two slugs on a site, or two
-  // unrelated shows named identically). Keying on the text merged them into
-  // a single block whose header click-through opened `eps[0].series` — the
-  // right show for the first group member and silently the wrong one for
-  // every other.
-  const groups = new Map<number, PendingItem[]>();
-  for (const it of items) {
-    const k = it.series.id;
-    (groups.get(k) ?? groups.set(k, []).get(k)!).push(it);
-  }
+  const episodeCount = groups.reduce((n, g) => n + g.episodes.length, 0);
 
   return (
     <div className="page">
       <div className="page-head">
         <h2 className="page-title">{t("nav.pending")}</h2>
-        <span className="muted pending-head-count">{loaded ? t("pending.episodesToWatch", { count: items.length }) : ""}</span>
+        <span className="muted pending-head-count">{loaded ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
         <div className="spacer" />
-        {items.length > 0 && (
+        {groups.length > 0 && (
           <div className="lib-filter-bar">
             <span className="muted text-sm">
               {t("pending.sortLabel")}
@@ -245,7 +235,7 @@ export function Pending({
             </div>
           ))}
         </div>
-      ) : items.length === 0 ? (
+      ) : groups.length === 0 ? (
         <div className="empty">
           {t("pending.empty")}
           <br />
@@ -263,8 +253,9 @@ export function Pending({
           )}
         </div>
       ) : (
-        [...groups.entries()].map(([seriesId, eps]) => {
-          const series = eps[0].series;
+        // Keyed by series id, not by title: two distinct `series` rows can carry the same title.
+        groups.map(({ series, episodes: eps }) => {
+          const seriesId = series.id;
           // Poster on the left, title + a grid of episode tiles beside it.
           const isOpen = expanded.has(seriesId);
           const canFold = eps.length > COLLAPSED_EPS;
@@ -292,39 +283,39 @@ export function Pending({
                   </span>
                 </button>
                 <div className="pending-eps">
-                {shown.map((it) => {
-                  const isSourcesOpen = openSources.has(it.episode.id);
-                  const epSources = sourcesCache.get(it.episode.id);
-                  const isLoadingSources = loadingSources.has(it.episode.id);
+                {shown.map((episode) => {
+                  const isSourcesOpen = openSources.has(episode.id);
+                  const epSources = sourcesCache.get(episode.id);
+                  const isLoadingSources = loadingSources.has(episode.id);
                   return (
                     <div
-                      key={it.episode.id}
-                      className={`ep-item ${isSourcesOpen ? "is-open" : ""} ${removing.has(it.episode.id) ? "removing" : ""}`}
+                      key={episode.id}
+                      className={`ep-item ${isSourcesOpen ? "is-open" : ""} ${removing.has(episode.id) ? "removing" : ""}`}
                     >
                     <div className="ep-row">
-                      <span className="ep-num">{it.episode.number}</span>
+                      <span className="ep-num">{episode.number}</span>
                       <div className="ep-main">
                         <button
                           type="button"
                           className="ep-title"
                           aria-expanded={isSourcesOpen}
-                          onClick={() => toggleSources(it.episode.id)}
+                          onClick={() => toggleSources(episode.id)}
                         >
-                          {t("common.episodeNumber", { number: it.episode.number })}
+                          {t("common.episodeNumber", { number: episode.number })}
                           <svg className="ep-title-chevron" viewBox="0 0 12 12" aria-hidden="true">
                             <path d="M3 4.5 6 7.5 9 4.5" />
                           </svg>
                         </button>
                       </div>
                       <div className="ep-actions">
-                        <button type="button" className="btn btn-sm" onClick={(e) => watch(it, e.currentTarget)}>
+                        <button type="button" className="btn btn-sm" onClick={(e) => watch(series, episode, e.currentTarget)}>
                           {t("common.watch")}
                         </button>
                         <button
-                          className={`check ${removing.has(it.episode.id) ? "on" : ""}`}
+                          className={`check ${removing.has(episode.id) ? "on" : ""}`}
                           title={t("common.markSeen")}
                           aria-label={t("common.markSeen")}
-                          onClick={() => markSeen(it)}
+                          onClick={() => markSeen(episode)}
                         >
                           <CheckMark />
                         </button>
@@ -352,9 +343,9 @@ export function Pending({
                                       launchEpisode({
                                         url: s.url,
                                         origin: e.currentTarget,
-                                        title: it.series.title,
-                                        episode: it.episode.number,
-                                        cover: resolveCoverUrl(it.series.cover_url),
+                                        title: series.title,
+                                        episode: episode.number,
+                                        cover: resolveCoverUrl(series.cover_url),
                                       })
                                     }
                                   >

@@ -2,11 +2,15 @@ import { describe, it, expect, vi } from "vitest";
 
 // No DOM in this setup, so the component is called as a function with minimal hook
 // stubs that honour effect dependency arrays across renders.
-const hooks = vi.hoisted(() => ({ deps: [] as unknown[][], index: 0, callbacks: [] as { fn: unknown; deps: unknown[] }[], cbIndex: 0 }));
+const hooks = vi.hoisted(() => ({ state: [] as unknown[], deps: [] as unknown[][], index: 0, stateIndex: 0, callbacks: [] as { fn: unknown; deps: unknown[] }[], cbIndex: 0 }));
 
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
-  useState: (initial: unknown) => [initial, () => {}],
+  // `hooks.state` preloads state by declaration order (0: groups, 1: loaded).
+  useState: (initial: unknown) => {
+    const i = hooks.stateIndex++;
+    return [i in hooks.state ? hooks.state[i] : initial, () => {}];
+  },
   useCallback: (fn: unknown, deps: unknown[]) => {
     const i = hooks.cbIndex++;
     const prev = hooks.callbacks[i];
@@ -20,7 +24,7 @@ vi.mock("react", async (importOriginal) => ({
     if (!prev || deps.some((d, j) => !Object.is(d, prev[j]))) fn();
   },
 }));
-vi.mock("../i18n", () => ({ useT: () => (key: string) => key }));
+vi.mock("../i18n", () => ({ useT: () => (key: string, vars?: { count?: number }) => (vars?.count === undefined ? key : `${key}:${vars.count}`) }));
 vi.mock("../api", () => ({
   getActiveSite: vi.fn(() => Promise.resolve({ id: "animeflv" })),
   listPending: vi.fn(() => Promise.resolve([])),
@@ -35,7 +39,8 @@ const onChanged = () => {};
 function render(refreshSignal: number) {
   hooks.index = 0;
   hooks.cbIndex = 0;
-  Pending({ onOpenSeries, onChanged, refreshSignal });
+  hooks.stateIndex = 0;
+  return Pending({ onOpenSeries, onChanged, refreshSignal });
 }
 
 describe("Pending fetching", () => {
@@ -47,5 +52,32 @@ describe("Pending fetching", () => {
     render(2);
     expect(getActiveSite).toHaveBeenCalledTimes(1);
     expect(listPending).toHaveBeenCalledTimes(3);
+  });
+});
+
+// Every string and number in the element tree, without invoking child components.
+function texts(node: unknown): string[] {
+  if (typeof node === "string" || typeof node === "number") return [String(node)];
+  if (Array.isArray(node)) return node.flatMap(texts);
+  const props = (node as { props?: { children?: unknown } } | null)?.props;
+  return props ? texts(props.children) : [];
+}
+
+describe("Pending grouped payload", () => {
+  const group = (id: number, title: string, numbers: string[]) => ({
+    series: { id, title, cover_url: null },
+    episodes: numbers.map((number) => ({ id: id * 100 + Number(number), series_id: id, number })),
+  });
+
+  it("renders groups in payload order, sums the header count and folds long groups", () => {
+    hooks.state = [[group(2, "Second", ["1"]), group(1, "First", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"])], true];
+    const out = texts(render(0));
+    hooks.state = [];
+    expect(out).toContain("pending.episodesToWatch:11");
+    expect(out.indexOf("Second")).toBeLessThan(out.indexOf("First"));
+    expect(out).toContain("pending.new:1");
+    expect(out).toContain("pending.newPlural:10");
+    expect(out).toContain("pending.showMore:2");
+    expect(out.filter((s) => s === "common.watch")).toHaveLength(9);
   });
 });
