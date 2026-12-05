@@ -7,14 +7,14 @@ pub async fn list_library(state: State<'_, AppState>) -> Result<Vec<crate::model
     Ok(state.with_db(|db| Ok(db.list_library(src)?))?)
 }
 
-/// Pending queue, ordered by episodes-remaining per series. `sort` is the
+/// Pending queue grouped per series, ordered by episodes-remaining per series. `sort` is the
 /// JS-side string `"remaining_asc"` | `"remaining_desc"`; anything else
 /// (incl. `None`) defaults to ascending (fewest-left first).
 #[tauri::command]
 pub async fn list_pending(
     state: State<'_, AppState>,
     sort: Option<String>,
-) -> Result<Vec<PendingItem>, String> {
+) -> Result<Vec<PendingGroup>, String> {
     let sort = match sort.as_deref() {
         Some("remaining_desc") => crate::db::PendingSort::RemainingDesc,
         _ => crate::db::PendingSort::RemainingAsc,
@@ -25,16 +25,28 @@ pub async fn list_pending(
         let priority = db.get_site_priority(&known)?;
         Ok(db.list_pending(src, sort, &priority)?)
     })?;
-    Ok(rows
-        .into_iter()
-        .map(|(s, e)| PendingItem { series: s, episode: e })
-        .collect())
+    Ok(group_pending(rows))
 }
 
 #[derive(serde::Serialize)]
-pub struct PendingItem {
+pub struct PendingGroup {
     pub series: Series,
-    pub episode: Episode,
+    pub episodes: Vec<Episode>,
+}
+
+/// Groups the flat queue by series id, so each series (and its cover) is sent once.
+/// Groups keep first-appearance order and episodes keep the queue's order.
+fn group_pending(rows: Vec<(Series, Episode)>) -> Vec<PendingGroup> {
+    let mut groups: Vec<PendingGroup> = Vec::new();
+    let mut index = std::collections::HashMap::new();
+    for (series, episode) in rows {
+        let i = *index.entry(series.id).or_insert_with(|| {
+            groups.push(PendingGroup { series, episodes: Vec::new() });
+            groups.len() - 1
+        });
+        groups[i].episodes.push(episode);
+    }
+    groups
 }
 
 #[tauri::command]
@@ -61,4 +73,32 @@ pub async fn list_backlog(state: State<'_, AppState>, status: String) -> Result<
 pub async fn list_watched_externally(state: State<'_, AppState>) -> Result<Vec<Series>, String> {
     let src = get_source_id(&state)?;
     Ok(state.with_db(|db| Ok(db.list_watched_externally(src)?))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(series_id: i64, episode_id: i64) -> (Series, Episode) {
+        let series = Series {
+            id: series_id, slug: String::new(), title: format!("Show {series_id}"), url: String::new(),
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        };
+        let episode = Episode {
+            id: episode_id, series_id, number: episode_id.to_string(), title: None, url: String::new(),
+            released_at: None, seen: false, download_path: None, download_status: None,
+        };
+        (series, episode)
+    }
+
+    #[test]
+    fn group_pending_keeps_first_appearance_order_and_merges_split_series() {
+        let groups = group_pending(vec![row(7, 1), row(7, 2), row(3, 3), row(7, 4)]);
+        let got: Vec<(i64, Vec<i64>)> = groups
+            .iter()
+            .map(|g| (g.series.id, g.episodes.iter().map(|e| e.id).collect()))
+            .collect();
+        assert_eq!(got, vec![(7, vec![1, 2, 4]), (3, vec![3])]);
+        assert!(group_pending(vec![]).is_empty());
+    }
 }

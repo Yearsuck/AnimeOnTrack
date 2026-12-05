@@ -54,9 +54,9 @@ export interface EpisodeSource {
   url: string;
 }
 
-export interface PendingItem {
+export interface PendingGroup {
   series: Series;
-  episode: Episode;
+  episodes: Episode[];
 }
 
 export interface NextEpisode {
