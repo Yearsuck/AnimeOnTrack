@@ -1,5 +1,50 @@
 use super::*;
 
+const CATALOG_COLUMNS: &str = "id, title, title_romaji, title_english, cover_url, banner_url, format, episodes, average_score, popularity, url, status, duration, studio, start_date, next_airing_at, next_episode";
+
+/// Title/tag/genre/synonym substring match; every `?` is the search string.
+const SEARCH_PREDICATE: &str = "(title LIKE '%' || ? || '%' COLLATE NOCASE \
+     OR (title_romaji IS NOT NULL AND title_romaji LIKE '%' || ? || '%' COLLATE NOCASE) \
+     OR (title_english IS NOT NULL AND title_english LIKE '%' || ? || '%' COLLATE NOCASE) \
+     OR id IN (SELECT anilist_id FROM anilist_catalog_tags WHERE tag LIKE '%' || ? || '%' COLLATE NOCASE) \
+     OR id IN (SELECT anilist_id FROM anilist_catalog_genres WHERE genre LIKE '%' || ? || '%' COLLATE NOCASE) \
+     OR id IN (SELECT anilist_id FROM anilist_catalog_synonyms WHERE synonym LIKE '%' || ? || '%' COLLATE NOCASE))";
+
+/// Same matches as `SEARCH_PREDICATE`, driven by one id list. `LIKE` runs on the
+/// distinct tags only (skip-scan of `idx_catalog_tags_tag_nocase`; tags equal under
+/// NOCASE also match `LIKE` alike). Slower than the plain predicate for 1 character.
+const SEARCH_ID_UNION: &str = "id IN (\
+     SELECT id FROM anilist_catalog WHERE title LIKE '%' || ? || '%' \
+         OR title_romaji LIKE '%' || ? || '%' OR title_english LIKE '%' || ? || '%' \
+     UNION ALL \
+     SELECT anilist_id FROM anilist_catalog_tags WHERE tag COLLATE NOCASE IN (\
+         WITH RECURSIVE t(tag) AS (\
+             SELECT min(tag COLLATE NOCASE) FROM anilist_catalog_tags \
+             UNION ALL \
+             SELECT (SELECT n.tag FROM anilist_catalog_tags n WHERE n.tag > t.tag COLLATE NOCASE \
+                     ORDER BY n.tag COLLATE NOCASE LIMIT 1) \
+             FROM t WHERE t.tag IS NOT NULL) \
+         SELECT tag FROM t WHERE tag LIKE '%' || ? || '%') \
+     UNION ALL \
+     SELECT anilist_id FROM anilist_catalog_genres WHERE genre LIKE '%' || ? || '%' \
+     UNION ALL \
+     SELECT anilist_id FROM anilist_catalog_synonyms WHERE synonym LIKE '%' || ? || '%')";
+
+fn search_term(filter: &CatalogFilter) -> Option<&str> {
+    filter.search.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn catalog_order_by(filter: &CatalogFilter) -> &'static str {
+    match filter.sort.as_deref().map(str::trim) {
+        Some("score_desc") => "average_score DESC NULLS LAST, id ASC",
+        Some("score_asc") => "average_score ASC NULLS LAST, id ASC",
+        Some("newest") => "start_date DESC NULLS LAST, id ASC",
+        Some("oldest") => "start_date ASC NULLS LAST, id ASC",
+        Some("title") => "title COLLATE NOCASE ASC, id ASC",
+        _ => "popularity DESC NULLS LAST, id ASC",
+    }
+}
+
 impl Db {
     /// `(title, title_romaji, title_english)` for a synced catalog entry —
     /// `link_catalog_series` tries `title_romaji.unwrap_or(title)` first,
@@ -33,23 +78,10 @@ impl Db {
         let mut conditions: Vec<String> = vec!["1=1".to_string()];
         let mut params: Vec<Value> = Vec::new();
 
-        let search = filter.search.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        if let Some(search) = search {
-            conditions.push(
-                "(title LIKE '%' || ? || '%' COLLATE NOCASE \
-                 OR (title_romaji IS NOT NULL AND title_romaji LIKE '%' || ? || '%' COLLATE NOCASE) \
-                 OR (title_english IS NOT NULL AND title_english LIKE '%' || ? || '%' COLLATE NOCASE) \
-                 OR id IN (SELECT anilist_id FROM anilist_catalog_tags WHERE tag LIKE '%' || ? || '%' COLLATE NOCASE) \
-                 OR id IN (SELECT anilist_id FROM anilist_catalog_genres WHERE genre LIKE '%' || ? || '%' COLLATE NOCASE) \
-                 OR id IN (SELECT anilist_id FROM anilist_catalog_synonyms WHERE synonym LIKE '%' || ? || '%' COLLATE NOCASE))"
-                    .to_string(),
-            );
-            params.push(Value::Text(search.to_string()));
-            params.push(Value::Text(search.to_string()));
-            params.push(Value::Text(search.to_string()));
-            params.push(Value::Text(search.to_string()));
-            params.push(Value::Text(search.to_string()));
-            params.push(Value::Text(search.to_string()));
+        if let Some(search) = search_term(filter) {
+            let predicate = if search.chars().count() > 1 { SEARCH_ID_UNION } else { SEARCH_PREDICATE };
+            conditions.push(predicate.to_string());
+            params.extend(predicate.matches('?').map(|_| Value::Text(search.to_string())));
         }
 
         let format = filter.format.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -152,16 +184,9 @@ impl Db {
     ) -> Result<Vec<crate::anilist::CatalogAnime>> {
         let offset = (page.max(1) - 1) * per_page;
         let (where_sql, mut params) = Self::build_catalog_where(filter);
-        let order_by = match filter.sort.as_deref().map(str::trim) {
-            Some("score_desc") => "average_score DESC NULLS LAST, id ASC",
-            Some("score_asc") => "average_score ASC NULLS LAST, id ASC",
-            Some("newest") => "start_date DESC NULLS LAST, id ASC",
-            Some("oldest") => "start_date ASC NULLS LAST, id ASC",
-            Some("title") => "title COLLATE NOCASE ASC, id ASC",
-            _ => "popularity DESC NULLS LAST, id ASC",
-        };
+        let order_by = catalog_order_by(filter);
         let sql = format!(
-            "SELECT id, title, title_romaji, title_english, cover_url, banner_url, format, episodes, average_score, popularity, url, status, duration, studio, start_date, next_airing_at, next_episode
+            "SELECT {CATALOG_COLUMNS}
              FROM anilist_catalog WHERE {where_sql}
              ORDER BY {order_by} LIMIT ? OFFSET ?"
         );
@@ -172,14 +197,54 @@ impl Db {
         let mut rows = stmt
             .query_map(rusqlite::params_from_iter(params.iter()), Self::row_to_catalog_anime)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        self.fill_genres_and_tags(&mut rows)?;
+        Ok(rows)
+    }
+
+    fn fill_genres_and_tags(&self, rows: &mut [crate::anilist::CatalogAnime]) -> Result<()> {
         let ids: Vec<i64> = rows.iter().map(|a| a.id).collect();
         let mut genres = self.list_catalog_genres_for(&ids)?;
         let mut tags = self.list_catalog_tags_for(&ids)?;
-        for anime in &mut rows {
+        for anime in rows {
             anime.genres = genres.remove(&anime.id).unwrap_or_default();
             anime.tags = tags.remove(&anime.id).unwrap_or_default();
         }
-        Ok(rows)
+        Ok(())
+    }
+
+    /// One page plus the total number of rows matching `filter`. A search is a
+    /// scan, so it runs once: all matching ids in sort order give the total, and
+    /// only the page's rows are then loaded by id.
+    pub fn catalog_page(
+        &self,
+        page: i64,
+        per_page: i64,
+        filter: &CatalogFilter,
+    ) -> Result<(Vec<crate::anilist::CatalogAnime>, i64)> {
+        if search_term(filter).is_none() {
+            return Ok((self.list_catalog_filtered(page, per_page, filter)?, self.catalog_count_filtered(filter)?));
+        }
+        let (where_sql, params) = Self::build_catalog_where(filter);
+        let order_by = catalog_order_by(filter);
+        let ids = self
+            .conn
+            .prepare(&format!("SELECT id FROM anilist_catalog WHERE {where_sql} ORDER BY {order_by}"))?
+            .query_map(rusqlite::params_from_iter(params.iter()), |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        let offset = ((page.max(1) - 1) * per_page) as usize;
+        let page_ids: Vec<i64> = ids.iter().copied().skip(offset).take(per_page as usize).collect();
+        if page_ids.is_empty() {
+            return Ok((Vec::new(), ids.len() as i64));
+        }
+        let placeholders = vec!["?"; page_ids.len()].join(",");
+        let mut rows = self
+            .conn
+            .prepare(&format!("SELECT {CATALOG_COLUMNS} FROM anilist_catalog WHERE id IN ({placeholders})"))?
+            .query_map(rusqlite::params_from_iter(page_ids.iter()), Self::row_to_catalog_anime)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.sort_by_key(|a| page_ids.iter().position(|&id| id == a.id));
+        self.fill_genres_and_tags(&mut rows)?;
+        Ok((rows, ids.len() as i64))
     }
 
     /// Row count for a given filter — same `WHERE` as `list_catalog_filtered`,

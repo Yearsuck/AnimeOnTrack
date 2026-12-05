@@ -180,9 +180,8 @@ pub async fn get_anime_catalog(
     let per_page = 30;
     let filter = filter.unwrap_or_default();
     Ok(state.with_db(|db| {
-        let items = db.list_catalog_filtered(page, per_page, &filter)?;
+        let (items, total_matching) = db.catalog_page(page, per_page, &filter)?;
         let total_synced = db.catalog_count()?;
-        let total_matching = db.catalog_count_filtered(&filter)?;
         let has_next_page = page * per_page < total_matching;
         Ok(CatalogPage { items, has_next_page, total_synced, total_matching })
     })?)

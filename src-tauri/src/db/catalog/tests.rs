@@ -3545,3 +3545,116 @@ fn catalog_page_batches_genre_and_tag_queries() {
     }
     assert_eq!(n, 3, "page query + one genre query + one tag query");
 }
+
+static SEARCH_STMT_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn count_search_stmt(sql: &str) {
+    if sql.contains("LIKE") {
+        SEARCH_STMT_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn catalog_page_runs_the_search_predicate_once() {
+    let mut db = Db::open(":memory:").unwrap();
+    db.upsert_catalog_anime(&catalog_anime(1, "Naruto", &["Action"]), 0).unwrap();
+    let filter = CatalogFilter { search: Some("nar".into()), ..Default::default() };
+    db.conn.trace(Some(count_search_stmt));
+    let (page, total) = db.catalog_page(1, 30, &filter).unwrap();
+    db.conn.trace(None);
+    assert_eq!((page.len(), total), (1, 1));
+    assert_eq!(SEARCH_STMT_COUNT.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// The pre-optimisation search: plain predicate for the match set, the unchanged
+/// non-search path for the other filters and the order.
+fn oracle_search_ids(db: &Db, filter: &CatalogFilter) -> Vec<i64> {
+    let term = filter.search.as_deref().unwrap().trim();
+    let matches: std::collections::HashSet<i64> = db
+        .conn
+        .prepare(
+            "SELECT id FROM anilist_catalog WHERE title LIKE '%' || ?1 || '%' COLLATE NOCASE
+             OR (title_romaji IS NOT NULL AND title_romaji LIKE '%' || ?1 || '%' COLLATE NOCASE)
+             OR (title_english IS NOT NULL AND title_english LIKE '%' || ?1 || '%' COLLATE NOCASE)
+             OR id IN (SELECT anilist_id FROM anilist_catalog_tags WHERE tag LIKE '%' || ?1 || '%' COLLATE NOCASE)
+             OR id IN (SELECT anilist_id FROM anilist_catalog_genres WHERE genre LIKE '%' || ?1 || '%' COLLATE NOCASE)
+             OR id IN (SELECT anilist_id FROM anilist_catalog_synonyms WHERE synonym LIKE '%' || ?1 || '%' COLLATE NOCASE)",
+        )
+        .unwrap()
+        .query_map([term], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let unsearched = CatalogFilter { search: None, ..filter.clone() };
+    let all = db.list_catalog_filtered(1, 10_000, &unsearched).unwrap();
+    all.iter().map(|a| a.id).filter(|id| matches.contains(id)).collect()
+}
+
+#[test]
+fn catalog_search_matches_the_plain_predicate() {
+    let db = Db::open(":memory:").unwrap();
+    // (title, romaji, english, genre, tag, synonym)
+    let rows = [
+        ("Naruto", None, None, "Action", "Ninja", None),
+        ("Other", Some("NARUTO Gaiden"), None, "Drama", "ninja", None),
+        ("Third", None, Some("The Nar Show"), "Narrative", "NINJA", None),
+        ("Fourth", None, None, "Action", "Gunslinger", Some("Kunari")),
+        ("100% Pure", None, None, "Comedy", "50% Off", None),
+        ("snake_case", None, None, "Comedy", "a_b", None),
+        ("axb", None, None, "Action", "Zombie", None),
+        ("Pokémon Ñandú", None, None, "Action", "Éclair", Some("ポケモン")),
+        ("POKÉMON", None, None, "Action", "éclair", None),
+        ("Nothing", None, None, "Slice of Life", "Iyashikei", None),
+    ];
+    for (i, (title, romaji, english, genre, tag, synonym)) in rows.iter().enumerate() {
+        for copy in 0..3i64 {
+            let id = (i as i64) * 3 + copy + 1;
+            let mut anime = catalog_anime_with_popularity(id, title, &[genre], (copy > 0).then_some(100 - id));
+            anime.title_romaji = romaji.map(str::to_string);
+            anime.title_english = english.map(str::to_string);
+            anime.synonyms = synonym.iter().map(|s| s.to_string()).collect();
+            anime.tags = vec![crate::anilist::CatalogTag { name: (*tag).into(), rank: 90 }];
+            anime.average_score = (copy < 2).then_some(40 + id);
+            anime.start_date = (copy != 1).then_some(1_000_000 - id);
+            db.upsert_catalog_anime(&anime, id).unwrap();
+        }
+    }
+    let src = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let watched = db.upsert_series(src, &mk_airing("w", "Naruto", None)).unwrap();
+    db.set_watched_externally(watched, true).unwrap();
+
+    let terms = [
+        "n", "a", "%", "_", "é", "É", "ポ", "na", "NAR", "ninja", "NiNj", " nar ", "%%", "0%", "a_b", "e_c", "_a",
+        "é", "kémon", "KÉMON", "ñan", "éc", "Éc", "ケモ", "action", "of li", "nari", "zzzz",
+    ];
+    let sorts = [None, Some("score_desc"), Some("score_asc"), Some("newest"), Some("oldest"), Some("title")];
+    let mut non_empty = 0;
+    for term in terms {
+        for sort in sorts {
+            for hide_watched in [false, true] {
+                for genres in [vec![], vec!["action".to_string()], vec!["NINJA".to_string()]] {
+                    let filter = CatalogFilter {
+                        search: Some(term.into()),
+                        sort: sort.map(str::to_string),
+                        hide_watched,
+                        genres,
+                        ..Default::default()
+                    };
+                    let expected = oracle_search_ids(&db, &filter);
+                    non_empty += usize::from(!expected.is_empty());
+                    assert_eq!(db.catalog_count_filtered(&filter).unwrap(), expected.len() as i64, "{filter:?}");
+                    for page in [0, 1, 2, 3, 99] {
+                        let (items, total) = db.catalog_page(page, 4, &filter).unwrap();
+                        let got: Vec<i64> = items.iter().map(|a| a.id).collect();
+                        let want: Vec<i64> =
+                            expected.iter().copied().skip((page.max(1) - 1) as usize * 4).take(4).collect();
+                        assert_eq!((got, total), (want, expected.len() as i64), "page {page} {filter:?}");
+                        let listed = db.list_catalog_filtered(page, 4, &filter).unwrap();
+                        assert_eq!(format!("{items:?}"), format!("{listed:?}"), "page {page} {filter:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(non_empty > 500, "fixture too sparse: {non_empty}");
+}
