@@ -1,6 +1,6 @@
 # Proposal: grouped `list_pending` payload (perf audit #9)
 
-Status: **implemented** on `perf/pending-grouped` (approved; not yet merged). The command returns
+Status: **implemented and merged into `develop` (#225)**. The command returns
 `PendingGroup[]`; series with non-contiguous rows are merged into their first group.
 
 `serde_json::to_vec(..).len()` in bytes, from a temporary test on a synthetic in-memory fixture
