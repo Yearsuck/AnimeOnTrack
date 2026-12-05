@@ -22,12 +22,13 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Catálogo: la búsqueda libre se ejecuta una vez para página y total (medido: 105-180 ms de lock por búsqueda en 22k filas sintéticas; términos habituales quedan en 20-30 ms, los muy amplios suben de ~3 a ~31 ms; #223) y la página carga géneros y etiquetas en lote (61 sentencias a 3, #221).
 - Pendientes: imágenes en carga diferida y el sitio activo se lee una vez por montaje (#220; se mergeó antes de que acabara el CI del PR, que luego salió verde, igual que el de `develop`).
 - La biblioteca no se reescribe si no cambia y solo se empaquetan los subconjuntos latinos de Inter (-86 KB; el cirílico, griego y vietnamita usan la fuente del sistema; #222).
-- Sin verificar: aspecto de la app tras #220 y #222, y #223 con el catálogo real.
+- `list_pending` envía cada serie una sola vez con sus episodios (100 series x 5: 253 KB a 119 KB con portadas `file:`; #225).
+- Verificado en sandbox ya con #220-#225 (copia de la base real, build dev): Pendientes con sus portadas y la fuente Inter, marcar visto, botones de sitio de un episodio y búsqueda del Catálogo. Las demás vistas no se miraron.
 - Sin verificar de v0.26.0: sincronización entre dos dispositivos reales y con Drive real (probada en sandbox con carpeta). Sin verificar de v0.25.0: visor en un segundo monitor con otra escala, AnimeLand y AnimoraTV en vivo.
 
 ## Siguiente
-- **Pendiente de tu decisión**: auditoría #9, `list_pending` agrupado (cambia la API): `docs/superpowers/plans/2026-12-05-list-pending-grouped.md`.
-- Auditoría #11 (SQLite bloqueante en comandos async): sin cambios a propósito; la propia auditoría pide no empezar por ahí. Medir antes la espera del lock en uso real, ahora que las consultas pesadas están arregladas.
+- Auditoría completa. El #11 se cierra sin cambios tras medirlo (ver `docs/perf/2026-11-27-perf-audit.md`).
+- Posible mejora, no pedida: `get_watch_insights` tarda ~235 ms y `get_watch_summary` ~120 ms con el lock cogido.
 - Arquitectura: Hito 3.3-3.5 (puerto `SiteFetcher`, `buffer_unordered`, `ProgressSink`); trocear `db/series.rs` y `db/airing.rs` como catalog (#210).
 
 ## Abierto
