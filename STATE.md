@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-06 (v0.27.2 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-07 (v0.27.2 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
@@ -20,7 +20,11 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- Nada: `develop` coincide con v0.27.2.
+- Estadísticas: los contadores grandes (episodios y tiempo visto) incluyen lo marcado «Ya lo vi»; el backend ya lo sumaba con `max()` por franquicia (#229).
+- Descargas: segmentos HLS en paralelo (ventana de 8), 2 episodios a la vez con un guard por host, el escaneo de Defender fuera del slot y mirrors sondeados a la vez respetando el orden de preferencia (#230). En sandbox, un mismo episodio HLS: 10,3 s en `develop`, 4,2 s con el cambio.
+- Actualizar pendientes: indicador en la esquina inferior derecha (anillo que se expande al pasar el ratón) con progreso suave y monótono en lugar de la barra a todo el ancho; eventos de progreso de Rust honestos (#231).
+- Plan en curso: `docs/superpowers/plans/2026-12-06-speed-and-motion.md` (oleada 2 sin empezar: gestos del swipe, microinteracciones, latencia de arranque; pista de seguridad de descargas pendiente de diseño).
+- Verificado en sandbox con #229-#231: descarga HLS real (fichero `.ts` válido, pasa Defender), refresco con el indicador nuevo (0 a 98 sin retrocesos). Sin ver en vivo: refresco largo, estado de error, tema claro.
 - Verificado en sandbox con #220-#225 (copia de la base real, build dev): Pendientes con portadas y fuente Inter, marcar visto, botones de sitio de un episodio y búsqueda del Catálogo. Las demás vistas y los instaladores no se miraron.
 - Sin verificar de v0.26.0: sincronización entre dos dispositivos reales y con Drive real (probada en sandbox con carpeta). Sin verificar de v0.25.0: visor en un segundo monitor con otra escala, AnimeLand y AnimoraTV en vivo.
 
