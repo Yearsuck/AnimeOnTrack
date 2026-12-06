@@ -1397,33 +1397,170 @@ button.ep-title:focus-visible {
   word-break: break-word;
 }
 
-/* ---------- Scan/refresh progress bar ---------- */
-.scanbar {
-  position: sticky;
-  top: 49px;
-  z-index: 40;
-  padding: var(--sp-2) var(--sp-5);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+/* ---------- Scan/refresh corner widget ---------- */
+.scan-widget {
+  --scan-ring-size: 36px;
+  --scan-widget-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+  position: fixed;
+  right: var(--sp-4);
+  bottom: var(--scan-widget-bottom);
+  z-index: var(--z-menu);
+  width: var(--scan-ring-size);
+  height: var(--scan-ring-size);
+  pointer-events: none;
 }
-.scanbar-row {
+body:has(.update-banner) .scan-widget {
+  --scan-widget-bottom: calc(
+    var(--sp-4) + env(safe-area-inset-bottom, 0px) + var(--sp-8) + var(--sp-4)
+  );
+}
+.scan-widget-pill {
+  position: absolute;
+  top: 50%;
+  right: 0;
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: var(--sp-1);
-  font-size: var(--fs-sm);
+  align-items: center;
+  gap: var(--sp-3);
+  width: min(320px, calc(100vw - var(--sp-4) - var(--sp-4)));
+  height: calc(var(--scan-ring-size) + var(--sp-2));
+  box-sizing: border-box;
+  padding: 0 calc(var(--scan-ring-size) + var(--sp-3)) 0 var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-round);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  transform: translateY(-50%) scaleX(0.82);
+  transform-origin: right center;
+  transition: opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur) var(--ease-out);
+  pointer-events: none;
 }
-.scanbar-label {
-  color: var(--muted);
+.scan-widget:hover .scan-widget-pill,
+.scan-widget:focus-within .scan-widget-pill {
+  opacity: 1;
+  transform: translateY(-50%) scaleX(1);
+}
+.scan-widget-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.scan-widget-title,
+.scan-widget-stage {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-right: var(--sp-4);
 }
-.scanbar-count {
+.scan-widget-title {
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.scan-widget-stage {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.scan-widget-count {
   color: var(--muted-2);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+.scan-widget-ring {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--scan-ring-size);
+  height: var(--scan-ring-size);
+  border-radius: var(--radius-round);
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+.scan-widget[data-state="error"] .scan-widget-ring {
+  color: var(--danger);
+}
+.scan-widget-svg {
+  position: absolute;
+  inset: 0;
+  width: var(--scan-ring-size);
+  height: var(--scan-ring-size);
+  overflow: visible;
+}
+.scan-widget-track,
+.scan-widget-arc {
+  fill: none;
+  stroke-width: calc(var(--scan-ring-size) / 12);
+}
+.scan-widget-track {
+  stroke: var(--surface-3);
+}
+.scan-widget-arc {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+.scan-widget[data-state="error"] .scan-widget-arc {
+  stroke: var(--danger);
+}
+.scan-widget-dismiss {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: var(--scan-ring-size);
+  height: var(--scan-ring-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.scan-widget-dismiss:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.scan-widget[data-waiting] .scan-widget-arc {
+  animation: scan-widget-wait 1.2s linear infinite;
+}
+@keyframes scan-widget-wait {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+.scan-widget-center {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.scan-widget-check {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
 }
 
 /* ---------- Progress track ---------- */
@@ -1564,6 +1701,14 @@ button.ep-title:focus-visible {
     transform: none;
     transition: opacity var(--dur-fast) var(--ease-out);
     transition-duration: var(--dur-fast) !important;
+  }
+  .scan-widget-pill {
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  .scan-widget[data-waiting] .scan-widget-arc {
+    animation: none;
+    stroke-dashoffset: 0;
+    transform: rotate(-90deg);
   }
   .spinner {
     animation: none;

@@ -96,7 +96,8 @@ export const setSeenCascade = (seriesId: number, number: string, seen: boolean) 
 export const listEpisodes = (seriesId: number) =>
   invoke<Episode[]>("list_episodes", { seriesId });
 
-export const rescanAiring = () => invoke<Series[]>("rescan_airing");
+// `chained`: `refresh` runs right after, so this call must not send the final progress event.
+export const rescanAiring = (chained = false) => invoke<Series[]>("rescan_airing", { chained });
 
 export const getMirrors = () => invoke<string[]>("get_mirrors");
 

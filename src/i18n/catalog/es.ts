@@ -468,8 +468,12 @@ export const es = {
   "progress.stageOpening": "Abriendo página…",
   "progress.stageVerifying": "Verificando (Cloudflare)…",
   "progress.stageExtracting": "Leyendo contenido…",
+  "progress.stageEpisodes": "Cargando episodios…",
   "progress.stageCovers": "Descargando portadas…",
   "progress.completed": "Completado",
+  "progress.error": "Error al actualizar",
+  "progress.dismissError": "Descartar error de actualización",
+  "progress.aria": "Actualizando pendientes, {current} de {total}",
 
   // Stats.tsx
   "stats.episodesWatched": "Episodios vistos",

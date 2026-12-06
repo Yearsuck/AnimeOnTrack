@@ -2,11 +2,21 @@ import { describe, it, expect } from "vitest";
 import {
   clampRatio,
   nextPresence,
+  exitPresence,
   scanMode,
   isProgressDone,
   formatProgressLabel,
+  INITIAL_PHASE_STATE,
+  INITIAL_WIDGET_STATE,
+  stepPhaseProgress,
+  reduceRefreshProgress,
+  reduceRefreshTimeout,
+  reduceRefreshError,
+  reduceRefreshDismissError,
   EXIT_MS,
   DONE_HOLD_MS,
+  REFRESH_INACTIVITY_MS,
+  reduceRefreshInactivity,
   type RefreshProgressPayload,
 } from "./progress";
 
@@ -135,5 +145,277 @@ describe("timings", () => {
   });
   it("holds the completed state longer than the fill's --dur-slow (320ms) run to 100%", () => {
     expect(DONE_HOLD_MS).toBeGreaterThan(320);
+  });
+});
+
+describe("phase progress mapping", () => {
+  it("maps listing events within 0..0.10 even when total is 0", () => {
+    const start = stepPhaseProgress(
+      INITIAL_PHASE_STATE,
+      { current: 0, total: 0, title: "Escaneando listado de estrenos", done: false },
+      null
+    );
+    expect(start.phase).toBe("listing");
+    expect(start.ratio).toBeGreaterThanOrEqual(0);
+    expect(start.ratio).toBeLessThanOrEqual(0.1);
+
+    const page2 = stepPhaseProgress(
+      start,
+      { current: 2, total: 0, title: "Escaneando estrenos (página 2)", done: false },
+      null
+    );
+    expect(page2.phase).toBe("listing");
+    expect(page2.ratio).toBeGreaterThanOrEqual(start.ratio);
+    expect(page2.ratio).toBeLessThanOrEqual(0.1);
+
+    const complete = stepPhaseProgress(
+      page2,
+      { current: 0, total: 0, title: "Listado completo", done: false },
+      null
+    );
+    expect(complete.phase).toBe("listing");
+    expect(complete.ratio).toBeCloseTo(0.1, 6);
+  });
+
+  it("maps series 1..4 within 0.10..0.80 and increases with current", () => {
+    const afterListing = stepPhaseProgress(
+      INITIAL_PHASE_STATE,
+      { current: 0, total: 0, title: "Listado completo", done: false },
+      null
+    );
+    const s1 = stepPhaseProgress(
+      afterListing,
+      { current: 1, total: 4, title: "Series 1", done: false },
+      "extracting"
+    );
+    const s2 = stepPhaseProgress(
+      s1,
+      { current: 2, total: 4, title: "Series 2", done: false },
+      "extracting"
+    );
+    const s3 = stepPhaseProgress(
+      s2,
+      { current: 3, total: 4, title: "Series 3", done: false },
+      "extracting"
+    );
+
+    expect(s1.phase).toBe("series");
+    expect(s1.ratio).toBeGreaterThan(0.1);
+    expect(s1.ratio).toBeLessThan(0.8);
+    expect(s2.ratio).toBeGreaterThan(s1.ratio);
+    expect(s3.ratio).toBeGreaterThan(s2.ratio);
+    expect(s3.ratio).toBeLessThanOrEqual(0.8);
+  });
+
+  it("uses the episodes stage to identify series work when total is unknown", () => {
+    const listing = stepPhaseProgress(
+      INITIAL_PHASE_STATE,
+      { current: 0, total: 0, title: "Listado completo", done: false },
+      null
+    );
+    const series = stepPhaseProgress(
+      listing,
+      { current: 0, total: 0, title: "Series 1", done: false },
+      "episodes"
+    );
+
+    expect(series.phase).toBe("series");
+    expect(series.ratio).toBe(0.1);
+  });
+
+  it("maps covers phase within 0.80..1.00", () => {
+    const inSeries = stepPhaseProgress(
+      INITIAL_PHASE_STATE,
+      { current: 3, total: 4, title: "Series 3", done: false },
+      null
+    );
+    const c1 = stepPhaseProgress(
+      inSeries,
+      { current: 1, total: 10, title: "Descargando carátulas: Anime A", done: false },
+      "covers"
+    );
+    const c2 = stepPhaseProgress(
+      c1,
+      { current: 5, total: 10, title: "Descargando carátulas: Anime B", done: false },
+      null
+    );
+    expect(c1.phase).toBe("covers");
+    expect(c1.ratio).toBeGreaterThanOrEqual(0.8);
+    expect(c1.ratio).toBeLessThanOrEqual(1);
+    expect(c2.ratio).toBeGreaterThan(c1.ratio);
+    expect(c2.ratio).toBeLessThanOrEqual(1);
+
+    const coverBatchComplete = stepPhaseProgress(
+      c2,
+      { current: 10, total: 10, title: "Descargando carátulas: Anime C", done: false },
+      "covers"
+    );
+    expect(coverBatchComplete.ratio).toBeLessThan(1);
+  });
+
+  it("never goes backwards when total changes between phases or sub-phases", () => {
+    let state = INITIAL_PHASE_STATE;
+    state = stepPhaseProgress(state, { current: 8, total: 10, title: "Series 8", done: false }, null);
+    const seriesRatio = state.ratio;
+
+    // Cover backlog starts at 0/20: ratio must stay >= seriesRatio and jump into >= 0.80.
+    state = stepPhaseProgress(
+      state,
+      { current: 0, total: 20, title: "Descargando carátulas: Backlog", done: false },
+      "covers"
+    );
+    expect(state.ratio).toBeGreaterThanOrEqual(seriesRatio);
+    expect(state.ratio).toBeGreaterThanOrEqual(0.8);
+
+    // Phase A advances to 15/20 (0.95).
+    state = stepPhaseProgress(
+      state,
+      { current: 15, total: 20, title: "Descargando carátulas: Airing", done: false },
+      "covers"
+    );
+    const peakCoverRatio = state.ratio;
+    expect(peakCoverRatio).toBeGreaterThan(0.9);
+
+    // Phase B starts with a new smaller total (0/3): must NOT go backwards!
+    state = stepPhaseProgress(
+      state,
+      { current: 0, total: 3, title: "Descargando carátulas: Fallback", done: false },
+      "covers"
+    );
+    expect(state.ratio).toBe(peakCoverRatio);
+  });
+
+  it("does not reuse the completed series ratio when a covers stage arrives", () => {
+    const series = stepPhaseProgress(
+      INITIAL_PHASE_STATE,
+      { current: 40, total: 40, title: "Series 40", done: false },
+      "episodes"
+    );
+    const covers = stepPhaseProgress(
+      series,
+      { current: 0, total: 0, title: "Series 40", done: false },
+      "covers"
+    );
+
+    expect(series.ratio).toBeCloseTo(0.8, 6);
+    expect(covers.ratio).toBeGreaterThanOrEqual(0.8);
+    expect(covers.ratio).toBeLessThanOrEqual(0.85);
+  });
+
+  it("tolerates out-of-order events and total=0 mid-run without regressing", () => {
+    let state = stepPhaseProgress(
+      INITIAL_PHASE_STATE,
+      { current: 2, total: 4, title: "Series 2", done: false },
+      null
+    );
+    const ratioBefore = state.ratio;
+
+    // Out-of-order listing event arriving during series phase is ignored for regression.
+    state = stepPhaseProgress(
+      state,
+      { current: 1, total: 0, title: "Escaneando estrenos (página 1)", done: false },
+      null
+    );
+    expect(state.phase).toBe("series");
+    expect(state.ratio).toBe(ratioBefore);
+
+    // Series event with total=0 mid-run preserves progress.
+    state = stepPhaseProgress(
+      state,
+      { current: 0, total: 0, title: "Series 3", done: false },
+      null
+    );
+    expect(state.phase).toBe("series");
+    expect(state.ratio).toBe(ratioBefore);
+  });
+});
+
+describe("refresh widget lifecycle", () => {
+  it("uses a waiting arc for unknown page-open and verification stages", () => {
+    const opening = reduceRefreshProgress(
+      INITIAL_WIDGET_STATE,
+      { current: 1, total: 4, title: "Series 1", done: false },
+      "opening"
+    );
+    const verifying = reduceRefreshProgress(
+      opening,
+      { current: 1, total: 4, title: "Series 1", done: false },
+      "verifying"
+    );
+    const extracting = reduceRefreshProgress(
+      verifying,
+      { current: 1, total: 4, title: "Series 1", done: false },
+      "extracting"
+    );
+
+    expect(opening.waiting).toBe(true);
+    expect(verifying.waiting).toBe(true);
+    expect(extracting.waiting).toBe(false);
+  });
+
+  it("never leaves the widget visible forever after a done event", () => {
+    let widget = reduceRefreshProgress(
+      INITIAL_WIDGET_STATE,
+      { current: 1, total: 4, title: "Series 1", done: false },
+      null
+    );
+    expect(widget.visible).toBe(true);
+    expect(widget.status).toBe("running");
+
+    widget = reduceRefreshProgress(
+      widget,
+      { current: 4, total: 4, title: "Completado", done: true },
+      null
+    );
+    expect(widget.visible).toBe(true);
+    expect(widget.status).toBe("done");
+    expect(widget.phase.ratio).toBe(1);
+
+    // When DONE_HOLD_MS timer fires, widget hides and presence exits to hidden.
+    widget = reduceRefreshTimeout(widget);
+    expect(widget.visible).toBe(false);
+
+    let presence = nextPresence("shown", widget.visible);
+    expect(presence).toBe("leaving");
+    presence = exitPresence(presence);
+    expect(presence).toBe("hidden");
+  });
+
+  it("hides a running widget after the inactivity watchdog timeout", () => {
+    expect(REFRESH_INACTIVITY_MS).toBe(90_000);
+    const running = reduceRefreshProgress(
+      INITIAL_WIDGET_STATE,
+      { current: 1, total: 4, title: "Series 1", done: false },
+      null
+    );
+    const inactive = reduceRefreshInactivity(running);
+
+    expect(inactive.visible).toBe(false);
+    expect(inactive.status).toBe("idle");
+    expect(reduceRefreshInactivity({ ...running, status: "done" })).toEqual({
+      ...running,
+      status: "done",
+    });
+  });
+
+  it("stays visible in error state until explicitly dismissed", () => {
+    let widget = reduceRefreshProgress(
+      INITIAL_WIDGET_STATE,
+      { current: 1, total: 4, title: "Series 1", done: false },
+      null
+    );
+    widget = reduceRefreshError(widget);
+    expect(widget.visible).toBe(true);
+    expect(widget.status).toBe("error");
+
+    // Timeout does not hide an error.
+    widget = reduceRefreshTimeout(widget);
+    expect(widget.visible).toBe(true);
+    expect(widget.status).toBe("error");
+
+    // Clicking dismiss hides it.
+    widget = reduceRefreshDismissError(widget);
+    expect(widget.visible).toBe(false);
+    expect(widget.status).toBe("idle");
   });
 });

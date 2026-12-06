@@ -179,6 +179,8 @@ export default function App() {
   const [fresh, setFresh] = useState(true);
   const [sectionDir, setSectionDir] = useState<"fwd" | "back" | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
+  const dismissRefreshError = useCallback(() => setRefreshError(false), []);
   const [airingRefreshSignal, setAiringRefreshSignal] = useState(0);
   // Pendientes' equivalent of `airingRefreshSignal`: bumping it makes the
   // mounted Pending view re-fetch its episode list. The badge alone is not
@@ -240,7 +242,11 @@ export default function App() {
         setView("pending");
         maybeAutoShowTutorial();
         setRefreshing(true);
-        const n = await refresh().catch(() => 0);
+        setRefreshError(false);
+        const n = await refresh().catch(() => {
+          setRefreshError(true);
+          return 0;
+        });
         setRefreshing(false);
         maybeNotify(n);
         // Pending is already mounted by now (it's the first screen), so it has
@@ -311,15 +317,18 @@ export default function App() {
 
   async function doRefresh() {
     setRefreshing(true);
+    setRefreshError(false);
     try {
       // On the airing tab, also rescan the catalog for new/changed series,
       // not just episodes of series you already follow.
       if (view === "airing") {
-        await rescanAiring().catch(() => 0);
+        await rescanAiring(true).catch(() => 0);
         setAiringRefreshSignal((n) => n + 1);
       }
       const n = await refresh();
       maybeNotify(n);
+    } catch {
+      setRefreshError(true);
     } finally {
       setRefreshing(false);
       // Reloads Pendientes as well as its badge — this is the "Actualizar"
@@ -535,7 +544,7 @@ export default function App() {
             }
           }}
         />
-        <ProgressBar />
+        <ProgressBar error={refreshError} onDismissError={dismissRefreshError} />
       </>
     );
 
@@ -646,7 +655,7 @@ export default function App() {
         </button>
         <WindowControls />
       </div>
-      <ProgressBar />
+      <ProgressBar error={refreshError} onDismissError={dismissRefreshError} />
 
       <div
         className="view-stack"

@@ -220,7 +220,7 @@ async fn scrape_airing_listing(
     mirrors: &[String],
     a: &dyn SiteAdapter,
 ) -> Result<(Vec<Series>, String, bool), String> {
-    emit_refresh_progress(app, 0, 1, "Escaneando listado de estrenos", false);
+    emit_refresh_progress(app, 0, 0, "Escaneando listado de estrenos", false);
     // Walk every page of the airing listing, not just the first. Some sites
     // paginate their "en emisión" directory (TioAnime: ~5 pages of 20), so a
     // single-page scan silently dropped every followed show past page 1 from
@@ -247,7 +247,7 @@ async fn scrape_airing_listing(
             complete = true;
             break;
         };
-        emit_refresh_progress(app, 0, 1, &format!("Escaneando estrenos (página {page})"), false);
+        emit_refresh_progress(app, 0, 0, &format!("Escaneando estrenos (página {page})"), false);
         // Wrap the parse in a one-element Vec so scrape_via_mirrors doesn't read
         // an empty page as a mirror failure (same trick as search_site): an
         // empty page is the end of pagination, handled right below.
@@ -276,7 +276,7 @@ async fn scrape_airing_listing(
             break;
         }
     }
-    emit_refresh_progress(app, 1, 1, "Listado completo", false);
+    emit_refresh_progress(app, 0, 0, "Listado completo", false);
     Ok((series, working_mirror, complete))
 }
 
@@ -379,17 +379,34 @@ pub async fn scan_airing(
     let a = get_active_adapter(&state)?;
     let existing = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
     let mirrors = with_mirror(existing, &base_url);
-    scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await
+    let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
+    // A failed scan sends no `done`: that would show a success check. The widget's
+    // inactivity watchdog hides it.
+    if result.is_ok() {
+        emit_refresh_progress(&app, 0, 0, "Completado", true);
+    }
+    result
 }
 
 /// Re-scan the airing list using only the mirrors already configured in
-/// Settings for the active site (no new URL supplied).
+/// Settings for the active site (no new URL supplied). `chained` is set by the
+/// refresh button, which runs `refresh` right after: only the last of the two
+/// may send the final `done` event, or the progress indicator would finish and
+/// restart.
 #[tauri::command]
-pub async fn rescan_airing(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Series>, String> {
+pub async fn rescan_airing(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    chained: Option<bool>,
+) -> Result<Vec<Series>, String> {
     let site_id = get_active_site_id(&state);
     let a = get_active_adapter(&state)?;
     let mirrors = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
-    scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await
+    let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
+    if result.is_ok() && !chained.unwrap_or(false) {
+        emit_refresh_progress(&app, 0, 0, "Completado", true);
+    }
+    result
 }
 
 /// Whether a source is configured: one mutex read, so startup can pick
@@ -944,9 +961,9 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     );
     let fetch_ids: std::collections::HashSet<i64> = plan.to_fetch.iter().copied().collect();
 
-    // Partition into skip/fetch. Skipped series are reported to the progress
-    // bar immediately (the bar visibly races through them) so X/Y still
-    // covers ALL followed series, not just the fetched ones.
+    // Partition into skip/fetch. Coalesce skipped series into one progress
+    // event after the loop so a large skipped set cannot emit a tight burst;
+    // X/Y still covers ALL followed series, not just the fetched ones.
     //
     // A skipped series (typically: already finished, no longer airing) never
     // goes through the fetch loop below, which is the only place a cover
@@ -963,18 +980,22 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     // retry the same URL — a second WebView2 grab of one image per cycle.
     let mut cover_attempted: std::collections::HashSet<i64> = std::collections::HashSet::new();
     let mut idx = 0usize;
+    let mut last_skipped_title = None;
     for s in followed {
         if fetch_ids.contains(&s.id) {
             to_fetch.push(s);
         } else {
             idx += 1;
-            emit_refresh_progress(&app, idx, total_series, &s.title, false);
+            last_skipped_title = Some(s.title.clone());
             if !linked_ids.contains(&s.id)
                 && s.cover_url.as_deref().is_some_and(|u| !crate::db::is_csp_displayable_cover(Some(u)))
             {
                 cover_backlog.push(s);
             }
         }
+    }
+    if let Some(title) = last_skipped_title {
+        emit_refresh_progress(&app, idx, total_series, &title, false);
     }
     let skipped = total_series - to_fetch.len();
     eprintln!(
@@ -1249,9 +1270,18 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
             }));
         }
 
+        let airing_cover_total = tasks.len();
+        let mut airing_cover_current = 0;
         for task in tasks {
             if let Ok((id, title, remote, row_src, res)) = task.await {
-                emit_refresh_progress(&app, total_series, total_series, &format!("Descargando carátulas: {title}"), false);
+                airing_cover_current += 1;
+                emit_refresh_progress(
+                    &app,
+                    airing_cover_current,
+                    airing_cover_total,
+                    &format!("Descargando carátulas: {title}"),
+                    false,
+                );
                 match res {
                     Ok(path) => {
                         let normalized = path.display().to_string().replace('\\', "/");
@@ -1293,12 +1323,20 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     // could not get, capped (see the constants above) to avoid tripping Cloudflare
     // rate limits or stalling the refresh.
     // Active-site rows first (cap 20), then at most a few rows of other sites.
-    let webview_queue = cf_blocked
+    let webview_queue: Vec<_> = cf_blocked
         .into_iter()
         .take(AIRING_WEBVIEW_FALLBACK_CAP)
-        .chain(cf_blocked_other.into_iter().take(OTHER_SITE_WEBVIEW_FALLBACK_CAP));
-    for (id, title, remote) in webview_queue {
-        emit_refresh_progress(&app, total_series, total_series, &format!("Descargando carátulas: {title}"), false);
+        .chain(cf_blocked_other.into_iter().take(OTHER_SITE_WEBVIEW_FALLBACK_CAP))
+        .collect();
+    let webview_total = webview_queue.len();
+    for (i, (id, title, remote)) in webview_queue.into_iter().enumerate() {
+        emit_refresh_progress(
+            &app,
+            i + 1,
+            webview_total,
+            &format!("Descargando carátulas: {title}"),
+            false,
+        );
         match fetch_cover_image(&app, &remote).await {
             Ok(data_uri) => {
                 if crate::cover_cache::is_placeholder_data_uri(&data_uri) {
@@ -1324,7 +1362,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         }
     }
 
-    emit_refresh_progress(&app, total_series, total_series, "Completado", true);
+    emit_refresh_progress(&app, 0, 0, "Completado", true);
     eprintln!(
         "[scrape] refresh() wall time: {:?} for {total_series} followed series ({skipped} skipped), {total_new} new episodes",
         refresh_started.elapsed()
