@@ -473,7 +473,7 @@ export const es = {
 
   // Stats.tsx
   "stats.episodesWatched": "Episodios vistos",
-  "stats.episodesWatchedHelp": "+{external} de «Ya lo vi»",
+  "stats.episodesWatchedHelp": "incluye {external} de «Ya lo vi»",
   "stats.distinctAnime": "Animes vistos",
   "stats.distinctAnimeHelp": "temporadas contadas como una · incluye «Ya vistas»",
   "stats.titlesWithoutEpisodeData": "{n} títulos de «Ya vistas» sin número de episodios conocido no suman episodios ni tiempo.",
@@ -518,7 +518,7 @@ export const es = {
   "stats.timeWatched": "Tiempo visto (estimado)",
   "stats.timeWatchedHelp": "{pct} % estimado con duraciones por defecto",
   "stats.timeWatchedExact": "duraciones de AniList",
-  "stats.timeWatchedExternal": "+{time} de «Ya lo vi» (estimado)",
+  "stats.timeWatchedExternal": "incluye {time} de «Ya lo vi» (estimado)",
   "stats.completion": "Progreso global",
   "stats.avgEpisodes": "Media de episodios por serie",
   "stats.completionSpeed": "Velocidad media de finalización",

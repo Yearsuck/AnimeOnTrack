@@ -456,7 +456,7 @@ export const en: Messages = {
   "progress.completed": "Complete",
 
   "stats.episodesWatched": "Episodes watched",
-  "stats.episodesWatchedHelp": "+{external} from \"Already watched\"",
+  "stats.episodesWatchedHelp": "includes {external} from \"Already watched\"",
   "stats.distinctAnime": "Anime watched",
   "stats.distinctAnimeHelp": "seasons counted once · includes \"Already watched\"",
   "stats.titlesWithoutEpisodeData": "{n} \"Already watched\" titles with no known episode count add no episodes or time.",
@@ -499,7 +499,7 @@ export const en: Messages = {
   "stats.timeWatched": "Time watched (estimated)",
   "stats.timeWatchedHelp": "{pct}% estimated with default durations",
   "stats.timeWatchedExact": "AniList durations",
-  "stats.timeWatchedExternal": "+{time} from “Already seen” (estimated)",
+  "stats.timeWatchedExternal": "includes {time} from “Already seen” (estimated)",
   "stats.completion": "Overall progress",
   "stats.avgEpisodes": "Average episodes per series",
   "stats.completionSpeed": "Average completion speed",
