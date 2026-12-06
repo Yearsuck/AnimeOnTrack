@@ -1,6 +1,6 @@
 # Performance audit, 2026-11-27 (research only, nothing measured at runtime)
 
-> Estado (2026-12-04): instantánea del 2026-11-27. Hecho: hallazgos 1 (#213), 2 (#216), 3 (#217), 4 (#212), 5 (#215) y 6 (#218). El resto sigue abierto; ver "Siguiente" en `STATE.md`.
+> Estado (2026-12-05): instantánea del 2026-11-27. Hecho: hallazgos 1 (#213), 2 (#216), 3 (#217), 4 (#212), 5 (#215), 6 (#218), 7 (#221; sin índices de orden: ganaban 3-5 ms), 8 (#223), 9 (#225), 10 (#220; sin `React.memo`) y 12 (#222; solo fuentes y biblioteca). El 11 se cierra sin cambios: medido el 2026-12-05 en sandbox (build dev, copia de la base real, medianas de 5), `pending_count` tarda 43 ms solo y 600 ms (máx. 632) si se lanzan a la vez todas las lecturas de la lista de prueba, un caso peor artificial; los comandos son async, y una segunda conexión no compensa su riesgo. No es la medida que pide la sección 11 (p95 de espera en `with_lock` durante un refresco): se midió la latencia desde la UI, sin refresco en curso. Los más lentos: `get_watch_insights` 235 ms, `get_watch_summary` 119 ms.
 
 Scope: `src-tauri/src` (rusqlite behind one `Mutex<Db>`) and `src/` (React 19 + Vite).
 Method: static reading only. No `node_modules` and no `target/` in the worktree, so `npm run build` and

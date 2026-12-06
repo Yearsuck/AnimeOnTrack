@@ -7,7 +7,7 @@ import type {
   BingeRecord,
   Episode,
   EpisodeSource,
-  PendingItem,
+  PendingGroup,
   LibraryItem,
   GenreStat,
   TypeStat,
@@ -62,7 +62,7 @@ export const setFollowed = (seriesId: number, followed: boolean) =>
 export const refresh = (force = false) => invoke<number>("refresh", { force });
 
 export const listPending = (sort?: "remaining_asc" | "remaining_desc") =>
-  invoke<PendingItem[]>("list_pending", { sort: sort ?? null });
+  invoke<PendingGroup[]>("list_pending", { sort: sort ?? null });
 
 export const pendingCount = () => invoke<number>("pending_count");
 

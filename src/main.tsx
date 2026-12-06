@@ -10,7 +10,7 @@ import { isMobile } from "./lib/platform";
 // CDN: this is an offline desktop app, and a webfont that fails to load would
 // silently fall back to whatever Windows happens to have. The variable file is
 // one request covering every weight the UI uses.
-import "@fontsource-variable/inter";
+import "./styles/fonts.css";
 import "./styles.css";
 import "./styles/mobile.css";
 
