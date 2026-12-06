@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0271">What's New in v0.27.1</a></li>
+    <li><a href="#whats-new-in-v0272">What's New in v0.27.2</a></li>
+    <li><a href="#previous-release-v0271">Previous release: v0.27.1</a></li>
     <li><a href="#previous-release-v0270">Previous release: v0.27.0</a></li>
     <li><a href="#previous-release-v0260">Previous release: v0.26.0</a></li>
     <li><a href="#previous-release-v0250">Previous release: v0.25.0</a></li>
@@ -366,7 +367,19 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.27.1
+## What's New in v0.27.2
+
+* **Pending loads leaner**: each show is sent once instead of once per episode, and posters load lazily.
+* **Faster Catalog**: searching runs once instead of twice, and a page loads its genres and tags in one go.
+* **Lighter startup and bundle**: the library is not rewritten when nothing changed, and only the Latin subsets of the Inter font ship (Cyrillic, Greek and Vietnamese-only characters use the system font).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0271"></a>
+
+## Previous release: v0.27.1
 
 * **Faster**: Pending, Stats, the library rebuild and startup run far fewer database queries, airing season titles are cached, and the Catalog genre filter has proper indexes.
 * **No crash on a poisoned database lock**: sync and download commands return an error instead.
