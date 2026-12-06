@@ -469,7 +469,7 @@ export const ca: Messages = {
 
   // Stats.tsx
   "stats.episodesWatched": "Episodis vistos",
-  "stats.episodesWatchedHelp": "+{external} de «Ja ho he vist»",
+  "stats.episodesWatchedHelp": "inclou {external} de «Ja ho he vist»",
   "stats.distinctAnime": "Animes vistos",
   "stats.distinctAnimeHelp": "temporades comptades com una · inclou «Ja vistes»",
   "stats.titlesWithoutEpisodeData": "{n} títols de «Ja vistes» sense nombre d'episodis conegut no sumen episodis ni temps.",
@@ -514,7 +514,7 @@ export const ca: Messages = {
   "stats.timeWatched": "Temps vist (estimat)",
   "stats.timeWatchedHelp": "{pct} % estimat amb durades per defecte",
   "stats.timeWatchedExact": "durades d'AniList",
-  "stats.timeWatchedExternal": "+{time} de «Ja l'he vist» (estimat)",
+  "stats.timeWatchedExternal": "inclou {time} de «Ja l'he vist» (estimat)",
   "stats.completion": "Progrés global",
   "stats.avgEpisodes": "Mitjana d'episodis per sèrie",
   "stats.completionSpeed": "Velocitat mitjana de finalització",
