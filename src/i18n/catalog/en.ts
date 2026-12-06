@@ -452,8 +452,12 @@ export const en: Messages = {
   "progress.stageOpening": "Opening page…",
   "progress.stageVerifying": "Verifying (Cloudflare)…",
   "progress.stageExtracting": "Reading content…",
+  "progress.stageEpisodes": "Loading episodes…",
   "progress.stageCovers": "Downloading covers…",
   "progress.completed": "Complete",
+  "progress.error": "Refresh failed",
+  "progress.dismissError": "Dismiss refresh error",
+  "progress.aria": "Refreshing pending episodes, {current} of {total}",
 
   "stats.episodesWatched": "Episodes watched",
   "stats.episodesWatchedHelp": "includes {external} from \"Already watched\"",

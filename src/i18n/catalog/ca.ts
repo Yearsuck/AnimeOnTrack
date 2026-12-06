@@ -464,8 +464,12 @@ export const ca: Messages = {
   "progress.stageOpening": "Obrint la pàgina…",
   "progress.stageVerifying": "Verificant (Cloudflare)…",
   "progress.stageExtracting": "Llegint el contingut…",
+  "progress.stageEpisodes": "Carregant episodis…",
   "progress.stageCovers": "Baixant les portades…",
   "progress.completed": "Completat",
+  "progress.error": "Error en actualitzar",
+  "progress.dismissError": "Descarta l'error d'actualització",
+  "progress.aria": "Actualitzant pendents, {current} de {total}",
 
   // Stats.tsx
   "stats.episodesWatched": "Episodis vistos",
