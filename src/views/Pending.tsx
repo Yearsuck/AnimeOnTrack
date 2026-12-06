@@ -155,38 +155,34 @@ export function Pending({
     });
   }
 
-  function markSeen(episode: Episode) {
+  async function markSeen(episode: Episode) {
+    if (removing.has(episode.id)) return;
     setRemoving((r) => new Set(r).add(episode.id));
     setOpenSources((prev) => {
       const next = new Set(prev);
       next.delete(episode.id);
       return next;
     });
-    setTimeout(async () => {
-      try {
-        // A PendingGroup's `series` is the representative row for the show,
-        // but an episode can belong to another site's row (`episode.series_id`
-        // differs). Target the owning series row so episode numbering aligns.
-        await setSeenCascade(episode.series_id, episode.number, true);
-        await load();
-        onChanged();
-      } catch (e) {
-        console.error("markSeen failed:", e);
-      } finally {
-        // Release the fade-out marker. The set only ever grew before, so an
-        // id that came BACK into the list — un-marked from the SeriesDetail
-        // overlay while this view stays mounted, then reloaded through
-        // `refreshSignal` — still matched `.ep-item.removing { opacity: 0 }`
-        // and rendered invisible-but-present. In `finally` so a failed
-        // cascade (where the row legitimately stays in the list) can't hide
-        // it either.
-        setRemoving((r) => {
-          const next = new Set(r);
-          next.delete(episode.id);
-          return next;
-        });
-      }
-    }, REMOVE_MS);
+    try {
+      // Start the write immediately; keep the row mounted until its collapse
+      // finishes, then reload the persisted list.
+      await Promise.all([
+        setSeenCascade(episode.series_id, episode.number, true),
+        new Promise((resolve) => setTimeout(resolve, REMOVE_MS)),
+      ]);
+      await load();
+      onChanged();
+    } catch (e) {
+      console.error("markSeen failed:", e);
+    } finally {
+      // A failed cascade leaves the row visible, and an episode that comes
+      // back through a refresh must not retain its removing state.
+      setRemoving((r) => {
+        const next = new Set(r);
+        next.delete(episode.id);
+        return next;
+      });
+    }
   }
 
   const episodeCount = groups.reduce((n, g) => n + g.episodes.length, 0);
@@ -292,6 +288,7 @@ export function Pending({
                       key={episode.id}
                       className={`ep-item ${isSourcesOpen ? "is-open" : ""} ${removing.has(episode.id) ? "removing" : ""}`}
                     >
+                    <div className="ep-item-content">
                     <div className="ep-row">
                       <span className="ep-num">{episode.number}</span>
                       <div className="ep-main">
@@ -367,6 +364,7 @@ export function Pending({
                         )}
                       </div>
                     )}
+                    </div>
                     </div>
                   );
                 })}

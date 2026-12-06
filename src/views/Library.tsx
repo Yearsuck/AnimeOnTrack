@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { listLibrary, reclassifySeries } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
@@ -142,7 +142,7 @@ function comparatorFor(sort: SortKey): (a: LibraryItem, b: LibraryItem) => numbe
   }
 }
 
-function LibraryCard({
+const LibraryCard = memo(function LibraryCard({
   item,
   onOpenSeries,
   onChanged,
@@ -154,7 +154,7 @@ function LibraryCard({
   onOpenSeries: (s: Series) => void;
   onChanged: () => void;
   selectMode: boolean;
-  selected: Set<number>;
+  selected: boolean;
   onToggleSelect: (id: number) => void;
 }) {
   const t = useT();
@@ -175,7 +175,6 @@ function LibraryCard({
   // catalog), which are a manual mark and so always need an undo path.
   // "Plan" and derived-completed cards have nothing to reclassify from.
   const showMenu = statusOf(item) === "watching" || item.watched_externally;
-  const isSelected = selected.has(item.series.id);
   const next = item.next_episode;
   const noEpisodes = item.watched_externally && item.total_episodes === 0;
   const pct = noEpisodes
@@ -204,7 +203,7 @@ function LibraryCard({
       genres={item.genres}
       meta={noEpisodes ? t("library.watchedExternally") : formatProgress(item.seen_episodes, effectiveTotal(item))}
       selectable={selectMode}
-      selected={selectMode && isSelected}
+      selected={selectMode && selected}
       onActivate={() => (selectMode ? onToggleSelect(item.series.id) : onOpenSeries(item.series))}
       corner={
         <>
@@ -257,7 +256,7 @@ function LibraryCard({
       }
     />
   );
-}
+});
 
 // Survives unmount/remount of this view (tab switch in App.tsx).
 const libraryFilterCache = createFilterCache<{
@@ -345,14 +344,14 @@ export function Library({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [batching, setBatching] = useState(false);
 
-  function toggleSelect(id: number) {
+  const toggleSelect = useCallback((id: number) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
+  }, []);
 
   // A selection is scoped to the set it was made in: every filter here can
   // hide already-selected cards, and the batch bar kept claiming "5
@@ -866,7 +865,7 @@ export function Library({
                     onOpenSeries={onOpenSeries}
                     onChanged={load}
                     selectMode={selectMode}
-                    selected={selected}
+                    selected={selected.has(it.series.id)}
                     onToggleSelect={toggleSelect}
                   />
                 ))}
