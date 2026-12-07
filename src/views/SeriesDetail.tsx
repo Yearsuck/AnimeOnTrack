@@ -88,6 +88,11 @@ export function SeriesDetail({
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
 
+  const downloadErrorMessage = (error: unknown) =>
+    String(error).includes("METERED_DATA_DISABLED")
+      ? t("download.meteredBlocked")
+      : String(error);
+
   useEffect(() => {
     setConfirmDeleteAll(false);
     setPanelMsg(null);
@@ -458,7 +463,11 @@ export function SeriesDetail({
       setPanelMsg(msg);
     } catch (err) {
       console.error("downloadPending failed", err);
-      setPanelMsg(t("download.batchError"));
+      setPanelMsg(
+        String(err).includes("METERED_DATA_DISABLED")
+          ? t("download.meteredBlocked")
+          : t("download.batchError")
+      );
     } finally {
       setBatchRunning(false);
     }
@@ -715,9 +724,9 @@ export function SeriesDetail({
                   >
                     {t("common.episodeNumber", { number: ep.number })}
                   </button>
-                  {ep.download_status === "failed" && (
+                  {(ep.download_status === "failed" || dl[ep.id]?.error) && (
                     <div className="dl-error">
-                      {dl[ep.id]?.error || t("download.failed")}
+                      {dl[ep.id]?.error ? downloadErrorMessage(dl[ep.id]?.error) : t("download.failed")}
                     </div>
                   )}
                 </div>
@@ -728,7 +737,18 @@ export function SeriesDetail({
                         type="button"
                         className="btn btn-sm btn-primary"
                         title={t("download.downloaded")}
-                        onClick={() => playDownload(ep.id).catch(console.error)}
+                        onClick={() => {
+                          setDl((prev) => ({ ...prev, [ep.id]: { percent: null } }));
+                          playDownload(ep.id).catch((err) =>
+                            setDl((prev) => ({
+                              ...prev,
+                              [ep.id]: {
+                                percent: null,
+                                error: t("download.openPlayerFailed", { error: String(err) }),
+                              },
+                            }))
+                          );
+                        }}
                       >
                         {t("download.playOffline")}
                       </button>
@@ -767,7 +787,12 @@ export function SeriesDetail({
                         setDl((prev) => ({ ...prev, [ep.id]: { percent: 0, error: undefined } }));
                         downloadEpisode(ep.id)
                           .then(() => load())
-                          .catch(console.error);
+                          .catch((err) =>
+                            setDl((prev) => ({
+                              ...prev,
+                              [ep.id]: { percent: null, error: downloadErrorMessage(err) },
+                            }))
+                          );
                       }}
                     >
                       ⚠ {t("download.retry")}
@@ -781,7 +806,12 @@ export function SeriesDetail({
                         setDl((prev) => ({ ...prev, [ep.id]: { percent: 0 } }));
                         downloadEpisode(ep.id)
                           .then(() => load())
-                          .catch(console.error);
+                          .catch((err) =>
+                            setDl((prev) => ({
+                              ...prev,
+                              [ep.id]: { percent: null, error: downloadErrorMessage(err) },
+                            }))
+                          );
                       }}
                     >
                       ⬇

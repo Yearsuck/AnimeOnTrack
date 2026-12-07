@@ -122,6 +122,9 @@ export const en: Messages = {
   "settings.importProgress": "Bringing {title} ({done}/{total})…",
   "settings.importDone": "{linked} of {total} brought over. {skipped} not found on this site.",
   "settings.maintenanceHeading": "Maintenance",
+  "settings.mobileDataHeading": "Mobile data",
+  "settings.allowMeteredData": "Allow mobile data",
+  "settings.allowMeteredDataHelp": "Allows large automatic syncs and episode downloads when the network uses mobile data. Off by default.",
   "settings.uninstallHeading": "Uninstall the app",
   "settings.uninstallHelp":
     "Closes AnimeOnTrack and opens the Windows uninstaller. Your data (library, progress) is kept in case you reinstall.",
@@ -587,6 +590,8 @@ export const en: Messages = {
   "download.downloading": "Downloading… {percent}%",
   "download.downloaded": "✓ Downloaded",
   "download.failed": "Couldn't download",
+  "download.meteredBlocked": "The download was paused to avoid using mobile data. Turn on “Allow mobile data” in Settings to continue.",
+  "download.openPlayerFailed": "Couldn't open a video player: {error}",
   "download.playOffline": "▶ Offline",
   "download.cancel": "Cancel download",
   "download.delete": "Delete download",

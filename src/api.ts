@@ -86,6 +86,11 @@ export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settin
 export const setPlayerSettings = (monitor: string | null, fullscreen: boolean, clean: boolean, adblock?: boolean) =>
   invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null });
 
+export const getAllowMeteredData = () => invoke<boolean>("get_allow_metered_data");
+
+export const setAllowMeteredData = (allowed: boolean) =>
+  invoke<void>("set_allow_metered_data", { allowed });
+
 
 export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });

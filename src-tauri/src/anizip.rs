@@ -129,9 +129,15 @@ async fn run_sync(app: tauri::AppHandle) {
 
     // Do not compete with startup.
     tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return;
+    }
 
     let mut attempted = std::collections::HashSet::new();
     loop {
+        if !crate::metered_data::should_run_background_heavy_work(&app) {
+            break;
+        }
         let now = chrono::Utc::now().timestamp();
         let stale_ids = {
             let state = app.state::<crate::commands::AppState>();

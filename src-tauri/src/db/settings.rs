@@ -344,6 +344,16 @@ impl Db {
             if enabled { "true" } else { "false" },
         )
     }
+
+    pub fn get_allow_metered_data(&self) -> Result<bool> {
+        Ok(crate::metered_data::allow_metered_data(
+            self.get_setting("allow_metered_data")?.as_deref(),
+        ))
+    }
+
+    pub fn set_allow_metered_data(&self, enabled: bool) -> Result<()> {
+        self.set_setting("allow_metered_data", if enabled { "true" } else { "false" })
+    }
 }
 
 #[cfg(test)]
@@ -595,5 +605,17 @@ mod tests {
 
         db.set_auto_delete_seen_downloads(true).unwrap();
         assert!(db.get_auto_delete_seen_downloads().unwrap());
+    }
+
+    #[test]
+    fn allow_metered_data_defaults_to_false_and_roundtrips() {
+        let db = Db::open(":memory:").unwrap();
+        assert!(!db.get_allow_metered_data().unwrap());
+
+        db.set_allow_metered_data(true).unwrap();
+        assert!(db.get_allow_metered_data().unwrap());
+
+        db.set_allow_metered_data(false).unwrap();
+        assert!(!db.get_allow_metered_data().unwrap());
     }
 }

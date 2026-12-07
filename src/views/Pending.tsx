@@ -58,6 +58,7 @@ export function Pending({
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [openSources, setOpenSources] = useState<Set<number>>(new Set());
   const [sourcesCache, setSourcesCache] = useState<Map<number, EpisodeSource[]>>(new Map());
+  const [playError, setPlayError] = useState<string | null>(null);
   const [activeSiteId, setActiveSiteId] = useState<string | null>(null);
   // Once per mount: the only site switch is in Settings, and this view is unmounted
   // while Settings is showing.
@@ -125,12 +126,14 @@ export function Pending({
   }, [load, refreshSignal]);
 
   async function watch(series: Series, episode: Episode, origin: Element) {
+    setPlayError(null);
     if (watchTarget(episode) === "download") {
       try {
         await playDownload(episode.id);
         return;
       } catch (e) {
         console.error("playDownload failed, opening site:", e);
+        setPlayError(t("download.openPlayerFailed", { error: String(e) }));
       }
     }
     let targetUrl = episode.url;
@@ -217,6 +220,12 @@ export function Pending({
           </div>
         )}
       </div>
+
+      {playError && (
+        <p className="settings-error" role="alert">
+          {playError}
+        </p>
+      )}
 
       {!loaded ? (
         <div role="status" aria-label={t("common.loading")}>

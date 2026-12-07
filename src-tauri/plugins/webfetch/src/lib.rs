@@ -54,6 +54,17 @@ struct SecretsKeyResponse {
     key: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalVideoArgs<'a> {
+    path: &'a str,
+}
+
+#[derive(Deserialize)]
+struct MeteredStatusResponse {
+    metered: bool,
+}
+
 pub struct WebFetch<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> WebFetch<R> {
@@ -74,6 +85,22 @@ impl<R: Runtime> WebFetch<R> {
             .run_mobile_plugin("secretsKey", ())
             .map_err(|e| e.to_string())?;
         Ok(res.key)
+    }
+
+    pub fn open_downloaded_video(&self, path: &str) -> Result<(), String> {
+        let _: serde_json::Value = self
+            .0
+            .run_mobile_plugin("openDownloadedVideo", LocalVideoArgs { path })
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn is_active_network_metered(&self) -> Result<bool, String> {
+        let response: MeteredStatusResponse = self
+            .0
+            .run_mobile_plugin("isActiveNetworkMetered", ())
+            .map_err(|e| e.to_string())?;
+        Ok(response.metered)
     }
 
     /// Blocking: starts the foreground scan service. Call it from a worker
