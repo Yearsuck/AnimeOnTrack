@@ -521,6 +521,35 @@ impl Db {
         Ok(())
     }
 
+    /// `set_seen_cascade_in` for a mark made from Pendientes: every row it flips
+    /// to seen is also recorded in `pending_seen_at`.
+    pub fn set_seen_cascade_from_pending(
+        &self,
+        clicked_id: i64,
+        sids: &[i64],
+        number: &str,
+    ) -> Result<()> {
+        let mut unseen: Vec<i64> = Vec::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM episodes WHERE series_id=?1 AND seen=0")?;
+        for &sid in sids.iter().chain((!sids.contains(&clicked_id)).then_some(&clicked_id)) {
+            for id in stmt.query_map([sid], |r| r.get(0))? {
+                unseen.push(id?);
+            }
+        }
+        self.set_seen_cascade_in(clicked_id, sids, number, true)?;
+        let tx = self.conn.unchecked_transaction()?;
+        for id in unseen {
+            tx.execute(
+                "UPDATE episodes SET pending_seen_at = seen_at WHERE id=?1 AND seen=1",
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Sibling episodes of `episode_id` across other sources in the same canonical group.
     ///
     /// Maps the episode number through canonical space (`RowAlign::to_canonical`)

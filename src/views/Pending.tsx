@@ -156,7 +156,7 @@ export function Pending({
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
       await Promise.all([
-        setSeenCascade(episode.series_id, episode.number, true),
+        setSeenCascade(episode.series_id, episode.number, true, true),
         new Promise((resolve) => setTimeout(resolve, REMOVE_MS)),
       ]);
       await load();

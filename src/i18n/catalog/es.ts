@@ -546,7 +546,7 @@ export const es = {
   "stats.finished": "Finalizadas",
   "stats.marksHeading": "Episodios marcados por día (últimos 30 días)",
   "stats.marksCaveat": "Cuenta cuándo marcaste el episodio, no cuándo lo viste; marcar una serie entera marca de golpe todos sus episodios anteriores. Datos desde {date}.",
-  "stats.hourlyHeading": "Episodios marcados por hora (24h)",
+  "stats.hourlyHeading": "Episodios marcados desde Pendientes por hora (24h)",
   "stats.hourlyDaytime": "🌅 Espectador diurno",
   "stats.hourlyNight": "🦉 Búho nocturno",
   "stats.minutesUnit": "{minutes} min",
