@@ -3018,6 +3018,16 @@ select.settings-select {
     background: var(--surface-3);
   }
 }
+/* Tiles added by "show more" rise in, one after another. */
+.pending-eps .ep-item.revealed {
+  animation: ep-reveal 220ms var(--ease-out) var(--reveal-delay) backwards;
+}
+@keyframes ep-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
 .pending-eps .ep-item.removing {
   grid-template-rows: 0fr;
   opacity: 0;
@@ -3129,6 +3139,9 @@ select.settings-select {
   .pending-eps .ep-item,
   .split-chevron {
     transition: none;
+  }
+  .pending-eps .ep-item.revealed {
+    animation: none;
   }
   .pending-eps .ep-item {
     grid-template-rows: 1fr;

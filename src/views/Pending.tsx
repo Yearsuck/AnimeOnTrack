@@ -7,6 +7,7 @@ import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallbac
 import { Menu } from "../components/Menu";
 import { CheckMark } from "../components/CheckMark";
 import { watchTarget } from "../lib/watchTarget";
+import { collapseAway } from "../lib/collapseAway";
 
 // A series' cover_url on the Pendientes list can be a remote URL still waiting
 // for its first cover-cache download — the app's CSP blocks such URLs silently,
@@ -142,6 +143,15 @@ export function Pending({
   async function markSeen(episode: Episode) {
     if (removing.has(episode.id)) return;
     setRemoving((r) => new Set(r).add(episode.id));
+    // The cascade also marks every earlier one: if this is the series' last
+    // pending episode, its whole block leaves, so fold it too.
+    // Found by episode: a show merged across sites holds rows of other series ids.
+    const group = groups.find((g) => g.episodes.some((e) => e.id === episode.id));
+    const block =
+      group && group.episodes[group.episodes.length - 1]?.id === episode.id
+        ? document.querySelector<HTMLElement>(`[data-series="${group.series.id}"]`)
+        : null;
+    const fold = block ? collapseAway(block, REMOVE_MS) : null;
     try {
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
@@ -151,8 +161,12 @@ export function Pending({
       ]);
       await load();
       onChanged();
+      // A refresh may have added an episode meanwhile: the block then stays and
+      // must be unfolded, after React has committed the new list.
+      if (fold) requestAnimationFrame(() => requestAnimationFrame(() => fold.cancel()));
     } catch (e) {
       console.error("markSeen failed:", e);
+      fold?.cancel();
     } finally {
       // A failed cascade leaves the row visible, and an episode that comes
       // back through a refresh must not retain its removing state.
@@ -242,7 +256,7 @@ export function Pending({
           const canFold = eps.length > COLLAPSED_EPS;
           const shown = canFold && !isOpen ? eps.slice(0, COLLAPSED_EPS) : eps;
           return (
-            <div key={seriesId} className="series-block pending-block">
+            <div key={seriesId} data-series={seriesId} className="series-block pending-block">
               {/* Mouse shortcut only; the title button is the keyboard path to
                   the same action, so the thumbnail stays out of the tab order. */}
               <div
@@ -264,10 +278,18 @@ export function Pending({
                   </span>
                 </button>
                 <div className="pending-eps">
-                {shown.map((episode) => {
+                {shown.map((episode, index) => {
                   const epSources = sourcesCache.get(episode.id);
                   return (
-                    <div key={episode.id} className={`ep-item ${removing.has(episode.id) ? "removing" : ""}`}>
+                    <div
+                      key={episode.id}
+                      className={`ep-item ${removing.has(episode.id) ? "removing" : ""} ${index >= COLLAPSED_EPS ? "revealed" : ""}`}
+                      style={
+                        index >= COLLAPSED_EPS
+                          ? ({ "--reveal-delay": `${Math.min(index - COLLAPSED_EPS, 8) * 25}ms` } as React.CSSProperties)
+                          : undefined
+                      }
+                    >
                       <div className="ep-item-content">
                         <div className="ep-row">
                           <span className="ep-label">{t("common.episodeNumber", { number: episode.number })}</span>
