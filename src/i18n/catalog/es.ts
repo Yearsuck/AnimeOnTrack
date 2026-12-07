@@ -92,6 +92,8 @@ export const es = {
   "pending.showLess": "Mostrar menos",
   "pending.openOn": "Abrir en {site}",
   "pending.noSources": "Solo está en esta web",
+  "pending.sourcesError": "No se pudieron cargar las webs.",
+  "pending.chooseSite": "Elegir web",
   "pending.mainSite": "Principal",
 
   // Onboarding.tsx

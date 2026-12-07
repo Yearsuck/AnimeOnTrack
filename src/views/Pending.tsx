@@ -4,8 +4,10 @@ import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
+import { Menu } from "../components/Menu";
 import { CheckMark } from "../components/CheckMark";
 import { watchTarget } from "../lib/watchTarget";
+import { collapseAway } from "../lib/collapseAway";
 
 // A series' cover_url on the Pendientes list can be a remote URL still waiting
 // for its first cover-cache download — the app's CSP blocks such URLs silently,
@@ -56,7 +58,6 @@ export function Pending({
   const [removing, setRemoving] = useState<Set<number>>(new Set());
   const [sort, setSort] = useState<PendingSort>("remaining_asc");
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [openSources, setOpenSources] = useState<Set<number>>(new Set());
   const [sourcesCache, setSourcesCache] = useState<Map<number, EpisodeSource[]>>(new Map());
   const [playError, setPlayError] = useState<string | null>(null);
   const [activeSiteId, setActiveSiteId] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function Pending({
       .then((site) => setActiveSiteId(site.id))
       .catch(() => setActiveSiteId(null));
   }, []);
-  const [loadingSources, setLoadingSources] = useState<Set<number>>(new Set());
+  const [failedSources, setFailedSources] = useState<Set<number>>(new Set());
 
   function toggleExpanded(seriesId: number) {
     setExpanded((prev) => {
@@ -77,35 +78,22 @@ export function Pending({
     });
   }
 
-  function toggleSources(episodeId: number) {
-    setOpenSources((prev) => {
+  // Asked on every open (a local query): a refresh may have added a site. What
+  // was fetched before stays on screen meanwhile.
+  function loadSources(episodeId: number) {
+    setFailedSources((prev) => {
       const next = new Set(prev);
-      if (next.has(episodeId)) {
-        next.delete(episodeId);
-      } else {
-        next.add(episodeId);
-      }
+      next.delete(episodeId);
       return next;
     });
-
-    if (!sourcesCache.has(episodeId) && !loadingSources.has(episodeId)) {
-      setLoadingSources((prev) => new Set(prev).add(episodeId));
-      episodeSources(episodeId)
-        .then((sources) => {
-          setSourcesCache((prev) => new Map(prev).set(episodeId, sources));
-        })
-        .catch((e) => {
-          // Not cached: toggling again retries.
-          console.error("episodeSources failed:", e);
-        })
-        .finally(() => {
-          setLoadingSources((prev) => {
-            const next = new Set(prev);
-            next.delete(episodeId);
-            return next;
-          });
-        });
-    }
+    episodeSources(episodeId)
+      .then((sources) => {
+        setSourcesCache((prev) => new Map(prev).set(episodeId, sources));
+      })
+      .catch((e) => {
+        console.error("episodeSources failed:", e);
+        setFailedSources((prev) => new Set(prev).add(episodeId));
+      });
   }
 
   const load = useCallback(async () => {
@@ -114,8 +102,6 @@ export function Pending({
     } finally {
       setLoaded(true);
     }
-    // A refresh can add an episode on another site: re-resolve on next open.
-    setSourcesCache(new Map());
   }, [sort]);
 
   useEffect(() => {
@@ -138,11 +124,7 @@ export function Pending({
     }
     let targetUrl = episode.url;
     try {
-      const cached = sourcesCache.get(episode.id);
-      const sources = cached ?? (await episodeSources(episode.id));
-      if (!cached && sources) {
-        setSourcesCache((prev) => new Map(prev).set(episode.id, sources));
-      }
+      const sources = await episodeSources(episode.id);
       if (sources && sources.length > 0 && sources[0].url) {
         targetUrl = sources[0].url;
       }
@@ -161,11 +143,15 @@ export function Pending({
   async function markSeen(episode: Episode) {
     if (removing.has(episode.id)) return;
     setRemoving((r) => new Set(r).add(episode.id));
-    setOpenSources((prev) => {
-      const next = new Set(prev);
-      next.delete(episode.id);
-      return next;
-    });
+    // The cascade also marks every earlier one: if this is the series' last
+    // pending episode, its whole block leaves, so fold it too.
+    // Found by episode: a show merged across sites holds rows of other series ids.
+    const group = groups.find((g) => g.episodes.some((e) => e.id === episode.id));
+    const block =
+      group && group.episodes[group.episodes.length - 1]?.id === episode.id
+        ? document.querySelector<HTMLElement>(`[data-series="${group.series.id}"]`)
+        : null;
+    const fold = block ? collapseAway(block, REMOVE_MS) : null;
     try {
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
@@ -175,8 +161,12 @@ export function Pending({
       ]);
       await load();
       onChanged();
+      // A refresh may have added an episode meanwhile: the block then stays and
+      // must be unfolded, after React has committed the new list.
+      if (fold) requestAnimationFrame(() => requestAnimationFrame(() => fold.cancel()));
     } catch (e) {
       console.error("markSeen failed:", e);
+      fold?.cancel();
     } finally {
       // A failed cascade leaves the row visible, and an episode that comes
       // back through a refresh must not retain its removing state.
@@ -266,7 +256,7 @@ export function Pending({
           const canFold = eps.length > COLLAPSED_EPS;
           const shown = canFold && !isOpen ? eps.slice(0, COLLAPSED_EPS) : eps;
           return (
-            <div key={seriesId} className="series-block pending-block">
+            <div key={seriesId} data-series={seriesId} className="series-block pending-block">
               {/* Mouse shortcut only; the title button is the keyboard path to
                   the same action, so the thumbnail stays out of the tab order. */}
               <div
@@ -288,92 +278,76 @@ export function Pending({
                   </span>
                 </button>
                 <div className="pending-eps">
-                {shown.map((episode) => {
-                  const isSourcesOpen = openSources.has(episode.id);
+                {shown.map((episode, index) => {
                   const epSources = sourcesCache.get(episode.id);
-                  const isLoadingSources = loadingSources.has(episode.id);
                   return (
                     <div
                       key={episode.id}
-                      className={`ep-item ${isSourcesOpen ? "is-open" : ""} ${removing.has(episode.id) ? "removing" : ""}`}
+                      className={`ep-item ${removing.has(episode.id) ? "removing" : ""} ${index >= COLLAPSED_EPS ? "revealed" : ""}`}
+                      style={
+                        index >= COLLAPSED_EPS
+                          ? ({ "--reveal-delay": `${Math.min(index - COLLAPSED_EPS, 8) * 25}ms` } as React.CSSProperties)
+                          : undefined
+                      }
                     >
-                    <div className="ep-item-content">
-                    <div className="ep-row">
-                      <span className="ep-num">{episode.number}</span>
-                      <div className="ep-main">
-                        <button
-                          type="button"
-                          className="ep-title"
-                          aria-expanded={isSourcesOpen}
-                          onClick={() => toggleSources(episode.id)}
-                        >
-                          {t("common.episodeNumber", { number: episode.number })}
-                          <svg className="ep-title-chevron" viewBox="0 0 12 12" aria-hidden="true">
-                            <path d="M3 4.5 6 7.5 9 4.5" />
-                          </svg>
-                        </button>
-                      </div>
-                      <div className="ep-actions">
-                        <button type="button" className="btn btn-sm" onClick={(e) => watch(series, episode, e.currentTarget)}>
-                          {t("common.watch")}
-                        </button>
-                        <button
-                          className={`check ${removing.has(episode.id) ? "on" : ""}`}
-                          title={t("common.markSeen")}
-                          aria-label={t("common.markSeen")}
-                          onClick={() => markSeen(episode)}
-                        >
-                          <CheckMark />
-                        </button>
-                      </div>
-                    </div>
-                    {isSourcesOpen && (
-                      <div className="ep-sources">
-                        {isLoadingSources && !epSources ? (
-                          <span className="ep-sources-note">…</span>
-                        ) : (
-                          <>
-                            <ul className="ep-hosts">
-                              {epSources?.map((s) => (
-                                <li key={s.site_id}>
-                                  <button
-                                    type="button"
-                                    className="ep-host"
-                                    style={{ "--host-hue": siteHue(s.site_id) } as React.CSSProperties}
-                                    aria-label={
-                                      s.site_id === activeSiteId
-                                        ? `${t("pending.openOn", { site: s.site_name })} (${t("pending.mainSite")})`
-                                        : t("pending.openOn", { site: s.site_name })
-                                    }
-                                    onClick={(e) =>
-                                      launchEpisode({
-                                        url: s.url,
-                                        origin: e.currentTarget,
-                                        title: series.title,
-                                        episode: episode.number,
-                                        cover: resolveCoverUrl(series.cover_url),
-                                      })
-                                    }
-                                  >
-                                    <span className="ep-host-mark" aria-hidden="true">
+                      <div className="ep-item-content">
+                        <div className="ep-row">
+                          <span className="ep-label">{t("common.episodeNumber", { number: episode.number })}</span>
+                          <div className="ep-actions">
+                            <div className="split">
+                              <button type="button" className="btn btn-sm split-main" data-ep={episode.id} onClick={(e) => watch(series, episode, e.currentTarget)}>
+                                {t("common.watch")}
+                              </button>
+                              <Menu
+                                className="btn btn-sm split-toggle"
+                                label={`${t("pending.chooseSite")}: ${t("common.episodeNumber", { number: episode.number })}`}
+                                trigger={<ChevronIcon />}
+                                onOpen={() => loadSources(episode.id)}
+                                note={
+                                  failedSources.has(episode.id)
+                                    ? t("pending.sourcesError")
+                                    : !epSources
+                                      ? t("common.loading")
+                                      : epSources.length <= 1
+                                      ? t("pending.noSources")
+                                      : undefined
+                                }
+                                items={(epSources ?? []).map((s) => ({
+                                  label: s.site_name,
+                                  hint: s.site_id === activeSiteId ? t("pending.mainSite") : undefined,
+                                  icon: (
+                                    <span
+                                      className="ep-host-mark"
+                                      aria-hidden="true"
+                                      style={{ "--host-hue": siteHue(s.site_id) } as React.CSSProperties}
+                                    >
                                       {siteMonogram(s.site_name)}
                                     </span>
-                                    <span className="ep-host-name">{s.site_name}</span>
-                                    {s.site_id === activeSiteId && (
-                                      <span className="ep-host-tag">{t("pending.mainSite")}</span>
-                                    )}
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                            {epSources && epSources.length <= 1 && (
-                              <span className="ep-sources-note">{t("pending.noSources")}</span>
-                            )}
-                          </>
-                        )}
+                                  ),
+                                  // The menu item is gone by the time the launch overlay
+                                  // starts, so it grows from the row's Watch button.
+                                  onSelect: () =>
+                                    launchEpisode({
+                                      url: s.url,
+                                      origin: document.querySelector(`[data-ep="${episode.id}"]`) ?? document.body,
+                                      title: series.title,
+                                      episode: episode.number,
+                                      cover: resolveCoverUrl(series.cover_url),
+                                    }),
+                                }))}
+                              />
+                            </div>
+                            <button
+                              className={`check ${removing.has(episode.id) ? "on" : ""}`}
+                              title={t("common.markSeen")}
+                              aria-label={t("common.markSeen")}
+                              onClick={() => markSeen(episode)}
+                            >
+                              <CheckMark />
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    )}
-                    </div>
                     </div>
                   );
                 })}
@@ -396,6 +370,14 @@ export function Pending({
         })
       )}
     </div>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg className="split-chevron" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M3 4.5 6 7.5 9 4.5" />
+    </svg>
   );
 }
 

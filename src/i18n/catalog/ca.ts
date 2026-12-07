@@ -88,6 +88,8 @@ export const ca: Messages = {
   "pending.showLess": "Mostra menys",
   "pending.openOn": "Obre a {site}",
   "pending.noSources": "Només és en aquesta web",
+  "pending.sourcesError": "No s'han pogut carregar les webs.",
+  "pending.chooseSite": "Triar web",
   "pending.mainSite": "Principal",
 
   // Onboarding.tsx

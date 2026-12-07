@@ -8,6 +8,8 @@ export interface MenuItem {
   onSelect: () => void;
   danger?: boolean;
   icon?: React.ReactNode;
+  /** Small badge after the label. */
+  hint?: string;
 }
 
 /**
@@ -18,10 +20,19 @@ export function Menu({
   label,
   items,
   className = "",
+  trigger,
+  note,
+  onOpen,
 }: {
   label: string;
   items: MenuItem[];
   className?: string;
+  /** Replaces the default dots button look; `className` is then used as is. */
+  trigger?: React.ReactNode;
+  /** Non-interactive line under the items (loading, nothing else available). */
+  note?: string;
+  /** Called each time the user opens the menu, to load lazy items. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   // `mounted` outlives `open` by the exit animation, so the list can scale
@@ -56,14 +67,19 @@ export function Menu({
     const ox = Math.round(r.left + r.width / 2 - p.left);
     const oy = Math.round(r.top + r.height / 2 - p.top);
     setPos({ top: p.top, left: p.left, origin: `${ox}px ${oy}px` });
-  }, [open, mounted]);
+  }, [open, mounted, items.length, note]);
+
+  const show = () => {
+    setOpen(true);
+    onOpen?.();
+  };
 
   const placed = pos !== null;
   useEffect(() => {
     if (open && placed && mounted) {
       listRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     }
-  }, [open, placed, mounted]);
+  }, [open, placed, mounted, items.length]);
 
   // Safety net: if the exit animation never reports (e.g. animations
   // disabled), unmount anyway.
@@ -95,7 +111,7 @@ export function Menu({
   }, [open, close]);
   useBackLayer(open, () => close(false));
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !note && !trigger) return null;
 
   function onListKeyDown(e: React.KeyboardEvent) {
     e.stopPropagation();
@@ -124,24 +140,30 @@ export function Menu({
       <button
         ref={btnRef}
         type="button"
-        className={`card-menu-btn ${className}`.trim()}
+        className={trigger ? className : `card-menu-btn ${className}`.trim()}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
           if (open) close(false);
-          else setOpen(true);
+          else show();
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "ArrowDown" && !open) {
             e.preventDefault();
-            setOpen(true);
+            show();
+          } else if (e.key === "Escape" && open) {
+            // Focus stays here while the items are still loading.
+            e.preventDefault();
+            close(false);
+          } else if (e.key === "Tab" && open) {
+            close(false);
           }
         }}
       >
-        <DotsIcon />
+        {trigger ?? <DotsIcon />}
       </button>
       {mounted &&
         createPortal(
@@ -181,8 +203,14 @@ export function Menu({
               >
                 {it.icon && <span className="menu-item-icon">{it.icon}</span>}
                 {it.label}
+                {it.hint && <span className="menu-item-hint">{it.hint}</span>}
               </button>
             ))}
+            {note && (
+              <div className="menu-note" role="status">
+                {note}
+              </div>
+            )}
           </div>,
           document.body
         )}
