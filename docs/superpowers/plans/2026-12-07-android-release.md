@@ -38,3 +38,8 @@ Previous plans: `2026-10-30-android.md` (port), `2026-11-25-android-sync.md` (sy
 1. Downloads on the phone: remove them (recommended) or keep them (needs public storage, a player and a size cap).
 2. Heavy updates on mobile data: Wi-Fi only (recommended) or always.
 3. Distribution: signed APK on GitHub Releases only (recommended; Play Store would reject the app).
+
+## Decisions and progress (2026-12-07)
+- Downloads stay on the phone. The user chooses mobile data, off by default. Signed APK on GitHub Releases.
+- Merged in #240: A1 (with playback instead of hiding downloads), A2, A3 except the new-version notice.
+- Left: signing secrets, new-version notice, A4, A5.
