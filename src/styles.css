@@ -245,6 +245,9 @@ a {
   inset: 0;
   overflow-y: auto;
   scrollbar-width: none;
+  /* Own stacking context: z-indexed children of a tab (the stats graph's
+     panels) must not paint over the detail overlay stacked on top. */
+  isolation: isolate;
   /* Opaque: the series-detail overlay is just another .view-panel stacked
      on top (later in DOM order) of whichever tab is showing underneath —
      needs a solid ground to actually occlude it, not just position over it. */
