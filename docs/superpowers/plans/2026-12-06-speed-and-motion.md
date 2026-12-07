@@ -1,6 +1,6 @@
 # Speed, downloads, refresh indicator and motion pass (2026-12-06)
 
-Status: wave 1 merged (T1, T2, T3); wave 2 (T4a, T4b, T5) and the extra download-security track (T6) not started.
+Status: wave 1 (T1, T2, T3) and T4a/T4b merged; T5 (startup latency) and the extra download-security track (T6) not started.
 Base: `develop` at `ccd1eb4` (v0.27.2).
 Findings come from four read-only audits done on 2026-12-06; nothing was measured yet, all
 estimates are from reading code. Every track measures before and after in the debug sandbox
@@ -95,6 +95,7 @@ to the real database.
 - 2026-12-06 T1 merged, PR #229. Owner decision: the hero totals include "Ya lo vi" (what the user marked is true). Real data: 4484 real + 8643 external = 13127 episodes.
 - 2026-12-06 T2 merged, PR #230. Owner decisions: slot 1 -> 2 (and "go further" than parallelism), Defender scan stays. Sandbox, same HLS episode: 10.3 s on `develop`, 4.2 s warm on the branch. mp4 single file: network noise (33-65 s same file), no conclusion. Review changed the mirror race to keep the preferred-host order. Open: an episode waiting for the host gate holds one of the 2 slots.
 - 2026-12-07 T3 merged, PR #231 (2 commits). Review fixed: standalone scans never sent `done`, covers stage jump to 99 %, a11y, hardcoded sizes, banner overlap, `done` on error, chained `rescan_airing` (new `chained` arg), watchdog 90 s. Seen live only for a fast refresh.
+- 2026-12-07 T4b merged, PR #233 (2 commits) and T4a merged, PR #234 (2 commits), both by `copilot` workers. T4b review: a syntax error (memo wrapper), touch devices losing hover-only controls, focus-ring clipping. T4a review: 3 HIGH (entry animation replay, decision on the wrong card, click after a cancelled drag), then a stuck `busyRef` when the card is swapped mid-commit. Live sandbox: Pending row collapse 47 px to 0 in about 150 ms with the write persisted; real mouse drag on the swipe card (cancel and commit). Feel not judged by a human.
 - agy hit its usage limit during T3 (resets 2026-12-13); T3 was finished by a `copilot` worker in the same worktree. Use copilot or Sonnet subagents until then.
 
 ## T6 idea, needs a design before any code (owner asked: more safety even if scans take longer, reuse tools from public repos)
