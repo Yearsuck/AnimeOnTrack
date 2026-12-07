@@ -83,6 +83,8 @@ export const en: Messages = {
   "pending.showLess": "Show less",
   "pending.openOn": "Open on {site}",
   "pending.noSources": "Only on this site",
+  "pending.sourcesError": "Could not load the sites.",
+  "pending.chooseSite": "Choose site",
   "pending.mainSite": "Main",
 
   "onboarding.title": "Track your airing anime",
