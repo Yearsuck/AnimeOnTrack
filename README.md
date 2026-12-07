@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0290">What's New in v0.29.0</a></li>
+    <li><a href="#whats-new-in-v0291">What's New in v0.29.1</a></li>
+    <li><a href="#previous-release-v0290">Previous release: v0.29.0</a></li>
     <li><a href="#previous-release-v0280">Previous release: v0.28.0</a></li>
     <li><a href="#previous-release-v0272">Previous release: v0.27.2</a></li>
     <li><a href="#previous-release-v0271">Previous release: v0.27.1</a></li>
@@ -370,7 +371,19 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.29.0
+## What's New in v0.29.1
+
+* **Opening a series from the stats graph works**: the graph panels no longer draw over the series page.
+* **A roomier graph**: series with the same genres are spread further apart.
+* **The hourly chart says when you watch**: it counts only episodes marked from Pending. Earlier marks have no recorded origin, so the chart starts empty.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0290"></a>
+
+## Previous release: v0.29.0
 
 * **No more endless "loading synopsis"**: when AniList is busy, the detail view says so and offers a retry, and background syncing leaves room for what you open.
 * **Pending, tidier**: the site picker is part of the Watch button and opens as a floating list; a finished series folds away.
