@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   decideCatalogCard,
   discoverCatalogCard,
@@ -27,17 +28,96 @@ import "../../styles/discover.css";
 import { useLinkQueue } from "./useLinkQueue";
 import { resolveCoverUrl } from "../../lib/posterFallback";
 import { formatLabel } from "../../lib/formatLabel";
+import { prefersReducedMotion } from "../../lib/motion";
+import {
+  classifyRelease,
+  createVelocityTracker,
+  dragVisuals,
+  shouldFinishDrag,
+  shouldIgnorePointerMove,
+  shouldSuppressClick,
+} from "../../lib/swipeGesture";
 import { useAnimeSheet } from "../AnimeSheet";
 
+
+type CardTransform = { x: number; y: number; rotate: number };
+type DecideOptions = { lockHeld?: boolean; skipCssExit?: boolean };
+
+function readCardTransform(element: HTMLElement): CardTransform {
+  const transform = getComputedStyle(element).transform;
+  if (transform === "none") return { x: 0, y: 0, rotate: 0 };
+  const matrix = new DOMMatrixReadOnly(transform);
+  return {
+    x: matrix.m41,
+    y: matrix.m42,
+    rotate: (Math.atan2(matrix.m12, matrix.m11) * 180) / Math.PI,
+  };
+}
+
+function cardTransform({ x, y, rotate }: CardTransform): string {
+  return `translate3d(${x}px, ${y}px, 0) rotate(${rotate}deg)`;
+}
 
 export function SwipeView() {
   const t = useT();
   const [card, setCard] = useState<SwipeCard | null>(null);
+  const [interactedCardUrl, setInteractedCardUrl] = useState<string | null>(null);
+  const [pointerActiveCardUrl, setPointerActiveCardUrl] = useState<string | null>(null);
+  const [draggingCardUrl, setDraggingCardUrl] = useState<string | null>(null);
   const [outDirection, setOutDirection] = useState<SwipeOutDirection>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [exhausted, setExhausted] = useState(false);
   const [loading, setLoading] = useState(true);
   const busyRef = useRef(false);
+  const cardElementRef = useRef<HTMLButtonElement | null>(null);
+  const discardTintRef = useRef<HTMLSpanElement | null>(null);
+  const wantTintRef = useRef<HTMLSpanElement | null>(null);
+  const seenTintRef = useRef<HTMLSpanElement | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    element: HTMLButtonElement;
+    cardUrl: string;
+    startX: number;
+    startY: number;
+    base: CardTransform;
+    tracker: ReturnType<typeof createVelocityTracker>;
+    activeVisualDrag: boolean;
+  } | null>(null);
+  const motionAnimationRef = useRef<Animation | null>(null);
+  const suppressClickRef = useRef(false);
+  const dragExitRef = useRef(false);
+  useEffect(() => {
+    setInteractedCardUrl(null);
+    setPointerActiveCardUrl(null);
+    setDraggingCardUrl(null);
+    const drag = dragRef.current;
+    if (drag && drag.cardUrl !== card?.url) {
+      dragRef.current = null;
+      drag.element.style.transform = "";
+    }
+    if (drag?.cardUrl !== card?.url) {
+      // A commit still animating when the card is swapped from outside (filter or mode change)
+      // never reaches `finishDecision`: `cancel()` does not fire `onfinish`, so release the
+      // locks here or every later swipe stays blocked. In the normal flow `finishDecision`
+      // has already cleared `dragExitRef` before it pops the card.
+      if (dragExitRef.current) {
+        dragExitRef.current = false;
+        busyRef.current = false;
+      }
+      motionAnimationRef.current?.cancel();
+      motionAnimationRef.current = null;
+    }
+  }, [card?.url]);
+  useEffect(
+    () => () => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      if (drag) drag.element.style.transform = "";
+      motionAnimationRef.current?.cancel();
+      motionAnimationRef.current = null;
+    },
+    []
+  );
   const queueRef = useRef<SwipeCard[]>([]);
   const fillPromiseRef = useRef<Promise<void> | null>(null);
   // Bumped by resetQueue so an in-flight fillQueue round started under the
@@ -262,9 +342,19 @@ export function SwipeView() {
   }, [discoverMode, resetQueue]);
 
   const decide = useCallback(
-    async (decision: SwipeDecision, direction: Exclude<SwipeOutDirection, null>) => {
-      if (!card || busyRef.current) return;
+    async (
+      decision: SwipeDecision,
+      direction: Exclude<SwipeOutDirection, null>,
+      options: DecideOptions = {}
+    ) => {
+      if (!card) {
+        busyRef.current = false;
+        dragExitRef.current = false;
+        return;
+      }
+      if (busyRef.current && !options.lockHeld) return;
       busyRef.current = true;
+      if (options.skipCssExit) dragExitRef.current = true;
       const activeCard = card;
       // Synchronously, before anything async: a concurrent fillQueue round
       // fired from popNext() below must never re-serve this card, even
@@ -290,7 +380,8 @@ export function SwipeView() {
         (seriesId) => ({ ok: true as const, seriesId }),
         (err) => ({ ok: false as const, err })
       );
-      setTimeout(() => {
+      const finishDecision = () => {
+        dragExitRef.current = false;
         setOutDirection(null);
         popNext(); // instant — already prefetched, no round-trip to wait on
         busyRef.current = false;
@@ -329,9 +420,197 @@ export function SwipeView() {
             undoneMessageTimerRef.current = setTimeout(() => setUndoneMessage(null), 5000);
           }
         });
-      }, 160);
+      };
+      if (options.skipCssExit) {
+        finishDecision();
+      } else {
+        setTimeout(finishDecision, 160);
+      }
     },
     [card, popNext, enqueueLink, refreshHistory, t]
+  );
+
+  const onCardPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!card || busyRef.current || event.button !== 0) return;
+    if (event.target instanceof Element) {
+      const interactive = event.target.closest("button, a");
+      if (interactive && interactive !== event.currentTarget) return;
+    }
+
+    suppressClickRef.current = false;
+    const element = event.currentTarget;
+    const base = readCardTransform(element);
+    setInteractedCardUrl(card.url);
+    setPointerActiveCardUrl(card.url);
+    motionAnimationRef.current?.cancel();
+    motionAnimationRef.current = null;
+    element.style.transform = cardTransform(base);
+
+    const tracker = createVelocityTracker();
+    tracker.add({ x: event.clientX, y: event.clientY, time: event.timeStamp });
+    dragRef.current = {
+      pointerId: event.pointerId,
+      element,
+      cardUrl: card.url,
+      startX: event.clientX,
+      startY: event.clientY,
+      base,
+      tracker,
+      activeVisualDrag: false,
+    };
+    try {
+      element.setPointerCapture(event.pointerId);
+    } catch (error) {
+      dragRef.current = null;
+      setPointerActiveCardUrl(null);
+      element.style.transform = "";
+      if (!(error instanceof DOMException && error.name === "InvalidPointerId")) throw error;
+    }
+  }, [card]);
+
+  const onCardPointerMove = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || drag.element !== event.currentTarget) return;
+    if (shouldIgnorePointerMove(event.pointerType, event.buttons)) return;
+
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    drag.tracker.add({ x: event.clientX, y: event.clientY, time: event.timeStamp });
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+      if (!drag.activeVisualDrag) {
+        drag.activeVisualDrag = true;
+        setDraggingCardUrl(drag.cardUrl);
+      }
+      event.preventDefault();
+    }
+
+    const visuals = dragVisuals(dx, dy, drag.element.clientWidth);
+    drag.element.style.transform = cardTransform({
+      x: drag.base.x + dx,
+      y: drag.base.y + dy,
+      rotate: drag.base.rotate + (prefersReducedMotion() ? 0 : visuals.rotate),
+    });
+    if (discardTintRef.current) discardTintRef.current.style.opacity = String(visuals.discardOpacity);
+    if (wantTintRef.current) wantTintRef.current.style.opacity = String(visuals.wantOpacity);
+    if (seenTintRef.current) seenTintRef.current.style.opacity = String(visuals.seenOpacity);
+  }, []);
+
+  const finishCardPointer = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>, cancelled = false) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId || drag.element !== event.currentTarget) return;
+
+      drag.tracker.add({ x: event.clientX, y: event.clientY, time: event.timeStamp });
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      suppressClickRef.current = shouldSuppressClick(dx, dy);
+      dragRef.current = null;
+      setPointerActiveCardUrl(null);
+      setDraggingCardUrl(null);
+      if (!shouldFinishDrag(busyRef.current, drag.cardUrl, cardUrlRef.current)) {
+        drag.element.style.transform = "";
+        if (discardTintRef.current) discardTintRef.current.style.opacity = "0";
+        if (wantTintRef.current) wantTintRef.current.style.opacity = "0";
+        if (seenTintRef.current) seenTintRef.current.style.opacity = "0";
+        return;
+      }
+
+      const startTransform = getComputedStyle(drag.element).transform;
+      const current = readCardTransform(drag.element);
+      const velocity = drag.tracker.velocity(event.timeStamp);
+      const reducedMotion = prefersReducedMotion();
+      const release = classifyRelease({
+        dx,
+        dy,
+        vx: velocity.vx,
+        vy: velocity.vy,
+        width: drag.element.clientWidth,
+      });
+
+      if (discardTintRef.current) discardTintRef.current.style.opacity = "0";
+      if (wantTintRef.current) wantTintRef.current.style.opacity = "0";
+      if (seenTintRef.current) seenTintRef.current.style.opacity = "0";
+
+      if (cancelled || release === "cancel") {
+        const rest = cardTransform({ x: 0, y: 0, rotate: 0 });
+        const overshoot = reducedMotion
+          ? rest
+          : cardTransform({ x: -current.x * 0.025, y: -current.y * 0.025, rotate: -current.rotate * 0.025 });
+        const animation = drag.element.animate(
+          reducedMotion
+            ? [{ transform: startTransform }, { transform: rest }]
+            : [{ transform: startTransform, offset: 0 }, { transform: overshoot, offset: 0.82 }, { transform: rest }],
+          {
+            duration: reducedMotion ? 160 : 280,
+            easing: reducedMotion ? "linear" : "cubic-bezier(0.34, 1.3, 0.64, 1)",
+            fill: "forwards",
+          }
+        );
+        motionAnimationRef.current = animation;
+        animation.onfinish = () => {
+          if (motionAnimationRef.current !== animation) return;
+          motionAnimationRef.current = null;
+          animation.cancel();
+          drag.element.style.transform = "";
+        };
+        return;
+      }
+
+      busyRef.current = true;
+      dragExitRef.current = true;
+      const duration = reducedMotion ? 120 : 220;
+      const sign = release === "commit-right" ? 1 : -1;
+      const target =
+        release === "commit-up"
+          ? {
+              x: current.x,
+              y: reducedMotion
+                ? current.y
+                : current.y - Math.max(drag.element.clientHeight * 1.25, Math.abs(velocity.vy) * duration),
+              rotate: current.rotate,
+            }
+          : {
+              x: reducedMotion
+                ? current.x
+                : current.x + sign * Math.max(drag.element.clientWidth * 1.25, Math.abs(velocity.vx) * duration),
+              y: current.y,
+              rotate: reducedMotion ? current.rotate : current.rotate + sign * 8,
+            };
+      const direction = release === "commit-right" ? "want" : release === "commit-left" ? "discard" : "seen";
+      const decision = release === "commit-right" ? "Want" : release === "commit-left" ? "Discard" : "Seen";
+      const animation = drag.element.animate(
+        [
+          { transform: startTransform, opacity: getComputedStyle(drag.element).opacity },
+          { transform: cardTransform(target), opacity: 0 },
+        ],
+        {
+          duration,
+          easing: reducedMotion ? "linear" : "cubic-bezier(0.23, 1, 0.32, 1)",
+          fill: "forwards",
+        }
+      );
+      motionAnimationRef.current = animation;
+      animation.onfinish = () => {
+        if (motionAnimationRef.current === animation) motionAnimationRef.current = null;
+        void decide(decision, direction, { lockHeld: true, skipCssExit: true });
+      };
+    },
+    [decide]
+  );
+
+  const onCardPointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => finishCardPointer(event),
+    [finishCardPointer]
+  );
+
+  const onCardPointerCancel = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => finishCardPointer(event, true),
+    [finishCardPointer]
+  );
+
+  const onCardLostPointerCapture = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => finishCardPointer(event, true),
+    [finishCardPointer]
   );
 
   const undo = useCallback(async () => {
@@ -490,17 +769,48 @@ export function SwipeView() {
                 {card ? (
                   <button
                     key={card.url}
+                    ref={cardElementRef}
                     type="button"
-                    className={`disc-card${outDirection ? ` swipe-out-${outDirection}` : ""}`}
+                    className={`disc-card${interactedCardUrl === card.url ? " has-pointer-interacted" : ""}${
+                      pointerActiveCardUrl === card.url ? " is-pointer-active" : ""
+                    }${draggingCardUrl === card.url ? " is-dragging" : ""}${
+                      outDirection && !dragExitRef.current ? ` swipe-out-${outDirection}` : ""
+                    }`}
                     title={t("discover.openPageTitle")}
-                    onClick={() => openSheet(card)}
+                    onPointerDown={onCardPointerDown}
+                    onPointerMove={onCardPointerMove}
+                    onPointerUp={onCardPointerUp}
+                    onPointerCancel={onCardPointerCancel}
+                    onLostPointerCapture={onCardLostPointerCapture}
+                    onClick={(event) => {
+                      if (suppressClickRef.current && event.detail > 0) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        suppressClickRef.current = false;
+                        return;
+                      }
+                      openSheet(card);
+                    }}
                   >
                     {(() => {
                       const src = resolveCoverUrl(card.poster_url);
-                      return src ? <img src={src} alt="" /> : <span className="disc-card-fallback">{card.title}</span>;
+                      return src ? (
+                        <img src={src} alt="" draggable={false} />
+                      ) : (
+                        <span className="disc-card-fallback">{card.title}</span>
+                      );
                     })()}
                     {card.kind && <span className="chip">{formatLabel(t, card.kind)}</span>}
                     {info?.score && <span className="disc-card-score">{info.score}</span>}
+                    <span ref={discardTintRef} className="disc-swipe-tint disc-swipe-tint-discard" aria-hidden="true">
+                      {t("discover.discard")}
+                    </span>
+                    <span ref={wantTintRef} className="disc-swipe-tint disc-swipe-tint-want" aria-hidden="true">
+                      {t("discover.want")}
+                    </span>
+                    <span ref={seenTintRef} className="disc-swipe-tint disc-swipe-tint-seen" aria-hidden="true">
+                      {t("discover.seen")}
+                    </span>
                   </button>
                 ) : (
                   <div className="disc-card disc-card-loading" aria-busy="true" />
