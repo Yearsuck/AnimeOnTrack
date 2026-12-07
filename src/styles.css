@@ -70,6 +70,7 @@
 
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.12, 0.64, 1);
 
   /* Motion durations. Named rather than typed inline so a transition can be
      retimed everywhere at once, and so "fast" always means the same thing on
@@ -216,8 +217,10 @@ a {
   color: var(--accent);
   text-decoration: none;
 }
-a:hover {
-  color: var(--accent-hover);
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    color: var(--accent-hover);
+  }
 }
 
 /* ---------- App shell ---------- */
@@ -301,9 +304,11 @@ a:hover {
   font-size: var(--fs-base);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.tab:hover {
-  color: var(--text);
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
 }
 .tab.active {
   color: var(--accent);
@@ -354,9 +359,11 @@ a:hover {
     color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease),
     box-shadow var(--dur-fast) var(--ease);
 }
-.btn:hover:not(:disabled) {
-  background: var(--surface-3);
-  border-color: var(--muted-2);
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: var(--muted-2);
+  }
 }
 /* A 1px nudge rather than a scale: scaling a button resamples its text for
    the duration of the press, which looks blurry at these sizes. */
@@ -373,39 +380,47 @@ a:hover {
   color: var(--on-accent);
   box-shadow: var(--shadow-sm);
 }
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-solid-hover);
-  border-color: var(--accent-solid-hover);
-  box-shadow: var(--shadow-sm), var(--focus-ring);
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-solid-hover);
+    border-color: var(--accent-solid-hover);
+    box-shadow: var(--shadow-sm), var(--focus-ring);
+  }
 }
 .btn-success {
   color: var(--success);
   border-color: var(--success-dim);
   background: var(--success-dim);
 }
-.btn-success:hover:not(:disabled) {
-  border-color: var(--success);
-  background: var(--success-dim);
+@media (hover: hover) and (pointer: fine) {
+  .btn-success:hover:not(:disabled) {
+    border-color: var(--success);
+    background: var(--success-dim);
+  }
 }
 .btn-ghost {
   background: transparent;
   border-color: transparent;
   color: var(--muted);
 }
-.btn-ghost:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: transparent;
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: transparent;
+    color: var(--text);
+  }
 }
 .btn-danger {
   color: var(--danger);
   border-color: var(--danger);
   background: transparent;
 }
-.btn-danger:hover:not(:disabled) {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--surface);
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger:hover:not(:disabled) {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--surface);
+  }
 }
 /* Denser variant for buttons that sit inside a row of data rather than in a
    toolbar (episode rows, card actions). */
@@ -520,8 +535,10 @@ textarea.input {
 .input::placeholder {
   color: var(--muted-2);
 }
-.input:hover:not(:focus) {
-  border-color: var(--muted-2);
+@media (hover: hover) and (pointer: fine) {
+  .input:hover:not(:focus) {
+    border-color: var(--muted-2);
+  }
 }
 .input:focus {
   border-color: var(--accent);
@@ -579,9 +596,11 @@ textarea.input {
   gap: var(--sp-1);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.chip-toggle:hover {
-  color: var(--text);
-  background: var(--surface-3);
+@media (hover: hover) and (pointer: fine) {
+  .chip-toggle:hover {
+    color: var(--text);
+    background: var(--surface-3);
+  }
 }
 .chip-toggle.active {
   color: var(--accent);
@@ -698,6 +717,34 @@ textarea.input {
   width: 40%;
   margin-bottom: var(--sp-3);
 }
+.view-skeleton {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+}
+.view-skeleton-header,
+.view-skeleton-card {
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  animation: view-skeleton-pulse var(--dur) var(--ease) infinite alternate;
+}
+.view-skeleton-header {
+  width: 38%;
+  height: 28px;
+}
+.view-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--sp-4);
+}
+.view-skeleton-card {
+  aspect-ratio: 2 / 3;
+}
+@keyframes view-skeleton-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
 
 /* ---------- Stat tile ----------
    The dashboard number card, previously assembled from four inline styles
@@ -709,9 +756,11 @@ textarea.input {
   padding: var(--sp-4);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
-.stat-card:hover {
-  border-color: var(--surface-3);
-  box-shadow: var(--shadow-sm);
+@media (hover: hover) and (pointer: fine) {
+  .stat-card:hover {
+    border-color: var(--surface-3);
+    box-shadow: var(--shadow-sm);
+  }
 }
 .stat-label {
   color: var(--muted);
@@ -745,21 +794,36 @@ textarea.input {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
-  transition: transform var(--dur) var(--ease-out), border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur) var(--ease-out);
+  transition: transform var(--dur-xfast) var(--ease-spring), border-color var(--dur-fast) var(--ease);
   content-visibility: auto;
   contain-intrinsic-size: 150px 300px;
 }
-.card:hover {
-  transform: translateY(-5px);
-  border-color: var(--surface-3);
-  box-shadow: var(--shadow-md), 0 0 0 1px var(--accent-dim);
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    transition: transform var(--dur) var(--ease-out), border-color var(--dur-fast) var(--ease);
+    transform: translateY(-5px);
+    border-color: var(--surface-3);
+  }
+}
+.card:active {
+  transform: scale(0.97);
+  transition-timing-function: var(--ease);
 }
 .poster {
   position: relative;
   aspect-ratio: 2 / 3;
   background: var(--surface-2);
   overflow: hidden;
+}
+.poster-cover {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.poster-cover.loaded {
+  opacity: 1;
 }
 .poster img {
   width: 100%;
@@ -887,8 +951,10 @@ textarea.input {
 .ep-row:last-child {
   border-bottom: none;
 }
-.ep-row:hover {
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  .ep-row:hover {
+    background: var(--surface-2);
+  }
 }
 /* ---------- Library ---------- */
 /* Status-grouped disclosures ("Viendo" / "Pendientes de empezar" /
@@ -970,15 +1036,18 @@ textarea.input {
   color: var(--text);
   font-size: var(--fs-md);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    transform var(--dur-xfast) var(--ease-spring);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 2;
 }
-.card-info-btn:hover {
-  background: var(--accent-solid);
-  color: var(--on-accent);
+@media (hover: hover) and (pointer: fine) {
+  .card-info-btn:hover {
+    background: var(--accent-solid);
+    color: var(--on-accent);
+  }
 }
 .card-select-check {
   position: absolute;
@@ -1007,9 +1076,11 @@ textarea.input {
   text-align: left;
 }
 /* Shadow-only hover (no lift): the card does not move under the pointer. */
-.lib-card:hover {
-  transform: none;
-  box-shadow: var(--shadow-md), 0 0 0 1px var(--accent-dim);
+@media (hover: hover) and (pointer: fine) {
+  .lib-card:hover {
+    transform: none;
+    box-shadow: var(--shadow-md), 0 0 0 1px var(--accent-dim);
+  }
 }
 .lib-card:focus-visible {
   outline: 2px solid var(--accent);
@@ -1054,9 +1125,13 @@ textarea.input {
   padding: 0;
   cursor: pointer;
   transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    background var(--dur-fast) var(--ease);
+    background var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring);
 }
-.card-menu-btn:hover,
+@media (hover: hover) and (pointer: fine) {
+  .card-menu-btn:hover {
+    color: var(--accent);
+  }
+}
 .card-menu-btn[aria-expanded="true"] {
   color: var(--accent);
 }
@@ -1068,10 +1143,20 @@ textarea.input {
 .lib-card .card-menu-btn {
   opacity: 0;
 }
-.lib-card:hover .card-menu-btn,
 .lib-card:focus-within .card-menu-btn,
 .lib-card .card-menu-btn[aria-expanded="true"] {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .lib-card:hover .card-menu-btn {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .lib-card .card-menu-btn,
+  .poster-card .card-menu-btn {
+    opacity: 1;
+  }
 }
 
 .menu-list {
@@ -1112,10 +1197,15 @@ textarea.input {
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.menu-item:hover,
 .menu-item:focus-visible {
   background: var(--surface-3);
   outline: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu-item:hover {
+    background: var(--surface-3);
+    outline: none;
+  }
 }
 .menu-item:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent);
@@ -1128,9 +1218,13 @@ textarea.input {
 .menu-item.danger {
   color: var(--danger);
 }
-.menu-item.danger:hover,
 .menu-item.danger:focus-visible {
   background: var(--danger-dim);
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu-item.danger:hover {
+    background: var(--danger-dim);
+  }
 }
 
 /* Visually-hidden but screen-reader-visible label (e.g. the library
@@ -1172,8 +1266,10 @@ textarea.input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ep-title:hover {
-  color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .ep-title:hover {
+    color: var(--accent);
+  }
 }
 button.ep-title {
   background: transparent;
@@ -1316,14 +1412,16 @@ button.ep-title:focus-visible {
   font-size: var(--fs-md);
   font-weight: var(--fw-bold);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+    color var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease);
 }
-.check:hover {
-  border-color: var(--success);
-  transform: scale(1.08);
+@media (hover: hover) and (pointer: fine) {
+  .check:hover {
+    border-color: var(--success);
+  }
 }
 .check:active {
-  transform: scale(0.9);
+  transform: scale(0.97);
 }
 .check.on {
   background: var(--success);
@@ -1810,8 +1908,10 @@ body:has(.update-banner) .scan-widget {
   border-radius: var(--radius-sm);
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
-.listas-card:hover {
-  border-color: var(--surface-3);
+@media (hover: hover) and (pointer: fine) {
+  .listas-card:hover {
+    border-color: var(--surface-3);
+  }
 }
 .listas-poster {
   width: 54px;
@@ -1826,9 +1926,11 @@ body:has(.update-banner) .scan-widget {
 .listas-poster.clickable {
   cursor: pointer;
 }
-.listas-poster.clickable:hover {
-  transform: scale(1.04);
-  border-color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .listas-poster.clickable:hover {
+    transform: scale(1.04);
+    border-color: var(--accent);
+  }
 }
 .listas-poster img {
   width: 100%;
@@ -2102,9 +2204,13 @@ body:has(.update-banner) .scan-widget {
 .dayact-col.has .dayact-fill {
   background: var(--accent);
 }
-.dayact-col:hover .dayact-fill,
 .dayact-col:focus-visible .dayact-fill {
   background: var(--accent-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dayact-col:hover .dayact-fill {
+    background: var(--accent-hover);
+  }
 }
 .dayact-col:focus-visible {
   outline: 2px solid var(--accent);
@@ -2193,9 +2299,13 @@ body:has(.update-banner) .scan-widget {
 .hourly-col.has .hourly-fill {
   background: var(--accent);
 }
-.hourly-col:hover .hourly-fill,
 .hourly-col:focus-visible .hourly-fill {
   background: var(--accent-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hourly-col:hover .hourly-fill {
+    background: var(--accent-hover);
+  }
 }
 .hourly-col:focus-visible {
   outline: 2px solid var(--accent);
@@ -2335,8 +2445,10 @@ body:has(.update-banner) .scan-widget {
 .detail-links .detail-site-link {
   color: var(--muted);
 }
-.detail-links .detail-site-link:hover {
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .detail-links .detail-site-link:hover {
+    color: var(--text);
+  }
 }
 .detail-meta {
   margin-top: var(--sp-2);
@@ -2461,8 +2573,10 @@ body:has(.update-banner) .scan-widget {
   cursor: pointer;
   border-radius: 4px;
 }
-.btn-text:hover {
-  color: var(--accent-hover);
+@media (hover: hover) and (pointer: fine) {
+  .btn-text:hover {
+    color: var(--accent-hover);
+  }
 }
 .btn-text:focus-visible {
   outline: none;
@@ -2556,8 +2670,10 @@ body:has(.update-banner) .scan-widget {
   object-fit: cover;
   transition: transform var(--dur) var(--ease);
 }
-.related-card-btn:hover .related-cover img {
-  transform: scale(1.04);
+@media (hover: hover) and (pointer: fine) {
+  .related-card-btn:hover .related-cover img {
+    transform: scale(1.04);
+  }
 }
 .related-cover-fallback {
   display: flex;
@@ -2597,8 +2713,10 @@ body:has(.update-banner) .scan-widget {
   font-weight: var(--fw-medium);
   line-height: var(--lh-tight);
 }
-.related-card-btn:hover .related-title {
-  color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .related-card-btn:hover .related-title {
+    color: var(--accent);
+  }
 }
 .related-meta {
   font-size: var(--fs-xs);
@@ -2608,8 +2726,10 @@ body:has(.update-banner) .scan-widget {
   .related-cover img {
     transition: none;
   }
-  .related-card-btn:hover .related-cover img {
-    transform: none;
+  @media (hover: hover) and (pointer: fine) {
+    .related-card-btn:hover .related-cover img {
+      transform: none;
+    }
   }
 }
 
@@ -2657,9 +2777,11 @@ select.filter-select {
 .poster-card {
   cursor: pointer;
 }
-.poster-card:hover {
-  transform: none;
-  box-shadow: var(--shadow-md), 0 0 0 1px var(--accent-dim);
+@media (hover: hover) and (pointer: fine) {
+  .poster-card:hover {
+    transform: none;
+    box-shadow: var(--shadow-md), 0 0 0 1px var(--accent-dim);
+  }
 }
 .poster-card:focus-visible {
   outline: 2px solid var(--accent);
@@ -2669,10 +2791,14 @@ select.filter-select {
 .poster-card .card-menu-btn {
   opacity: 0;
 }
-.poster-card:hover .card-menu-btn,
 .poster-card:focus-within .card-menu-btn,
 .poster-card .card-menu-btn[aria-expanded="true"] {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .poster-card:hover .card-menu-btn {
+    opacity: 1;
+  }
 }
 /* The card's main action (Listas: "Empezar a ver"…), revealed at the poster
    foot on hover or keyboard focus. */
@@ -2690,10 +2816,21 @@ select.filter-select {
 .poster-action .btn {
   flex: 1;
 }
-.poster-card:hover .poster-action,
 .poster-card:focus-within .poster-action {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  .poster-card:hover .poster-action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (hover: none) {
+  .poster-card .poster-action {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 /* Count inside a segmented button or filter chip ("Quiero ver 205"). */
 .seg-count {
@@ -2832,8 +2969,10 @@ select.settings-select {
   text-align: left;
   cursor: pointer;
 }
-.pending-head:hover .pending-title {
-  color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .pending-head:hover .pending-title {
+    color: var(--accent);
+  }
 }
 .pending-head:focus-visible {
   outline: 2px solid var(--accent);
@@ -2865,19 +3004,32 @@ select.settings-select {
 /* One tile per episode. Opening it (title click) widens the tile to the whole
    row and reveals the sites that have this episode inside the same tile. */
 .pending-eps .ep-item {
+  display: grid;
+  grid-template-rows: 1fr;
   min-width: 0;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+    grid-template-rows 220ms var(--ease-out), opacity 220ms var(--ease-out), border-width 220ms var(--ease-out);
 }
-.pending-eps .ep-item:hover {
-  background: var(--surface-3);
+@media (hover: hover) and (pointer: fine) {
+  .pending-eps .ep-item:hover {
+    background: var(--surface-3);
+  }
 }
 .pending-eps .ep-item.removing {
+  grid-template-rows: 0fr;
   opacity: 0;
-  transform: translateX(8px) scale(0.98);
+  border-width: 0;
+  margin: 0;
+}
+.ep-item-content {
+  min-height: 0;
+  overflow: hidden;
+}
+.pending-eps .ep-row :focus-visible {
+  outline-offset: -2px;
 }
 .pending-eps .ep-item.is-open {
   grid-column: 1 / -1;
@@ -2890,8 +3042,10 @@ select.settings-select {
   border: 0;
   background: none;
 }
-.pending-eps .ep-row:hover {
-  background: none;
+@media (hover: hover) and (pointer: fine) {
+  .pending-eps .ep-row:hover {
+    background: none;
+  }
 }
 .ep-title-chevron {
   width: 12px;
@@ -2906,9 +3060,13 @@ select.settings-select {
   opacity: 0.55;
   transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
-.ep-title:hover .ep-title-chevron,
 .ep-item.is-open .ep-title-chevron {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ep-title:hover .ep-title-chevron {
+    opacity: 1;
+  }
 }
 .ep-item.is-open .ep-title-chevron {
   transform: rotate(180deg);
@@ -2958,9 +3116,11 @@ select.settings-select {
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease),
     transform var(--dur-fast) var(--ease);
 }
-.ep-host:hover {
-  border-color: var(--host-fg);
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  .ep-host:hover {
+    border-color: var(--host-fg);
+    background: var(--surface-2);
+  }
 }
 .ep-host:active {
   transform: scale(0.97);
@@ -3027,6 +3187,13 @@ select.settings-select {
   .ep-sources {
     animation: none;
   }
+  .pending-eps .ep-item {
+    grid-template-rows: 1fr;
+    transition: opacity var(--dur-fast) linear !important;
+  }
+  .pending-eps .ep-item.removing {
+    grid-template-rows: 1fr;
+  }
 }
 
 /* A card that opens on Enter/Space (div[role=button] holding a real button)
@@ -3047,9 +3214,11 @@ select.settings-select {
   border-color: var(--accent);
   color: var(--accent);
 }
-.btn.btn-toggle-on:hover:not(:disabled) {
-  background: var(--accent-dim);
-  border-color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .btn.btn-toggle-on:hover:not(:disabled) {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+  }
 }
 
 /* ---------- Airing ---------- */
@@ -3138,8 +3307,10 @@ select.settings-select {
   transition: transform var(--dur-fast) var(--ease);
   cursor: pointer;
 }
-.spotlight-poster-card:hover {
-  transform: scale(1.04);
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-poster-card:hover {
+    transform: scale(1.04);
+  }
 }
 .spotlight-poster-card img {
   width: 100%;
@@ -3211,12 +3382,15 @@ select.settings-select {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    transform var(--dur-xfast) var(--ease-spring);
   backdrop-filter: blur(4px);
 }
-.spotlight-nav:hover {
-  background: var(--accent-solid);
-  color: var(--on-accent);
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-nav:hover {
+    background: var(--accent-solid);
+    color: var(--on-accent);
+  }
 }
 .spotlight-nav:focus-visible {
   outline: 2px solid var(--accent);
@@ -3234,10 +3408,12 @@ select.settings-select {
   border: none;
   background: var(--border);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring);
 }
-.spotlight-dot:hover {
-  background: var(--muted);
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-dot:hover {
+    background: var(--muted);
+  }
 }
 .spotlight-dot.active {
   background: var(--accent);
@@ -3337,11 +3513,14 @@ select.settings-select {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    transform var(--dur-xfast) var(--ease-spring);
 }
-.win-btn:hover {
-  background: var(--surface-2);
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .win-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
 }
 .win-btn:active {
   background: var(--surface-3);
@@ -3350,9 +3529,11 @@ select.settings-select {
   display: block;
 }
 /* Close goes red on hover, the universal signal. */
-.win-btn-close:hover {
-  background: var(--danger);
-  color: var(--on-accent);
+@media (hover: hover) and (pointer: fine) {
+  .win-btn-close:hover {
+    background: var(--danger);
+    color: var(--on-accent);
+  }
 }
 
 /* Slim drag strip for screens without the main topbar. */
@@ -3387,9 +3568,11 @@ select.settings-select {
   overflow: hidden;
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
-.genrecard:hover {
-  border-color: var(--surface-3);
-  box-shadow: var(--shadow-md);
+@media (hover: hover) and (pointer: fine) {
+  .genrecard:hover {
+    border-color: var(--surface-3);
+    box-shadow: var(--shadow-md);
+  }
 }
 .genrecard-rank {
   width: 48px;
@@ -3545,13 +3728,16 @@ select.settings-select {
   color: var(--muted);
   font-size: var(--fs-md);
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring);
 }
 
-.shortcuts-close:hover {
-  color: var(--text);
-  border-color: var(--border);
-  background: var(--surface-3);
+@media (hover: hover) and (pointer: fine) {
+  .shortcuts-close:hover {
+    color: var(--text);
+    border-color: var(--border);
+    background: var(--surface-3);
+  }
 }
 
 .shortcuts-close:focus-visible {
@@ -3801,9 +3987,13 @@ select.settings-select {
     opacity var(--dur-fast) var(--ease);
 }
 .tabs[data-ind] .tab.active,
-.tabs[data-ind] .tab.active:hover,
 .seg[data-ind] .seg-btn.active {
   background: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tabs[data-ind] .tab.active:hover {
+    background: transparent;
+  }
 }
 .tab,
 .seg-btn {
@@ -3836,6 +4026,18 @@ select.settings-select {
 .tab:active,
 .seg-btn:active {
   transform: scale(var(--press-scale));
+}
+.card:active,
+.poster-card:active,
+.card-info-btn:active,
+.card-menu-btn:active,
+.spotlight-nav:active,
+.spotlight-dot:active,
+.win-btn:active,
+.shortcuts-close:active,
+.check:active {
+  transform: scale(var(--press-scale));
+  transition-timing-function: var(--ease);
 }
 .chip-toggle {
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
@@ -3903,6 +4105,26 @@ select.settings-select {
   .reveal.reveal-anim {
     animation: none;
   }
+  .view-skeleton-header,
+  .view-skeleton-card {
+    animation: none;
+  }
+  .poster-cover {
+    transition: opacity var(--dur-fast) linear !important;
+  }
+  .card:active,
+  .poster-card:active,
+  .card-info-btn:active,
+  .card-menu-btn:active,
+  .spotlight-nav:active,
+  .spotlight-dot:active,
+  .win-btn:active,
+  .shortcuts-close:active,
+  .check:active {
+    transform: none;
+    opacity: 0.88;
+    transition: opacity var(--dur-fast) linear !important;
+  }
   .tabs[data-ind="on"]::before,
   .seg[data-ind="on"]::before {
     transition: none;
@@ -3952,8 +4174,8 @@ select.settings-select {
   background: var(--success);
   z-index: -1;
   opacity: 0;
-  transform: scale(0.4);
-  transition: transform var(--dur) var(--ease-out), opacity var(--dur-fast) var(--ease);
+  transform: scale(0.9);
+  transition: transform var(--dur) var(--ease-spring), opacity var(--dur) var(--ease-out);
 }
 .check.on::before {
   opacity: 1;
@@ -3980,7 +4202,7 @@ select.settings-select {
 @media (prefers-reduced-motion: reduce) {
   .check::before {
     transform: none;
-    transition: opacity var(--dur-fast) linear;
+    transition: opacity var(--dur-fast) linear !important;
   }
   .check-mark path {
     stroke-dashoffset: 0;

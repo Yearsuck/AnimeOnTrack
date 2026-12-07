@@ -1,4 +1,12 @@
-import type { KeyboardEvent, ReactNode, SyntheticEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactEventHandler,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import { useT, type MessageKey } from "../i18n";
 import { formatLabel } from "../lib/formatLabel";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
@@ -24,6 +32,38 @@ export function posterMetaLine(
 /** Stops a nested control's click/keys from reaching the card's own handler. */
 export function stopCardEvent(e: SyntheticEvent) {
   e.stopPropagation();
+}
+
+export function CoverImage({
+  src,
+  alt,
+  onError,
+}: {
+  src: string;
+  alt: string;
+  onError: ReactEventHandler<HTMLImageElement>;
+}) {
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    const image = imageRef.current;
+    if (image?.complete && image.naturalWidth > 0) setLoadedSrc(src);
+  }, [src]);
+
+  return (
+    <span className={`poster-cover${loadedSrc === src ? " loaded" : ""}`}>
+      <img
+        ref={imageRef}
+        src={src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoadedSrc(src)}
+        onError={onError}
+      />
+    </span>
+  );
 }
 
 /**
@@ -92,7 +132,7 @@ export function PosterCard({
             {initials(title)}
           </div>
         ) : (
-          <img src={src!} alt="" loading="lazy" onError={markFailed} />
+          <CoverImage src={src!} alt="" onError={markFailed} />
         )}
         {badge && <span className="poster-badge">{badge}</span>}
         {selected && (

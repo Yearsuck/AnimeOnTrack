@@ -6,6 +6,7 @@ import { AiringGrid } from "./views/AiringGrid";
 import { Pending } from "./views/Pending";
 import { ProgressBar } from "./views/ProgressBar";
 import { BusyLabel } from "./components/BusyLabel";
+import { ViewSkeleton } from "./components/ViewSkeleton";
 import { WindowControls } from "./views/WindowControls";
 import { ShortcutsOverlay } from "./views/ShortcutsOverlay";
 import { UpdateBanner } from "./views/UpdateBanner";
@@ -46,6 +47,7 @@ import { useT } from "./i18n";
 import type { Series, SyncReport } from "./types";
 import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
+import { useIdlePreload } from "./lib/useIdlePreload";
 
 const loadLibrary = () => import("./views/Library");
 const Library = lazy(() => loadLibrary().then((m) => ({ default: m.Library })));
@@ -73,6 +75,14 @@ const loadSeriesDetail = () =>
     return m;
   });
 const SeriesDetail = lazy(() => loadSeriesDetail().then((m) => ({ default: m.SeriesDetail })));
+const IDLE_VIEW_PRELOADERS = [
+  loadLibrary,
+  loadCatalog,
+  loadDescubrir,
+  loadStats,
+  loadSettings,
+  loadSeriesDetail,
+] as const;
 
 const TAB_ORDER: readonly string[] = ["pending", "airing", "library", "catalog", "stats", "settings"];
 
@@ -179,6 +189,7 @@ export default function App() {
   const [fresh, setFresh] = useState(true);
   const [sectionDir, setSectionDir] = useState<"fwd" | "back" | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  useIdlePreload(IDLE_VIEW_PRELOADERS, refreshing);
   const [refreshError, setRefreshError] = useState(false);
   const dismissRefreshError = useCallback(() => setRefreshError(false), []);
   const [airingRefreshSignal, setAiringRefreshSignal] = useState(0);
@@ -684,7 +695,7 @@ export default function App() {
         )}
         {view === "library" && (
           <div className="view-panel view-enter" ref={panelRef}>
-            <Suspense fallback={<div className="empty">{t("common.loading")}</div>}>
+            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Library
                 onOpenSeries={openSeries}
                 onGoToListas={() => goCatalogSection("listas")}
@@ -695,7 +706,7 @@ export default function App() {
         )}
         {view === "catalog" && (
           <div className="view-panel view-enter" ref={panelRef}>
-            <Suspense fallback={<div className="empty">{t("common.loading")}</div>}>
+            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               {(() => {
                 const headExtra = (
                   <CatalogSectionSwitch
@@ -720,7 +731,7 @@ export default function App() {
         )}
         {statsVisited && (
           <div className="view-panel view-enter" hidden={view !== "stats"}>
-            <Suspense fallback={<div className="empty">{t("common.loading")}</div>}>
+            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Stats
                 active={view === "stats"}
                 onOpenSeries={(id) => {
@@ -738,7 +749,7 @@ export default function App() {
         )}
         {view === "settings" && (
           <div className="view-panel view-enter" ref={panelRef}>
-            <Suspense fallback={<div className="empty">{t("common.loading")}</div>}>
+            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Settings onSiteChanged={onSiteChanged} onReplayTutorial={() => setTutorialOpen(true)} />
             </Suspense>
           </div>
@@ -751,7 +762,7 @@ export default function App() {
                 episodes seen. `onPendingDataChanged` reloads that list
                 underneath, so closing the overlay reveals the real state
                 instead of the rows it just cleared. */}
-            <Suspense fallback={<div className="empty">{t("common.loading")}</div>}>
+            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <DetailView
                 series={selected}
                 onBack={closeSeries}
