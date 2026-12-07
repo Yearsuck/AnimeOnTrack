@@ -88,6 +88,8 @@ function AnimeSheet({
   const formatNumber = useFormatNumber();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [extras, setExtras] = useState<AnimeExtras | null>(null);
+  // The title the user asked to retry: another title must not skip the throttle.
+  const [extrasRetry, setExtrasRetry] = useState<{ id: number } | null>(null);
   const [bannerFailed, setBannerFailed] = useState(false);
   const [coverFailed, setCoverFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -175,18 +177,18 @@ function AnimeSheet({
   useEffect(() => {
     let cancelled = false;
     setExtras(null);
-    getAnimeExtras(anime.id)
+    getAnimeExtras(anime.id, extrasRetry?.id === anime.id)
       .then((e) => {
         if (!cancelled) setExtras(e);
       })
       .catch((err) => {
         console.error("getAnimeExtras failed for", anime.id, err);
-        if (!cancelled) setExtras({ description: null, relations: [], trailer: null });
+        if (!cancelled) setExtras({ description: null, relations: [], trailer: null, unavailable: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [anime.id]);
+  }, [anime.id, extrasRetry]);
 
   // Clicking plain text inside the sheet drops focus to <body>, where the
   // dialog's own onKeyDown no longer sees keys: catch them on the way down so
@@ -371,6 +373,8 @@ function AnimeSheet({
               anilistDescription={extras?.description ?? null}
               anilistLoading={extras === null}
               tags={anime.tags ?? []}
+              anilistUnavailable={extras?.unavailable ?? false}
+              onRetry={() => setExtrasRetry({ id: anime.id })}
             />
 
             {extras?.trailer && <TrailerBox trailer={extras.trailer} title={anime.title} />}

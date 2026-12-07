@@ -74,6 +74,8 @@ export function SeriesDetail({
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [siteInfo, setSiteInfo] = useState<SeriesSiteInfo | null>(null);
   const [extras, setExtras] = useState<AnimeExtras | null>(null);
+  // The title the user asked to retry: another title must not skip the throttle.
+  const [extrasRetry, setExtrasRetry] = useState<{ id: number } | null>(null);
   const [bannerFailed, setBannerFailed] = useState<string | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const [nextAir, setNextAir] = useState<NextAir | null>(null);
@@ -187,18 +189,18 @@ export function SeriesDetail({
     let cancelled = false;
     setExtras(null);
     if (!catalogInfo?.id) return;
-    getAnimeExtras(catalogInfo.id)
+    getAnimeExtras(catalogInfo.id, extrasRetry?.id === catalogInfo.id)
       .then((res) => {
         if (!cancelled) setExtras(res);
       })
       .catch((err) => {
         console.error("getAnimeExtras failed", err);
-        if (!cancelled) setExtras({ description: null, relations: [], trailer: null });
+        if (!cancelled) setExtras({ description: null, relations: [], trailer: null, unavailable: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [catalogInfo?.id]);
+  }, [catalogInfo?.id, extrasRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -605,6 +607,8 @@ export function SeriesDetail({
             anilistDescription={extras?.description ?? null}
             anilistLoading={!catalogLoaded || (catalogInfo != null && extras == null)}
             tags={catalogInfo?.tags ?? []}
+            anilistUnavailable={extras?.unavailable ?? false}
+            onRetry={() => catalogInfo && setExtrasRetry({ id: catalogInfo.id })}
           />
         </div>
       </header>

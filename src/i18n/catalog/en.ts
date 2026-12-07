@@ -281,6 +281,8 @@ export const en: Messages = {
   "seriesDetail.season.summer": "Summer {year}",
   "seriesDetail.season.fall": "Fall {year}",
   "seriesDetail.synopsis": "Synopsis",
+  "seriesDetail.anilistUnavailable": "AniList is not responding right now.",
+  "seriesDetail.anilistRetry": "Retry",
   "seriesDetail.synopsisSourceAria": "Synopsis source",
   "seriesDetail.source.site": "{site} (Spanish)",
   "seriesDetail.source.siteGeneric": "Site (Spanish)",

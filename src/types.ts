@@ -325,6 +325,8 @@ export interface AnimeExtras {
   relations: RelatedAnime[];
   /** Validated by the backend; only youtube / dailymotion. */
   trailer: Trailer | null;
+  /** AniList could not be asked: offer a retry instead of "no synopsis". */
+  unavailable: boolean;
 }
 
 export interface Trailer {

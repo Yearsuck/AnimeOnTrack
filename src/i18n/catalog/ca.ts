@@ -290,6 +290,8 @@ export const ca: Messages = {
   "seriesDetail.season.summer": "Estiu {year}",
   "seriesDetail.season.fall": "Tardor {year}",
   "seriesDetail.synopsis": "Sinopsi",
+  "seriesDetail.anilistUnavailable": "AniList no respon ara mateix.",
+  "seriesDetail.anilistRetry": "Torna-ho a provar",
   "seriesDetail.synopsisSourceAria": "Origen de la sinopsi",
   "seriesDetail.source.site": "{site} (castellà)",
   "seriesDetail.source.siteGeneric": "Lloc (castellà)",

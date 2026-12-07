@@ -27,12 +27,16 @@ export function SeriesAbout({
   anilistDescription,
   anilistLoading,
   tags,
+  anilistUnavailable,
+  onRetry,
 }: {
   siteSynopsis: string | null;
   siteName: string | null;
   anilistDescription: string | null;
   anilistLoading: boolean;
   tags: CatalogTag[];
+  anilistUnavailable: boolean;
+  onRetry: () => void;
 }) {
   const t = useT();
   const { lang } = useLang();
@@ -94,10 +98,21 @@ export function SeriesAbout({
         )}
       </div>
 
-      {paras.length === 0 ? (
-        <p className="muted detail-about-empty">
-          {anilistLoading ? t("seriesDetail.loadingSynopsis") : t("seriesDetail.noSynopsis")}
+      {anilistUnavailable && (
+        <p className="muted detail-about-empty" role="status">
+          {t("seriesDetail.anilistUnavailable")}{" "}
+          <button type="button" className="btn-text" onClick={onRetry}>
+            {t("seriesDetail.anilistRetry")}
+          </button>
         </p>
+      )}
+
+      {paras.length === 0 ? (
+        !anilistUnavailable && (
+          <p className="muted detail-about-empty">
+            {anilistLoading ? t("seriesDetail.loadingSynopsis") : t("seriesDetail.noSynopsis")}
+          </p>
+        )
       ) : (
         <div
           className={`detail-synopsis${clampable && !expanded ? " clamped" : ""}`}
