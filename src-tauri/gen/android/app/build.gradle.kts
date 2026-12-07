@@ -13,6 +13,21 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val androidVersionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+val androidVersionParts = androidVersionName.substringBefore('-').split(".")
+    .map { it.toIntOrNull() ?: error("Invalid Android version name: $androidVersionName") }
+val androidVersionCode =
+    androidVersionParts.getOrElse(0) { 0 } * 1_000_000 +
+        androidVersionParts.getOrElse(1) { 0 } * 1_000 +
+        androidVersionParts.getOrElse(2) { 0 }
+
+val keystoreProperties = Properties().apply {
+    val propFile = rootProject.file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     compileSdk = 36
     namespace = "com.animeontrack.app"
@@ -21,8 +36,8 @@ android {
         applicationId = "com.animeontrack.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = androidVersionCode
+        versionName = androidVersionName
     }
     buildTypes {
         getByName("debug") {
@@ -38,6 +53,14 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = true
+            if (keystoreProperties.isNotEmpty()) {
+                signingConfig = signingConfigs.create("release") {
+                    storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                    storePassword = keystoreProperties.getProperty("password")
+                    keyAlias = keystoreProperties.getProperty("keyAlias")
+                    keyPassword = keystoreProperties.getProperty("password")
+                }
+            }
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
