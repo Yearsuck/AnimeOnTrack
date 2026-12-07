@@ -273,8 +273,8 @@ export const getCatalogInfoForSeries = (seriesId: number) =>
 export const getSeriesSiteInfo = (seriesId: number) =>
   invoke<SeriesSiteInfo>("get_series_site_info", { seriesId });
 
-export const getAnimeExtras = (anilistId: number) =>
-  invoke<AnimeExtras>("get_anime_extras", { anilistId });
+export const getAnimeExtras = (anilistId: number, retry = false) =>
+  invoke<AnimeExtras>("get_anime_extras", { anilistId, retry });
 
 export const exportCatalogSnapshot = () => invoke<string>("export_catalog_snapshot");
 

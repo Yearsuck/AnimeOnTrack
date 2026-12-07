@@ -294,6 +294,8 @@ export const es = {
   "seriesDetail.season.summer": "Verano {year}",
   "seriesDetail.season.fall": "Otoño {year}",
   "seriesDetail.synopsis": "Sinopsis",
+  "seriesDetail.anilistUnavailable": "AniList no responde ahora.",
+  "seriesDetail.anilistRetry": "Reintentar",
   "seriesDetail.synopsisSourceAria": "Origen de la sinopsis",
   "seriesDetail.source.site": "{site} (español)",
   "seriesDetail.source.siteGeneric": "Sitio (español)",

@@ -756,14 +756,70 @@ pub async fn fetch_by_ids_multi(ids: &[i64]) -> Result<Vec<CatalogAnime>> {
     Ok(collect_aliased_pages(data, "b", chunks.len(), "by-ids-multi")?.0)
 }
 
+/// Requests per rate window that background work leaves for the user.
+const INTERACTIVE_RESERVE: i64 = 5;
+/// Background pause once the reserve is reached. Shorter than AniList's 60 s window
+/// on purpose: the next response says whether to pause again.
+const LOW_HEADROOM_PAUSE: Duration = Duration::from_secs(15);
+/// Pause for background work while the user's own request goes through.
+const INTERACTIVE_PAUSE: Duration = Duration::from_secs(10);
+
+/// Holds background requests back; interactive ones never wait on it.
+struct RateGate {
+    until: std::sync::Mutex<Option<std::time::Instant>>,
+}
+
+impl RateGate {
+    const fn new() -> Self {
+        Self { until: std::sync::Mutex::new(None) }
+    }
+
+    /// Extend the hold to `now + pause`; never shortens a longer one.
+    fn hold(&self, now: std::time::Instant, pause: Duration) {
+        let mut until = self.until.lock().unwrap_or_else(|e| e.into_inner());
+        let new = now + pause;
+        if until.is_none_or(|u| new > u) {
+            *until = Some(new);
+        }
+    }
+
+    /// How much of the hold is left at `now`.
+    fn wait(&self, now: std::time::Instant) -> Duration {
+        let until = self.until.lock().unwrap_or_else(|e| e.into_inner());
+        until.map_or(Duration::ZERO, |u| u.saturating_duration_since(now))
+    }
+}
+
+static BACKGROUND_GATE: RateGate = RateGate::new();
+
+fn hold_for_remaining(remaining: Option<i64>) -> Option<Duration> {
+    remaining.filter(|r| *r < INTERACTIVE_RESERVE).map(|_| LOW_HEADROOM_PAUSE)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Priority {
+    /// Someone is looking at a spinner: never wait, fail fast on a 429.
+    Interactive,
+    /// Catalog sync, backfill, linking: waits and retries.
+    Background,
+}
+
 /// POST one GraphQL body with the shared 429/`Retry-After` retry, and return the
 /// `data` object plus the rate-limit headroom AniList reported. Every query path in
 /// this module goes through here so the rate-limit handling cannot drift.
 async fn post_graphql(body: serde_json::Value, context: &str) -> Result<(serde_json::Value, Option<i64>)> {
+    post_graphql_as(body, context, Priority::Background).await
+}
+
+async fn post_graphql_as(
+    body: serde_json::Value,
+    context: &str,
+    priority: Priority,
+) -> Result<(serde_json::Value, Option<i64>)> {
     // Same timing as the old hand-rolled loop: up to 5 retries (6 requests), a constant
     // 2 s wait unless AniList sends `Retry-After`; the cap only bounds absurd values.
-    const POLICY: crate::retry::RetryPolicy = crate::retry::RetryPolicy {
-        max_attempts: 6,
+    let policy = crate::retry::RetryPolicy {
+        max_attempts: if priority == Priority::Interactive { 1 } else { 6 },
         base: Duration::from_secs(2),
         factor: 1.0,
         max_delay: Duration::from_secs(120),
@@ -780,8 +836,19 @@ async fn post_graphql(body: serde_json::Value, context: &str) -> Result<(serde_j
         .build()
         .map_err(|e| anyhow!("could not build the AniList HTTP client ({context}): {e}"))?;
     let result = crate::retry::retry_with_hint(
-        POLICY,
+        policy,
         || async {
+            match priority {
+                Priority::Interactive => BACKGROUND_GATE.hold(std::time::Instant::now(), INTERACTIVE_PAUSE),
+                // Re-checked after sleeping: the hold may have been extended meanwhile.
+                Priority::Background => loop {
+                    let wait = BACKGROUND_GATE.wait(std::time::Instant::now());
+                    if wait.is_zero() {
+                        break;
+                    }
+                    tokio::time::sleep(wait).await;
+                },
+            }
             let resp = client
                 .post(ENDPOINT)
                 .json(&body)
@@ -795,6 +862,8 @@ async fn post_graphql(body: serde_json::Value, context: &str) -> Result<(serde_j
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.parse::<u64>().ok())
                     .unwrap_or(2);
+                // Everything else steps back too, so the next click has room.
+                BACKGROUND_GATE.hold(std::time::Instant::now(), Duration::from_secs(secs).min(policy.max_delay));
                 return Err(Failure::RateLimited(Duration::from_secs(secs)));
             }
             Ok(resp)
@@ -810,7 +879,7 @@ async fn post_graphql(body: serde_json::Value, context: &str) -> Result<(serde_j
         Ok(r) => r,
         Err(Failure::Fatal(e)) => return Err(e),
         Err(Failure::RateLimited(_)) => {
-            return Err(anyhow!("AniList rate-limited ({context}) after 5 retries"))
+            return Err(anyhow!("AniList rate-limited ({context})"))
         }
     };
     let rate_remaining = resp
@@ -818,6 +887,9 @@ async fn post_graphql(body: serde_json::Value, context: &str) -> Result<(serde_j
         .get("x-ratelimit-remaining")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<i64>().ok());
+    if let Some(pause) = hold_for_remaining(rate_remaining) {
+        BACKGROUND_GATE.hold(std::time::Instant::now(), pause);
+    }
 
     let parsed: serde_json::Value = resp
         .json()
@@ -979,10 +1051,10 @@ pub(crate) fn parse_media_extras(data: serde_json::Value) -> Result<Option<Media
 }
 
 /// On-demand, single-title fetch for the series detail view. One request per
-/// opened title (cached by the caller), through the shared 429 handling.
+/// opened title (cached by the caller), at interactive priority.
 pub async fn fetch_media_extras(id: i64) -> Result<Option<MediaExtras>> {
     let body = serde_json::json!({ "query": MEDIA_EXTRAS_QUERY, "variables": { "id": id } });
-    match post_graphql(body, &format!("media extras {id}")).await {
+    match post_graphql_as(body, &format!("media extras {id}"), Priority::Interactive).await {
         Ok((data, _)) => parse_media_extras(data),
         // AniList answers an unknown id with a "Not Found." error rather than
         // `Media: null`; that is a definitive "no such title", not a failure.
@@ -1007,6 +1079,25 @@ async fn execute_query(body: serde_json::Value, context: &str) -> Result<Partiti
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn background_requests_hold_only_when_the_rate_window_runs_low() {
+        assert_eq!(super::hold_for_remaining(None), None);
+        assert_eq!(super::hold_for_remaining(Some(super::INTERACTIVE_RESERVE)), None);
+        assert!(super::hold_for_remaining(Some(super::INTERACTIVE_RESERVE - 1)).is_some());
+    }
+
+    #[test]
+    fn rate_gate_keeps_the_longest_hold_and_expires() {
+        use std::time::{Duration, Instant};
+        let gate = super::RateGate::new();
+        let t0 = Instant::now();
+        assert_eq!(gate.wait(t0), Duration::ZERO);
+        gate.hold(t0, Duration::from_secs(60));
+        gate.hold(t0, Duration::from_secs(10));
+        assert_eq!(gate.wait(t0 + Duration::from_secs(20)), Duration::from_secs(40));
+        assert_eq!(gate.wait(t0 + Duration::from_secs(61)), Duration::ZERO);
+    }
+
     use super::*;
 
     #[test]
