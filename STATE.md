@@ -21,6 +21,10 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
+- Pendientes: botón "Ver" partido con la lista de webs flotante (sin solaparse) y animaciones al terminar una serie y
+  al mostrar más (#242). Biblioteca y estadísticas se responden desde memoria si no hay escrituras (medido en la
+  sandbox: resumen 128 -> 7 ms, insights 237 -> 8 ms, biblioteca 149 -> 61 ms).
+- Android: el autor deja pendiente su parte (clave de firma y secretos).
 - Sinopsis y tráiler ya no se quedan cargando cuando AniList limita las peticiones; botón de reintentar (#238).
   Sin verificar en la app ni contra un 429 real.
 - Android instalable (#240): descargas reproducibles en un reproductor externo, ajuste de datos móviles (apagado por
@@ -31,7 +35,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 
 ## Siguiente
 - Auditoría de rendimiento cerrada; el #11 quedó sin cambios tras medirlo.
-- Posible mejora, no pedida: `get_watch_insights` tarda ~235 ms y `get_watch_summary` ~120 ms con el lock cogido.
+- Rendimiento sin tocar: `list_airing_season` ~256 ms (depende de la hora, no se cachea).
 - Arquitectura: Hito 3.3-3.5 (puerto `SiteFetcher`, `buffer_unordered`, `ProgressSink`); trocear `db/series.rs` y `db/airing.rs` como catalog (#210).
 
 ## Abierto

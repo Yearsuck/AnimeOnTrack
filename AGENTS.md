@@ -106,6 +106,12 @@ The Tauri command surface is split across **`src-tauri/src/commands/`** (`scan.r
 
 AniList requests have two priorities (`post_graphql_as`). The detail view's on-demand request is interactive: it never waits and fails on the first 429 (the UI offers a retry). Everything else is background: it holds while `RateGate` says so, which happens when fewer than `INTERACTIVE_RESERVE` requests are left in the window, after a 429, and for a few seconds after an interactive request.
 
+### Read memo
+
+`read_memo.rs` keeps the last JSON of `list_library`, `get_watch_summary` and `get_watch_insights` until
+`total_changes()` moves, the minute changes or the scope differs. It relies on the app writing through the single
+`state.db` connection: a second writing connection would serve stale answers.
+
 ### Stats (franchise roll-up)
 
 `db/stats.rs` computes all stats locally (no network). The key subtlety: the scraped site splits long-runners into one `series` row per arc (One Piece, Boruto…), so stats roll up per **franchise** (`franchise_rollups` / `franchise_key`), shared by `get_watch_summary` and `get_watch_insights` so they can't disagree. Real-seen vs "Ya lo vi" catalog-estimate signals are combined by `max()`, never summed (they overlap). A colon in a title only collapses into its base franchise when that base is independently present in the user's own data (so "Re:Zero"/"Code:Breaker" don't collapse to "re"/"code"); day buckets are local-time and zero-filled to a contiguous 30-day spine.
