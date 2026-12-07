@@ -100,7 +100,7 @@ jobs:
             - **Windows** (stable): `*_x64-setup.exe` (installer) or `*_x64_en-US.msi`.
             - **macOS** (⚠️ experimental): `*.dmg` — universal (Apple Silicon + Intel).
             - **Linux** (⚠️ experimental): `*.AppImage` or `*.deb`.
-            - **Android**: `AnimeOnTrack_<version>_arm64.apk` (signed ARM64 APK).
+            - **Android**: `AnimeOnTrack_<version>_arm64.apk`, only on releases that list it (not published yet).
 
             > ⚠️ **macOS and Linux are experimental and not yet functional.** The
             > episode-detection scraper is Windows-only for now, so on macOS/Linux
