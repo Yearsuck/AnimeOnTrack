@@ -303,6 +303,16 @@ pub async fn maybe_sync_catalog_incremental(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<i64>, String> {
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        let is_empty = state.with_db(|db| Ok(db.catalog_count()? == 0))?;
+        // Same guard as `run_catalog_sync`: never import the snapshot twice at once.
+        if is_empty && !state.catalog_sync_running.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let _clear = crate::commands::follow::RunningGuard(&state.catalog_sync_running);
+            let _ = try_snapshot_bootstrap(&app, &state).await;
+        }
+        return Ok(None);
+    }
+
     let last_at = state.with_db(|db| Ok(db.get_setting("catalog_auto_sync_last_at")?))?;
     if !should_auto_sync_catalog(last_at.as_deref(), chrono::Utc::now()) {
         return Ok(None);
@@ -395,6 +405,9 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
         return Ok(0);
     }
     let _guard = crate::commands::follow::RunningGuard(&RUNNING);
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return Ok(0);
+    }
 
     // Same ~28.6 req/min pacing as `run_catalog_sync`, and unconditional here:
     // every request in this loop is one full 50-row batch, so there are never
@@ -407,6 +420,10 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
     let _ = app.emit("catalog-backfill-progress", CatalogBackfillProgress { done, total });
 
     for batch in stale_ids.chunks(crate::anilist::MAX_IDS_PER_REQUEST * crate::anilist::PAGES_PER_REQUEST as usize) {
+        // Re-checked per batch: the phone may have left Wi-Fi since the start.
+        if !crate::metered_data::should_run_background_heavy_work(&app) {
+            break;
+        }
         let started = std::time::Instant::now();
         let fetched = crate::anilist::fetch_by_ids_multi(batch).await.map_err(|e| e.to_string())?;
         state.with_db(|db| {

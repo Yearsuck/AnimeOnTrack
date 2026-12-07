@@ -42,6 +42,8 @@ pub enum DlError {
     Io(String),
     /// The finished file failed the safety checks (not a video, or flagged).
     Rejected(String),
+    /// The network is metered and the user has not allowed mobile data.
+    Metered,
 }
 
 impl std::fmt::Display for DlError {
@@ -58,6 +60,8 @@ impl std::fmt::Display for DlError {
             DlError::Net(e) => write!(f, "network error: {e}"),
             DlError::Io(e) => write!(f, "could not write the file: {e}"),
             DlError::Rejected(why) => write!(f, "the download was discarded: {why}"),
+            // Matched by the frontend, which shows the translated message.
+            DlError::Metered => write!(f, "METERED_DATA_DISABLED"),
         }
     }
 }

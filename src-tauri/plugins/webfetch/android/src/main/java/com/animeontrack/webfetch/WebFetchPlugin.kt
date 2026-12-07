@@ -2,8 +2,10 @@ package com.animeontrack.webfetch
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Handler
@@ -22,6 +24,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import app.tauri.annotation.Command
@@ -35,6 +39,12 @@ import org.json.JSONTokener
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.io.File
+
+@InvokeArg
+class LocalVideoArgs {
+    lateinit var path: String
+}
 
 @InvokeArg
 class FetchArgs {
@@ -145,6 +155,45 @@ object NavigationRules {
 @TauriPlugin
 class WebFetchPlugin(private val activity: Activity) : Plugin(activity) {
     private val main = Handler(Looper.getMainLooper())
+
+    @Command
+    fun openDownloadedVideo(invoke: Invoke) {
+        val args = invoke.parseArgs(LocalVideoArgs::class.java)
+        try {
+            val file = File(args.path)
+            val uri = FileProvider.getUriForFile(
+                activity,
+                "${activity.applicationContext.packageName}.fileprovider",
+                file
+            )
+            val extension = MimeTypeMap.getFileExtensionFromUrl(file.name)
+            val detected = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            val mimeType = detected?.takeIf { it.startsWith("video/") } ?: "video/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivity(intent)
+            invoke.resolve(JSObject())
+        } catch (_: ActivityNotFoundException) {
+            invoke.reject("No video player app is installed that can open this file.")
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: e.toString())
+        }
+    }
+
+    @Command
+    fun isActiveNetworkMetered(invoke: Invoke) {
+        try {
+            val connectivity = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: throw IllegalStateException("Network connectivity service is unavailable")
+            val res = JSObject()
+            res.put("metered", connectivity.isActiveNetworkMetered)
+            invoke.resolve(res)
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: e.toString())
+        }
+    }
 
     // Same readiness condition as scraper_engine.rs `PROBE` (keep them in sync).
     private val probe = "JSON.stringify({" +

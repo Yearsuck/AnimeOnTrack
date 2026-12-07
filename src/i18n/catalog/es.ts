@@ -133,6 +133,9 @@ export const es = {
   "settings.importProgress": "Trayendo {title} ({done}/{total})…",
   "settings.importDone": "{linked} de {total} traídas. {skipped} no encontradas en este sitio.",
   "settings.maintenanceHeading": "Mantenimiento",
+  "settings.mobileDataHeading": "Datos móviles",
+  "settings.allowMeteredData": "Permitir datos móviles",
+  "settings.allowMeteredDataHelp": "Permite sincronizaciones automáticas grandes y descargas de episodios cuando la red usa datos móviles. Desactivado por defecto.",
   "settings.uninstallHeading": "Desinstalar la aplicación",
   "settings.uninstallHelp":
     "Cierra AnimeOnTrack y abre el desinstalador de Windows. Tus datos (biblioteca, progreso) se conservan por si vuelves a instalarla.",
@@ -606,6 +609,8 @@ export const es = {
   "download.downloading": "Descargando… {percent}%",
   "download.downloaded": "✓ Descargado",
   "download.failed": "No se pudo descargar",
+  "download.meteredBlocked": "La descarga está pausada para no usar datos móviles. Activa «Permitir datos móviles» en Ajustes para continuar.",
+  "download.openPlayerFailed": "No se pudo abrir el reproductor: {error}",
   "download.playOffline": "▶ Offline",
   "download.cancel": "Cancelar descarga",
   "download.delete": "Borrar descarga",

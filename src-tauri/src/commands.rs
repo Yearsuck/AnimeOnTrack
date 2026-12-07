@@ -179,6 +179,23 @@ impl AppState {
     }
 }
 
+#[tauri::command]
+pub fn get_allow_metered_data(state: State<'_, AppState>) -> Result<bool, String> {
+    state
+        .with_db(|db| Ok(db.get_allow_metered_data()?))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_allow_metered_data(state: State<'_, AppState>, allowed: bool) -> Result<(), String> {
+    state
+        .with_db(|db| {
+            db.set_allow_metered_data(allowed)?;
+            Ok(())
+        })
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod with_lock_tests {
     use super::*;

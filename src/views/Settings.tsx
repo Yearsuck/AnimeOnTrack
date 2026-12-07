@@ -11,7 +11,8 @@ import { SyncCard } from "./settings/SyncCard";
 import { StorageCard } from "./settings/StorageCard";
 import { MaintenanceSection } from "./settings/MaintenanceSection";
 import { UninstallCard } from "./settings/UninstallCard";
-import { showDesktopOnlySettings } from "../lib/platform";
+import { isMobile, showDesktopOnlySettings } from "../lib/platform";
+import { MobileDataSettingsCard } from "./settings/MobileDataSettingsCard";
 
 type SettingsTab = "general" | "sources" | "data" | "maintenance";
 
@@ -150,6 +151,7 @@ export function Settings({
           >
             {visited.has("data") && (
               <>
+                {isMobile && <MobileDataSettingsCard />}
                 <LibraryImportCard />
                 <BackupCard />
                 <SyncCard />

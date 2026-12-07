@@ -20,6 +20,7 @@ mod genres;
 mod hls;
 mod html_cache;
 mod matching;
+mod metered_data;
 mod models;
 mod player;
 mod recommend;
@@ -351,6 +352,8 @@ pub fn run() {
             commands::uninstall_app,
             commands::download_episode,
             commands::play_download,
+            commands::get_allow_metered_data,
+            commands::set_allow_metered_data,
             commands::download_pending,
             commands::delete_series_downloads,
             commands::cancel_download,
