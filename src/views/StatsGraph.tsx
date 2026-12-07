@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { useBackLayer } from "../lib/backStack";
 import ForceGraph3D, { type ForceGraphMethods, type NodeObject } from "react-force-graph-3d";
 import * as THREE from "three";
+import { forceCollide } from "d3-force-3d";
 import { useT, type MessageKey } from "../i18n";
 import { useTheme } from "../theme";
 import { NO_GENRE_KEY } from "../lib/categoryColor";
@@ -51,7 +52,9 @@ const SHOW_MAX_SIZE = 30;
 // A show sits closer to a genre it is central to (many episodes watched).
 const LINK_MIN_DIST = 55;
 const LINK_MAX_DIST = 125;
-const SHOW_CHARGE = -22;
+const SHOW_CHARGE = -90;
+// Free space kept around each disc, so series sharing genres do not pile up.
+const SHOW_GAP = 24;
 const CHARGE_DISTANCE_MAX = 300;
 const COOLDOWN_TICKS = 180;
 const LABEL_GAP = 4;
@@ -641,6 +644,10 @@ export function StatsGraph({
     charge?.distanceMax?.(CHARGE_DISTANCE_MAX);
     (fg.d3Force("link") as { distance?: (fn: (l: GLink) => number) => void } | undefined)?.distance?.(
       (l: GLink) => l.distance
+    );
+    fg.d3Force(
+      "collide",
+      forceCollide<NodeObject<GNode>>((n) => (n.type === "hub" ? n.size : n.size / 2) + SHOW_GAP).iterations(2)
     );
     // Never on first mount: the engine has no layout until kapsule's debounced
     // first update, and a reheat before that throws in layoutTick ("reading

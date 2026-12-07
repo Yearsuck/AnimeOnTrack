@@ -1405,6 +1405,7 @@ fn get_hourly_distribution_returns_24_zero_filled_entries() {
             [sid],
         )
         .unwrap();
+    db.conn.execute("UPDATE episodes SET pending_seen_at = seen_at", []).unwrap();
     let hour_a = hour_for_offset(10); // 1 episode
     let hour_b = hour_for_offset(7); // 2 episodes
     let hour_c = hour_for_offset(-2); // 1 episode
@@ -1440,6 +1441,32 @@ fn get_hourly_distribution_returns_24_zero_filled_entries() {
     }
     let total: i64 = dist.iter().map(|h| h.count).sum();
     assert_eq!(total, 4, "total episodes marked seen should be 4");
+}
+
+#[test]
+fn get_hourly_distribution_counts_only_marks_made_from_pending() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("s1", "S1", None)).unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO episodes (series_id, number, url, seen) VALUES
+             (?1, '1', 'u1', 0), (?1, '2', 'u2', 0), (?1, '3', 'u3', 0), (?1, '4', 'u4', 0)",
+            [sid],
+        )
+        .unwrap();
+    let total = || -> i64 { db.get_hourly_distribution().unwrap().iter().map(|h| h.count).sum() };
+
+    db.set_seen_cascade(sid, "1", true).unwrap();
+    assert_eq!(total(), 0, "a mark made outside Pendientes does not count");
+
+    db.set_seen_cascade_from_pending(sid, &[sid], "3").unwrap();
+    assert_eq!(total(), 2, "episodes 2 and 3 left Pendientes; 1 was already seen");
+
+    db.set_seen_cascade(sid, "2", false).unwrap();
+    db.conn.execute("UPDATE episodes SET pending_seen_at = '2000-01-01 00:00:00' WHERE number IN ('2','3')", []).unwrap();
+    db.set_seen_cascade(sid, "3", true).unwrap();
+    assert_eq!(total(), 0, "re-marking elsewhere does not revive an old Pendientes mark");
 }
 
 #[test]
@@ -3033,6 +3060,7 @@ fn twin_site_rows_deduplicate_seen_activity_across_all_four_metrics() {
     assert_eq!(binge.count, 1, "get_binge_record counts episode 1 only once");
 
     // 3. get_hourly_distribution: total count is 1
+    db.conn.execute("UPDATE episodes SET pending_seen_at = seen_at", []).unwrap();
     let hourly = db.get_hourly_distribution().unwrap();
     let total_hour_marks: i64 = hourly.iter().map(|h| h.count).sum();
     assert_eq!(total_hour_marks, 1, "get_hourly_distribution counts episode 1 only once");
@@ -3057,6 +3085,7 @@ fn twin_site_rows_deduplicate_seen_activity_across_all_four_metrics() {
     let binge2 = db.get_binge_record().unwrap();
     assert_eq!(binge2.count, 2, "get_binge_record counts 2 different episodes as 2");
 
+    db.conn.execute("UPDATE episodes SET pending_seen_at = seen_at", []).unwrap();
     let hourly2 = db.get_hourly_distribution().unwrap();
     let total_hour_marks2: i64 = hourly2.iter().map(|h| h.count).sum();
     assert_eq!(total_hour_marks2, 2, "get_hourly_distribution counts 2 different episodes as 2");

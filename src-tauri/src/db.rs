@@ -236,6 +236,11 @@ impl Db {
         // the only thing that can drive "continue watching, most recent
         // first" in the library view (see the library-redesign design doc).
         ensure_column(&self.conn, "episodes", "seen_at", "TEXT")?;
+        // episodes.pending_seen_at: copy of `seen_at` for marks made from
+        // Pendientes, the only ones that say when the episode was watched
+        // (hourly stats). It counts only while it equals `seen_at`, so
+        // un-marking and re-marking elsewhere invalidates it by itself.
+        ensure_column(&self.conn, "episodes", "pending_seen_at", "TEXT")?;
         // Offline downloads: path to the local video file and its current
         // download state ("downloading" | "downloaded" | "failed" | NULL).
         ensure_column(&self.conn, "episodes", "download_path", "TEXT")?;

@@ -272,6 +272,7 @@ pub async fn set_seen_cascade(
     series_id: i64,
     number: String,
     seen: bool,
+    from_pending: Option<bool>,
 ) -> Result<(), String> {
     let (affected_ids, auto_delete, downloads_dir) = state.with_db(|db| {
         let mut sids = db
@@ -304,7 +305,11 @@ pub async fn set_seen_cascade(
         } else {
             vec![]
         };
-        db.set_seen_cascade_in(series_id, &sids, &number, seen)?;
+        if seen && from_pending == Some(true) {
+            db.set_seen_cascade_from_pending(series_id, &sids, &number)?;
+        } else {
+            db.set_seen_cascade_in(series_id, &sids, &number, seen)?;
+        }
         let auto_delete = db.get_auto_delete_seen_downloads().unwrap_or(true);
         let downloads_dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
         Ok((affected_ids, auto_delete, downloads_dir))

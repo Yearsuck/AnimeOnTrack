@@ -733,7 +733,8 @@ export default function App() {
           <div className="view-panel view-enter" hidden={view !== "stats"}>
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Stats
-                active={view === "stats"}
+                // Covered by the detail: stop rendering and ignore Escape/back.
+                active={view === "stats" && !selected}
                 onOpenSeries={(id) => {
                   // The graph only knows ids; SeriesDetail needs the full row.
                   listLibrary()
