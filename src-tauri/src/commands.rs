@@ -4,7 +4,7 @@ use crate::dates::parse_spanish_date;
 use crate::db::Db;
 use crate::models::{
     AiringItem, BackupStatus, BingeRecord, Episode, FinishedCard, GenreAffinity, GenreStat, HourCount,
-    Series, SeriesDetail, SeriesGraphNode, TypeStat, WatchInsights, WatchSummary,
+    Series, SeriesDetail, SeriesGraphNode, TypeStat,
 };
 #[cfg(desktop)]
 use crate::player::AppWindowPlayer;
@@ -153,6 +153,8 @@ pub struct AppState {
     /// Normalized catalog lookup maps for `list_airing_season`, keyed by
     /// `Db::catalog_meta_version`; rebuilt only when the catalog changed.
     pub airing_meta_cache: Mutex<Option<(i64, std::sync::Arc<crate::db::CatalogAiringMeta>)>>,
+    /// Library and stats answers, reused until something is written.
+    pub read_memo: crate::read_memo::ReadMemo,
 }
 
 /// Run `f` under `m`'s lock. A poisoned mutex (a previous holder panicked,

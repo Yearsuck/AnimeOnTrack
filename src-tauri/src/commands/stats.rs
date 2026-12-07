@@ -40,16 +40,24 @@ pub async fn get_type_stats(state: State<'_, AppState>) -> Result<Vec<TypeStat>,
 }
 
 #[tauri::command]
-pub async fn get_watch_summary(state: State<'_, AppState>) -> Result<WatchSummary, String> {
-    Ok(state.with_db(|db| Ok(db.get_watch_summary()?))?)
+pub async fn get_watch_summary(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let now = chrono::Utc::now().timestamp();
+    let json = state.with_db(|db| {
+        state.read_memo.json("summary", db, 0, now, || Ok(db.get_watch_summary()?))
+    })?;
+    Ok(tauri::ipc::Response::new(json))
 }
 
 /// Local watch-insights block for Estadísticas (time watched, funnel, top
 /// series, marks-by-day) — pure SQL, no network, see
 /// `docs/superpowers/specs/2026-07-13-stats-new-metrics-design.md`.
 #[tauri::command]
-pub async fn get_watch_insights(state: State<'_, AppState>) -> Result<WatchInsights, String> {
-    Ok(state.with_db(|db| Ok(db.get_watch_insights()?))?)
+pub async fn get_watch_insights(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let now = chrono::Utc::now().timestamp();
+    let json = state.with_db(|db| {
+        state.read_memo.json("insights", db, 0, now, || Ok(db.get_watch_insights()?))
+    })?;
+    Ok(tauri::ipc::Response::new(json))
 }
 
 /// Binge record — the single day the user marked the most episodes seen in one

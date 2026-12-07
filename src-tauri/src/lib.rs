@@ -23,6 +23,7 @@ mod matching;
 mod metered_data;
 mod models;
 mod player;
+mod read_memo;
 mod recommend;
 mod retry;
 mod refresh_plan;
@@ -180,6 +181,7 @@ pub fn run() {
                 backup_running: std::sync::atomic::AtomicBool::new(false),
                 extras_guard: extras_guard::ExtrasGuard::default(),
                 airing_meta_cache: Mutex::new(None),
+                read_memo: read_memo::ReadMemo::default(),
             });
 
             // On Android, retrieve the wrapped data key from Android KeyStore via

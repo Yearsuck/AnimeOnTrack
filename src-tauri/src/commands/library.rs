@@ -2,9 +2,13 @@ use super::*;
 
 /// Followed series with episode counts, for the library view.
 #[tauri::command]
-pub async fn list_library(state: State<'_, AppState>) -> Result<Vec<crate::models::LibraryItem>, String> {
+pub async fn list_library(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = get_source_id(&state)?;
-    Ok(state.with_db(|db| Ok(db.list_library(src)?))?)
+    let now = chrono::Utc::now().timestamp();
+    let json = state.with_db(|db| {
+        state.read_memo.json("library", db, src, now, || Ok(db.list_library(src)?))
+    })?;
+    Ok(tauri::ipc::Response::new(json))
 }
 
 /// Pending queue grouped per series, ordered by episodes-remaining per series. `sort` is the
