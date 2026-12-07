@@ -23,6 +23,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 ## En `develop` sin publicar
 - Sinopsis y tráiler ya no se quedan cargando cuando AniList limita las peticiones; botón de reintentar (#238).
   Sin verificar en la app ni contra un 429 real.
+- Android instalable (#240): descargas reproducibles en un reproductor externo, ajuste de datos móviles (apagado por
+  defecto), sin copia automática de Android y job de APK firmado en `release.yml`. Un APK de release x86_64 arranca en
+  el emulador. Sin probar: reproducir una descarga, el bloqueo en red medida, el ajuste y el job de CI.
 - Sin verificar de v0.28.0: los instaladores, el tacto de las animaciones a ojo y en pantalla táctil, un refresco largo y el estado de error del indicador, tema claro, dos descargas simultáneas de hosts distintos.
 - Pendiente del plan `docs/superpowers/plans/2026-12-06-speed-and-motion.md`: T5 (latencia de arranque y comandos calientes, medir primero) y T6 (seguridad extra de descargas, necesita el visto bueno del autor al diseño).
 
@@ -41,8 +44,8 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   dispositivos, archivo de sincronización duplicado en Drive no se borra.
   Compilar Android en Windows necesita el Modo desarrollador (enlaces simbólicos); sin él: compilar la lib, copiar el `.so`
   a `jniLibs/arm64-v8a` (o `x86_64` para el emulador `aot_test`) y `gradlew assembleArm64Debug -x rustBuildArm64Debug`; `CARGO_TARGET_DIR` corto.
-- **Android, primera versión instalable**: plan `docs/superpowers/plans/2026-12-07-android-release.md`, esperando tres
-  decisiones del autor (descargas, datos móviles, distribución).
+- **Android** (plan `docs/superpowers/plans/2026-12-07-android-release.md`): faltan la clave de firma y sus tres
+  secretos (`docs/android-release.md`, los crea el autor), el aviso de versión nueva, la prueba en móvil y OAuth de Drive.
 - `panic.log` repite un pánico de `tao` (`runner.rs:371`), sin investigar.
 - **Aniwaves**: las URLs de episodio guardadas dan 404 (la web cambió rutas); el adaptador necesita revisión.
 - **Descargas no posibles**: Filemoon/Byse (captcha), Streamwish (anti-bot), Doodstream, Mega (cifrado), 1Fichier/Gofile/
