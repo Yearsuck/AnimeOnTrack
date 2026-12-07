@@ -211,13 +211,26 @@ export default function App() {
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  // Read by a refresh that finishes mid-tour: the tour owns the visible tab then.
+  const tutorialOpenRef = useRef(tutorialOpen);
+  tutorialOpenRef.current = tutorialOpen;
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+  // Where the user was when the tour started moving between tabs.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const tourReturnRef = useRef<View | null>(null);
+  const showTourTab = useCallback((tab: string) => {
+    tourReturnRef.current ??= viewRef.current;
+    navigateRef.current(tab as View);
+  }, []);
   const closeTutorial = useCallback(() => {
     writeTutorialSeen();
     setTutorialOpen(false);
     // Phone: land on Pendientes after the tour (the device test saw a blank screen there).
-    if (isMobile) navigateRef.current("pending");
+    const back = isMobile ? "pending" : tourReturnRef.current;
+    tourReturnRef.current = null;
+    if (back) navigateRef.current(back);
   }, []);
 
   const refreshBadge = useCallback(async () => {
@@ -351,7 +364,7 @@ export default function App() {
       // (the pre-refresh bump above only gets the airing-listing update;
       // covers are written during refresh(), which runs after that).
       if (view === "airing") setAiringRefreshSignal((n) => n + 1);
-      if (view !== "airing") navigate("pending");
+      if (view !== "airing" && !tutorialOpenRef.current) navigate("pending");
     }
   }
 
@@ -777,7 +790,7 @@ export default function App() {
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
       <LaunchHost />
-      {tutorialOpen && <Tutorial onClose={closeTutorial} />}
+      {tutorialOpen && <Tutorial onClose={closeTutorial} onShowTab={showTourTab} />}
     </div>
   );
 }

@@ -27,10 +27,14 @@ const throwingStore: KeyValueStore = {
 };
 
 describe("TUTORIAL_STEPS", () => {
-  it("has unique ids and 6 steps", () => {
+  it("tours every tab once, in the order of the top bar after the follow flow", () => {
+    expect(TUTORIAL_STEPS.map((s) => s.target)).toEqual([null, "airing", "pending", "library", "catalog", "stats", "settings"]);
+  });
+
+  it("has unique ids and 7 steps", () => {
     const ids = TUTORIAL_STEPS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(6);
+    expect(ids.length).toBe(7);
   });
 
   it("has its i18n keys in es, en and ca", () => {
