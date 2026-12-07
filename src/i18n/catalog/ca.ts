@@ -542,7 +542,7 @@ export const ca: Messages = {
   "stats.finished": "Finalitzades",
   "stats.marksHeading": "Episodis marcats per dia (últims 30 dies)",
   "stats.marksCaveat": "Compta quan vas marcar l'episodi, no quan el vas veure; marcar una sèrie sencera marca de cop tots els seus episodis anteriors. Dades des de {date}.",
-  "stats.hourlyHeading": "Episodis marcats per hora (24h)",
+  "stats.hourlyHeading": "Episodis marcats des de Pendents per hora (24h)",
   "stats.hourlyDaytime": "🌅 Espectador diürn",
   "stats.hourlyNight": "🦉 Mussol nocturn",
   "stats.minutesUnit": "{minutes} min",

@@ -1790,6 +1790,11 @@ impl Db {
     /// (minimum `seen_at`). Each entry carries the timestamp converted to local calendar
     /// day, hour (0-23), and year.
     pub(crate) fn deduplicated_seen_episodes(&self) -> Result<Vec<DeduplicatedSeenEpisode>> {
+        self.deduplicated_marks(false)
+    }
+
+    /// `pending_only` keeps just the marks made from Pendientes.
+    fn deduplicated_marks(&self, pending_only: bool) -> Result<Vec<DeduplicatedSeenEpisode>> {
         let group_keys = self.canonical_group_keys()?;
         let now = chrono::Utc::now().timestamp();
 
@@ -1801,6 +1806,7 @@ impl Db {
              FROM episodes e
              JOIN series s ON s.id = e.series_id
              WHERE e.seen = 1 AND e.seen_at IS NOT NULL
+               AND (?1 = 0 OR e.pending_seen_at = e.seen_at)
              ORDER BY e.seen_at ASC, e.id ASC",
         )?;
 
@@ -1815,7 +1821,7 @@ impl Db {
         }
 
         let raw_rows = stmt
-            .query_map([], |r| {
+            .query_map([pending_only], |r| {
                 Ok(RawSeen {
                     series_id: r.get(0)?,
                     title: r.get(1)?,
@@ -2418,7 +2424,7 @@ impl Db {
     /// evening is exactly when this app is used, so the misattribution is the
     /// common case, not an edge one.
     pub fn get_hourly_distribution(&self) -> Result<Vec<crate::models::HourCount>> {
-        let deduped = self.deduplicated_seen_episodes()?;
+        let deduped = self.deduplicated_marks(true)?;
         let mut counted_hours: HashMap<i64, i64> = HashMap::new();
         for ep in &deduped {
             *counted_hours.entry(ep.local_hour).or_insert(0) += 1;

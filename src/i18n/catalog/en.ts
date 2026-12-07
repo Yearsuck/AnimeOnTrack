@@ -527,7 +527,7 @@ export const en: Messages = {
   "stats.finished": "Finished",
   "stats.marksHeading": "Episodes marked per day (last 30 days)",
   "stats.marksCaveat": "Counts when you marked the episode, not when you watched it; marking a whole series marks all of its earlier episodes at once. Data since {date}.",
-  "stats.hourlyHeading": "Episodes marked by hour (24h)",
+  "stats.hourlyHeading": "Episodes marked from Pending by hour (24h)",
   "stats.hourlyDaytime": "🌅 Daytime watcher",
   "stats.hourlyNight": "🦉 Night owl",
   "stats.minutesUnit": "{minutes} min",
