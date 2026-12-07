@@ -100,6 +100,7 @@ jobs:
             - **Windows** (stable): `*_x64-setup.exe` (installer) or `*_x64_en-US.msi`.
             - **macOS** (⚠️ experimental): `*.dmg` — universal (Apple Silicon + Intel).
             - **Linux** (⚠️ experimental): `*.AppImage` or `*.deb`.
+            - **Android**: `AnimeOnTrack_<version>_arm64.apk`, only on releases that list it (not published yet).
 
             > ⚠️ **macOS and Linux are experimental and not yet functional.** The
             > episode-detection scraper is Windows-only for now, so on macOS/Linux
@@ -110,3 +111,89 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+  android:
+    name: Build & publish Android APK
+    # The desktop jobs create the release; run after them, even if one failed.
+    needs: release
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check Android signing configuration
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Android signing secrets are not configured; skipping APK publication."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Node
+        if: steps.signing.outputs.configured == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install Java
+        if: steps.signing.outputs.configured == 'true'
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK
+        if: steps.signing.outputs.configured == 'true'
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+
+      - name: Install Android NDK
+        if: steps.signing.outputs.configured == 'true'
+        run: sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install Rust target
+        if: steps.signing.outputs.configured == 'true'
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install frontend dependencies
+        if: steps.signing.outputs.configured == 'true'
+        run: npm ci
+
+      - name: Configure Android signing
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > src-tauri/gen/android/release.jks
+          # A backslash is an escape character in .properties files.
+          printf 'storeFile=release.jks\npassword=%s\nkeyAlias=%s\n' "${ANDROID_KEYSTORE_PASSWORD//\\/\\\\}" "$ANDROID_KEY_ALIAS" > src-tauri/gen/android/keystore.properties
+
+      - name: Build Android APK
+        if: steps.signing.outputs.configured == 'true'
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          npx tauri android build --apk --target aarch64
+
+      - name: Publish Android APK
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          apk_path=$(find src-tauri/gen/android -type f -path '*/build/outputs/apk/*/release/*.apk' ! -name '*unsigned*' -print -quit)
+          if [ -z "$apk_path" ]; then
+            echo "No signed release APK was produced." >&2
+            exit 1
+          fi
+          # `gh release upload file#text` only sets a label: rename the file itself.
+          named="AnimeOnTrack_${TAG_NAME#v}_arm64.apk"
+          cp "$apk_path" "$named"
+          gh release upload "$TAG_NAME" "$named" --clobber

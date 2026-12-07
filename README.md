@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0280">What's New in v0.28.0</a></li>
+    <li><a href="#whats-new-in-v0290">What's New in v0.29.0</a></li>
+    <li><a href="#previous-release-v0280">Previous release: v0.28.0</a></li>
     <li><a href="#previous-release-v0272">Previous release: v0.27.2</a></li>
     <li><a href="#previous-release-v0271">Previous release: v0.27.1</a></li>
     <li><a href="#previous-release-v0270">Previous release: v0.27.0</a></li>
@@ -124,6 +125,7 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 
 ### 💾 Offline Episode Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
+* **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and episode downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
 * **Six download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, and MonosChinos, through Mp4upload, YourUpload, Mediafire, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
 * **Quarantine before a file is kept**: every download is a `.part` until it is a real video container (MP4, MPEG-TS or Matroska; the extension comes from the bytes, never the URL) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
 * **Auto-Delete on Seen**: the local file is removed once the episode is marked watched.
@@ -368,7 +370,20 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.28.0
+## What's New in v0.29.0
+
+* **No more endless "loading synopsis"**: when AniList is busy, the detail view says so and offers a retry, and background syncing leaves room for what you open.
+* **Pending, tidier**: the site picker is part of the Watch button and opens as a floating list; a finished series folds away.
+* **Faster library and stats**: they are reused until something changes.
+* **Android groundwork** (no APK published yet): downloads open in your video player, and mobile data for large transfers is off unless you allow it.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0280"></a>
+
+## Previous release: v0.28.0
 
 * **Faster downloads**: HLS segments download in parallel, two episodes can run at once (never from the same host), mirrors are probed together, and the Windows Defender scan no longer holds up the next download.
 * **A new refresh indicator**: a small ring in the bottom-right corner with smooth progress replaces the full-width bar.

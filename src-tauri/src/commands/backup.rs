@@ -205,6 +205,11 @@ fn backup_now_iso() -> String {
 pub async fn auto_backup_if_due(app: AppHandle) -> Result<(), String> {
     use std::sync::atomic::Ordering;
 
+    // The upload is the whole database; the manual button stays available.
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return Ok(());
+    }
+
     let state = app.state::<AppState>();
     if state.backup_running.swap(true, Ordering::SeqCst) {
         return Ok(());

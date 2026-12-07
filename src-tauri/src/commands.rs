@@ -4,7 +4,7 @@ use crate::dates::parse_spanish_date;
 use crate::db::Db;
 use crate::models::{
     AiringItem, BackupStatus, BingeRecord, Episode, FinishedCard, GenreAffinity, GenreStat, HourCount,
-    Series, SeriesDetail, SeriesGraphNode, TypeStat, WatchInsights, WatchSummary,
+    Series, SeriesDetail, SeriesGraphNode, TypeStat,
 };
 #[cfg(desktop)]
 use crate::player::AppWindowPlayer;
@@ -153,6 +153,8 @@ pub struct AppState {
     /// Normalized catalog lookup maps for `list_airing_season`, keyed by
     /// `Db::catalog_meta_version`; rebuilt only when the catalog changed.
     pub airing_meta_cache: Mutex<Option<(i64, std::sync::Arc<crate::db::CatalogAiringMeta>)>>,
+    /// Library and stats answers, reused until something is written.
+    pub read_memo: crate::read_memo::ReadMemo,
 }
 
 /// Run `f` under `m`'s lock. A poisoned mutex (a previous holder panicked,
@@ -177,6 +179,23 @@ impl AppState {
     ) -> Result<T, crate::error::AppError> {
         with_lock(&self.db, f)
     }
+}
+
+#[tauri::command]
+pub fn get_allow_metered_data(state: State<'_, AppState>) -> Result<bool, String> {
+    state
+        .with_db(|db| Ok(db.get_allow_metered_data()?))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_allow_metered_data(state: State<'_, AppState>, allowed: bool) -> Result<(), String> {
+    state
+        .with_db(|db| {
+            db.set_allow_metered_data(allowed)?;
+            Ok(())
+        })
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

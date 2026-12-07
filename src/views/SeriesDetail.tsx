@@ -74,6 +74,8 @@ export function SeriesDetail({
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [siteInfo, setSiteInfo] = useState<SeriesSiteInfo | null>(null);
   const [extras, setExtras] = useState<AnimeExtras | null>(null);
+  // The title the user asked to retry: another title must not skip the throttle.
+  const [extrasRetry, setExtrasRetry] = useState<{ id: number } | null>(null);
   const [bannerFailed, setBannerFailed] = useState<string | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const [nextAir, setNextAir] = useState<NextAir | null>(null);
@@ -85,6 +87,11 @@ export function SeriesDetail({
   const [panelMsg, setPanelMsg] = useState<string | null>(null);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
+
+  const downloadErrorMessage = (error: unknown) =>
+    String(error).includes("METERED_DATA_DISABLED")
+      ? t("download.meteredBlocked")
+      : String(error);
 
   useEffect(() => {
     setConfirmDeleteAll(false);
@@ -187,18 +194,18 @@ export function SeriesDetail({
     let cancelled = false;
     setExtras(null);
     if (!catalogInfo?.id) return;
-    getAnimeExtras(catalogInfo.id)
+    getAnimeExtras(catalogInfo.id, extrasRetry?.id === catalogInfo.id)
       .then((res) => {
         if (!cancelled) setExtras(res);
       })
       .catch((err) => {
         console.error("getAnimeExtras failed", err);
-        if (!cancelled) setExtras({ description: null, relations: [], trailer: null });
+        if (!cancelled) setExtras({ description: null, relations: [], trailer: null, unavailable: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [catalogInfo?.id]);
+  }, [catalogInfo?.id, extrasRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -456,7 +463,11 @@ export function SeriesDetail({
       setPanelMsg(msg);
     } catch (err) {
       console.error("downloadPending failed", err);
-      setPanelMsg(t("download.batchError"));
+      setPanelMsg(
+        String(err).includes("METERED_DATA_DISABLED")
+          ? t("download.meteredBlocked")
+          : t("download.batchError")
+      );
     } finally {
       setBatchRunning(false);
     }
@@ -605,6 +616,8 @@ export function SeriesDetail({
             anilistDescription={extras?.description ?? null}
             anilistLoading={!catalogLoaded || (catalogInfo != null && extras == null)}
             tags={catalogInfo?.tags ?? []}
+            anilistUnavailable={extras?.unavailable ?? false}
+            onRetry={() => catalogInfo && setExtrasRetry({ id: catalogInfo.id })}
           />
         </div>
       </header>
@@ -711,9 +724,9 @@ export function SeriesDetail({
                   >
                     {t("common.episodeNumber", { number: ep.number })}
                   </button>
-                  {ep.download_status === "failed" && (
+                  {(ep.download_status === "failed" || dl[ep.id]?.error) && (
                     <div className="dl-error">
-                      {dl[ep.id]?.error || t("download.failed")}
+                      {dl[ep.id]?.error ? downloadErrorMessage(dl[ep.id]?.error) : t("download.failed")}
                     </div>
                   )}
                 </div>
@@ -724,7 +737,18 @@ export function SeriesDetail({
                         type="button"
                         className="btn btn-sm btn-primary"
                         title={t("download.downloaded")}
-                        onClick={() => playDownload(ep.id).catch(console.error)}
+                        onClick={() => {
+                          setDl((prev) => ({ ...prev, [ep.id]: { percent: null } }));
+                          playDownload(ep.id).catch((err) =>
+                            setDl((prev) => ({
+                              ...prev,
+                              [ep.id]: {
+                                percent: null,
+                                error: t("download.openPlayerFailed", { error: String(err) }),
+                              },
+                            }))
+                          );
+                        }}
                       >
                         {t("download.playOffline")}
                       </button>
@@ -763,7 +787,12 @@ export function SeriesDetail({
                         setDl((prev) => ({ ...prev, [ep.id]: { percent: 0, error: undefined } }));
                         downloadEpisode(ep.id)
                           .then(() => load())
-                          .catch(console.error);
+                          .catch((err) =>
+                            setDl((prev) => ({
+                              ...prev,
+                              [ep.id]: { percent: null, error: downloadErrorMessage(err) },
+                            }))
+                          );
                       }}
                     >
                       ⚠ {t("download.retry")}
@@ -777,7 +806,12 @@ export function SeriesDetail({
                         setDl((prev) => ({ ...prev, [ep.id]: { percent: 0 } }));
                         downloadEpisode(ep.id)
                           .then(() => load())
-                          .catch(console.error);
+                          .catch((err) =>
+                            setDl((prev) => ({
+                              ...prev,
+                              [ep.id]: { percent: null, error: downloadErrorMessage(err) },
+                            }))
+                          );
                       }}
                     >
                       ⬇

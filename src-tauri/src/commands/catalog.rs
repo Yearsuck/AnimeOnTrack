@@ -73,6 +73,8 @@ pub struct AnimeExtras {
     pub description: Option<String>,
     pub relations: Vec<crate::db::extras::RelatedAnime>,
     pub trailer: Option<crate::anilist::Trailer>,
+    /// AniList could not be asked and nothing is cached: "no data" is not known.
+    pub unavailable: bool,
 }
 
 /// How long a fetched description/relation list is trusted. Both change
@@ -83,23 +85,40 @@ const MEDIA_EXTRAS_MAX_AGE_SECS: i64 = 30 * 24 * 3600;
 /// `anilist_media_extras` cache; one on-demand AniList request when the entry
 /// is missing or older than `MEDIA_EXTRAS_MAX_AGE_SECS`. The db lock is never
 /// held across the request; a failed request falls back to the stale cache
-/// and to the PREQUEL/SEQUEL edges the catalog sync already stored.
+/// and to the PREQUEL/SEQUEL edges the catalog sync already stored. `retry` is
+/// the user's own "try again", which skips the recent-failure throttle.
 #[tauri::command]
-pub async fn get_anime_extras(state: State<'_, AppState>, anilist_id: i64) -> Result<AnimeExtras, String> {
+pub async fn get_anime_extras(
+    state: State<'_, AppState>,
+    anilist_id: i64,
+    retry: Option<bool>,
+) -> Result<AnimeExtras, String> {
     if anilist_id <= 0 {
-        return Ok(AnimeExtras { description: None, relations: Vec::new(), trailer: None });
+        return Ok(AnimeExtras { description: None, relations: Vec::new(), trailer: None, unavailable: false });
     }
     let now = chrono::Utc::now().timestamp();
+    if retry == Some(true) {
+        state.extras_guard.forget(anilist_id);
+    }
+    // Another view is already asking for this title: wait for its answer.
+    while state.extras_guard.in_flight(anilist_id) {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
     let cached = state.with_db(|db| Ok(db.cached_media_extras(anilist_id)?))?;
+    let mut unavailable = false;
     let extras = match cached {
         Some((extras, fetched_at)) if now - fetched_at < MEDIA_EXTRAS_MAX_AGE_SECS => Some(extras),
-        // A recent failure or a request already in flight for this id: serve
-        // what is cached instead of starting another request chain.
-        stale if !state.extras_guard.try_begin(anilist_id, now) => stale.map(|(extras, _)| extras),
+        // A recent failure (or a request that started just now) for this id:
+        // serve what is cached instead of sending another request.
+        stale if !state.extras_guard.try_begin(anilist_id, now) => {
+            unavailable = stale.is_none();
+            stale.map(|(extras, _)| extras)
+        }
         stale => {
+            let _slot = state.extras_guard.slot(anilist_id);
             let result = crate::anilist::fetch_media_extras(anilist_id).await;
-            state.extras_guard.finish(anilist_id, chrono::Utc::now().timestamp(), result.is_err());
-            match result {
+            let failed = result.is_err();
+            let fetched = match result {
                 Ok(fetched) => {
                     state.with_db(|db| {
                         if let Err(e) = db.store_media_extras(anilist_id, fetched.as_ref(), now) {
@@ -111,9 +130,13 @@ pub async fn get_anime_extras(state: State<'_, AppState>, anilist_id: i64) -> Re
                 }
                 Err(e) => {
                     eprintln!("[anilist] extras for {anilist_id} unavailable: {e}");
+                    unavailable = stale.is_none();
                     stale.map(|(extras, _)| extras)
                 }
-            }
+            };
+            // Only now: a waiter that wakes up must find the stored answer.
+            state.extras_guard.finish(anilist_id, chrono::Utc::now().timestamp(), failed);
+            fetched
         }
     };
     let (description, fetched_relations, trailer) = match extras {
@@ -121,7 +144,7 @@ pub async fn get_anime_extras(state: State<'_, AppState>, anilist_id: i64) -> Re
         None => (None, Vec::new(), None),
     };
     let relations = state.with_db(|db| Ok(db.related_anime(anilist_id, &fetched_relations)?))?;
-    Ok(AnimeExtras { description, relations, trailer })
+    Ok(AnimeExtras { description, relations, trailer, unavailable })
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -280,6 +303,16 @@ pub async fn maybe_sync_catalog_incremental(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<i64>, String> {
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        let is_empty = state.with_db(|db| Ok(db.catalog_count()? == 0))?;
+        // Same guard as `run_catalog_sync`: never import the snapshot twice at once.
+        if is_empty && !state.catalog_sync_running.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let _clear = crate::commands::follow::RunningGuard(&state.catalog_sync_running);
+            let _ = try_snapshot_bootstrap(&app, &state).await;
+        }
+        return Ok(None);
+    }
+
     let last_at = state.with_db(|db| Ok(db.get_setting("catalog_auto_sync_last_at")?))?;
     if !should_auto_sync_catalog(last_at.as_deref(), chrono::Utc::now()) {
         return Ok(None);
@@ -372,6 +405,9 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
         return Ok(0);
     }
     let _guard = crate::commands::follow::RunningGuard(&RUNNING);
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return Ok(0);
+    }
 
     // Same ~28.6 req/min pacing as `run_catalog_sync`, and unconditional here:
     // every request in this loop is one full 50-row batch, so there are never
@@ -384,6 +420,10 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
     let _ = app.emit("catalog-backfill-progress", CatalogBackfillProgress { done, total });
 
     for batch in stale_ids.chunks(crate::anilist::MAX_IDS_PER_REQUEST * crate::anilist::PAGES_PER_REQUEST as usize) {
+        // Re-checked per batch: the phone may have left Wi-Fi since the start.
+        if !crate::metered_data::should_run_background_heavy_work(&app) {
+            break;
+        }
         let started = std::time::Instant::now();
         let fetched = crate::anilist::fetch_by_ids_multi(batch).await.map_err(|e| e.to_string())?;
         state.with_db(|db| {

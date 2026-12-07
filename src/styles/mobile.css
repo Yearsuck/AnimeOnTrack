@@ -796,8 +796,12 @@ html[data-platform="mobile"] .poster-action {
   html .tab,
   html .input,
   html select.input,
-  html .ep-host {
+  html .menu-item,
+  html .split .btn {
     min-height: var(--hit-min);
+  }
+  html .split .split-toggle {
+    min-width: var(--hit-min);
   }
 
   /* Pills: grow by padding so the label stays centred. */

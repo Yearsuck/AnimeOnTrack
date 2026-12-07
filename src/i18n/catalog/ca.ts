@@ -88,6 +88,8 @@ export const ca: Messages = {
   "pending.showLess": "Mostra menys",
   "pending.openOn": "Obre a {site}",
   "pending.noSources": "Només és en aquesta web",
+  "pending.sourcesError": "No s'han pogut carregar les webs.",
+  "pending.chooseSite": "Triar web",
   "pending.mainSite": "Principal",
 
   // Onboarding.tsx
@@ -129,6 +131,9 @@ export const ca: Messages = {
   "settings.importProgress": "Portant {title} ({done}/{total})…",
   "settings.importDone": "{linked} de {total} portades. {skipped} no trobades en aquest lloc.",
   "settings.maintenanceHeading": "Manteniment",
+  "settings.mobileDataHeading": "Dades mòbils",
+  "settings.allowMeteredData": "Permet les dades mòbils",
+  "settings.allowMeteredDataHelp": "Permet sincronitzacions automàtiques grans i descàrregues d'episodis quan la xarxa fa servir dades mòbils. Desactivat per defecte.",
   "settings.uninstallHeading": "Desinstal·la l'aplicació",
   "settings.uninstallHelp":
     "Tanca AnimeOnTrack i obre el desinstal·lador de Windows. Les teves dades (biblioteca, progrés) es conserven per si la tornes a instal·lar.",
@@ -290,6 +295,8 @@ export const ca: Messages = {
   "seriesDetail.season.summer": "Estiu {year}",
   "seriesDetail.season.fall": "Tardor {year}",
   "seriesDetail.synopsis": "Sinopsi",
+  "seriesDetail.anilistUnavailable": "AniList no respon ara mateix.",
+  "seriesDetail.anilistRetry": "Torna-ho a provar",
   "seriesDetail.synopsisSourceAria": "Origen de la sinopsi",
   "seriesDetail.source.site": "{site} (castellà)",
   "seriesDetail.source.siteGeneric": "Lloc (castellà)",
@@ -600,6 +607,8 @@ export const ca: Messages = {
   "download.downloading": "Descarregant… {percent}%",
   "download.downloaded": "✓ Descarregat",
   "download.failed": "No s'ha pogut descarregar",
+  "download.meteredBlocked": "La descàrrega s'ha aturat per no fer servir dades mòbils. Activa «Permet les dades mòbils» als Ajustos per continuar.",
+  "download.openPlayerFailed": "No s'ha pogut obrir un reproductor de vídeo: {error}",
   "download.playOffline": "▶ Offline",
   "download.cancel": "Cancel·la la descàrrega",
   "download.delete": "Esborra la descàrrega",

@@ -73,7 +73,7 @@ export function useCardSynopsis(card: SwipeCard | null): string | null {
           const text = teaserText(parseDescription(e.description));
           // Only a real answer is cached: a failed fetch (network, rate
           // limit) is retried the next time the card comes up.
-          synopsisCache.set(id, text);
+          if (!e.unavailable) synopsisCache.set(id, text);
           if (alive) setFetched({ id, text });
         })
         .catch((err) => {

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Tauri's app data dir is the app's dataDir, one level above files/. -->
+  <files-path name="downloads" path="../downloads/" />
   <external-path name="my_images" path="." />
   <cache-path name="my_cache_images" path="." />
 </paths>

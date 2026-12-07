@@ -2997,12 +2997,12 @@ select.settings-select {
 }
 .pending-eps {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: var(--sp-2);
   align-content: start;
 }
-/* One tile per episode. Opening it (title click) widens the tile to the whole
-   row and reveals the sites that have this episode inside the same tile. */
+/* One tile per episode: label, a split "Watch | other sites" button and the
+   seen check. The site list floats, so opening it never reflows the grid. */
 .pending-eps .ep-item {
   display: grid;
   grid-template-rows: 1fr;
@@ -3018,6 +3018,16 @@ select.settings-select {
     background: var(--surface-3);
   }
 }
+/* Tiles added by "show more" rise in, one after another. */
+.pending-eps .ep-item.revealed {
+  animation: ep-reveal 220ms var(--ease-out) var(--reveal-delay) backwards;
+}
+@keyframes ep-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
 .pending-eps .ep-item.removing {
   grid-template-rows: 0fr;
   opacity: 0;
@@ -3031,11 +3041,6 @@ select.settings-select {
 .pending-eps .ep-row :focus-visible {
   outline-offset: -2px;
 }
-.pending-eps .ep-item.is-open {
-  grid-column: 1 / -1;
-  border-color: var(--accent-dim);
-  background: var(--surface-3);
-}
 .pending-eps .ep-row,
 .pending-eps .ep-row:last-child {
   padding: var(--sp-2) var(--sp-3);
@@ -3047,105 +3052,55 @@ select.settings-select {
     background: none;
   }
 }
-.ep-title-chevron {
+.ep-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--fw-semibold);
+}
+.split {
+  display: inline-flex;
+}
+.split .split-main {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.split .split-toggle {
+  width: 28px;
+  padding: 0;
+  margin-left: -1px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.split-chevron {
   width: 12px;
   height: 12px;
-  margin-left: var(--sp-1);
-  vertical-align: -1px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.55;
-  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  transition: transform var(--dur-fast) var(--ease);
 }
-.ep-item.is-open .ep-title-chevron {
-  opacity: 1;
-}
-@media (hover: hover) and (pointer: fine) {
-  .ep-title:hover .ep-title-chevron {
-    opacity: 1;
-  }
-}
-.ep-item.is-open .ep-title-chevron {
+.split-toggle[aria-expanded="true"] .split-chevron {
   transform: rotate(180deg);
-}
-
-.ep-sources {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-  margin: 0 var(--sp-3);
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--border-soft);
-  animation: ep-sources-in 160ms var(--ease-out);
-}
-@keyframes ep-sources-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-.ep-hosts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 /* Each host gets its own hue (set inline from the site id) so a site is
    recognisable at a glance, the same colour on every episode. */
-.ep-host {
-  --host-fg: hsl(var(--host-hue) 75% 72%);
-  --host-bg: hsl(var(--host-hue) 45% 22%);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-height: 36px;
-  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-round);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .ep-host:hover {
-    border-color: var(--host-fg);
-    background: var(--surface-2);
-  }
-}
-.ep-host:active {
-  transform: scale(0.97);
-}
-.ep-host:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 .ep-host-mark {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  background: var(--host-bg);
-  color: var(--host-fg);
-  font-size: 11px;
+  background: hsl(var(--host-hue) 45% 22%);
+  color: hsl(var(--host-hue) 75% 72%);
+  font-size: 10px;
   font-weight: var(--fw-semibold);
   letter-spacing: 0.02em;
 }
-.ep-host-name {
-  font-weight: var(--fw-medium, 500);
-  white-space: nowrap;
-}
-.ep-host-tag {
+.menu-item-hint {
+  margin-left: auto;
   padding: 1px var(--sp-2);
   border-radius: var(--radius-round);
   background: var(--accent-dim);
@@ -3153,7 +3108,9 @@ select.settings-select {
   font-size: 11px;
   font-weight: var(--fw-semibold);
 }
-.ep-sources-note {
+.menu-note {
+  max-width: 240px;
+  padding: var(--sp-2) var(--sp-3);
   color: var(--muted);
   font-size: var(--fs-sm);
 }
@@ -3180,11 +3137,10 @@ select.settings-select {
 }
 @media (prefers-reduced-motion: reduce) {
   .pending-eps .ep-item,
-  .ep-host,
-  .ep-title-chevron {
+  .split-chevron {
     transition: none;
   }
-  .ep-sources {
+  .pending-eps .ep-item.revealed {
     animation: none;
   }
   .pending-eps .ep-item {

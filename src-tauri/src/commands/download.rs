@@ -108,6 +108,9 @@ pub async fn download_episode(
     _state: State<'_, AppState>,
     episode_id: i64,
 ) -> Result<(), String> {
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return Err("METERED_DATA_DISABLED".into());
+    }
     enqueue(&app, episode_id)
 }
 
@@ -354,6 +357,10 @@ pub async fn download_pending(
     state: State<'_, AppState>,
     series_id: i64,
 ) -> Result<DownloadBatch, String> {
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return Err("METERED_DATA_DISABLED".into());
+    }
+
     let (episodes, priority) = {
         state.with_db(|db| {
             let eps = db.list_series_episodes(series_id)?;
@@ -483,6 +490,11 @@ async fn attempt(
 
     let host_key = host_key_for_media(&media);
     let host_permit = HOST_GATE.acquire(&host_key, cancel).await?;
+    // After the waits, right before the bytes: also stops a fallback to another
+    // source when the transfer failed because Wi-Fi dropped.
+    if !crate::metered_data::should_run_background_heavy_work(app) {
+        return Err(DlError::Metered);
+    }
 
     let mut last_pct: i16 = -1;
     let app_for_progress = app.clone();
@@ -728,6 +740,7 @@ async fn scrape_and_try_siblings(
                 Err(DlError::Cancelled) => {
                     return Err(DlError::Cancelled);
                 }
+                Err(DlError::Metered) => return Err(DlError::Metered),
                 Err(err) => {
                     crate::file_log::info(&format!(
                         "download fallback: episode {episode_id} failed on {cand_site} ({err}), trying next"
@@ -955,6 +968,7 @@ async fn search_other_sites_and_try(
             Err(DlError::Cancelled) => {
                 return Err(DlError::Cancelled);
             }
+            Err(DlError::Metered) => return Err(DlError::Metered),
             Err(err) => {
                 crate::file_log::info(&format!(
                     "download fallback: episode {episode_id} failed on {cand_site} ({err}), trying next"
@@ -970,6 +984,10 @@ async fn search_other_sites_and_try(
 
 async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>) -> Result<String, DlError> {
     let mut slot = Some(acquire_permit_or_cancel(SLOT.clone(), cancel).await?);
+    // Queued on Wi-Fi, started later: the network may be metered by now.
+    if !crate::metered_data::should_run_background_heavy_work(app) {
+        return Err(DlError::Metered);
+    }
 
     let (episode_url, series_id, siblings, priority, preferred_height) = {
         let state = app.state::<AppState>();
@@ -1027,6 +1045,7 @@ async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>
             Err(DlError::Cancelled) => {
                 return Err(DlError::Cancelled);
             }
+            Err(DlError::Metered) => return Err(DlError::Metered),
             Err(err) => {
                 if idx + 1 < candidates.len() {
                     crate::file_log::info(&format!(
@@ -1541,7 +1560,6 @@ pub async fn play_download(
     state: State<'_, AppState>,
     episode_id: i64,
 ) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
     let path = {
         state.with_db(|db| {
             db.downloaded_paths(&[episode_id])?
@@ -1556,7 +1574,18 @@ pub async fn play_download(
     if !file.starts_with(&downloads) || !file.is_file() {
         return Err("the downloaded file is missing".into());
     }
-    app.opener().open_path(&path, None::<&str>).map_err(|e| e.to_string())
+    #[cfg(target_os = "android")]
+    {
+        let webfetch = app
+            .try_state::<tauri_plugin_webfetch::WebFetch<tauri::Wry>>()
+            .ok_or_else(|| "webfetch plugin not registered".to_string())?;
+        webfetch.open_downloaded_video(&path)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener().open_path(&path, None::<&str>).map_err(|e| e.to_string())
+    }
 }
 
 /// Cancel a queued or running download.

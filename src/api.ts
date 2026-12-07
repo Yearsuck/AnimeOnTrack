@@ -86,6 +86,11 @@ export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settin
 export const setPlayerSettings = (monitor: string | null, fullscreen: boolean, clean: boolean, adblock?: boolean) =>
   invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null });
 
+export const getAllowMeteredData = () => invoke<boolean>("get_allow_metered_data");
+
+export const setAllowMeteredData = (allowed: boolean) =>
+  invoke<void>("set_allow_metered_data", { allowed });
+
 
 export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });
@@ -273,8 +278,8 @@ export const getCatalogInfoForSeries = (seriesId: number) =>
 export const getSeriesSiteInfo = (seriesId: number) =>
   invoke<SeriesSiteInfo>("get_series_site_info", { seriesId });
 
-export const getAnimeExtras = (anilistId: number) =>
-  invoke<AnimeExtras>("get_anime_extras", { anilistId });
+export const getAnimeExtras = (anilistId: number, retry = false) =>
+  invoke<AnimeExtras>("get_anime_extras", { anilistId, retry });
 
 export const exportCatalogSnapshot = () => invoke<string>("export_catalog_snapshot");
 
