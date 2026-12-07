@@ -6,6 +6,7 @@ import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallbac
 import { countdown } from "../lib/airCountdown";
 import type { AiringItem, CatalogSyncProgress, Series } from "../types";
 import { isMobile } from "../lib/platform";
+import { CoverImage } from "../components/PosterCard";
 import { AiringSpotlight } from "./AiringSpotlight";
 
 // A series' cover_url is a data: URI (fetched via webview), a cached local file:
@@ -21,7 +22,7 @@ function AiringPoster({ title, coverUrl }: { title: string; coverUrl: string | n
       </div>
     );
   }
-  return <img src={src} alt={title} loading="lazy" onError={markFailed} />;
+  return <CoverImage src={src} alt={title} onError={markFailed} />;
 }
 
 // Human label for the next-episode countdown the backend sorting is based

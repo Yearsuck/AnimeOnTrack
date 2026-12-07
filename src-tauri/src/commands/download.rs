@@ -12,9 +12,75 @@ use std::sync::{Arc, LazyLock};
 
 /// Cancel flags of the downloads that are queued or running, by episode id.
 static ACTIVE: LazyLock<Mutex<HashMap<i64, Arc<AtomicBool>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-/// One transfer at a time: several parallel multi-hundred-MB downloads from the
-/// same mirror get throttled, and the second one would only slow the first.
-static SLOT: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| tokio::sync::Semaphore::new(1));
+/// Up to two episode transfers may run concurrently when they target distinct
+/// CDN hosts; `HOST_GATE` below serialises transfers that hit the same host so
+/// parallel multi-hundred-MB downloads from one mirror never throttle each other.
+static SLOT: LazyLock<Arc<tokio::sync::Semaphore>> =
+    LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
+/// Per-host serialisation gate paired with `SLOT(2)`: two downloads from the
+/// same CDN host never run simultaneously (the second waits until the first
+/// finishes its network transfer, before post-download Defender scanning).
+static HOST_GATE: LazyLock<HostGate> = LazyLock::new(HostGate::default);
+
+#[derive(Default)]
+struct HostGate {
+    hosts: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+}
+
+impl HostGate {
+    fn semaphore_for(&self, host: &str) -> Arc<tokio::sync::Semaphore> {
+        let key = host.to_ascii_lowercase();
+        let mut map = self.hosts.lock().unwrap();
+        map.entry(key)
+            .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(1)))
+            .clone()
+    }
+
+    async fn acquire(
+        &self,
+        host: &str,
+        cancel: &AtomicBool,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, DlError> {
+        let sem = self.semaphore_for(host);
+        acquire_permit_or_cancel(sem, cancel).await
+    }
+}
+
+async fn acquire_permit_or_cancel(
+    sem: Arc<tokio::sync::Semaphore>,
+    cancel: &AtomicBool,
+) -> Result<tokio::sync::OwnedSemaphorePermit, DlError> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(DlError::Cancelled);
+    }
+    let fut = sem.acquire_owned();
+    tokio::pin!(fut);
+    loop {
+        tokio::select! {
+            biased;
+            res = &mut fut => {
+                let permit = res.map_err(|e| DlError::Net(e.to_string()))?;
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(DlError::Cancelled);
+                }
+                return Ok(permit);
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(DlError::Cancelled);
+                }
+            }
+        }
+    }
+}
+
+fn host_key_for_media(media: &Media) -> String {
+    url::Url::parse(&media.url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| media.host.to_ascii_lowercase())
+}
 
 #[derive(Serialize, Clone)]
 struct DownloadProgress {
@@ -405,11 +471,18 @@ async fn attempt(
     base: &std::path::Path,
     cancel: &Arc<AtomicBool>,
     preferred_height: Option<u32>,
+    slot: &mut Option<tokio::sync::OwnedSemaphorePermit>,
 ) -> Result<String, DlError> {
+    if slot.is_none() {
+        *slot = Some(acquire_permit_or_cancel(SLOT.clone(), cancel).await?);
+    }
     let media = resolve_media(app, url, preferred_height).await?;
     if cancel.load(Ordering::SeqCst) {
         return Err(DlError::Cancelled);
     }
+
+    let host_key = host_key_for_media(&media);
+    let host_permit = HOST_GATE.acquire(&host_key, cancel).await?;
 
     let mut last_pct: i16 = -1;
     let app_for_progress = app.clone();
@@ -425,11 +498,19 @@ async fn attempt(
         || url::Url::parse(&media.url)
             .map(|u| u.path().to_ascii_lowercase().ends_with(".m3u8"))
             .unwrap_or(false);
-    let final_file = if is_hls {
-        downloader::fetch_hls_to_file(&media.url, &media.referer, base, cancel, preferred_height, progress).await?
+    let staged = if is_hls {
+        downloader::fetch_hls_to_part(&media.url, &media.referer, base, cancel, preferred_height, progress).await?
     } else {
-        downloader::fetch_to_file(&media, base, cancel, progress).await?
+        downloader::fetch_to_part(&media, base, cancel, progress).await?
     };
+
+    // Release the per-host guard and episode slot before running the blocking
+    // Defender scan / container sniff so the next queued episode can begin
+    // transferring immediately while this file is finalised.
+    drop(host_permit);
+    drop(slot.take());
+
+    let final_file = downloader::finalize_staged(staged).await?;
     Ok(final_file.to_string_lossy().into_owned())
 }
 
@@ -450,9 +531,13 @@ async fn scrape_and_try_siblings(
     attempted: &mut std::collections::HashSet<String>,
     errors: &mut Vec<(String, DlError)>,
     preferred_height: Option<u32>,
+    slot: &mut Option<tokio::sync::OwnedSemaphorePermit>,
 ) -> Result<Option<String>, DlError> {
     if cancel.load(Ordering::SeqCst) {
         return Err(DlError::Cancelled);
+    }
+    if slot.is_none() {
+        *slot = Some(acquire_permit_or_cancel(SLOT.clone(), cancel).await?);
     }
 
     let to_scrape = {
@@ -633,7 +718,7 @@ async fn scrape_and_try_siblings(
             }
             attempted.insert(candidate_url.clone());
             let cand_site = site_label(&candidate_url);
-            match attempt(app, &candidate_url, episode_id, base, cancel, preferred_height).await {
+            match attempt(app, &candidate_url, episode_id, base, cancel, preferred_height, slot).await {
                 Ok(final_path) => {
                     crate::file_log::info(&format!(
                         "download finished: episode {episode_id} via {cand_site}"
@@ -676,9 +761,13 @@ async fn search_other_sites_and_try(
     attempted: &mut std::collections::HashSet<String>,
     errors: &mut Vec<(String, DlError)>,
     preferred_height: Option<u32>,
+    slot: &mut Option<tokio::sync::OwnedSemaphorePermit>,
 ) -> Result<Option<String>, DlError> {
     if cancel.load(Ordering::SeqCst) {
         return Err(DlError::Cancelled);
+    }
+    if slot.is_none() {
+        *slot = Some(acquire_permit_or_cancel(SLOT.clone(), cancel).await?);
     }
 
     let context = {
@@ -856,7 +945,7 @@ async fn search_other_sites_and_try(
         }
 
         let cand_site = site_label(&candidate_url);
-        match attempt(app, &candidate_url, episode_id, base, cancel, preferred_height).await {
+        match attempt(app, &candidate_url, episode_id, base, cancel, preferred_height, slot).await {
             Ok(final_path) => {
                 crate::file_log::info(&format!(
                     "download finished: episode {episode_id} via {cand_site}"
@@ -880,10 +969,7 @@ async fn search_other_sites_and_try(
 }
 
 async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>) -> Result<String, DlError> {
-    let _slot = SLOT.acquire().await.map_err(|e| DlError::Net(e.to_string()))?;
-    if cancel.load(Ordering::SeqCst) {
-        return Err(DlError::Cancelled);
-    }
+    let mut slot = Some(acquire_permit_or_cancel(SLOT.clone(), cancel).await?);
 
     let (episode_url, series_id, siblings, priority, preferred_height) = {
         let state = app.state::<AppState>();
@@ -929,7 +1015,7 @@ async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>
             return Err(DlError::Cancelled);
         }
         let site = site_label(candidate_url);
-        match attempt(app, candidate_url, episode_id, &base, cancel, preferred_height).await {
+        match attempt(app, candidate_url, episode_id, &base, cancel, preferred_height, &mut slot).await {
             Ok(final_path) => {
                 if candidate_url != &episode_url {
                     crate::file_log::info(&format!(
@@ -963,6 +1049,7 @@ async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>
         &mut attempted,
         &mut errors,
         preferred_height,
+        &mut slot,
     )
     .await?
     {
@@ -978,6 +1065,7 @@ async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>
         &mut attempted,
         &mut errors,
         preferred_height,
+        &mut slot,
     )
     .await?
     {
@@ -1234,6 +1322,108 @@ async fn resolve_gogoanime(episode_html: &str, episode_url: &str) -> Result<Medi
     Err(DlError::Net("the video frame has no stream".into()))
 }
 
+const MIRROR_PROBE_CONCURRENCY: usize = 3;
+
+async fn resolve_server(
+    server: Server,
+    host: &'static str,
+    episode_url: String,
+    url_host: String,
+) -> Result<Media, (String, String)> {
+    let (mut page_url, mut html) = match fetch_text(&server.url, &episode_url).await {
+        Ok(p) => p,
+        Err(e) => {
+            crate::file_log::info(&format!("download: {url_host} server {}: {e}", server.name));
+            return Err((server.name, e));
+        }
+    };
+    // VOE answers with a tiny page whose script redirects to the domain
+    // that currently serves the video; follow it (at most twice).
+    if host == "voe" {
+        for _ in 0..2 {
+            let Some(next) = voe_redirect_target(&html) else { break };
+            match fetch_text(&next, &page_url).await {
+                Ok(p) => (page_url, html) = p,
+                Err(e) => {
+                    crate::file_log::info(&format!("download: {url_host} server {}: {e}", server.name));
+                    return Err((server.name, e));
+                }
+            }
+        }
+    }
+    match resolve_from_page(host, &html, &page_url) {
+        Some(media) if is_safe_external_url(&media.url) => Ok(media),
+        _ => {
+            let reason = "no downloadable file".to_string();
+            crate::file_log::info(&format!("download: {url_host} server {}: {reason}", server.name));
+            Err((server.name, reason))
+        }
+    }
+}
+
+/// How long a lower-ranked mirror's success waits for better-ranked probes still running.
+const PROBE_GRACE: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Probe a batch of mirror tasks concurrently, but keep the preference order: the
+/// lowest-index `Ok` wins. A success returns at once when every better-ranked probe has
+/// already failed; otherwise the better-ranked ones get `grace` to finish before the best
+/// success seen so far is taken. The rest are aborted. If all fail, returns `Err` with the
+/// errors in input preference order.
+async fn probe_batch_concurrent<T, E, Fut>(futs: Vec<Fut>) -> Result<T, Vec<E>>
+where
+    T: Send + 'static,
+    E: Send + 'static,
+    Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
+{
+    probe_batch_with_grace(futs, PROBE_GRACE).await
+}
+
+async fn probe_batch_with_grace<T, E, Fut>(futs: Vec<Fut>, grace: std::time::Duration) -> Result<T, Vec<E>>
+where
+    T: Send + 'static,
+    E: Send + 'static,
+    Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
+{
+    let n = futs.len();
+    if n == 0 {
+        return Err(Vec::new());
+    }
+    let mut join_set = tokio::task::JoinSet::new();
+    for (idx, fut) in futs.into_iter().enumerate() {
+        join_set.spawn(async move { (idx, fut.await) });
+    }
+    let mut results: Vec<Option<Result<T, E>>> = (0..n).map(|_| None).collect();
+    let mut deadline: Option<tokio::time::Instant> = None;
+    loop {
+        if let Some(best) = results.iter().position(|r| matches!(r, Some(Ok(_)))) {
+            if results[..best].iter().all(|r| matches!(r, Some(Err(_)))) {
+                break;
+            }
+            deadline.get_or_insert_with(|| tokio::time::Instant::now() + grace);
+        }
+        let next = match deadline {
+            Some(d) => match tokio::time::timeout_at(d, join_set.join_next()).await {
+                Ok(next) => next,
+                Err(_) => break,
+            },
+            None => join_set.join_next().await,
+        };
+        match next {
+            None => break,
+            Some(Ok((idx, res))) => results[idx] = Some(res),
+            Some(Err(_)) => {}
+        }
+    }
+    join_set.abort_all();
+    while join_set.join_next().await.is_some() {}
+    if let Some(best) = results.iter().position(|r| matches!(r, Some(Ok(_)))) {
+        if let Some(Ok(val)) = results[best].take() {
+            return Ok(val);
+        }
+    }
+    Err(results.into_iter().flatten().filter_map(Result::err).collect())
+}
+
 /// Episode page -> list of mirrors -> first mirror that resolves to a plain file.
 async fn resolve_media(
     app: &AppHandle,
@@ -1296,39 +1486,29 @@ async fn resolve_media(
         options.sort_by_key(|s| supported_host(s) != Some(prefer.trim().to_ascii_lowercase().as_str()));
     }
 
+    let mut supported_options: Vec<(Server, &'static str)> = options
+        .into_iter()
+        .filter_map(|server| supported_host(&server).map(|host| (server, host)))
+        .collect();
+    let split_at = supported_options.len().min(MIRROR_PROBE_CONCURRENCY);
+    let rest = supported_options.split_off(split_at);
+
     let mut outcomes: Vec<(String, String)> = Vec::new();
-    'servers: for server in options {
-        let Some(host) = supported_host(&server) else { continue };
-        let (mut page_url, mut html) = match fetch_text(&server.url, episode_url).await {
-            Ok(p) => p,
-            Err(e) => {
-                crate::file_log::info(&format!("download: {url_host} server {}: {e}", server.name));
-                outcomes.push((server.name.clone(), e));
-                continue;
-            }
-        };
-        // VOE answers with a tiny page whose script redirects to the domain
-        // that currently serves the video; follow it (at most twice).
-        if host == "voe" {
-            for _ in 0..2 {
-                let Some(next) = voe_redirect_target(&html) else { break };
-                match fetch_text(&next, &page_url).await {
-                    Ok(p) => (page_url, html) = p,
-                    Err(e) => {
-                        crate::file_log::info(&format!("download: {url_host} server {}: {e}", server.name));
-                        outcomes.push((server.name.clone(), e));
-                        continue 'servers;
-                    }
-                }
-            }
-        }
-        match resolve_from_page(host, &html, &page_url) {
-            Some(media) if is_safe_external_url(&media.url) => return Ok(media),
-            _ => {
-                let reason = "no downloadable file".to_string();
-                crate::file_log::info(&format!("download: {url_host} server {}: {reason}", server.name));
-                outcomes.push((server.name.clone(), reason));
-            }
+    let batch_futs = supported_options
+        .into_iter()
+        .map(|(server, host)| {
+            resolve_server(server, host, episode_url.to_string(), url_host.clone())
+        })
+        .collect();
+    match probe_batch_concurrent(batch_futs).await {
+        Ok(media) => return Ok(media),
+        Err(batch_errors) => outcomes.extend(batch_errors),
+    }
+
+    for (server, host) in rest {
+        match resolve_server(server, host, episode_url.to_string(), url_host.clone()).await {
+            Ok(media) => return Ok(media),
+            Err(err) => outcomes.push(err),
         }
     }
 
@@ -1786,5 +1966,163 @@ mod tests {
     fn pick_episode_url_empty_list() {
         let episodes: &[(String, String)] = &[];
         assert_eq!(pick_episode_url(episodes, 1.0), None);
+    }
+
+    type BoxProbe<T, E> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, E>> + Send>>;
+
+    #[tokio::test]
+    async fn host_gate_serialises_same_host_and_allows_different_hosts() {
+        let gate = Arc::new(HostGate::default());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let p_a1 = gate.acquire("a", &cancel).await.unwrap();
+
+        let second_acquired = Arc::new(AtomicBool::new(false));
+        let gate2 = Arc::clone(&gate);
+        let cancel2 = Arc::clone(&cancel);
+        let flag2 = Arc::clone(&second_acquired);
+        let waiter = tokio::spawn(async move {
+            let _p_a2 = gate2.acquire("a", &cancel2).await.unwrap();
+            flag2.store(true, Ordering::SeqCst);
+        });
+
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(
+            !second_acquired.load(Ordering::SeqCst),
+            "second acquisition for host 'a' must wait while first is held"
+        );
+
+        let p_b = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            gate.acquire("b", &cancel),
+        )
+        .await
+        .expect("acquisition for distinct host 'b' must not block on host 'a'")
+        .unwrap();
+        drop(p_b);
+
+        assert!(!second_acquired.load(Ordering::SeqCst));
+        drop(p_a1);
+        waiter.await.unwrap();
+        assert!(second_acquired.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn host_key_for_media_extracts_lowercased_hostname_with_host_fallback() {
+        let m1 = Media {
+            url: "https://CDN.Example.COM/path/video.mp4".to_string(),
+            referer: "https://example.com/".to_string(),
+            host: "yourupload",
+        };
+        assert_eq!(host_key_for_media(&m1), "cdn.example.com");
+
+        let m2 = Media {
+            url: "not-a-valid-url".to_string(),
+            referer: String::new(),
+            host: "YourUpload",
+        };
+        assert_eq!(host_key_for_media(&m2), "yourupload");
+    }
+
+    #[tokio::test]
+    async fn probe_batch_concurrent_first_success_wins_and_cancels_rest() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct ActiveGuard(Arc<AtomicUsize>);
+        impl Drop for ActiveGuard {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let a0 = Arc::clone(&active);
+        let a1 = Arc::clone(&active);
+        let a2 = Arc::clone(&active);
+
+        let futs: Vec<BoxProbe<&'static str, &'static str>> = vec![
+            Box::pin(async move {
+                a0.fetch_add(1, Ordering::SeqCst);
+                let _g = ActiveGuard(a0);
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                Err("slow0")
+            }),
+            Box::pin(async move {
+                a1.fetch_add(1, Ordering::SeqCst);
+                let _g = ActiveGuard(a1);
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                Ok("winner")
+            }),
+            Box::pin(async move {
+                a2.fetch_add(1, Ordering::SeqCst);
+                let _g = ActiveGuard(a2);
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                Err("slow2")
+            }),
+        ];
+
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            probe_batch_with_grace(futs, std::time::Duration::from_millis(100)),
+        )
+        .await
+        .expect("after the grace period the best success must win without waiting for slow probes");
+        assert_eq!(res, Ok("winner"));
+        assert_eq!(active.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn probe_batch_keeps_preference_when_better_ranked_finishes_within_grace() {
+        let futs: Vec<BoxProbe<&'static str, &'static str>> = vec![
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                Ok("preferred")
+            }),
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                Ok("fast but lower ranked")
+            }),
+        ];
+        let res = probe_batch_with_grace(futs, std::time::Duration::from_millis(500)).await;
+        assert_eq!(res, Ok("preferred"));
+    }
+
+    #[tokio::test]
+    async fn probe_batch_returns_at_once_when_better_ranked_probes_already_failed() {
+        let futs: Vec<BoxProbe<&'static str, &'static str>> = vec![
+            Box::pin(async { Err("dead") }),
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                Ok("second")
+            }),
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                Ok("never waited for")
+            }),
+        ];
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            probe_batch_with_grace(futs, std::time::Duration::from_secs(60)),
+        )
+        .await
+        .expect("must not wait for a worse-ranked probe or the grace period");
+        assert_eq!(res, Ok("second"));
+    }
+
+    #[tokio::test]
+    async fn probe_batch_concurrent_all_fail_preserves_input_order() {
+        let futs: Vec<BoxProbe<(), &'static str>> = vec![
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                Err("first")
+            }),
+            Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                Err("second")
+            }),
+            Box::pin(async { Err("third") }),
+        ];
+
+        let err = probe_batch_concurrent(futs).await.unwrap_err();
+        assert_eq!(err, vec!["first", "second", "third"]);
     }
 }

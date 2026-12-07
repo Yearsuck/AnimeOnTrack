@@ -71,6 +71,18 @@
   color: var(--text);
   animation: disc-card-in var(--dur-slow) var(--ease-out);
   transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.disc-card.has-pointer-interacted {
+  animation: none;
+}
+.disc-card.is-pointer-active {
+  transition: none;
+}
+.disc-card.is-dragging {
+  will-change: transform;
 }
 .disc-card:focus-visible {
   outline: none;
@@ -81,6 +93,8 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .disc-card .chip {
   position: absolute;
@@ -136,6 +150,31 @@
 .disc-card.swipe-out-seen {
   opacity: 0;
   transform: translateY(-70px) scale(0.96);
+}
+.disc-swipe-tint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-bold);
+  text-transform: uppercase;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.disc-swipe-tint-discard {
+  background: color-mix(in srgb, var(--danger) 24%, transparent);
+  color: var(--danger);
+}
+.disc-swipe-tint-want {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+}
+.disc-swipe-tint-seen {
+  background: color-mix(in srgb, var(--success) 24%, transparent);
+  color: var(--success);
 }
 
 .disc-info {
@@ -377,10 +416,21 @@
     max-height: none;
   }
 }
+@media (hover: hover) and (pointer: fine) {
+  .disc-card:not(.disc-card-loading) {
+    cursor: grab;
+  }
+  .disc-card.is-dragging {
+    cursor: grabbing;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .disc-card {
     animation: none;
     transition: opacity var(--dur-fast) linear;
+  }
+  .disc-swipe-tint {
+    transition: none;
   }
   .disc-card.swipe-out-discard,
   .disc-card.swipe-out-want,

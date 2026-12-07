@@ -7,11 +7,13 @@
 //! cancelled transfer never leaves something that looks like a finished file.
 
 use crate::download_sources::Media;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::task::JoinSet;
 
 /// Refuse anything larger than this: an episode is a few hundred MB, so a
 /// multi-gigabyte answer is not a video the user asked for.
@@ -116,12 +118,41 @@ fn is_acceptable_content_type(ct: &str) -> bool {
 /// and only a complete file that passes `download_safety::inspect` (real video
 /// container, no Defender detection) is renamed into place; the extension comes
 /// from the content, never from the URL. Anything else is deleted.
+/// Production goes through `fetch_to_part` + `finalize_staged` (so the caller can free
+/// its transfer slots before the scan); this wrapper keeps the one-call form for tests.
+#[cfg(test)]
 pub async fn fetch_to_file(
     media: &Media,
     base: &Path,
     cancel: &AtomicBool,
-    mut on_progress: impl FnMut(u64, Option<u64>),
+    on_progress: impl FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, DlError> {
+    let staged = fetch_to_part(media, base, cancel, on_progress).await?;
+    finalize_staged(staged).await
+}
+
+/// A finished `.part` transfer waiting for `finalize_staged` (container sniff,
+/// Defender scan, rename and Mark of the Web). Splitting this out lets the
+/// caller release transfer concurrency slots before running the blocking scan.
+pub struct StagedPart {
+    part: PathBuf,
+    base: PathBuf,
+    source_url: String,
+}
+
+/// Inspect a finished `.part` file, rename it to `<base>.<ext>` and set Mark
+/// of the Web. Deletes the `.part` file on rejection.
+pub async fn finalize_staged(staged: StagedPart) -> Result<PathBuf, DlError> {
+    finalize(&staged.part, &staged.base, &staged.source_url).await
+}
+
+/// Download `media` to `<base>.part` without running `finalize` yet.
+pub async fn fetch_to_part(
+    media: &Media,
+    base: &Path,
+    cancel: &AtomicBool,
+    mut on_progress: impl FnMut(u64, Option<u64>),
+) -> Result<StagedPart, DlError> {
     if let Some(parent) = base.parent() {
         tokio::fs::create_dir_all(parent).await.map_err(|e| DlError::Io(e.to_string()))?;
     }
@@ -166,7 +197,11 @@ pub async fn fetch_to_file(
                 let _ = tokio::fs::remove_file(&part).await;
                 return Err(DlError::Incomplete { got: 0, expected: expected.unwrap_or(0) });
             }
-            finalize(&part, base, &media.url).await
+            Ok(StagedPart {
+                part,
+                base: base.to_path_buf(),
+                source_url: media.url.clone(),
+            })
         }
         Err(e) => {
             let _ = tokio::fs::remove_file(&part).await;
@@ -241,96 +276,219 @@ fn unwrap_image_segment(data: &[u8]) -> &[u8] {
     data
 }
 
-/// Append one HLS segment to `file`; on any failure the file is cut back to
-/// `start_len` so a retry never leaves half a segment in the middle.
-async fn append_segment(
-    url: &str,
-    referer: &str,
-    file: &mut tokio::fs::File,
-    start_len: u64,
-    total: &mut u64,
-    cancel: &AtomicBool,
-) -> Result<(), DlError> {
-    use tokio::io::AsyncSeekExt;
-    let result: Result<(), DlError> = async {
-        if !url_allowed(url) {
-            return Err(DlError::Net("a segment is not a public web address".into()));
-        }
-        let mut resp = CLIENT
-            .get(url)
-            .header(reqwest::header::USER_AGENT, USER_AGENT)
-            .header(reqwest::header::REFERER, referer)
-            .send()
-            .await
-            .map_err(|e| DlError::Net(e.to_string()))?;
-        if !resp.status().is_success() {
-            return Err(DlError::Http(resp.status().as_u16()));
-        }
-        let ct = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        // Segments are served as video/mp2t, octet-stream or even image/* to
-        // dodge filters, so only a text answer (an error page) is refused here;
-        // the finished file is sniffed anyway.
-        if ct.starts_with("text/") {
-            return Err(DlError::BadContentType(ct));
-        }
-        if resp.content_length().is_some_and(|n| n > MAX_SEGMENT_BYTES) {
-            return Err(DlError::TooLarge);
-        }
-        // Buffer the whole segment (a few MB): an image-wrapped one has to be
-        // unwrapped before it is written.
-        let mut body: Vec<u8> = Vec::new();
-        loop {
-            if cancel.load(Ordering::SeqCst) {
-                return Err(DlError::Cancelled);
-            }
-            let chunk = match tokio::time::timeout(STALL_TIMEOUT, resp.chunk()).await {
-                Err(_) => return Err(DlError::Stalled),
-                Ok(Err(e)) => return Err(DlError::Net(e.to_string())),
-                Ok(Ok(c)) => c,
-            };
-            let Some(chunk) = chunk else { break };
-            if would_exceed(body.len() as u64, chunk.len(), MAX_SEGMENT_BYTES)
-                || would_exceed(*total + body.len() as u64, chunk.len(), MAX_DOWNLOAD_BYTES)
-            {
-                return Err(DlError::TooLarge);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        let payload = unwrap_image_segment(&body);
-        *total += payload.len() as u64;
-        file.write_all(payload).await.map_err(|e| DlError::Io(e.to_string()))?;
-        Ok(())
-    }
-    .await;
-    if result.is_err() {
-        let _ = file.flush().await;
-        let _ = file.set_len(start_len).await;
-        let _ = file.seek(std::io::SeekFrom::Start(start_len)).await;
-        *total = start_len;
-    }
-    result
+const HLS_WINDOW: usize = 8;
+const WRITE_BUFFER_BYTES: usize = 256 * 1024;
+const SEGMENT_ATTEMPTS: u32 = 3;
+const RETRY_BASE_MS: u64 = 500;
+const RETRY_CAP_MS: u64 = 4_000;
+
+/// Exponential backoff base delay before jitter for a 1-based `attempt`,
+/// doubling from 500 ms and capped at 4 s.
+pub(crate) fn retry_base_delay(attempt: u32) -> Duration {
+    let exp = attempt.saturating_sub(1).min(10);
+    let ms = RETRY_BASE_MS.saturating_mul(1u64 << exp).min(RETRY_CAP_MS);
+    Duration::from_millis(ms)
 }
 
-/// Download an HLS stream (`.m3u8`) by fetching its segments one after the
-/// other into one file (no remux: MPEG-TS segments simply concatenate into a
-/// playable `.ts`). A master playlist picks its best variant first. Encrypted,
-/// live, fragmented-mp4 or oversized streams are refused with a clear reason.
+/// Exponential backoff with bounded jitter (`[75%, 100%]` of base) that never
+/// exceeds the 4 s cap.
+pub(crate) fn retry_delay_with_jitter(attempt: u32, entropy: u64) -> Duration {
+    let base_ms = retry_base_delay(attempt).as_millis() as u64;
+    let span = base_ms / 4;
+    let floor = base_ms.saturating_sub(span);
+    let jitter = if span == 0 { 0 } else { entropy % (span + 1) };
+    Duration::from_millis(floor.saturating_add(jitter).min(RETRY_CAP_MS))
+}
+
+fn retry_delay(attempt: u32) -> Duration {
+    let mut buf = [0u8; 8];
+    let entropy = if getrandom::fill(&mut buf).is_ok() {
+        u64::from_le_bytes(buf)
+    } else {
+        0
+    };
+    retry_delay_with_jitter(attempt, entropy)
+}
+
+/// Bounded in-order reorder buffer for parallel HLS segment downloads.
+///
+/// Only indices in `[next_index, next_index + window)` are accepted, so at
+/// most `window` unwritten completed segments are ever held in memory.
+pub(crate) struct ReorderBuffer<T> {
+    next_index: usize,
+    window: usize,
+    pending: BTreeMap<usize, T>,
+}
+
+impl<T> ReorderBuffer<T> {
+    pub(crate) fn new(window: usize) -> Self {
+        Self {
+            next_index: 0,
+            window: window.max(1),
+            pending: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn next_index(&self) -> usize {
+        self.next_index
+    }
+
+    pub(crate) fn window_end(&self) -> usize {
+        self.next_index.saturating_add(self.window)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub(crate) fn can_accept(&self, index: usize) -> bool {
+        index >= self.next_index && index < self.window_end()
+    }
+
+    pub(crate) fn push(&mut self, index: usize, value: T) -> bool {
+        if !self.can_accept(index) || self.pending.contains_key(&index) {
+            return false;
+        }
+        self.pending.insert(index, value);
+        true
+    }
+
+    pub(crate) fn pop_next(&mut self) -> Option<T> {
+        let value = self.pending.remove(&self.next_index)?;
+        self.next_index += 1;
+        Some(value)
+    }
+}
+
+/// Fetch one HLS segment into memory so image-wrapped segments can be unwrapped
+/// and out-of-order segments can be reordered before writing to disk.
+async fn fetch_segment_bytes(
+    url: &str,
+    referer: &str,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, DlError> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(DlError::Cancelled);
+    }
+    if !url_allowed(url) {
+        return Err(DlError::Net("a segment is not a public web address".into()));
+    }
+    let mut resp = CLIENT
+        .get(url)
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
+        .header(reqwest::header::REFERER, referer)
+        .send()
+        .await
+        .map_err(|e| DlError::Net(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(DlError::Http(resp.status().as_u16()));
+    }
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    // Segments are served as video/mp2t, octet-stream or even image/* to
+    // dodge filters, so only a text answer (an error page) is refused here;
+    // the finished file is sniffed anyway.
+    if ct.starts_with("text/") {
+        return Err(DlError::BadContentType(ct));
+    }
+    if resp.content_length().is_some_and(|n| n > MAX_SEGMENT_BYTES) {
+        return Err(DlError::TooLarge);
+    }
+    // Buffer the whole segment (a few MB): an image-wrapped one has to be
+    // unwrapped before it is written.
+    let mut body: Vec<u8> = Vec::new();
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(DlError::Cancelled);
+        }
+        let chunk = match tokio::time::timeout(STALL_TIMEOUT, resp.chunk()).await {
+            Err(_) => return Err(DlError::Stalled),
+            Ok(Err(e)) => return Err(DlError::Net(e.to_string())),
+            Ok(Ok(c)) => c,
+        };
+        let Some(chunk) = chunk else { break };
+        if would_exceed(body.len() as u64, chunk.len(), MAX_SEGMENT_BYTES) {
+            return Err(DlError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+async fn fetch_segment_with_retry(
+    url: String,
+    referer: String,
+    cancel: Arc<AtomicBool>,
+) -> Result<Vec<u8>, DlError> {
+    let mut last_err = None;
+    for attempt in 1..=SEGMENT_ATTEMPTS {
+        match fetch_segment_bytes(&url, &referer, &cancel).await {
+            Ok(bytes) => return Ok(bytes),
+            // A cancel or a size cap is final; a flaky segment gets retries.
+            Err(e @ (DlError::Cancelled | DlError::TooLarge | DlError::Io(_))) => return Err(e),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < SEGMENT_ATTEMPTS {
+                    tokio::time::sleep(retry_delay(attempt)).await;
+                    if cancel.load(Ordering::SeqCst) {
+                        return Err(DlError::Cancelled);
+                    }
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| DlError::Net("segment download failed".into())))
+}
+
+async fn abort_and_drain<T: 'static>(join_set: &mut JoinSet<T>, task_cancel: &AtomicBool) {
+    task_cancel.store(true, Ordering::SeqCst);
+    join_set.abort_all();
+    while join_set.join_next().await.is_some() {}
+}
+
+/// Download an HLS stream (`.m3u8`) by fetching its segments in a bounded
+/// parallel window and writing them strictly in playlist order into one file
+/// (no remux: MPEG-TS segments simply concatenate into a playable `.ts`).
+/// A master playlist picks its best variant first. Encrypted, live,
+/// fragmented-mp4 or oversized streams are refused with a clear reason.
 /// Progress is `(segments_done, Some(total_segments))`.
+/// Test-only one-call form of `fetch_hls_to_part` + `finalize_staged`, like `fetch_to_file`.
+#[cfg(test)]
 pub async fn fetch_hls_to_file(
     playlist_url: &str,
     referer: &str,
     base: &Path,
     cancel: &AtomicBool,
     preferred_height: Option<u32>,
-    mut on_progress: impl FnMut(u64, Option<u64>),
+    on_progress: impl FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, DlError> {
+    let staged = fetch_hls_to_part(
+        playlist_url,
+        referer,
+        base,
+        cancel,
+        preferred_height,
+        on_progress,
+    )
+    .await?;
+    finalize_staged(staged).await
+}
+
+/// Download an HLS stream (`.m3u8`) to `<base>.part` without running `finalize` yet.
+pub async fn fetch_hls_to_part(
+    playlist_url: &str,
+    referer: &str,
+    base: &Path,
+    cancel: &AtomicBool,
+    preferred_height: Option<u32>,
+    mut on_progress: impl FnMut(u64, Option<u64>),
+) -> Result<StagedPart, DlError> {
     use crate::hls::{check_downloadable, parse_playlist, select_variant, Playlist};
-    const SEGMENT_ATTEMPTS: u32 = 3;
 
     if let Some(parent) = base.parent() {
         tokio::fs::create_dir_all(parent).await.map_err(|e| DlError::Io(e.to_string()))?;
@@ -363,48 +521,107 @@ pub async fn fetch_hls_to_file(
         .map_err(|crate::hls::HlsError::NotPlayable(why)| DlError::Net(format!("this stream cannot be downloaded: {why}")))?;
 
     let part = part_path(base);
-    let mut file = create_part_file(&part).await?;
+    let file = create_part_file(&part).await?;
+    let mut writer = BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
     let total_segments = segments.len() as u64;
     let mut written = 0u64;
     on_progress(0, Some(total_segments));
 
     let outcome: Result<(), DlError> = async {
-        for (idx, seg) in segments.iter().enumerate() {
-            let start_len = written;
-            let mut last_err = None;
-            for attempt in 1..=SEGMENT_ATTEMPTS {
-                match append_segment(&seg.url, &media_url, &mut file, start_len, &mut written, cancel).await {
-                    Ok(()) => {
-                        last_err = None;
-                        break;
-                    }
-                    // A cancel or a size cap is final; a flaky segment gets retries.
-                    Err(e @ (DlError::Cancelled | DlError::TooLarge | DlError::Io(_))) => return Err(e),
-                    Err(e) => {
-                        last_err = Some(e);
-                        if attempt < SEGMENT_ATTEMPTS {
-                            tokio::time::sleep(Duration::from_millis(500 * attempt as u64)).await;
+        let task_cancel = Arc::new(AtomicBool::new(false));
+        let sem = Arc::new(tokio::sync::Semaphore::new(HLS_WINDOW));
+        let mut join_set: JoinSet<(usize, Result<Vec<u8>, DlError>)> = JoinSet::new();
+        let mut reorder: ReorderBuffer<Vec<u8>> = ReorderBuffer::new(HLS_WINDOW);
+        let mut next_to_spawn = 0usize;
+
+        while reorder.next_index() < segments.len() {
+            if cancel.load(Ordering::SeqCst) {
+                abort_and_drain(&mut join_set, &task_cancel).await;
+                return Err(DlError::Cancelled);
+            }
+
+            while next_to_spawn < segments.len() && next_to_spawn < reorder.window_end() {
+                let idx = next_to_spawn;
+                next_to_spawn += 1;
+                let seg_url = segments[idx].url.clone();
+                let seg_ref = media_url.clone();
+                let tc = Arc::clone(&task_cancel);
+                let permit_sem = Arc::clone(&sem);
+                join_set.spawn(async move {
+                    let Ok(_permit) = permit_sem.acquire_owned().await else {
+                        return (idx, Err(DlError::Net("segment semaphore closed".into())));
+                    };
+                    let res = fetch_segment_with_retry(seg_url, seg_ref, tc).await;
+                    (idx, res)
+                });
+            }
+
+            let joined = loop {
+                tokio::select! {
+                    biased;
+                    res = join_set.join_next() => break res,
+                    _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                        if cancel.load(Ordering::SeqCst) {
+                            abort_and_drain(&mut join_set, &task_cancel).await;
+                            return Err(DlError::Cancelled);
                         }
                     }
                 }
+            };
+
+            match joined {
+                Some(Ok((idx, Ok(bytes)))) => {
+                    if !reorder.push(idx, bytes) {
+                        abort_and_drain(&mut join_set, &task_cancel).await;
+                        return Err(DlError::Net(format!("unexpected segment index {idx}")));
+                    }
+                    while let Some(seg_bytes) = reorder.pop_next() {
+                        let payload = unwrap_image_segment(&seg_bytes);
+                        if would_exceed(written, payload.len(), MAX_DOWNLOAD_BYTES) {
+                            abort_and_drain(&mut join_set, &task_cancel).await;
+                            return Err(DlError::TooLarge);
+                        }
+                        written += payload.len() as u64;
+                        if let Err(e) = writer.write_all(payload).await {
+                            abort_and_drain(&mut join_set, &task_cancel).await;
+                            return Err(DlError::Io(e.to_string()));
+                        }
+                        on_progress(reorder.next_index() as u64, Some(total_segments));
+                    }
+                }
+                Some(Ok((_idx, Err(e)))) => {
+                    abort_and_drain(&mut join_set, &task_cancel).await;
+                    return Err(e);
+                }
+                Some(Err(join_err)) => {
+                    abort_and_drain(&mut join_set, &task_cancel).await;
+                    return Err(DlError::Net(format!("segment task failed: {join_err}")));
+                }
+                None => {
+                    return Err(DlError::Net("segment download ended unexpectedly".into()));
+                }
             }
-            if let Some(e) = last_err {
-                return Err(e);
-            }
-            on_progress(idx as u64 + 1, Some(total_segments));
         }
-        file.flush().await.map_err(|e| DlError::Io(e.to_string()))?;
+
+        if cancel.load(Ordering::SeqCst) {
+            return Err(DlError::Cancelled);
+        }
+        writer.flush().await.map_err(|e| DlError::Io(e.to_string()))?;
         Ok(())
     }
     .await;
-    drop(file);
+    drop(writer);
 
     match outcome {
         Ok(()) if written == 0 => {
             let _ = tokio::fs::remove_file(&part).await;
             Err(DlError::Incomplete { got: 0, expected: 1 })
         }
-        Ok(()) => finalize(&part, base, playlist_url).await,
+        Ok(()) => Ok(StagedPart {
+            part,
+            base: base.to_path_buf(),
+            source_url: playlist_url.to_string(),
+        }),
         Err(e) => {
             let _ = tokio::fs::remove_file(&part).await;
             Err(e)
@@ -477,7 +694,8 @@ async fn write_body(
     cancel: &AtomicBool,
     on_progress: &mut impl FnMut(u64, Option<u64>),
 ) -> Result<u64, DlError> {
-    let mut file = create_part_file(part).await?;
+    let file = create_part_file(part).await?;
+    let mut writer = BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
     let mut written = 0u64;
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -493,10 +711,10 @@ async fn write_body(
         if written > MAX_DOWNLOAD_BYTES {
             return Err(DlError::TooLarge);
         }
-        file.write_all(&chunk).await.map_err(|e| DlError::Io(e.to_string()))?;
+        writer.write_all(&chunk).await.map_err(|e| DlError::Io(e.to_string()))?;
         on_progress(written, expected);
     }
-    file.flush().await.map_err(|e| DlError::Io(e.to_string()))?;
+    writer.flush().await.map_err(|e| DlError::Io(e.to_string()))?;
     Ok(written)
 }
 
@@ -918,5 +1136,299 @@ mod tests {
         // The sum saturates at u64::MAX instead of wrapping, so it still exceeds a cap just below it.
         assert!(would_exceed(u64::MAX - 10, 20, u64::MAX - 1));
         assert!(!would_exceed(u64::MAX - 10, 10, u64::MAX));
+    }
+
+    #[test]
+    fn reorder_buffer_yields_out_of_order_segments_in_playlist_order() {
+        let mut buf = ReorderBuffer::new(8);
+        let mut written = Vec::new();
+        for (idx, val) in [(3, 30u8), (1, 10), (0, 0), (2, 20)] {
+            assert!(buf.push(idx, val));
+            while let Some(v) = buf.pop_next() {
+                written.push(v);
+            }
+        }
+        assert_eq!(written, vec![0, 10, 20, 30]);
+        assert_eq!(buf.len(), 0);
+        assert_eq!(buf.next_index(), 4);
+    }
+
+    #[test]
+    fn reorder_buffer_window_of_8_never_holds_more_than_8_unwritten_segments() {
+        let mut buf = ReorderBuffer::new(8);
+        for idx in 1..8 {
+            assert!(buf.push(idx, idx));
+        }
+        assert_eq!(buf.len(), 7);
+        // Index 8 is outside [0, 8) while segment 0 has not arrived.
+        assert!(!buf.can_accept(8));
+        assert!(!buf.push(8, 8));
+        assert_eq!(buf.len(), 7);
+
+        // Even if segment 0 arrives before draining, at most 8 segments are buffered.
+        assert!(buf.push(0, 0));
+        assert_eq!(buf.len(), 8);
+        assert!(!buf.push(8, 8));
+
+        let mut drained = Vec::new();
+        while let Some(v) = buf.pop_next() {
+            drained.push(v);
+        }
+        assert_eq!(drained, (0..8).collect::<Vec<_>>());
+        assert_eq!(buf.len(), 0);
+        assert_eq!(buf.next_index(), 8);
+        assert!(buf.can_accept(8));
+        assert!(!buf.can_accept(16));
+    }
+
+    #[test]
+    fn retry_backoff_is_non_decreasing_and_capped_at_4s() {
+        let mut prev = Duration::ZERO;
+        for attempt in 1..=6 {
+            let base = retry_base_delay(attempt);
+            assert!(base >= prev, "attempt {attempt}: {base:?} < {prev:?}");
+            assert!(base <= Duration::from_secs(4), "attempt {attempt}: {base:?} > 4s");
+            prev = base;
+
+            for entropy in [0u64, 1, 7, 999, u64::MAX] {
+                let jittered = retry_delay_with_jitter(attempt, entropy);
+                assert!(
+                    jittered <= Duration::from_secs(4),
+                    "attempt {attempt} entropy {entropy}: {jittered:?} > 4s"
+                );
+                assert!(jittered > Duration::ZERO);
+            }
+        }
+        assert_eq!(retry_base_delay(1), Duration::from_millis(500));
+        assert_eq!(retry_base_delay(2), Duration::from_millis(1000));
+        assert_eq!(retry_base_delay(3), Duration::from_millis(2000));
+        assert_eq!(retry_base_delay(4), Duration::from_secs(4));
+        assert_eq!(retry_base_delay(5), Duration::from_secs(4));
+        assert_eq!(retry_base_delay(6), Duration::from_secs(4));
+    }
+
+    #[tokio::test]
+    async fn downloads_body_larger_than_256kb_bufwriter_buffer() {
+        let body = mp4_body(600_000);
+        let url = serve_once(response("200 OK", "video/mp4", body.len(), &body)).await;
+        let base = temp_dest("bufwriter");
+        let cancel = AtomicBool::new(false);
+        let mut last = (0u64, None);
+        let path = fetch_to_file(&media(url), &base, &cancel, |d, t| last = (d, t)).await.unwrap();
+        assert_eq!(last, (600_000, Some(600_000)));
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+        assert!(!part_path(&base).exists());
+        cleanup(&base);
+    }
+
+    #[tokio::test]
+    async fn hls_out_of_order_segments_are_written_in_playlist_order() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    // Force completion order 3, 1, 0, 2 via staggered delays.
+                    let resp = match path.as_str() {
+                        "/p.m3u8" => response("200 OK", "application/vnd.apple.mpegurl", media_playlist(4).len(), &media_playlist(4)),
+                        "/seg0.ts" => {
+                            tokio::time::sleep(Duration::from_millis(80)).await;
+                            let b = ts_segment(10);
+                            response("200 OK", "video/mp2t", b.len(), &b)
+                        }
+                        "/seg1.ts" => {
+                            tokio::time::sleep(Duration::from_millis(40)).await;
+                            let b = ts_segment(20);
+                            response("200 OK", "video/mp2t", b.len(), &b)
+                        }
+                        "/seg2.ts" => {
+                            tokio::time::sleep(Duration::from_millis(120)).await;
+                            let b = ts_segment(30);
+                            response("200 OK", "video/mp2t", b.len(), &b)
+                        }
+                        "/seg3.ts" => {
+                            let b = ts_segment(40);
+                            response("200 OK", "video/mp2t", b.len(), &b)
+                        }
+                        _ => response("404 Not Found", "text/plain", 0, b""),
+                    };
+                    let _ = sock.write_all(&resp).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        let base_url = format!("http://{addr}");
+        let base = temp_dest("hls_ooo");
+        let mut progress = Vec::new();
+        let path = fetch_hls_to_file(
+            &format!("{base_url}/p.m3u8"),
+            "https://x/",
+            &base,
+            &AtomicBool::new(false),
+            None,
+            |d, t| progress.push((d, t)),
+        )
+        .await
+        .unwrap();
+        let data = std::fs::read(&path).unwrap();
+        let seg_len = 188 * 3;
+        assert_eq!(data.len(), seg_len * 4);
+        assert_eq!(data[1], 10);
+        assert_eq!(data[seg_len + 1], 20);
+        assert_eq!(data[seg_len * 2 + 1], 30);
+        assert_eq!(data[seg_len * 3 + 1], 40);
+        assert_eq!(progress, vec![(0, Some(4)), (1, Some(4)), (2, Some(4)), (3, Some(4)), (4, Some(4))]);
+        cleanup(&base);
+    }
+
+    #[tokio::test]
+    async fn hls_retries_flaky_segment_and_fails_when_retries_exhausted() {
+        use std::sync::atomic::AtomicU32;
+        let attempts = std::sync::Arc::new(AtomicU32::new(0));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let attempts_srv = std::sync::Arc::clone(&attempts);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let attempts_req = std::sync::Arc::clone(&attempts_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    let resp = match path.as_str() {
+                        "/p.m3u8" => response("200 OK", "application/vnd.apple.mpegurl", media_playlist(2).len(), &media_playlist(2)),
+                        "/p_fail.m3u8" => {
+                            let pl = b"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0.ts\n#EXTINF:6.0,\nbad500.ts\n#EXT-X-ENDLIST\n".to_vec();
+                            response("200 OK", "application/vnd.apple.mpegurl", pl.len(), &pl)
+                        }
+                        "/seg0.ts" => {
+                            let b = ts_segment(1);
+                            response("200 OK", "video/mp2t", b.len(), &b)
+                        }
+                        "/seg1.ts" => {
+                            let n = attempts_req.fetch_add(1, Ordering::SeqCst);
+                            if n < 2 {
+                                response("500 Internal Server Error", "text/plain", 0, b"")
+                            } else {
+                                let b = ts_segment(2);
+                                response("200 OK", "video/mp2t", b.len(), &b)
+                            }
+                        }
+                        _ => response("500 Internal Server Error", "text/plain", 0, b""),
+                    };
+                    let _ = sock.write_all(&resp).await;
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        let base_url = format!("http://{addr}");
+
+        // Succeeds on 3rd attempt after two 500s.
+        let base_ok = temp_dest("hls_retry_ok");
+        let path = fetch_hls_to_file(
+            &format!("{base_url}/p.m3u8"),
+            "https://x/",
+            &base_ok,
+            &AtomicBool::new(false),
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        assert_eq!(std::fs::read(&path).unwrap().len(), 188 * 3 * 2);
+        cleanup(&base_ok);
+
+        // Fails whole download if a segment still returns 500 after all retries.
+        let base_fail = temp_dest("hls_retry_fail");
+        let err = fetch_hls_to_file(
+            &format!("{base_url}/p_fail.m3u8"),
+            "https://x/",
+            &base_fail,
+            &AtomicBool::new(false),
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, DlError::Http(500));
+        assert!(no_leftovers(&base_fail));
+        cleanup(&base_fail);
+    }
+
+    #[tokio::test]
+    async fn hls_cancel_mid_download_aborts_inflight_tasks_and_cleans_up() {
+        use std::sync::atomic::AtomicUsize;
+        let active_conns = std::sync::Arc::new(AtomicUsize::new(0));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let active_srv = std::sync::Arc::clone(&active_conns);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let active_req = std::sync::Arc::clone(&active_srv);
+                tokio::spawn(async move {
+                    struct Dec(std::sync::Arc<AtomicUsize>);
+                    impl Drop for Dec {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::SeqCst);
+                        }
+                    }
+                    active_req.fetch_add(1, Ordering::SeqCst);
+                    let _dec = Dec(active_req);
+                    let mut buf = [0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    if path == "/p.m3u8" {
+                        let pl = media_playlist(4);
+                        let _ = sock.write_all(&response("200 OK", "application/vnd.apple.mpegurl", pl.len(), &pl)).await;
+                        let _ = sock.shutdown().await;
+                    } else if path == "/seg0.ts" {
+                        let b = ts_segment(1);
+                        let _ = sock.write_all(&response("200 OK", "video/mp2t", b.len(), &b)).await;
+                        let _ = sock.shutdown().await;
+                    } else {
+                        // Hold slow segments open until client aborts and closes the socket.
+                        let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: 10000\r\nConnection: close\r\n\r\n").await;
+                        let mut sink = [0u8; 64];
+                        let _ = tokio::time::timeout(Duration::from_secs(5), sock.read(&mut sink)).await;
+                    }
+                });
+            }
+        });
+        let base_url = format!("http://{addr}");
+        let base = temp_dest("hls_mid_cancel");
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let cancel_trigger = std::sync::Arc::clone(&cancel);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            cancel_trigger.store(true, Ordering::SeqCst);
+        });
+
+        let err = tokio::time::timeout(
+            Duration::from_secs(3),
+            fetch_hls_to_file(&format!("{base_url}/p.m3u8"), "https://x/", &base, &cancel, None, |_, _| {}),
+        )
+        .await
+        .expect("cancel must abort promptly without waiting for stall timeout")
+        .unwrap_err();
+        assert_eq!(err, DlError::Cancelled);
+        assert!(no_leftovers(&base));
+        for _ in 0..20 {
+            if active_conns.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(active_conns.load(Ordering::SeqCst), 0);
+        cleanup(&base);
     }
 }

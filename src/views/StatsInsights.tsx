@@ -24,9 +24,16 @@ export function formatMinutes(t: ReturnType<typeof useT>, rawMinutes: number): s
   return t("stats.hoursUnit", { hours: totalHours });
 }
 
-export function formatTimeWatched(t: ReturnType<typeof useT>, minutes: number, estimatedMinutesShare: number): string {
+// `includesCatalogEstimate`: the minutes already add the "Ya lo vi" remainder, which is
+// an estimate by nature, so the figure is approximate even when every real mark has an exact duration.
+export function formatTimeWatched(
+  t: ReturnType<typeof useT>,
+  minutes: number,
+  estimatedMinutesShare: number,
+  includesCatalogEstimate = false
+): string {
   const formatted = formatMinutes(t, minutes);
-  return estimatedMinutesShare > 0 ? `≈ ${formatted}` : formatted;
+  return estimatedMinutesShare > 0 || includesCatalogEstimate ? `≈ ${formatted}` : formatted;
 }
 
 export function formatTimeWatchedHelp(t: ReturnType<typeof useT>, estimatedMinutesShare: number, n: (v: number) => string): string {
@@ -191,8 +198,9 @@ export function StatsInsights({
     };
   }, []);
 
-  // Real marks only, like the episode figure; the "Ya lo vi" catalog estimate is shown apart.
-  const realMinutes = insights.estimated_minutes_tracked;
+  // Totals count what the user marked "Ya lo vi" too: the backend already merges the two with
+  // `max()` per franchise, so `external` is only the remainder and nothing is counted twice.
+  const totalMinutes = insights.estimated_minutes_tracked + insights.estimated_minutes_external;
   // Same base on both sides: real marks plus the "Ya vistas" estimate,
   // over a denominator that includes those titles (see get_watch_summary).
   const episodesCredited = summary.episodes_watched + summary.episodes_watched_external;
@@ -241,7 +249,7 @@ export function StatsInsights({
           <div className="hero-fig hero-fig-lead">
             <dt className="hero-fig-label">{t("stats.episodesWatched")}</dt>
             <dd className="hero-fig-value">
-              {n(summary.episodes_watched)}
+              {n(summary.episodes_watched + summary.episodes_watched_external)}
             </dd>
             <dd className="hero-fig-note">
               {formatEpisodesWatchedNote(t, summary.episodes_watched_external, n)}
@@ -250,7 +258,7 @@ export function StatsInsights({
 
           <div className="hero-fig">
             <dt className="hero-fig-label">{t("stats.timeWatched")}</dt>
-            <dd className="hero-fig-value">{formatTimeWatched(t, realMinutes, insights.estimated_minutes_share)}</dd>
+            <dd className="hero-fig-value">{formatTimeWatched(t, totalMinutes, insights.estimated_minutes_share, insights.estimated_minutes_external > 0)}</dd>
             <dd className="hero-fig-note">
               {formatTimeWatchedHelp(t, insights.estimated_minutes_share, n)}
               {insights.estimated_minutes_external > 0 &&

@@ -13,7 +13,7 @@ const t = ((k: string, p?: Record<string, string | number>) => {
   if (k === "stats.daysUnit") return `${p!.days} d ${p!.hours} h`;
   if (k === "stats.timeWatchedHelp") return `${p!.pct} % estimado con duraciones por defecto`;
   if (k === "stats.timeWatchedExact") return "duraciones de AniList";
-  if (k === "stats.episodesWatchedHelp") return `+${p!.external} de «Ya lo vi»`;
+  if (k === "stats.episodesWatchedHelp") return `incluye ${p!.external} de «Ya lo vi»`;
   if (k === "stats.popularityPercentile") return `más popular que el ${p!.pct} % del catálogo`;
   return k;
 }) as Parameters<typeof formatMinutes>[0];
@@ -43,6 +43,10 @@ describe("formatTimeWatched", () => {
     expect(formatTimeWatched(t, 120, 1.0)).toBe("≈ 2 h");
   });
 
+  it("prepends ≈ when the total includes the Ya lo vi estimate, even with share 0", () => {
+    expect(formatTimeWatched(t, 70, 0, true)).toBe("≈ 1 h");
+  });
+
   it("omits ≈ when estimated_minutes_share is 0", () => {
     expect(formatTimeWatched(t, 70, 0.0)).toBe("1 h");
     expect(formatTimeWatched(t, 120, 0)).toBe("2 h");
@@ -66,7 +70,7 @@ describe("formatTimeWatchedHelp", () => {
 
 describe("formatEpisodesWatchedNote", () => {
   it("returns secondary note when external > 0", () => {
-    expect(formatEpisodesWatchedNote(t, 12, n)).toBe("+12 de «Ya lo vi»");
+    expect(formatEpisodesWatchedNote(t, 12, n)).toBe("incluye 12 de «Ya lo vi»");
   });
 
   it("returns null when external is 0", () => {

@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0272">What's New in v0.27.2</a></li>
+    <li><a href="#whats-new-in-v0280">What's New in v0.28.0</a></li>
+    <li><a href="#previous-release-v0272">Previous release: v0.27.2</a></li>
     <li><a href="#previous-release-v0271">Previous release: v0.27.1</a></li>
     <li><a href="#previous-release-v0270">Previous release: v0.27.0</a></li>
     <li><a href="#previous-release-v0260">Previous release: v0.26.0</a></li>
@@ -122,7 +123,7 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 ## Key Features
 
 ### 💾 Offline Episode Downloads & Auto-Cleanup
-* **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, one transfer at a time), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
+* **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Six download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, and MonosChinos, through Mp4upload, YourUpload, Mediafire, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
 * **Quarantine before a file is kept**: every download is a `.part` until it is a real video container (MP4, MPEG-TS or Matroska; the extension comes from the bytes, never the URL) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
 * **Auto-Delete on Seen**: the local file is removed once the episode is marked watched.
@@ -143,7 +144,7 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 * **Automatic Mirror Failover**: Each adapter contains a fallback mirror list that automatically bypasses dead domains or DNS takedowns.
 
 ### 🃏 Discover Swipe Deck with Multi-Level Undo
-* **Tinder-Style Swiping**: Rapidly sort recommendations into *Want*, *Seen*, or *Discard* with keyboard shortcuts or mouse gestures.
+* **Tinder-Style Swiping**: Rapidly sort recommendations into *Want*, *Seen*, or *Discard* with keyboard shortcuts, buttons, or by dragging the card (tilt, decision tints and a springy return).
 * **Taste-Weighted Algorithm**: Surfaces recommendations based on your completed and high-rated franchises.
 * **Precision Filtering**: Filter by release date ranges (including future upcoming releases), score floor, formats (TV, Movie, OVA, ONA), and genres, backed by a ~5-step undo history.
 * **Watchlist Manager**: The Want / Discarded / Seen lists open as a grid or dense list with score, year, format, status and genre filters, sorting, quick groups and bulk actions.
@@ -367,7 +368,21 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.27.2
+## What's New in v0.28.0
+
+* **Faster downloads**: HLS segments download in parallel, two episodes can run at once (never from the same host), mirrors are probed together, and the Windows Defender scan no longer holds up the next download.
+* **A new refresh indicator**: a small ring in the bottom-right corner with smooth progress replaces the full-width bar.
+* **Drag the Discover cards**: they follow the pointer, tilt, and fly off or spring back.
+* **Softer interactions**: press feedback, covers that fade in, rows that fold away when marked seen, and views preloaded in the background.
+* **Stats count "Already watched"**: the headline episode and time totals now include what you marked as already seen.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0272"></a>
+
+## Previous release: v0.27.2
 
 * **Pending loads leaner**: each show is sent once instead of once per episode, and posters load lazily.
 * **Faster Catalog**: searching runs once instead of twice, and a page loads its genres and tags in one go.
