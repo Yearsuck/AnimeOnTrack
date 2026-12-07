@@ -1,10 +1,11 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-08 (v0.29.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-08 (v0.29.1 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
-- Última versión: **v0.29.0** (2026-12-07): la sinopsis y el tráiler no se quedan cargando (#238), botón "Ver" partido con lista de webs en Pendientes y animaciones (#242), biblioteca y estadísticas desde memoria (#243), base de Android instalable (#240). 14 archivos en la release.
+- Última versión: **v0.29.1** (2026-12-08): el detalle abierto desde el grafo ya no queda tapado, nodos más separados y el gráfico por horas solo cuenta lo marcado desde Pendientes (#246). 14 archivos en la release.
+- Anterior: **v0.29.0** (2026-12-07): la sinopsis y el tráiler no se quedan cargando (#238), botón "Ver" partido con lista de webs en Pendientes y animaciones (#242), biblioteca y estadísticas desde memoria (#243), base de Android instalable (#240). 14 archivos en la release.
 - Anterior: **v0.28.0** (2026-12-07): descargas HLS en paralelo y 2 episodios a la vez (#230), indicador de actualización en la esquina (#231), arrastrar las cartas de Descubrir (#234), interacciones suaves y precarga de vistas (#233), y los totales de Estadísticas incluyen «Ya lo vi» (#229). 14 archivos en la release.
 - Anterior: **v0.27.2** (2026-12-06): Pendientes envía cada serie una sola vez y carga las imágenes en diferido (#220, #225); búsqueda y página del Catálogo más rápidas (#221, #223); la biblioteca no se reescribe si no cambia y solo se empaquetan los subconjuntos latinos de Inter (#222). Auditoría de rendimiento completa (`docs/perf/2026-11-27-perf-audit.md`). 14 archivos en la release.
 - Anterior: **v0.27.1** (2026-12-05): menos consultas SQL en Pendientes, Estadísticas, biblioteca y arranque, caché de títulos en En emisión, índices del filtro de géneros (#212-#218); sync y descargas sin pánico con el lock envenenado (#206); refactors (#201-#210). 14 archivos en la release.
@@ -22,8 +23,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- #246: el detalle abierto desde el grafo ya no queda tapado por sus paneles, nodos más separados, y el gráfico por horas solo cuenta lo marcado desde Pendientes (columna `episodes.pending_seen_at`; las marcas anteriores no cuentan).
-- Sin verificar de #246: girar y acercar el grafo a mano, tema claro, Android.
+- #248: tutorial nuevo (paso de Estadísticas, cada paso enseña su pestaña). Sin verificar: Android y tema claro.
+- Sin verificar de v0.29.1: instaladores, girar y acercar el grafo a mano, tema claro, Android.
+- Propuesta sin decidir: mangas y nombre nuevo (borrador #249).
 - Sin verificar de v0.29.0: los instaladores, el aviso de AniList ante un 429 real, la animación de "mostrar más" a ojo
   y el menú de webs solo con teclado.
 - Sigue sin verificar de v0.28.0: tema claro, dos descargas simultáneas de hosts distintos, el estado de error del
