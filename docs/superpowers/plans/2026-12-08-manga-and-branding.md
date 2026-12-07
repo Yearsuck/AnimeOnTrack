@@ -1,14 +1,19 @@
 # Mangas en AnimeOnTrack, nombre y UI
 
-Estado: **propuesta, nada implementado** (2026-12-08). Falta que el autor decida (ver «Decisiones»).
+Estado: **dirección decidida por el autor, nada implementado** (2026-12-08). Falta aprobar las fases.
+
+## Decidido por el autor
+
+- Idiomas: español, inglés y japonés (el japonés, con el límite de más abajo).
+- Lector **dentro de la app**, como el anime, y **con descargas**.
+- Móvil incluido desde el principio.
+- El nombre y la marca los hará el autor; no es parte de este plan.
 
 ## Recomendación
 
-1. Sí a los mangas, como **seguimiento**: qué capítulo nuevo hay y por dónde vas. Sin descargar, sin raspar webs y,
-   en la primera versión, sin lector propio.
-2. Identidad en AniList, capítulos desde la API pública de MangaDex, y el enlace oficial cuando la obra está licenciada.
-3. No cambiar el nombre todavía. Cambiarlo en la misma versión que estrene mangas, conservando el identificador.
-4. No rediseñar la UI. Integrar mangas en las pantallas actuales.
+1. Mangas con identidad en AniList y capítulos de la API pública de MangaDex. Sin raspar webs.
+2. Lector y descargas solo con lo que sirve esa API; en obras licenciadas se abre la web oficial.
+3. Sin rediseño: integrar mangas en las pantallas actuales.
 
 ## Qué es HakuNeko
 
@@ -39,6 +44,24 @@ de Electron, habría que mantener cientos, y traen justo el riesgo legal que lo 
 - En las obras licenciadas MangaDex solo enlaza a la web oficial (`externalUrl`): se abre ese enlace.
 - Límite de la prueba: solo mira los 100 capítulos más altos y solo títulos muy populares.
 
+### Japonés: no hay capítulos en MangaDex
+
+En la misma muestra de 20, **ninguno** tiene capítulos legibles en japonés (en inglés 12, en español 16). El original
+japonés está licenciado: para japonés solo se puede ofrecer el enlace oficial que dé AniList (abre en el navegador,
+sin lector ni descarga). No se usarán webs de «raws».
+
+### Condiciones del lector y las descargas
+
+Según la [guía de capítulos](https://api.mangadex.org/docs/04-chapter/retrieving-chapter/) y los
+[límites](https://api.mangadex.org/docs/2-limitations/):
+
+- Las páginas salen de `GET /at-home/server/{capítulo}` (40 peticiones/minuto; la URL base vale 15 minutos).
+- Cada imagen servida fuera de `mangadex.org` hay que **notificarla** (éxito o fallo) a `api.mangadex.network/report`.
+- `User-Agent` propio y sin falsear; sin cabecera `Via` ni de autenticación en las imágenes.
+- Global: unas 5 peticiones/s; insistir tras un 429 puede bloquear la IP.
+- Esas páginas no dicen nada sobre guardar capítulos para leer sin conexión: **revisar los términos antes de la
+  fase de descargas**.
+
 ## Riesgo legal
 
 Es más alto que el que tiene hoy la app y la parte que más pesa en el diseño:
@@ -47,8 +70,9 @@ Es más alto que el que tiene hoy la app y la parte que más pesa en el diseño:
 - MangaDex retiró miles de títulos en 2025 por avisos DMCA (las cifras varían según la fuente).
 - El repositorio, las descargas y el actualizador de AnimeOnTrack están en GitHub: un aviso aceptado los corta a la vez.
 
-Reglas propuestas: solo APIs públicas con sus condiciones; sin descargas de capítulos; sin lector en la primera
-versión; filtrar contenido adulto (`contentRating`); no promocionar la app con portadas ajenas.
+Con lector y descargas el riesgo sube respecto a solo seguir capítulos. Reglas: solo la API pública y sus condiciones;
+descargas para uso propio, en la carpeta privada de la app y sin exportar; filtrar contenido adulto
+(`contentRating`); no promocionar la app con portadas ajenas.
 
 ## Competencia
 
@@ -74,40 +98,27 @@ Lo que puede distinguirnos: **un único «Pendientes» para anime y manga**, y d
 
 ## UI
 
-- Pendientes: una lista, con filtro «Todo / Anime / Manga». El botón dice «Leer» en manga.
+- Pendientes: una lista, con filtro «Todo / Anime / Manga». El botón dice «Leer» en manga y abre el lector.
+- Lector: página a página (derecha a izquierda para manga) y tira vertical para manhwa; en móvil, gestos y pantalla
+  completa. Marca leído al llegar al final y recuerda la página.
 - Biblioteca y Catálogo: mismo filtro de tipo. «En emisión» sigue siendo solo anime.
-- Ajustes: idioma de capítulos y grupos preferidos.
+- Ajustes: orden de idiomas de capítulos (español, inglés, japonés) y grupos preferidos.
 - Rediseño visual: decidirlo aparte, cuando los mangas estén dentro y se vea qué estorba.
-
-## Nombre
-
-«AnimeOnTrack» deja fuera el manga. Candidatos mirados por encima (sin revisar marcas registradas):
-
-| Nombre | Idea | Choques encontrados |
-|---|---|---|
-| **Tsugi** (次, «lo siguiente») | corto, vale para ver y leer | `tsugi.app` ocupado; proyecto educativo homónimo; ninguna app de anime vista |
-| OnTrack | continuidad con el actual y con el logo | genérico, difícil de buscar; no comprobado |
-| Tsuzuki (続き) | «continuación» | ya hay un lector de manga con ese nombre para Android y Windows |
-| Kiroku (記録) | «registro» | ya hay un seguidor de anime en iOS |
-
-Al cambiar de nombre: **conservar `com.animeontrack.app`** y la clave del actualizador (cambiar el identificador ya
-obligó a migrar la base una vez). Probar antes si cambiar `productName` deja dos instalaciones en Windows. El logo
-nuevo lo aporta el autor.
 
 ## Fases
 
 | Fase | Contenido | Condición para seguir |
 |---|---|---|
-| 0. Prueba | cliente de MangaDex y cobertura sobre **tu** lista real de mangas | al menos 8 de cada 10 que te interesen tienen capítulos en tu idioma o enlace oficial |
-| 1. Seguir | buscar, seguir, Pendientes, abrir en el navegador, marcar leído | la usas tú dos semanas |
-| 2. Completar | biblioteca, estadísticas, sincronización, ofrecer el manga de un anime | |
-| 3. Nombre | nombre, logo y textos, en la versión que anuncie mangas | |
-| 4. Lector (opcional) | solo páginas servidas por la API de MangaDex | decisión aparte, con el riesgo a la vista |
+| 1. Seguir y leer | cliente de MangaDex, buscar, seguir, Pendientes, lector en escritorio y Android, marcar leído | la usas tú dos semanas |
+| 2. Descargas | capítulos sin conexión en ambos, con borrado al leer y aviso en datos móviles | términos revisados |
+| 3. Completar | biblioteca, estadísticas, sincronización, ofrecer el manga de un anime | |
+| Aparte | publicar el APK (plan `2026-12-07-android-release.md`) | secretos de firma de Android |
 
-Cada fase tendrá su propio plan detallado con pruebas antes de tocar código.
+La interfaz se diseña para móvil desde la fase 1, pero **no hay APK instalable** hasta añadir los secretos de firma:
+hoy el repositorio solo tiene los del actualizador de escritorio. Cada fase tendrá su plan detallado con pruebas.
 
-## Decisiones pendientes del autor
+## Pendiente del autor
 
-1. ¿Lees manga y en qué idioma? Sin uso propio, la fase 1 no se puede validar.
-2. ¿Vale abrir los capítulos en el navegador, o el lector es imprescindible para ti?
-3. ¿Nombre nuevo (cuál) o se mantiene?
+1. ¿Japonés significa capítulos en japonés (solo enlace oficial) o también la interfaz de la app en japonés?
+2. Crear la clave de firma de Android cuando quiera el APK (se le guiará; la clave no pasa por el chat).
+3. Aprobar la fase 1.
