@@ -1,10 +1,11 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-07 (v0.27.2 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-07 (v0.28.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
-- Última versión: **v0.27.2** (2026-12-06): Pendientes envía cada serie una sola vez y carga las imágenes en diferido (#220, #225); búsqueda y página del Catálogo más rápidas (#221, #223); la biblioteca no se reescribe si no cambia y solo se empaquetan los subconjuntos latinos de Inter (#222). Auditoría de rendimiento completa (`docs/perf/2026-11-27-perf-audit.md`). 14 archivos en la release.
+- Última versión: **v0.28.0** (2026-12-07): descargas HLS en paralelo y 2 episodios a la vez (#230), indicador de actualización en la esquina (#231), arrastrar las cartas de Descubrir (#234), interacciones suaves y precarga de vistas (#233), y los totales de Estadísticas incluyen «Ya lo vi» (#229). 14 archivos en la release.
+- Anterior: **v0.27.2** (2026-12-06): Pendientes envía cada serie una sola vez y carga las imágenes en diferido (#220, #225); búsqueda y página del Catálogo más rápidas (#221, #223); la biblioteca no se reescribe si no cambia y solo se empaquetan los subconjuntos latinos de Inter (#222). Auditoría de rendimiento completa (`docs/perf/2026-11-27-perf-audit.md`). 14 archivos en la release.
 - Anterior: **v0.27.1** (2026-12-05): menos consultas SQL en Pendientes, Estadísticas, biblioteca y arranque, caché de títulos en En emisión, índices del filtro de géneros (#212-#218); sync y descargas sin pánico con el lock envenenado (#206); refactors (#201-#210). 14 archivos en la release.
 - Anterior: **v0.27.0** (2026-11-27): En emisión ordenada por puntuación de AniList, portadas de AnimeFLV y series terminadas fuera de En emisión (#169, #170); webs de cada episodio como botones en Pendientes (#168); auditoría UI/UX aplicada (contraste WCAG AA, objetivos táctiles de 44 px, foco atrapado, estados vacíos y de carga, ajustes solo de escritorio ocultos en Android, errores al guardar ajustes; #175-#190); refactors de arquitectura sin cambio de comportamiento (#174-#198). 14 archivos en la release.
 - Anterior: **v0.26.0** (2026-11-26): sincronización entre dispositivos por carpeta o Google Drive (fusión campo a campo con stamps ordenados, sin subir si no cambia; #163, #164); Android: escaneo con la pantalla apagada (servicio en primer plano, #162) que pide una vez el permiso de notificaciones (#165), episodios en el navegador del sistema (#160), secretos de Drive en el Keystore (#161). 14 archivos en la release.
@@ -20,15 +21,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- Estadísticas: los contadores grandes (episodios y tiempo visto) incluyen lo marcado «Ya lo vi»; el backend ya lo sumaba con `max()` por franquicia (#229).
-- Descargas: segmentos HLS en paralelo (ventana de 8), 2 episodios a la vez con un guard por host, el escaneo de Defender fuera del slot y mirrors sondeados a la vez respetando el orden de preferencia (#230). En sandbox, un mismo episodio HLS: 10,3 s en `develop`, 4,2 s con el cambio.
-- Actualizar pendientes: indicador en la esquina inferior derecha (anillo que se expande al pasar el ratón) con progreso suave y monótono en lugar de la barra a todo el ancho; eventos de progreso de Rust honestos (#231).
-- Descubrir: la carta del swipe se arrastra con el puntero (inclinación, tintes de decisión, lanzamiento por distancia o velocidad, rebote con muelle) y teclado/botones siguen igual (#234). Verificado en sandbox con eventos de ratón reales: arrastre corto rebota sin decidir, arrastre largo decide y deja la carta siguiente limpia.
-- Interacciones suaves: hover solo con ratón fino (con alternativa táctil), respuesta al pulsar, portadas con `decoding=async` y fundido, `LibraryCard` memoizada, las filas de Pendientes se pliegan al marcar visto, precarga de vistas en reposo y esqueleto en lugar de "Loading" (#233). Sin juzgar a ojo: el tacto del muelle y del hover.
-- Plan en curso: `docs/superpowers/plans/2026-12-06-speed-and-motion.md`. Quedan T5 (latencia de arranque y comandos calientes, medir primero) y T6 (seguridad extra de descargas, necesita diseño y el visto bueno del autor antes de traer herramientas de terceros).
-- Verificado en sandbox con #229-#234: descarga HLS real (fichero `.ts` válido, pasa Defender), refresco con el indicador nuevo (0 a 98 sin retrocesos). Sin ver en vivo: refresco largo, estado de error, tema claro.
-- Verificado en sandbox con #220-#225 (copia de la base real, build dev): Pendientes con portadas y fuente Inter, marcar visto, botones de sitio de un episodio y búsqueda del Catálogo. Las demás vistas y los instaladores no se miraron.
-- Sin verificar de v0.26.0: sincronización entre dos dispositivos reales y con Drive real (probada en sandbox con carpeta). Sin verificar de v0.25.0: visor en un segundo monitor con otra escala, AnimeLand y AnimoraTV en vivo.
+- Nada: `develop` coincide con v0.28.0.
+- Sin verificar de v0.28.0: los instaladores, el tacto de las animaciones a ojo y en pantalla táctil, un refresco largo y el estado de error del indicador, tema claro, dos descargas simultáneas de hosts distintos.
+- Pendiente del plan `docs/superpowers/plans/2026-12-06-speed-and-motion.md`: T5 (latencia de arranque y comandos calientes, medir primero) y T6 (seguridad extra de descargas, necesita el visto bueno del autor al diseño).
 
 ## Siguiente
 - Auditoría de rendimiento cerrada; el #11 quedó sin cambios tras medirlo.
