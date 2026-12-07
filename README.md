@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0280">What's New in v0.28.0</a></li>
+    <li><a href="#whats-new-in-v0290">What's New in v0.29.0</a></li>
+    <li><a href="#previous-release-v0280">Previous release: v0.28.0</a></li>
     <li><a href="#previous-release-v0272">Previous release: v0.27.2</a></li>
     <li><a href="#previous-release-v0271">Previous release: v0.27.1</a></li>
     <li><a href="#previous-release-v0270">Previous release: v0.27.0</a></li>
@@ -369,7 +370,20 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.28.0
+## What's New in v0.29.0
+
+* **No more endless "loading synopsis"**: when AniList is busy, the detail view says so and offers a retry, and background syncing leaves room for what you open.
+* **Pending, tidier**: the site picker is part of the Watch button and opens as a floating list; a finished series folds away.
+* **Faster library and stats**: they are reused until something changes.
+* **Android groundwork** (no APK published yet): downloads open in your video player, and mobile data for large transfers is off unless you allow it.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0280"></a>
+
+## Previous release: v0.28.0
 
 * **Faster downloads**: HLS segments download in parallel, two episodes can run at once (never from the same host), mirrors are probed together, and the Windows Defender scan no longer holds up the next download.
 * **A new refresh indicator**: a small ring in the bottom-right corner with smooth progress replaces the full-width bar.
