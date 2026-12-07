@@ -21,7 +21,8 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- Nada: `develop` coincide con v0.28.0.
+- Sinopsis y tráiler ya no se quedan cargando cuando AniList limita las peticiones; botón de reintentar (#238).
+  Sin verificar en la app ni contra un 429 real.
 - Sin verificar de v0.28.0: los instaladores, el tacto de las animaciones a ojo y en pantalla táctil, un refresco largo y el estado de error del indicador, tema claro, dos descargas simultáneas de hosts distintos.
 - Pendiente del plan `docs/superpowers/plans/2026-12-06-speed-and-motion.md`: T5 (latencia de arranque y comandos calientes, medir primero) y T6 (seguridad extra de descargas, necesita el visto bueno del autor al diseño).
 
@@ -40,7 +41,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   dispositivos, archivo de sincronización duplicado en Drive no se borra.
   Compilar Android en Windows necesita el Modo desarrollador (enlaces simbólicos); sin él: compilar la lib, copiar el `.so`
   a `jniLibs/arm64-v8a` (o `x86_64` para el emulador `aot_test`) y `gradlew assembleArm64Debug -x rustBuildArm64Debug`; `CARGO_TARGET_DIR` corto.
-- **Snapshot del catálogo**: publicar la release `catalog-snapshot` con el archivo de `export_catalog_snapshot`.
+- **Android, primera versión instalable**: plan `docs/superpowers/plans/2026-12-07-android-release.md`, esperando tres
+  decisiones del autor (descargas, datos móviles, distribución).
+- `panic.log` repite un pánico de `tao` (`runner.rs:371`), sin investigar.
 - **Aniwaves**: las URLs de episodio guardadas dan 404 (la web cambió rutas); el adaptador necesita revisión.
 - **Descargas no posibles**: Filemoon/Byse (captcha), Streamwish (anti-bot), Doodstream, Mega (cifrado), 1Fichier/Gofile/
   Fireload, AnimeLand.
