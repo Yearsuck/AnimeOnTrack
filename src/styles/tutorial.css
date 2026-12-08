@@ -13,6 +13,8 @@
 /* With a ringed tab the ring's huge shadow does the dimming (spotlight). */
 .tutorial-backdrop-spot {
   background: transparent;
+  /* Card low down, so the screen the step talks about stays in view. */
+  align-items: flex-end;
 }
 
 .tutorial-ring {
@@ -21,7 +23,7 @@
   top: 0;
   border-radius: var(--radius);
   pointer-events: none;
-  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px var(--overlay-strong);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px color-mix(in srgb, var(--overlay-strong) 60%, transparent);
   transition: transform var(--dur-slow) var(--ease-out), width var(--dur-slow) var(--ease-out),
     height var(--dur-slow) var(--ease-out);
 }
