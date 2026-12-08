@@ -515,6 +515,10 @@ function ChapterReader(props: ReaderProps) {
         className="reader-stage"
         tabIndex={-1}
         onScroll={paged ? undefined : syncStrip}
+        // Reading on: the bars step aside (a tap brings them back). Not on scroll,
+        // which also fires when the strip positions itself.
+        onTouchMove={paged ? undefined : () => setChrome(false)}
+        onWheel={paged ? undefined : () => setChrome(false)}
         onPointerDown={paged ? onPointerDown : undefined}
         onPointerMove={paged ? onPointerMove : undefined}
         onPointerUp={paged ? onPointerUp : undefined}
