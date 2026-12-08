@@ -62,6 +62,22 @@ Según la [guía de capítulos](https://api.mangadex.org/docs/04-chapter/retriev
 - Esas páginas no dicen nada sobre guardar capítulos para leer sin conexión: **revisar los términos antes de la
   fase de descargas**.
 
+## ¿AniList u otra fuente de datos?
+
+AniList basta para identificar obras y ya lo usamos. Respuestas probadas el 2026-12-08:
+
+| Fuente | Para qué serviría | Condiciones | Veredicto |
+|---|---|---|---|
+| AniList | identidad, portadas, relaciones, enlaces oficiales | la actual | **principal** |
+| MangaDex | capítulos | acreditar; sin anuncios ni pagos | **capítulos** |
+| MangaUpdates | avisos de publicación | acreditar y cachear | reserva |
+| API oficial de MyAnimeList | segunda ficha | necesita `client id`; acuerdo propio, admite apps de código abierto sin ánimo de lucro | no hace falta |
+| Kitsu | segunda ficha | respondió; términos sin revisar | no hace falta |
+| Jikan | MyAnimeList sin clave | no oficial (raspa MyAnimeList); no respondió en la prueba | descartada |
+| [MangaBaka](https://mangabaka.org/about/data-license) | agregador | datos propios CC BY-NC-SA, atribución obligatoria | descartada por la licencia no comercial |
+
+Plan detallado de la fase 1: `2026-12-08-manga-phase-1.md`.
+
 ## Riesgo legal
 
 Es más alto que el que tiene hoy la app y la parte que más pesa en el diseño:
@@ -121,4 +137,4 @@ hoy el repositorio solo tiene los del actualizador de escritorio. Cada fase tend
 
 1. ¿Japonés significa capítulos en japonés (solo enlace oficial) o también la interfaz de la app en japonés?
 2. Crear la clave de firma de Android cuando quiera el APK (se le guiará; la clave no pasa por el chat).
-3. Aprobar la fase 1.
+3. Aprobar el plan de la fase 1.
