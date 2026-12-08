@@ -949,4 +949,14 @@ export const en: Messages = {
   "settings.tutorialLabel": "Tutorial",
   "settings.tutorialHint": "Go through how to use the app step by step.",
   "settings.tutorialButton": "Show tutorial",
+  // manga reader
+  "reader.close": "Close reader",
+  "reader.chapter": "Chapter {number}",
+  "reader.counter": "{page} / {total}",
+  "reader.pageAlt": "Page {page}",
+  "reader.loading": "Loading…",
+  "reader.error": "Could not load the chapter.",
+  "reader.pageError": "Could not load the page.",
+  "reader.retry": "Retry",
+  "reader.empty": "This chapter has no pages.",
 };

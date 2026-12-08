@@ -964,4 +964,14 @@ export const ca: Messages = {
   "settings.tutorialLabel": "Tutorial",
   "settings.tutorialHint": "Repassa com fer servir l'app pas a pas.",
   "settings.tutorialButton": "Veure tutorial",
+  // manga reader
+  "reader.close": "Tanca el lector",
+  "reader.chapter": "Capítol {number}",
+  "reader.counter": "{page} / {total}",
+  "reader.pageAlt": "Pàgina {page}",
+  "reader.loading": "Carregant…",
+  "reader.error": "No s'ha pogut carregar el capítol.",
+  "reader.pageError": "No s'ha pogut carregar la pàgina.",
+  "reader.retry": "Torna-ho a provar",
+  "reader.empty": "Aquest capítol no té pàgines.",
 };

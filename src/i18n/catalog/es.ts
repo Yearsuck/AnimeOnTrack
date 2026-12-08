@@ -968,4 +968,14 @@ export const es = {
   "settings.tutorialLabel": "Tutorial",
   "settings.tutorialHint": "Repasa cómo usar la app paso a paso.",
   "settings.tutorialButton": "Ver tutorial",
+  // manga reader
+  "reader.close": "Cerrar lector",
+  "reader.chapter": "Capítulo {number}",
+  "reader.counter": "{page} / {total}",
+  "reader.pageAlt": "Página {page}",
+  "reader.loading": "Cargando…",
+  "reader.error": "No se pudo cargar el capítulo.",
+  "reader.pageError": "No se pudo cargar la página.",
+  "reader.retry": "Reintentar",
+  "reader.empty": "Este capítulo no tiene páginas.",
 } as const;
