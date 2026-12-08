@@ -995,4 +995,6 @@ export const en: Messages = {
   "reader.rtl": "Right to left",
   "reader.ltr": "Left to right",
   "reader.animate": "Animations",
+  "manga.busy": "AniList is busy right now. Try again in a few seconds.",
+  "manga.searchFailed": "Search failed. Check your connection.",
 };

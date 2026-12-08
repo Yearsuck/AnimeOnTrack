@@ -1010,4 +1010,6 @@ export const ca: Messages = {
   "reader.rtl": "De dreta a esquerra",
   "reader.ltr": "D'esquerra a dreta",
   "reader.animate": "Animacions",
+  "manga.busy": "AniList està saturat ara mateix. Torna-ho a provar en uns segons.",
+  "manga.searchFailed": "No s’ha pogut cercar. Revisa la connexió.",
 };

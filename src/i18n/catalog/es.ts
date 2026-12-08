@@ -1014,4 +1014,6 @@ export const es = {
   "reader.rtl": "Derecha a izquierda",
   "reader.ltr": "Izquierda a derecha",
   "reader.animate": "Animaciones",
+  "manga.busy": "AniList está saturado ahora mismo. Prueba en unos segundos.",
+  "manga.searchFailed": "No se pudo buscar. Revisa la conexión.",
 } as const;

@@ -243,6 +243,22 @@ pub async fn manga_last_page(
     Ok(state.with_db(|db| Ok(db.get_manga_last_page(manga_id, &number)?))?)
 }
 
+/// The chapter languages, in the reader's order of preference.
+#[tauri::command]
+pub async fn manga_get_languages(state: State<'_, AppState>) -> Result<String, String> {
+    let setting = state.with_db(|db| Ok(db.get_setting(LANGUAGES_SETTING)?))?;
+    Ok(parse_languages(setting.as_deref()).join(","))
+}
+
+#[tauri::command]
+pub async fn manga_set_languages(state: State<'_, AppState>, languages: String) -> Result<(), String> {
+    let value = parse_languages(Some(&languages)).join(",");
+    state.with_db(|db| Ok(db.set_setting(LANGUAGES_SETTING, &value)?))?;
+    // Chapters in a newly chosen language appear at the next refresh, not after the hour's wait.
+    state.with_db(|db| Ok(db.forget_manga_checks()?))?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn manga_chapter_page_count(app: AppHandle, chapter_id: String) -> Result<usize, String> {
     pages::chapter_page_count(&MangaDex::new(), &cache_root(&app)?, &chapter_id)

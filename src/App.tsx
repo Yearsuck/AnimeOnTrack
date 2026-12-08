@@ -48,6 +48,12 @@ import type { Series, SyncReport } from "./types";
 import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
 import { useIdlePreload } from "./lib/useIdlePreload";
+import type { Manga } from "./api";
+import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
+import { MangaDetail } from "./views/manga/MangaDetail";
+import { MangaLibrary, MangaPendingList, MangaSearch } from "./views/manga/MangaLists";
+import { MangaReader } from "./views/manga/MangaReader";
+import "./styles/manga.css";
 
 const loadLibrary = () => import("./views/Library");
 const Library = lazy(() => loadLibrary().then((m) => ({ default: m.Library })));
@@ -210,6 +216,28 @@ export default function App() {
   // not in the view, so it survives switching tabs and back.
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Manga shares the Pendientes, Biblioteca and Catálogo tabs with anime.
+  const [kind, setKind] = useState<MediaKind>(readKind);
+  const [mangaId, setMangaId] = useState<number | null>(null);
+  const [reading, setReading] = useState<{ manga: Manga; number: string } | null>(null);
+  const [mangaVersion, setMangaVersion] = useState(0);
+  const [mangaQuery, setMangaQuery] = useState("");
+  const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
+  const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
+  const closeReader = useCallback(() => {
+    setReading(null);
+    mangaChanged();
+  }, [mangaChanged]);
+  useEffect(() => {
+    const unlisten = listen("manga-refreshed", mangaChanged);
+    return () => {
+      unlisten.then((off) => off()).catch(() => {});
+    };
+  }, [mangaChanged]);
+  function changeKind(next: MediaKind) {
+    setKind(next);
+    writeKind(next);
+  }
   const [tutorialOpen, setTutorialOpen] = useState(false);
   // Read by a refresh that finishes mid-tour: the tour owns the visible tab then.
   const tutorialOpenRef = useRef(tutorialOpen);
@@ -407,6 +435,7 @@ export default function App() {
     clearTimeout(sectionTimer.current);
     setSectionDir(null);
     setSelected(null);
+    setMangaId(null);
     setView(next);
   }
   useEffect(() => {
@@ -457,8 +486,9 @@ export default function App() {
   // the main view back to Pendientes. At Pendientes with nothing open no
   // history entry is left, so Android's back exits the app.
   useBackLayer(selected !== null, closeSeries);
+  useBackLayer(mangaId !== null, () => setMangaId(null));
   useBackLayer(
-    view === "catalog" && catalogSection !== DEFAULT_CATALOG_SECTION,
+    view === "catalog" && kind === "anime" && catalogSection !== DEFAULT_CATALOG_SECTION,
     () => changeSection(DEFAULT_CATALOG_SECTION),
     BackLevel.tab
   );
@@ -501,7 +531,7 @@ export default function App() {
           }
           break;
         case "search":
-          if (!shouldNavigateToCatalogOnSearch(view, catalogSection)) {
+          if (kind === "anime" && !shouldNavigateToCatalogOnSearch(view, catalogSection)) {
             break;
           }
           e.preventDefault();
@@ -525,6 +555,9 @@ export default function App() {
           } else if (selected) {
             e.preventDefault();
             closeSeries();
+          } else if (mangaId !== null) {
+            e.preventDefault();
+            setMangaId(null);
           }
           break;
       }
@@ -534,7 +567,7 @@ export default function App() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [view, refreshing, shortcutsOpen, selected, catalogSection, closeSeries]);
+  }, [view, refreshing, shortcutsOpen, selected, catalogSection, closeSeries, kind, mangaId]);
 
   // Frameless window: every screen needs *some* draggable strip with the
   // window controls, or the loading/onboarding views (which don't render the
@@ -689,12 +722,22 @@ export default function App() {
       >
         {view === "pending" && (
           <div className="view-panel view-enter" ref={panelRef}>
+            <MediaKindSwitch value={kind} onChange={changeKind} />
+            {kind === "manga" ? (
+              <MangaPendingList
+                version={mangaVersion}
+                onOpen={setMangaId}
+                onRead={readManga}
+                onSearch={() => navigate("catalog")}
+              />
+            ) : (
             <Pending
               onOpenSeries={openSeries}
               onChanged={onPendingDataChanged}
               refreshSignal={pendingRefreshSignal}
               onGoDiscover={() => goCatalogSection("swipe")}
             />
+            )}
           </div>
         )}
         {view === "airing" && (
@@ -708,17 +751,26 @@ export default function App() {
         )}
         {view === "library" && (
           <div className="view-panel view-enter" ref={panelRef}>
-            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
-              <Library
-                onOpenSeries={openSeries}
-                onGoToListas={() => goCatalogSection("listas")}
-                onGoAiring={() => navigate("airing")}
-              />
-            </Suspense>
+            <MediaKindSwitch value={kind} onChange={changeKind} />
+            {kind === "manga" ? (
+              <MangaLibrary version={mangaVersion} onOpen={setMangaId} onSearch={() => navigate("catalog")} />
+            ) : (
+              <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
+                <Library
+                  onOpenSeries={openSeries}
+                  onGoToListas={() => goCatalogSection("listas")}
+                  onGoAiring={() => navigate("airing")}
+                />
+              </Suspense>
+            )}
           </div>
         )}
         {view === "catalog" && (
           <div className="view-panel view-enter" ref={panelRef}>
+            <MediaKindSwitch value={kind} onChange={changeKind} />
+            {kind === "manga" ? (
+              <MangaSearch query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} />
+            ) : (
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               {(() => {
                 const headExtra = (
@@ -740,6 +792,7 @@ export default function App() {
                 );
               })()}
             </Suspense>
+            )}
           </div>
         )}
         {statsVisited && (
@@ -769,6 +822,19 @@ export default function App() {
           </div>
         )}
 
+        {mangaId !== null && (
+          <div className="view-panel view-enter">
+            <MangaDetail
+              key={mangaId}
+              anilistId={mangaId}
+              version={mangaVersion}
+              onBack={() => setMangaId(null)}
+              onRead={readManga}
+              onChanged={mangaChanged}
+            />
+          </div>
+        )}
+
         {selected && (
           <div className="view-panel">
             {/* The detail overlay sits on top of whichever tab is showing —
@@ -790,6 +856,9 @@ export default function App() {
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
       <LaunchHost />
+      {reading && (
+        <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+      )}
       {tutorialOpen && <Tutorial onClose={closeTutorial} onShowTab={showTourTab} />}
     </div>
   );
