@@ -124,6 +124,9 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 
 ## Key Features
 
+### 📖 Manga: follow and read in the app
+Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters in Spanish or English come from MangaDex and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. Chapters that are only published on an official site open there. MangaDex does not carry every chapter of every series, especially licensed ones. Scanlation groups are credited on each chapter.
+
 ### 💾 Offline Episode Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and episode downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
