@@ -388,3 +388,112 @@ export const getDownloadQuality = () =>
 export const setDownloadQuality = (quality: string) =>
   invoke<void>("set_download_quality", { quality });
 
+
+export interface CatalogManga {
+  id: number;
+  title: string;
+  title_romaji: string | null;
+  title_native: string | null;
+  cover_url: string | null;
+  country: string | null;
+  status: string | null;
+  format: string | null;
+  chapters: number | null;
+  site_url: string | null;
+  start_year: number | null;
+}
+
+export interface OfficialLink {
+  site: string;
+  url: string;
+  language: string | null;
+}
+
+export interface MangaRelation {
+  relation_type: string;
+  id: number;
+  media_type: string;
+  format: string | null;
+  title: string;
+}
+
+export interface MangaDetail {
+  manga: CatalogManga;
+  description: string | null;
+  official_links: OfficialLink[];
+  relations: MangaRelation[];
+}
+
+export interface Manga {
+  id: number;
+  anilist_id: number;
+  mangadex_id: string | null;
+  title: string;
+  title_native: string | null;
+  cover_url: string | null;
+  country: string | null;
+  status: string | null;
+  followed: boolean;
+  last_checked_at: number | null;
+  last_fetch_failed_at: number | null;
+}
+
+export interface Chapter {
+  number: string;
+  language: string;
+  source: string;
+  source_chapter_id: string;
+  group_name: string | null;
+  external_url: string | null;
+  published_at: number | null;
+}
+
+export interface PendingManga {
+  manga: Manga;
+  next_number: string;
+  unread: number;
+}
+
+export interface MangaChapters {
+  chapters: Chapter[];
+  read: string[];
+}
+
+export const mangaSearch = (query: string) =>
+  invoke<CatalogManga[]>("manga_search", { query });
+
+export const mangaDetail = (anilistId: number) =>
+  invoke<MangaDetail | null>("manga_detail", { anilistId });
+
+export const mangaFollow = (anilistId: number, lastRead: string | null = null) =>
+  invoke<Manga>("manga_follow", { anilistId, lastRead });
+
+export const mangaUnfollow = (mangaId: number) =>
+  invoke<void>("manga_unfollow", { mangaId });
+
+export const mangaListFollowed = () => invoke<Manga[]>("manga_list_followed");
+
+export const mangaPending = () => invoke<PendingManga[]>("manga_pending");
+
+export const mangaChapters = (mangaId: number) =>
+  invoke<MangaChapters>("manga_chapters", { mangaId });
+
+// Resolves to the number of new chapter numbers.
+export const mangaRefresh = (mangaId: number) =>
+  invoke<number>("manga_refresh", { mangaId });
+
+export const mangaSetRead = (mangaId: number, number: string, read: boolean) =>
+  invoke<void>("manga_set_read", { mangaId, number, read });
+
+export const mangaSetPage = (mangaId: number, number: string, page: number) =>
+  invoke<void>("manga_set_page", { mangaId, number, page });
+
+export const mangaLastPage = (mangaId: number, number: string) =>
+  invoke<number | null>("manga_last_page", { mangaId, number });
+
+export const mangaChapterPageCount = (chapterId: string) =>
+  invoke<number>("manga_chapter_page_count", { chapterId });
+
+// Resolves to the path of the cached image file.
+export const mangaChapterPage = (chapterId: string, index: number) =>
+  invoke<string>("manga_chapter_page", { chapterId, index });

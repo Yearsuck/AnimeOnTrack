@@ -1362,6 +1362,8 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         }
     }
 
+    crate::commands::spawn_manga_refresh(app.clone(), force);
+
     emit_refresh_progress(&app, 0, 0, "Completado", true);
     eprintln!(
         "[scrape] refresh() wall time: {:?} for {total_series} followed series ({skipped} skipped), {total_new} new episodes",
