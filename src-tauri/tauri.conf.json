@@ -27,7 +27,8 @@
         "enable": true,
         "scope": [
           "$APPDATA/covers/**",
-          "$APPDATA/downloads/**"
+          "$APPDATA/downloads/**",
+          "$APPDATA/manga_cache/**"
         ]
       }
     }

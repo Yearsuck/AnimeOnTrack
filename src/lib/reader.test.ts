@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  clampPage,
+  clickStep,
+  createFinishTracker,
+  createPageCache,
+  keyStep,
+  nearPages,
+  preloadIndices,
+  readerMode,
+  swipeStep,
+  visiblePage,
+} from "./reader";
+
+describe("readerMode", () => {
+  it("reads JP and unknown countries paged right to left", () => {
+    expect(readerMode("JP")).toBe("paged-rtl");
+    expect(readerMode(null)).toBe("paged-rtl");
+  });
+
+  it("reads KR and CN as a vertical strip", () => {
+    expect(readerMode("KR")).toBe("strip");
+    expect(readerMode("CN")).toBe("strip");
+  });
+});
+
+describe("paged right-to-left input", () => {
+  it("maps keys to page steps", () => {
+    expect(keyStep("ArrowLeft")).toBe(1);
+    expect(keyStep("ArrowRight")).toBe(-1);
+    expect(keyStep(" ")).toBe(1);
+    expect(keyStep("PageDown")).toBe(1);
+    expect(keyStep("PageUp")).toBe(-1);
+    expect(keyStep("a")).toBeNull();
+  });
+
+  it("goes forward on a click in the left half and back in the right half", () => {
+    expect(clickStep(10, 400)).toBe(1);
+    expect(clickStep(390, 400)).toBe(-1);
+  });
+
+  it("goes forward when the finger moves right and back when it moves left", () => {
+    expect(swipeStep(80, 5)).toBe(1);
+    expect(swipeStep(-80, 5)).toBe(-1);
+  });
+
+  it("ignores short and mostly vertical swipes", () => {
+    expect(swipeStep(20, 0)).toBeNull();
+    expect(swipeStep(80, 120)).toBeNull();
+  });
+});
+
+describe("clampPage", () => {
+  it("keeps the index inside the chapter", () => {
+    expect(clampPage(-3, 10)).toBe(0);
+    expect(clampPage(99, 10)).toBe(9);
+    expect(clampPage(4, 10)).toBe(4);
+    expect(clampPage(5, 0)).toBe(0);
+    expect(clampPage(-1, 0)).toBe(0);
+  });
+});
+
+describe("preloadIndices", () => {
+  it("returns the next two pages that exist", () => {
+    expect(preloadIndices(8, 10)).toEqual([9]);
+    expect(preloadIndices(0, 10)).toEqual([1, 2]);
+    expect(preloadIndices(9, 10)).toEqual([]);
+  });
+});
+
+describe("createFinishTracker", () => {
+  it("reports the last page only the first time", () => {
+    const finished = createFinishTracker();
+    expect(finished(8, 10)).toBe(false);
+    expect(finished(9, 10)).toBe(true);
+    expect(finished(8, 10)).toBe(false);
+    expect(finished(9, 10)).toBe(false);
+  });
+
+  it("never reports an empty chapter", () => {
+    expect(createFinishTracker()(0, 0)).toBe(false);
+  });
+
+  it("reports a one-page chapter immediately", () => {
+    expect(createFinishTracker()(0, 1)).toBe(true);
+  });
+});
+
+describe("createPageCache", () => {
+  it("requests each index once while cached", async () => {
+    const load = vi.fn(async (i: number) => `src-${i}`);
+    const cache = createPageCache(load);
+    const first = cache.get(2);
+    expect(cache.get(2)).toBe(first);
+    expect(cache.has(2)).toBe(true);
+    await expect(first).resolves.toBe("src-2");
+    await cache.get(2);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("requests again only after the index is evicted", async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue("ok");
+    const cache = createPageCache(load);
+    await expect(cache.get(0)).rejects.toThrow("offline");
+    cache.evict(0);
+    expect(cache.has(0)).toBe(false);
+    await expect(cache.get(0)).resolves.toBe("ok");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("turns a synchronous throw into a rejection", async () => {
+    const cache = createPageCache(() => {
+      throw new Error("boom");
+    });
+    await expect(cache.get(0)).rejects.toThrow("boom");
+  });
+});
+
+describe("strip geometry", () => {
+  const boxes = [0, 1, 2, 3, 4].map((i) => ({ top: i * 1000, height: 1000 }));
+
+  it("takes the page under the middle of the viewport", () => {
+    expect(visiblePage(boxes, 0, 800, 5000)).toBe(0);
+    expect(visiblePage(boxes, 700, 800, 5000)).toBe(1);
+    expect(visiblePage(boxes, 2000, 800, 5000)).toBe(2);
+  });
+
+  it("takes the last page at the bottom, even when it is short", () => {
+    const short = [
+      { top: 0, height: 1000 },
+      { top: 1000, height: 100 },
+    ];
+    expect(visiblePage(short, 300, 800, 1100)).toBe(1);
+  });
+
+  it("selects the pages within one viewport above and below", () => {
+    expect(nearPages(boxes, 0, 800)).toEqual([0, 1]);
+    expect(nearPages(boxes, 2500, 800)).toEqual([1, 2, 3, 4]);
+  });
+});

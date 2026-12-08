@@ -63,6 +63,9 @@ pub use diagnostics::*;
 mod storage;
 pub use storage::*;
 
+mod manga;
+pub use manga::*;
+
 #[derive(Serialize, Clone)]
 struct RefreshProgress {
     current: usize,
