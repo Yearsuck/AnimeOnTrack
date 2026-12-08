@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   clampPage,
-  clickStep,
+  clampPan,
   createFinishTracker,
   createPageCache,
   keyStep,
@@ -9,6 +9,7 @@ import {
   preloadIndices,
   readerMode,
   swipeStep,
+  tapZone,
   visiblePage,
 } from "./reader";
 
@@ -34,9 +35,23 @@ describe("paged right-to-left input", () => {
     expect(keyStep("a")).toBeNull();
   });
 
-  it("goes forward on a click in the left half and back in the right half", () => {
-    expect(clickStep(10, 400)).toBe(1);
-    expect(clickStep(390, 400)).toBe(-1);
+  it("turns pages from the outer thirds and opens the controls from the middle", () => {
+    expect(tapZone(10, 390)).toBe(1);
+    expect(tapZone(380, 390)).toBe(-1);
+    expect(tapZone(195, 390)).toBe("menu");
+    expect(tapZone(10, 390, "ltr")).toBe(-1);
+    expect(tapZone(380, 390, "ltr")).toBe(1);
+  });
+
+  it("mirrors keys and swipes for left-to-right reading", () => {
+    expect(keyStep("ArrowRight", "ltr")).toBe(1);
+    expect(keyStep("ArrowLeft", "ltr")).toBe(-1);
+    expect(swipeStep(-80, 5, "ltr")).toBe(1);
+  });
+
+  it("accepts a short quick flick but not a short slow drag", () => {
+    expect(swipeStep(30, 2, "rtl", 50)).toBe(1);
+    expect(swipeStep(30, 2, "rtl", 400)).toBeNull();
   });
 
   it("goes forward when the finger moves right and back when it moves left", () => {
@@ -136,5 +151,13 @@ describe("strip geometry", () => {
   it("selects the pages within one viewport above and below", () => {
     expect(nearPages(boxes, 0, 800)).toEqual([0, 1]);
     expect(nearPages(boxes, 2500, 800)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe("clampPan", () => {
+  it("stops at the edges of the scaled page", () => {
+    expect(clampPan(999, -999, 2, 400, 800)).toEqual({ x: 200, y: -400 });
+    expect(clampPan(50, 50, 2, 400, 800)).toEqual({ x: 50, y: 50 });
+    expect(clampPan(50, 50, 1, 400, 800)).toEqual({ x: 0, y: 0 });
   });
 });

@@ -388,6 +388,8 @@ pub fn run() {
             commands::manga_last_page,
             commands::manga_chapter_page_count,
             commands::manga_chapter_page,
+            commands::manga_get_languages,
+            commands::manga_set_languages,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

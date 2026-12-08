@@ -497,3 +497,8 @@ export const mangaChapterPageCount = (chapterId: string) =>
 // Resolves to the path of the cached image file.
 export const mangaChapterPage = (chapterId: string, index: number) =>
   invoke<string>("manga_chapter_page", { chapterId, index });
+
+export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
+
+export const mangaSetLanguages = (languages: string) =>
+  invoke<void>("manga_set_languages", { languages });

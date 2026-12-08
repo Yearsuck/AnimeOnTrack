@@ -106,6 +106,15 @@ The Tauri command surface is split across **`src-tauri/src/commands/`** (`scan.r
 
 AniList requests have two priorities (`post_graphql_as`). The detail view's on-demand request is interactive: it never waits and fails on the first 429 (the UI offers a retry). Everything else is background: it holds while `RateGate` says so, which happens when fewer than `INTERACTIVE_RESERVE` requests are left in the window, after a 429, and for a few seconds after an interactive request.
 
+### Manga
+
+Identity is AniList (`anilist/manga.rs`), chapters and pages are MangaDex (`manga/mangadex.rs`, behind the `MangaSource` trait), state is `db/manga.rs`, commands are `commands/manga.rs`, screens are `src/views/manga/` plus `views/Reader.tsx`. Rules that bite:
+
+- Reading is keyed by **chapter number** (one chapter arrives once per language and group) and is gap-free: pending is everything above the highest number read.
+- MangaDex matches only by its `links.al` field, never by title similarity.
+- MangaDex's acceptable use policy: own User-Agent, credit MangaDex and the groups, no hotlinking (pages are downloaded to `$APPDATA/manga_cache`, 500 MB, least recently read first), report each image fetch, 5 requests/s and 40/min for `/at-home/`.
+- The chapter check runs detached from `refresh` and emits `manga-refreshed`; it stops after three failures in a row.
+
 ### Read memo
 
 `read_memo.rs` keeps the last JSON of `list_library`, `get_watch_summary` and `get_watch_insights` until

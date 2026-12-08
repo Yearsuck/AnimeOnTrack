@@ -145,6 +145,12 @@ impl Db {
         Ok(())
     }
 
+    /// Make every followed manga due for a chapter check again.
+    pub fn forget_manga_checks(&self) -> Result<()> {
+        self.conn.execute("UPDATE manga SET last_checked_at=NULL, last_fetch_failed_at=NULL", [])?;
+        Ok(())
+    }
+
     /// Store fetched chapters and return how many chapter numbers are new.
     pub fn upsert_manga_chapters(&self, manga_id: i64, chapters: &[NewChapter]) -> Result<usize> {
         let tx = self.conn.unchecked_transaction()?;

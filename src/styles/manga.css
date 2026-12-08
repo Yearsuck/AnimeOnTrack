@@ -1,0 +1,274 @@
+/* ---------- Manga screens ---------- */
+.manga-kind {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(96px, 1fr);
+  margin-bottom: var(--sp-4);
+}
+
+.manga-kind .seg-btn,
+.manga-languages .seg-btn {
+  min-height: 44px;
+}
+
+.manga-meta {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.manga-error {
+  color: var(--danger);
+}
+
+.manga-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  font-size: var(--fs-2xl);
+  color: var(--muted);
+}
+
+.manga-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.manga-rows,
+.manga-chapter-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.manga-rows li,
+.manga-chapter-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.manga-row,
+.manga-chapter,
+.manga-card {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.manga-row {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0;
+}
+
+.manga-row .manga-cover {
+  width: 56px;
+  flex: none;
+}
+
+.manga-row-text,
+.manga-chapter,
+.manga-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.manga-read,
+.manga-read-toggle {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.manga-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: var(--sp-3);
+}
+
+.manga-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 0;
+  font-size: var(--fs-sm);
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.manga-card:hover {
+  transform: translateY(-3px);
+}
+
+.manga-card > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.manga-search {
+  width: 100%;
+  max-width: 480px;
+  min-height: 44px;
+  margin-bottom: var(--sp-4);
+}
+
+.manga-languages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+.manga-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.manga-back {
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+.manga-head {
+  display: flex;
+  gap: var(--sp-4);
+}
+
+.manga-head .manga-cover {
+  width: 120px;
+  flex: none;
+}
+
+.manga-head h1 {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+
+.manga-actions,
+.manga-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.manga-actions .btn {
+  min-height: 44px;
+}
+
+.manga-main-action {
+  flex: 1;
+}
+
+.manga-last-read {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.manga-last-read input {
+  min-height: 44px;
+}
+
+.manga-description {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-line;
+}
+
+.manga-chapter {
+  flex: 1;
+  min-height: 44px;
+  padding: 0;
+}
+
+.manga-chapter-list li.read {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .manga-card {
+    transition: none;
+  }
+}
+
+.manga-search,
+.manga-last-read input {
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+/* The view panels carry no padding of their own. */
+.manga-kind {
+  margin: var(--sp-3) var(--sp-4) var(--sp-3);
+}
+
+.manga-rows,
+.manga-grid,
+.manga-languages {
+  margin-inline: var(--sp-4);
+  padding-bottom: var(--sp-4);
+}
+
+.manga-search {
+  width: calc(100% - 2 * var(--sp-4));
+  margin-inline: var(--sp-4);
+}
+
+.view-panel > .manga-meta,
+.view-panel > .manga-error {
+  display: block;
+  margin-inline: var(--sp-4);
+}
+
+.manga-detail {
+  padding: var(--sp-4);
+}
+
+button.manga-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  flex: none;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.manga-description.open {
+  display: block;
+}
