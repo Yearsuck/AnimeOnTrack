@@ -25,7 +25,10 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 ## En `develop` sin publicar
 - #248: tutorial nuevo (paso de Estadísticas, cada paso enseña su pestaña). Sin verificar: Android y tema claro.
 - Sin verificar de v0.29.1: instaladores, girar y acercar el grafo a mano, tema claro, Android.
-- Propuesta sin decidir: mangas y nombre nuevo (borrador #249).
+- Mangas fase 1 (plan `docs/superpowers/plans/2026-12-08-manga-phase-1.md`, aprobado): ola 1 fusionada (#250: tablas,
+  AniList y MangaDex, sin interfaz). Ola 2 en curso (comandos, caché de páginas, lector).
+- Mangas sin decidir: MangaDex solo tiene al 90 % o más para leer en la app 5 de los 20 más populares en emisión
+  (medido 2026-12-08); la fase 2b necesita que el autor elija webs. El nombre nuevo lo decide el autor.
 - Sin verificar de v0.29.0: los instaladores, el aviso de AniList ante un 429 real, la animación de "mostrar más" a ojo
   y el menú de webs solo con teclado.
 - Sigue sin verificar de v0.28.0: tema claro, dos descargas simultáneas de hosts distintos, el estado de error del
