@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# The page calls MainActivity through this bridge (system bar colour).
+-keepclassmembers class com.animeontrack.app.** {
+    @android.webkit.JavascriptInterface <methods>;
+}

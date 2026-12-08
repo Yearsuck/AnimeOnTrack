@@ -290,7 +290,7 @@ export default function App() {
     startedRef.current = true;
     (async () => {
       try {
-        if (!(await hasSource())) throw new Error("no source configured");
+        if (!(await hasSource())) return setView("onboarding");
         setView("pending");
         maybeAutoShowTutorial();
         setRefreshing(true);
@@ -305,7 +305,8 @@ export default function App() {
         // fetched the *pre*-refresh list — reload it, not just the badge.
         await onPendingDataChanged();
         void runCatalogMaintenance();
-      } catch {
+      } catch (e) {
+        console.error("startup failed", e);
         setView("onboarding");
       }
     })();

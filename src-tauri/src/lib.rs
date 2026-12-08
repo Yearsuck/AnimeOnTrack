@@ -129,6 +129,15 @@ pub fn run() {
     // The scraper's Android backend (see scraper_engine::android).
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_webfetch::init());
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // Android serves IPC while `setup` is still opening the database, so a window
+    // created from the config calls commands before `AppState` is managed
+    // ("state not managed"): the app hung on loading and then showed onboarding.
+    #[cfg(mobile)]
+    {
+        context.config_mut().app.windows[0].create = false;
+    }
     builder
         .setup(|app| {
             let dir = app.path().app_data_dir().expect("app data dir");
@@ -184,6 +193,9 @@ pub fn run() {
                 airing_meta_cache: Mutex::new(None),
                 read_memo: read_memo::ReadMemo::default(),
             });
+            // Only now may the page exist (see `context` above).
+            #[cfg(mobile)]
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
 
             // On Android, retrieve the wrapped data key from Android KeyStore via
             // the WebFetch plugin, install it into secure_store, and upgrade any
@@ -391,6 +403,6 @@ pub fn run() {
             commands::manga_get_languages,
             commands::manga_set_languages,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
