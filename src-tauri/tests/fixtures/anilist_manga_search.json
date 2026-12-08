@@ -1,0 +1,46 @@
+{
+  "Page": {
+    "media": [
+      {
+        "id": 30013,
+        "isAdult": false,
+        "title": {
+          "romaji": "ONE PIECE",
+          "english": "One Piece",
+          "native": "ONE PIECE"
+        },
+        "coverImage": {
+          "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx30013-tZVupb.jpg"
+        },
+        "countryOfOrigin": "JP",
+        "status": "RELEASING",
+        "format": "MANGA",
+        "chapters": null,
+        "siteUrl": "https://anilist.co/manga/30013",
+        "startDate": {
+          "year": 1997
+        }
+      },
+      {
+        "id": 30656,
+        "isAdult": false,
+        "title": {
+          "romaji": "Vagabond",
+          "english": null,
+          "native": "バガボンド"
+        },
+        "coverImage": {
+          "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx30656-123.jpg"
+        },
+        "countryOfOrigin": "JP",
+        "status": "HIATUS",
+        "format": "MANGA",
+        "chapters": 327,
+        "siteUrl": "https://anilist.co/manga/30656",
+        "startDate": {
+          "year": null
+        }
+      }
+    ]
+  }
+}

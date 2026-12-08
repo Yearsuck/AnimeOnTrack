@@ -1,0 +1,71 @@
+{
+  "Media": {
+    "id": 30013,
+    "isAdult": false,
+    "title": {
+      "romaji": "ONE PIECE",
+      "english": "One Piece",
+      "native": "ONE PIECE"
+    },
+    "coverImage": {
+      "large": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx30013-tZVupb.jpg"
+    },
+    "countryOfOrigin": "JP",
+    "status": "RELEASING",
+    "format": "MANGA",
+    "chapters": null,
+    "siteUrl": "https://anilist.co/manga/30013",
+    "startDate": {
+      "year": 1997
+    },
+    "description": "Gol D. Roger was known as the Pirate King.",
+    "externalLinks": [
+      {
+        "site": "MANGA Plus",
+        "url": "https://mangaplus.shueisha.co.jp/titles/100020",
+        "type": "STREAMING",
+        "language": "English"
+      },
+      {
+        "site": "Official Site",
+        "url": "https://www.shonenjump.com/j/rensai/onepiece.html",
+        "type": "INFO",
+        "language": "Japanese"
+      },
+      {
+        "site": "Sketchy Reader",
+        "url": "javascript:alert(1)",
+        "type": "STREAMING",
+        "language": null
+      }
+    ],
+    "relations": {
+      "edges": [
+        {
+          "relationType": "ADAPTATION",
+          "node": {
+            "id": 21,
+            "type": "ANIME",
+            "format": "TV",
+            "title": {
+              "romaji": "ONE PIECE",
+              "english": "ONE PIECE"
+            }
+          }
+        },
+        {
+          "relationType": "SIDE_STORY",
+          "node": {
+            "id": 108771,
+            "type": "MANGA",
+            "format": "ONE_SHOT",
+            "title": {
+              "romaji": "ROMANCE DAWN",
+              "english": null
+            }
+          }
+        }
+      ]
+    }
+  }
+}
