@@ -19,6 +19,7 @@ mod file_log;
 mod genres;
 mod hls;
 mod html_cache;
+mod manga;
 mod matching;
 mod metered_data;
 mod models;
