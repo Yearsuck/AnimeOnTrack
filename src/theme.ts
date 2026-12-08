@@ -47,6 +47,8 @@ function getInitialTheme(): Theme {
 // one-line change, not an implicit-absence bug).
 function applyTheme(theme: Theme): void {
   document.documentElement.setAttribute("data-theme", theme);
+  // Android only (MainActivity.kt): colour the system bars like the app.
+  (window as { AotBars?: { setLight(light: boolean): void } }).AotBars?.setLight(theme === "light");
 }
 
 // Apply the initial theme at module load, before React renders, to avoid a

@@ -48,9 +48,12 @@
     border-color var(--dur-fast) var(--ease);
 }
 
-.settings-nav-item:hover:not(.active) {
-  color: var(--text);
-  background: var(--surface-2);
+/* Mouse only: on touch, :hover sticks to the last tapped tab. */
+@media (hover: hover) {
+  .settings-nav-item:hover:not(.active) {
+    color: var(--text);
+    background: var(--surface-2);
+  }
 }
 
 .settings-nav-item.active {
@@ -150,6 +153,9 @@
   .settings-layout {
     display: flex;
     flex-direction: column;
+    /* The desktop grid's flex-start would size the tab row to its content,
+       past the screen edge, and the last tab could not be reached. */
+    align-items: stretch;
     gap: var(--sp-4);
   }
 

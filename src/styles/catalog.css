@@ -531,6 +531,8 @@
 @media (max-width: 960px) {
   .cat-layout {
     flex-direction: column-reverse;
+    /* flex-start (the row layout) would shrink the results to one card column. */
+    align-items: stretch;
   }
   .cat-drawer {
     position: static;

@@ -952,6 +952,7 @@ export const ca: Messages = {
   "tutorial.stats.title": "5. «Estadístiques»",
   "tutorial.stats.body": "Temps vist, activitat, gèneres i un graf 3D de les teves sèries. El gràfic per hores només compta el que marques des de Pendents.",
   "tutorial.settings.title": "6. «Ajustos» i dreceres",
+  "tutorial.settings.titleMobile": "6. «Ajustos»",
   "tutorial.settings.body": "Prioritat de webs, descàrregues, còpia a Google Drive i sincronització entre dispositius. Des d'aquí pots repetir aquest tutorial. Tecles 1-6: pestanyes; ?: dreceres.",
   "tutorial.settings.bodyMobile": "Prioritat de webs, descàrregues, còpia a Google Drive i sincronització entre dispositius. Des d'aquí pots repetir aquest tutorial.",
   "tutorial.next": "Següent",

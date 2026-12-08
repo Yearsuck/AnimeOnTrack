@@ -47,17 +47,20 @@ export function MobileDataSettingsCard() {
     <div className="settings-section">
       <h3 className="settings-section-title">{t("settings.mobileDataHeading")}</h3>
       <SettingsRow label={t("settings.allowMeteredData")} labelId="settings-allowMeteredData" group>
-        <p className="settings-field-hint">{t("settings.allowMeteredDataHelp")}</p>
         <div className="row">
-          <Chip
-            active={allowed}
-            aria-pressed={allowed}
-            disabled={!loaded || saving || error === "load"}
-            onClick={() => update(!allowed)}
-          >
-            {t("settings.allowMeteredData")}
-          </Chip>
+          {[true, false].map((value) => (
+            <Chip
+              key={String(value)}
+              active={allowed === value}
+              aria-pressed={allowed === value}
+              disabled={!loaded || saving || error === "load"}
+              onClick={() => update(value)}
+            >
+              {t(value ? "storage.autoDeleteOn" : "storage.autoDeleteOff")}
+            </Chip>
+          ))}
         </div>
+        <p className="settings-field-hint">{t("settings.allowMeteredDataHelp")}</p>
         {error && (
           <p className="settings-error" role="alert">
             {t(error === "load" ? "settings.loadError" : "settings.saveError")}

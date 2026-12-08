@@ -937,6 +937,7 @@ export const en: Messages = {
   "tutorial.stats.title": "5. “Statistics”",
   "tutorial.stats.body": "Time watched, activity, genres and a 3D graph of your series. The hourly chart counts only what you mark from Pending.",
   "tutorial.settings.title": "6. “Settings” and shortcuts",
+  "tutorial.settings.titleMobile": "6. “Settings”",
   "tutorial.settings.body": "Site priority, downloads, Google Drive backup and sync between devices. You can replay this tour from here. Keys 1-6: tabs; ?: shortcuts.",
   "tutorial.settings.bodyMobile": "Site priority, downloads, Google Drive backup and sync between devices. You can replay this tour from here.",
   "tutorial.next": "Next",
