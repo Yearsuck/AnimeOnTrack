@@ -5,23 +5,27 @@ import { useFocusTrap } from "../lib/useFocusTrap";
 import { shouldSuppressClick } from "../lib/swipeGesture";
 import {
   clampPage,
-  clickStep,
+  clampPan,
+  MAX_ZOOM,
   createFinishTracker,
   createPageCache,
   keyStep,
   nearPages,
   preloadIndices,
-  readerMode,
   swipeStep,
+  tapZone,
   visiblePage,
   type PageStep,
 } from "../lib/reader";
+import { loadPrefs, resolveMode, savePrefs, type ReaderPrefs } from "../lib/readerPrefs";
 import "../styles/reader.css";
 
 export interface ReaderProps {
   title: string;
   number: string;
   country: string | null;
+  /** Preferences are remembered under this key (one per manga). */
+  prefsKey: string;
   initialPage: number;
   loadPageCount: () => Promise<number>;
   /** Resolves to an <img> src. */
@@ -29,17 +33,25 @@ export interface ReaderProps {
   onPageChange: (index: number) => void;
   onFinished: () => void;
   onClose: () => void;
+  /** Absent on the last available chapter. */
+  nextNumber?: string;
+  onNext?: () => void;
 }
+
+const DOUBLE_TAP_MS = 280;
+const DOUBLE_TAP_ZOOM = 2.4;
 
 /** Full-screen chapter reader. Another chapter starts from a clean state. */
 export function Reader(props: ReaderProps) {
-  return <ChapterReader key={JSON.stringify([props.title, props.number])} {...props} />;
+  return <ChapterReader key={JSON.stringify([props.prefsKey, props.number])} {...props} />;
 }
 
 function ChapterReader(props: ReaderProps) {
-  const { title, number, country, onClose } = props;
+  const { title, number, country, nextNumber, onNext, onClose } = props;
   const t = useT();
-  const mode = readerMode(country);
+  const [prefs, setPrefs] = useState(() => loadPrefs(localStorage, props.prefsKey));
+  const mode = resolveMode(prefs, country);
+  const { direction } = prefs;
   // The host may pass new function identities on every render.
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -47,23 +59,36 @@ function ChapterReader(props: ReaderProps) {
   const [count, setCount] = useState<number | null>(null);
   const [countFailed, setCountFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** Page on screen. In paged mode, `count` is the end-of-chapter card. */
   const [current, setCurrent] = useState(0);
+  const currentRef = useRef(0);
+  currentRef.current = current;
   /** src of each loaded page; null when it failed. */
   const [pages, setPages] = useState<ReadonlyMap<number, string | null>>(new Map());
   /** Pages whose image is actually on screen. */
   const [shown, setShown] = useState<ReadonlySet<number>>(new Set());
   const [cache] = useState(() => createPageCache((i) => propsRef.current.loadPage(i)));
   const [finishes] = useState(createFinishTracker);
+  const [chrome, setChrome] = useState(true);
+  const [settings, setSettings] = useState(false);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [zoom, setZoom] = useState<{ x: number; y: number; scale: number } | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const reported = useRef<number | null>(null);
-  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const pointer = useRef<{ x: number; y: number; at: number; panX: number; panY: number } | null>(null);
   const suppressClick = useRef(false);
+  const lastTap = useRef(0);
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ span: number; x: number; y: number; zoom: { x: number; y: number; scale: number } } | null>(null);
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useBackLayer(true, onClose);
+  useBackLayer(settings, () => setSettings(false));
   useFocusTrap(true, rootRef, { initialFocus: () => stageRef.current });
+  useEffect(() => () => clearTimeout(tapTimer.current), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,15 +149,19 @@ function ChapterReader(props: ReaderProps) {
 
   useEffect(() => {
     if (!count) return;
-    for (const i of [current, ...preloadIndices(current, count)]) request(i);
-    if (reported.current !== current) {
-      reported.current = current;
-      propsRef.current.onPageChange(current);
+    const page = clampPage(current, count);
+    for (const i of [page, ...preloadIndices(page, count)]) request(i);
+    if (page > 0) request(page - 1);
+    if (reported.current !== page) {
+      reported.current = page;
+      propsRef.current.onPageChange(page);
     }
   }, [count, current, request]);
 
   useEffect(() => {
-    if (count && shown.has(current) && finishes(current, count)) propsRef.current.onFinished();
+    if (!count) return;
+    const page = clampPage(current, count);
+    if (shown.has(page) && finishes(page, count)) propsRef.current.onFinished();
   }, [count, current, shown, finishes]);
 
   const syncStrip = useCallback(() => {
@@ -145,10 +174,10 @@ function ChapterReader(props: ReaderProps) {
     setCurrent(visiblePage(boxes, stage.scrollTop, stage.clientHeight, stage.scrollHeight));
   }, [count, request]);
 
-  // Strip: open at the initial page. Must run before the first measure below.
+  // Strip: open where the reader is (first open, or switching from pages).
   useLayoutEffect(() => {
     if (mode !== "strip" || !count) return;
-    const start = clampPage(propsRef.current.initialPage, count);
+    const start = clampPage(currentRef.current, count);
     if (stageRef.current) stageRef.current.scrollTop = pageRefs.current[start]?.offsetTop ?? 0;
   }, [mode, count]);
 
@@ -160,56 +189,187 @@ function ChapterReader(props: ReaderProps) {
     return () => window.removeEventListener("resize", syncStrip);
   }, [mode, syncStrip, pages, shown]);
 
-  const go = useCallback(
+  /** The last position in paged mode: the end card. */
+  const end = count ?? 0;
+
+  const turn = useCallback(
     (step: PageStep) => {
-      if (count) setCurrent((i) => clampPage(i + step, count));
+      if (!count) return;
+      setZoom(null);
+      setChrome(false);
+      setCurrent((i) => clampPage(i + step, count + 1));
     },
     [count]
   );
+
+  function jump(index: number) {
+    if (!count) return;
+    const target = clampPage(index, count);
+    setZoom(null);
+    setCurrent(target);
+    if (mode === "strip" && stageRef.current) {
+      stageRef.current.scrollTop = pageRefs.current[target]?.offsetTop ?? 0;
+    }
+  }
 
   // Capture phase: the app's global shortcuts must not act behind the reader.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       // Tab goes on to the focus trap; modified keys (Alt+Left) to the browser.
       if (e.key === "Tab" || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Controls keep their own arrows and activation.
+      const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement;
       e.stopImmediatePropagation();
       if (e.key === "Escape") {
         e.preventDefault();
-        propsRef.current.onClose();
+        if (settings) setSettings(false);
+        else propsRef.current.onClose();
         return;
       }
-      // The strip scrolls natively; a focused button keeps its own activation.
-      if (mode === "strip" || (e.key === " " && e.target instanceof HTMLButtonElement)) return;
-      const step = keyStep(e.key);
+      if (onControl || settings) return;
+      if (mode === "strip") {
+        const stage = stageRef.current;
+        const step = e.key === " " || e.key === "PageDown" ? 1 : e.key === "PageUp" ? -1 : 0;
+        if (!stage || !step) return; // arrows scroll natively
+        e.preventDefault();
+        stage.scrollBy({ top: step * stage.clientHeight * 0.85, behavior: prefs.animate ? "smooth" : "auto" });
+        return;
+      }
+      const step = keyStep(e.key, direction);
       if (step === null) return;
       e.preventDefault();
-      go(step);
+      turn(step);
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [mode, go]);
+  }, [mode, direction, settings, prefs.animate, turn]);
+
+  /** Distance between two fingers and the point halfway. */
+  function span() {
+    const [p, q] = [...fingers.current.values()];
+    return { span: Math.hypot(p.x - q.x, p.y - q.y), x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+  }
 
   function onPointerDown(e: React.PointerEvent) {
+    if ((e.target as Element).closest("button")) return;
+    if (e.isPrimary) fingers.current.clear();
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size === 2) {
+      // A second finger turns the gesture into a pinch.
+      pinch.current = { ...span(), zoom: zoom ?? { x: 0, y: 0, scale: 1 } };
+      pointer.current = null;
+      suppressClick.current = true;
+      setDrag(null);
+      return;
+    }
     suppressClick.current = false;
-    // A second finger means pinch zoom, not a swipe.
-    pointer.current = e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+    pointer.current = { x: e.clientX, y: e.clientY, at: e.timeStamp, panX: zoom?.x ?? 0, panY: zoom?.y ?? 0 };
+  }
+
+  function onPointerMove(e: React.PointerEvent) {
+    if (!fingers.current.has(e.pointerId)) return;
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const { clientWidth: width, clientHeight: height } = e.currentTarget;
+    const began = pinch.current;
+    if (began && fingers.current.size === 2) {
+      const now = span();
+      const scale = Math.max(1, Math.min(MAX_ZOOM, (began.zoom.scale * now.span) / Math.max(began.span, 1)));
+      // The spot between the fingers stays between the fingers.
+      const box = e.currentTarget.getBoundingClientRect();
+      const grow = scale / began.zoom.scale;
+      const middle = { x: box.left + width / 2, y: box.top + height / 2 };
+      const pan = clampPan(
+        now.x - middle.x - (began.x - middle.x - began.zoom.x) * grow,
+        now.y - middle.y - (began.y - middle.y - began.zoom.y) * grow,
+        scale,
+        width,
+        height
+      );
+      setZoom({ ...pan, scale });
+      return;
+    }
+    const start = pointer.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (zoom) {
+      // Keeps the release even over a bar, once it is a drag rather than a tap.
+      if (shouldSuppressClick(dx, dy)) e.currentTarget.setPointerCapture(e.pointerId);
+      setZoom({ ...clampPan(start.panX + dx, start.panY + dy, zoom.scale, width, height), scale: zoom.scale });
+      return;
+    }
+    if (Math.abs(dx) <= Math.abs(dy)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    // Resist where there is no page to bring in.
+    const towards = dx > 0 === (direction === "rtl") ? 1 : -1;
+    const blocked = (towards === 1 && current >= end) || (towards === -1 && current <= 0);
+    setDrag(blocked ? dx * 0.25 : dx);
+  }
+
+  function lift(pointerId: number) {
+    fingers.current.delete(pointerId);
+    if (pinch.current && fingers.current.size < 2) {
+      pinch.current = null;
+      setZoom((z) => (z && z.scale > 1.05 ? z : null));
+    }
   }
 
   function onPointerUp(e: React.PointerEvent) {
+    lift(e.pointerId);
     const start = pointer.current;
     pointer.current = null;
-    if (!start || !e.isPrimary) return;
+    setDrag(null);
+    if (!start) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
     suppressClick.current = shouldSuppressClick(dx, dy);
-    const step = swipeStep(dx, dy);
-    if (step !== null) go(step);
+    if (zoom) return;
+    const step = swipeStep(dx, dy, direction, e.timeStamp - start.at);
+    if (step !== null) turn(step);
+  }
+
+  function onPointerCancel(e: React.PointerEvent) {
+    lift(e.pointerId);
+    pointer.current = null;
+    setDrag(null);
   }
 
   function onClick(e: React.MouseEvent<HTMLDivElement>) {
     if (suppressClick.current || (e.target as Element).closest("button")) return;
+    if (mode === "strip") {
+      setChrome((v) => !v);
+      return;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
-    go(clickStep(e.clientX - rect.left, rect.width));
+    const zone = zoom ? "menu" : tapZone(e.clientX - rect.left, rect.width, direction);
+    if (zone !== "menu") {
+      turn(zone);
+      return;
+    }
+    // Middle: one tap shows the controls, two zoom in or out.
+    clearTimeout(tapTimer.current);
+    if (e.timeStamp - lastTap.current < DOUBLE_TAP_MS) {
+      lastTap.current = 0;
+      const pan = clampPan(
+        (rect.width / 2 - (e.clientX - rect.left)) * (DOUBLE_TAP_ZOOM - 1),
+        (rect.height / 2 - (e.clientY - rect.top)) * (DOUBLE_TAP_ZOOM - 1),
+        DOUBLE_TAP_ZOOM,
+        rect.width,
+        rect.height
+      );
+      setZoom(zoom ? null : { ...pan, scale: DOUBLE_TAP_ZOOM });
+      return;
+    }
+    lastTap.current = e.timeStamp;
+    tapTimer.current = setTimeout(() => setChrome((v) => !v), DOUBLE_TAP_MS);
+  }
+
+  function change(next: Partial<ReaderPrefs>) {
+    const merged = { ...prefs, ...next };
+    setPrefs(merged);
+    setZoom(null);
+    setCurrent((i) => (count ? clampPage(i, count) : i));
+    savePrefs(localStorage, props.prefsKey, merged);
   }
 
   function failure(message: string, retry: () => void) {
@@ -225,6 +385,7 @@ function ChapterReader(props: ReaderProps) {
 
   const loading = (
     <div className="reader-state" role="status">
+      <span className="reader-spinner" aria-hidden="true" />
       {t("reader.loading")}
     </div>
   );
@@ -245,65 +406,165 @@ function ChapterReader(props: ReaderProps) {
     );
   }
 
+  const endCard = (
+    <div className="reader-end">
+      <p>{t("reader.finished", { number })}</p>
+      {onNext && nextNumber !== undefined ? (
+        <button type="button" className="btn btn-primary reader-button" onClick={onNext}>
+          {t("reader.next", { number: nextNumber })}
+        </button>
+      ) : (
+        <p className="reader-chapter">{t("reader.caughtUp")}</p>
+      )}
+      <button type="button" className="btn btn-ghost reader-button" onClick={onClose}>
+        {t("reader.close")}
+      </button>
+    </div>
+  );
+
+  /** Only the page on screen and its neighbours exist; they slide into each other. */
+  function track(total: number) {
+    const sign = direction === "rtl" ? -1 : 1;
+    const slots = [current - 1, current, current + 1].filter((i) => i >= 0 && i <= total);
+    return slots.map((i) => {
+      const x = `calc(${(i - current) * sign * 100}% + ${drag ?? 0}px)`;
+      const zoomed = zoom && i === current ? ` translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` : "";
+      return (
+        <div
+          key={i}
+          className="reader-slot"
+          style={{ transform: `translate3d(${x}, 0, 0)${zoomed}` }}
+          aria-hidden={i !== current}
+          // A neighbour must not take focus or clicks.
+          inert={i !== current}
+        >
+          {i === total ? endCard : page(i)}
+        </div>
+      );
+    });
+  }
+
   function content() {
     if (countFailed) return failure(t("reader.error"), () => setAttempt((n) => n + 1));
     if (count === null) return loading;
     if (count <= 0) return <div className="reader-state">{t("reader.empty")}</div>;
-    if (mode === "paged-rtl") {
-      return (
-        <div className="reader-page" key={current}>
-          {page(current)}
-        </div>
-      );
-    }
-    return Array.from({ length: count }, (_, i) => (
-      <div
-        key={i}
-        ref={(el) => {
-          pageRefs.current[i] = el;
-        }}
-        // Pages keep a tall placeholder until their image has a height.
-        className={`reader-page ${shown.has(i) && pages.get(i) ? "reader-page-shown" : ""}`}
-      >
-        {page(i)}
-      </div>
-    ));
+    if (mode === "paged") return track(count);
+    return (
+      <>
+        {Array.from({ length: count }, (_, i) => (
+          <div
+            key={i}
+            ref={(el) => {
+              pageRefs.current[i] = el;
+            }}
+            // Pages keep a tall placeholder until their image has a height.
+            className={`reader-page ${shown.has(i) && pages.get(i) ? "reader-page-shown" : ""}`}
+          >
+            {page(i)}
+          </div>
+        ))}
+        {endCard}
+      </>
+    );
   }
 
-  const paged = mode === "paged-rtl" && !!count;
+  const shownPage = count ? clampPage(current, count) : 0;
+  const paged = mode === "paged";
+  const bars = chrome || !count || settings;
+
+  function option<K extends keyof ReaderPrefs>(key: K, value: ReaderPrefs[K], label: string) {
+    return (
+      <button
+        type="button"
+        className={`seg-btn${prefs[key] === value ? " active" : ""}`}
+        aria-pressed={prefs[key] === value}
+        onClick={() => change({ [key]: value })}
+      >
+        {label}
+      </button>
+    );
+  }
 
   return (
-    <div ref={rootRef} className={`reader reader-${mode}`} role="dialog" aria-modal="true" aria-label={title}>
-      <header className="reader-bar">
+    <div
+      ref={rootRef}
+      className={`reader reader-${mode}${prefs.animate ? " reader-animate" : ""}${drag !== null || zoom ? " reader-dragging" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <header className={`reader-bar reader-top${bars ? "" : " reader-hidden"}`}>
+        <button type="button" className="btn btn-ghost reader-button" onClick={onClose} aria-label={t("reader.close")}>
+          ‹
+        </button>
         <div className="reader-heading">
           <h2 className="reader-title">{title}</h2>
           <span className="reader-chapter">{t("reader.chapter", { number })}</span>
         </div>
-        {!!count && (
-          <span className="reader-counter tabular" aria-live="polite">
-            {t("reader.counter", { page: current + 1, total: count })}
-          </span>
-        )}
         <button
           type="button"
           className="btn btn-ghost reader-button"
-          onClick={onClose}
-          aria-label={t("reader.close")}
+          onClick={() => setSettings((v) => !v)}
+          aria-expanded={settings}
         >
-          ✕
+          {t("reader.settings")}
         </button>
       </header>
       <div
         ref={stageRef}
         className="reader-stage"
         tabIndex={-1}
-        onScroll={mode === "strip" ? syncStrip : undefined}
+        onScroll={paged ? undefined : syncStrip}
         onPointerDown={paged ? onPointerDown : undefined}
+        onPointerMove={paged ? onPointerMove : undefined}
         onPointerUp={paged ? onPointerUp : undefined}
-        onClick={paged ? onClick : undefined}
+        onPointerCancel={paged ? onPointerCancel : undefined}
+        onClick={count ? onClick : undefined}
       >
         {content()}
       </div>
+      {!!count && (
+        <footer className={`reader-bar reader-bottom${bars ? "" : " reader-hidden"}`}>
+          <input
+            type="range"
+            className="reader-scrubber"
+            dir={paged ? direction : "ltr"}
+            min={1}
+            max={count}
+            value={shownPage + 1}
+            onChange={(e) => jump(Number(e.target.value) - 1)}
+            aria-label={t("reader.pageAlt", { page: shownPage + 1 })}
+          />
+          <span className="reader-counter tabular" aria-live="polite">
+            {t("reader.counter", { page: shownPage + 1, total: count })}
+          </span>
+        </footer>
+      )}
+      {settings && (
+        <div className="reader-sheet-backdrop" onClick={() => setSettings(false)}>
+          <div className="reader-sheet" role="group" aria-label={t("reader.settings")} onClick={(e) => e.stopPropagation()}>
+            <div className="reader-chapter">{t("reader.mode")}</div>
+            <div className="seg reader-seg">
+              {option("mode", "auto", t("reader.modeAuto"))}
+              {option("mode", "paged", t("reader.modePaged"))}
+              {option("mode", "strip", t("reader.modeStrip"))}
+            </div>
+            {paged && (
+              <>
+                <div className="reader-chapter">{t("reader.direction")}</div>
+                <div className="seg reader-seg">
+                  {option("direction", "rtl", t("reader.rtl"))}
+                  {option("direction", "ltr", t("reader.ltr"))}
+                </div>
+              </>
+            )}
+            <label className="reader-toggle">
+              {t("reader.animate")}
+              <input type="checkbox" checked={prefs.animate} onChange={(e) => change({ animate: e.target.checked })} />
+            </label>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

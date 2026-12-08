@@ -1,0 +1,59 @@
+/** How the reader shows a chapter. Remembered per manga on this device. */
+
+import { readerMode } from "./reader";
+
+export type ModeChoice = "auto" | "paged" | "strip";
+export type Direction = "rtl" | "ltr";
+
+export interface ReaderPrefs {
+  mode: ModeChoice;
+  direction: Direction;
+  animate: boolean;
+}
+
+export const DEFAULT_PREFS: ReaderPrefs = { mode: "auto", direction: "rtl", animate: true };
+
+const KEY = "aot.readerPrefs";
+
+type Store = Pick<Storage, "getItem" | "setItem">;
+
+function parse(raw: unknown): Partial<ReaderPrefs> {
+  if (!raw || typeof raw !== "object") return {};
+  const { mode, direction, animate } = raw as Record<string, unknown>;
+  const out: Partial<ReaderPrefs> = {};
+  if (mode === "auto" || mode === "paged" || mode === "strip") out.mode = mode;
+  if (direction === "rtl" || direction === "ltr") out.direction = direction;
+  if (typeof animate === "boolean") out.animate = animate;
+  return out;
+}
+
+function readAll(store: Store): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(store.getItem(KEY) ?? "{}");
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** This manga's choices; what was never chosen for it follows the last choice made anywhere. */
+export function loadPrefs(store: Store, mangaKey: string): ReaderPrefs {
+  const all = readAll(store);
+  const last = parse(all.last);
+  // Mode is a property of the work, so another manga's never carries over.
+  delete last.mode;
+  return { ...DEFAULT_PREFS, ...last, ...parse(all[mangaKey]) };
+}
+
+export function savePrefs(store: Store, mangaKey: string, prefs: ReaderPrefs): void {
+  try {
+    store.setItem(KEY, JSON.stringify({ ...readAll(store), last: prefs, [mangaKey]: prefs }));
+  } catch {
+    /* private mode or full storage: the choice lasts for this chapter only */
+  }
+}
+
+export function resolveMode(prefs: ReaderPrefs, country: string | null): "paged" | "strip" {
+  if (prefs.mode !== "auto") return prefs.mode;
+  return readerMode(country) === "strip" ? "strip" : "paged";
+}
