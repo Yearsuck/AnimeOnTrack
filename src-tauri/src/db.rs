@@ -585,6 +585,45 @@ impl Db {
             );",
         )?;
 
+        // Manga (see db/manga.rs). Reading is keyed by chapter number because one
+        // chapter arrives once per language and scanlation group.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS manga (
+                id INTEGER PRIMARY KEY,
+                anilist_id INTEGER NOT NULL UNIQUE,
+                mangadex_id TEXT,
+                title TEXT NOT NULL,
+                title_native TEXT,
+                cover_url TEXT,
+                country TEXT,
+                status TEXT,
+                followed INTEGER NOT NULL DEFAULT 0,
+                followed_at TEXT,
+                last_checked_at INTEGER,
+                last_fetch_failed_at INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS manga_chapters (
+                id INTEGER PRIMARY KEY,
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                number TEXT NOT NULL,
+                language TEXT NOT NULL,
+                source TEXT NOT NULL,
+                source_chapter_id TEXT NOT NULL,
+                group_name TEXT,
+                external_url TEXT,
+                published_at INTEGER,
+                UNIQUE (source, source_chapter_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_manga_chapters_manga ON manga_chapters(manga_id, number);
+            CREATE TABLE IF NOT EXISTS manga_progress (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                number TEXT NOT NULL,
+                read_at TEXT,
+                last_page INTEGER,
+                PRIMARY KEY (manga_id, number)
+            );",
+        )?;
+
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
         // 301-ing to animeyt.cc, with a different URL path shape). Episodes
@@ -694,6 +733,7 @@ impl Db {
 mod sources;
 mod settings;
 mod episodes;
+pub(crate) mod manga;
 mod catalog;
 pub(crate) mod extras;
 pub(crate) mod stats;
