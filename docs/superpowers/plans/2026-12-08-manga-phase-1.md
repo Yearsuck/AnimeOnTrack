@@ -1,6 +1,6 @@
 # Mangas, fase 1: seguir y leer (plan de ejecución)
 
-Estado: **pendiente de aprobación; sin código.** Contexto y decisiones: `2026-12-08-manga-and-branding.md`.
+Estado: **aprobado el 2026-12-08; en ejecución.** Contexto y decisiones: `2026-12-08-manga-and-branding.md`.
 
 ## Resultado
 
@@ -43,12 +43,26 @@ Cada una con la prueba primero. `ruta` = archivo nuevo salvo que exista.
 | 10 | Ajustes e idiomas | `settings/`, `i18n/catalog/{es,en,ca}.ts` | orden de idiomas de capítulo |
 | 11 | Cierre | `README.md`, `AGENTS.md`, `STATE.md` | probado en el sandbox con capturas y en un Android real |
 
-## Entregas (PR a `develop`)
+## Pistas en paralelo y entregas
 
-1. Tareas 1-3 (sin interfaz).
-2. Tareas 4-5.
-3. Tareas 6-7.
-4. Tareas 8-11.
+Una rama y un worktree por pista. Las pistas de una misma ola no comparten archivos. Una ola empieza cuando la anterior
+está en `develop`.
+
+| Ola | Pista | Tareas | Quién | Archivos propios |
+|---|---|---|---|---|
+| 1 | A: base de datos | 1 | sesión principal (hay migración) | `db.rs`, `db/manga.rs` |
+| 1 | B: AniList | 2 | worker | `anilist.rs` (solo la línea `mod`), `anilist/manga.rs`, ejemplos |
+| 1 | C: MangaDex | 3 | worker | `lib.rs` (solo la línea `mod`), `manga/`, ejemplos |
+| 2 | D: comandos y refresco | 4, 5 | por asignar | `commands/manga.rs`, `commands/scan.rs`, `lib.rs`, `api.ts` |
+| 2 | E: páginas en disco | 6 | por asignar | `manga/pages.rs`, `tauri.conf.json` |
+| 2 | F: lector | 7 | por asignar | `views/Reader.tsx`, `lib/reader.ts`, estilos |
+| 3 | G: ficha y seguir | 8 | por asignar | `views/MangaDetail.tsx`, `Catalog.tsx` |
+| 3 | H: pendientes, biblioteca, ajustes | 9, 10 | por asignar | `Pending.tsx`, `Library.tsx`, `settings/` |
+| 4 | I: cierre | 11 | sesión principal | documentación y pruebas |
+
+Antes de la ola 2 se fija el contrato (nombres y formas en `api.ts`) para que E y F no esperen a D. Los textos de
+`i18n/catalog/*` los toca cada pista solo en sus propias claves; el conflicto se resuelve al integrar.
+La ola 1 sale en un solo PR; el código sin usar lleva `#[allow(dead_code)]` hasta la pista D.
 
 ## Comprobaciones de cada PR
 
