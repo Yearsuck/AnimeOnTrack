@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-08 (v0.29.1 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-09 (v0.29.1 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
@@ -25,10 +25,15 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 ## En `develop` sin publicar
 - #248: tutorial nuevo (paso de Estadísticas, cada paso enseña su pestaña). Sin verificar: Android y tema claro.
 - Sin verificar de v0.29.1: instaladores, girar y acercar el grafo a mano, tema claro, Android.
-- Mangas fase 1 (plan `docs/superpowers/plans/2026-12-08-manga-phase-1.md`, aprobado): ola 1 fusionada (#250: tablas,
-  AniList y MangaDex, sin interfaz). Ola 2 en curso (comandos, caché de páginas, lector).
+- Mangas fase 1 (plan `docs/superpowers/plans/2026-12-08-manga-phase-1.md`), sin publicar: datos y MangaDex (#250),
+  comandos, caché de páginas y lector (#251), pantallas y lector pulido (#252). Probado en el sandbox de Windows y en el
+  emulador con capítulos reales. Sin verificar: móvil real, títulos coreanos o chinos, caché llena (500 MB), tema claro.
+- Android (#253): arreglados el cuelgue al arrancar en frío y al volver con «atrás» desde el inicio, y la maqueta en
+  pantallas pequeñas. Abierto: «Actualizar» sin red falla en silencio, «1 series» / «1 resultados», pestañas cortadas con
+  letra grande, el botón de Drive aparece sin OAuth de Android.
 - Mangas sin decidir: MangaDex solo tiene al 90 % o más para leer en la app 5 de los 20 más populares en emisión
   (medido 2026-12-08); la fase 2b necesita que el autor elija webs. El nombre nuevo lo decide el autor.
+- Delegación: Antigravity sin cuota hasta el 2026-12-15 y Copilot responde 403.
 - Sin verificar de v0.29.0: los instaladores, el aviso de AniList ante un 429 real, la animación de "mostrar más" a ojo
   y el menú de webs solo con teclado.
 - Sigue sin verificar de v0.28.0: tema claro, dos descargas simultáneas de hosts distintos, el estado de error del
