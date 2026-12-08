@@ -62,22 +62,25 @@ export function MaintenanceSection() {
         {msg && <p className="muted settings-msg">{msg}</p>}
       </div>
 
-      <div className="settings-section">
-        <h3 className="settings-section-title">{t("settings.diagnosticsHeading")}</h3>
-        <p className="settings-section-desc">{t("settings.diagnosticsDesc")}</p>
-        <button className="btn" onClick={doExportDiagnostics} disabled={exporting}>
-          {exporting ? t("settings.diagnosticsExporting") : t("settings.diagnosticsExport")}
-        </button>
-        {savedPath && (
-          <div>
-            <p className="muted settings-msg">{t("settings.diagnosticsSaved", { path: savedPath })}</p>
-            {showDesktopOnlySettings() && <button className="btn" onClick={doRevealInFolder}>
-              {t("settings.diagnosticsReveal")}
-            </button>}
-          </div>
-        )}
-        {diagError && <p className="muted settings-msg">{diagError}</p>}
-      </div>
+      {/* Desktop only: on Android the report lands in app-private storage nobody can open. */}
+      {showDesktopOnlySettings() && (
+        <div className="settings-section">
+          <h3 className="settings-section-title">{t("settings.diagnosticsHeading")}</h3>
+          <p className="settings-section-desc">{t("settings.diagnosticsDesc")}</p>
+          <button className="btn" onClick={doExportDiagnostics} disabled={exporting}>
+            {exporting ? t("settings.diagnosticsExporting") : t("settings.diagnosticsExport")}
+          </button>
+          {savedPath && (
+            <div>
+              <p className="muted settings-msg">{t("settings.diagnosticsSaved", { path: savedPath })}</p>
+              <button className="btn" onClick={doRevealInFolder}>
+                {t("settings.diagnosticsReveal")}
+              </button>
+            </div>
+          )}
+          {diagError && <p className="muted settings-msg">{diagError}</p>}
+        </div>
+      )}
     </>
   );
 }

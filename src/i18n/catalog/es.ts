@@ -956,6 +956,7 @@ export const es = {
   "tutorial.stats.title": "5. «Estadísticas»",
   "tutorial.stats.body": "Tiempo visto, actividad, géneros y un grafo 3D de tus series. El gráfico por horas solo cuenta lo que marcas desde Pendientes.",
   "tutorial.settings.title": "6. «Ajustes» y atajos",
+  "tutorial.settings.titleMobile": "6. «Ajustes»",
   "tutorial.settings.body": "Prioridad de webs, descargas, copia en Google Drive y sincronización entre dispositivos. Desde aquí puedes repetir este tutorial. Teclas 1-6: pestañas; ?: atajos.",
   "tutorial.settings.bodyMobile": "Prioridad de webs, descargas, copia en Google Drive y sincronización entre dispositivos. Desde aquí puedes repetir este tutorial.",
   "tutorial.next": "Siguiente",

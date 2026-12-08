@@ -224,7 +224,7 @@ export function Tutorial({ onClose, onShowTab }: TutorialProps) {
         <div className="tutorial-step" key={step.id}>
           <Illustration kind={step.illustration} />
           <h2 id="tutorial-title" className="tutorial-title">
-            {t(step.titleKey)}
+            {t(isMobile && step.id === "settings" ? "tutorial.settings.titleMobile" : step.titleKey)}
           </h2>
           <p id="tutorial-body" className="tutorial-body">
             {bodyText}

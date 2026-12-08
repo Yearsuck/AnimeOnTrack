@@ -272,3 +272,13 @@ button.manga-description {
 button.manga-description.open {
   display: block;
 }
+
+/* Phone: one swipeable row instead of a wall of buttons. */
+[data-platform="mobile"] .manga-links {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+[data-platform="mobile"] .manga-links > * {
+  flex: none;
+}
