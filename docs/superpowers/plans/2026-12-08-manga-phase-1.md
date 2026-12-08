@@ -60,7 +60,9 @@ está en `develop`.
 | 3 | H: pendientes, biblioteca, ajustes | 9, 10 | por asignar | `Pending.tsx`, `Library.tsx`, `settings/` |
 | 4 | I: cierre | 11 | sesión principal | documentación y pruebas |
 
-Antes de la ola 2 se fija el contrato (nombres y formas en `api.ts`) para que E y F no esperen a D. Los textos de
+Antes de la ola 2 se fija el contrato (nombres y formas en `api.ts`) para que F no espere a D. E entrega solo el módulo
+`manga/pages.rs`; el comando que lo usa lo añade la sesión principal al integrar D y E. `App.tsx` (abrir ficha y lector)
+también es de la sesión principal: F, G y H solo exportan sus vistas. Los textos de
 `i18n/catalog/*` los toca cada pista solo en sus propias claves; el conflicto se resuelve al integrar.
 La ola 1 sale en un solo PR; el código sin usar lleva `#[allow(dead_code)]` hasta la pista D.
 

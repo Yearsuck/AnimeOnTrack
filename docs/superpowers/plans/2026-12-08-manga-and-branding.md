@@ -1,6 +1,6 @@
 # Mangas en AnimeOnTrack, nombre y UI
 
-Estado: **dirección decidida por el autor, nada implementado** (2026-12-08). Falta aprobar las fases.
+Estado: **dirección decidida por el autor, nada implementado** (2026-12-08). Fase 1 aprobada el 2026-12-08 (`2026-12-08-manga-phase-1.md`).
 
 ## Decidido por el autor
 
@@ -11,7 +11,7 @@ Estado: **dirección decidida por el autor, nada implementado** (2026-12-08). Fa
 
 ## Recomendación
 
-1. Mangas con identidad en AniList y capítulos de la API pública de MangaDex. Sin raspar webs.
+1. Mangas con identidad en AniList y capítulos de la API pública de MangaDex. Sin raspar webs en la fase 1; la fase 2b del plan de ejecución es una excepción que requiere decidir las webs.
 2. Lector y descargas solo con lo que sirve esa API; en obras licenciadas se abre la web oficial.
 3. Sin rediseño: integrar mangas en las pantallas actuales.
 
@@ -109,7 +109,7 @@ Lo que puede distinguirnos: **un único «Pendientes» para anime y manga**, y d
 - Módulo nuevo `mangadex.rs`: HTTP normal, sin WebView2. Funciona igual en Windows, macOS, Linux y Android.
 - Un capítulo puede venir de varios grupos: se agrupa por número (hay decimales; reutilizar `parse_ep_number`).
 - Marcar leído en cascada, igual que los episodios.
-- Sincronización entre dispositivos y copia: las tablas nuevas necesitan sus marcas de tiempo desde el primer día.
+- Sincronización entre dispositivos y copia: la copia ya incluye las tablas nuevas; la sincronización (fase 3) guarda sus marcas en su propio documento (`sync/merge.rs`).
 - Estadísticas: sección propia. No sumar capítulos a horas vistas.
 
 ## UI
@@ -137,4 +137,4 @@ hoy el repositorio solo tiene los del actualizador de escritorio. Cada fase tend
 
 1. ¿Japonés significa capítulos en japonés (solo enlace oficial) o también la interfaz de la app en japonés?
 2. Crear la clave de firma de Android cuando quiera el APK (se le guiará; la clave no pasa por el chat).
-3. Aprobar el plan de la fase 1.
+3. Aprobar el plan de la fase 1 (hecho el 2026-12-08).
