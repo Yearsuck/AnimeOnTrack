@@ -29,6 +29,8 @@ use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+pub mod manga;
+
 const ENDPOINT: &str = "https://graphql.anilist.co";
 
 /// Field selection shared by every catalog query — the single source of
