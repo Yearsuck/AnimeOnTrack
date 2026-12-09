@@ -393,6 +393,8 @@ pub fn run() {
             commands::manga_unfollow,
             commands::manga_list_followed,
             commands::manga_pending,
+            commands::manga_set_status,
+            commands::manga_library,
             commands::manga_chapters,
             commands::manga_refresh,
             commands::manga_set_read,

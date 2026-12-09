@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 pub mod manga;
+pub mod manga_genres;
 
 const ENDPOINT: &str = "https://graphql.anilist.co";
 

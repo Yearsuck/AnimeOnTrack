@@ -623,6 +623,12 @@ impl Db {
                 PRIMARY KEY (manga_id, number)
             );",
         )?;
+        // Library status (reading|planned|completed|paused|dropped) and the AniList
+        // genre names as a JSON array. Existing rows read as 'reading' / '[]'.
+        // `format` is AniList's MediaFormat (MANGA, NOVEL, ONE_SHOT), NULL until filled.
+        ensure_column(&self.conn, "manga", "reading_status", "TEXT NOT NULL DEFAULT 'reading'")?;
+        ensure_column(&self.conn, "manga", "genres", "TEXT NOT NULL DEFAULT '[]'")?;
+        ensure_column(&self.conn, "manga", "format", "TEXT")?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began

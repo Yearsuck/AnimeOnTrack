@@ -436,6 +436,18 @@ export interface Manga {
   followed: boolean;
   last_checked_at: number | null;
   last_fetch_failed_at: number | null;
+  reading_status: string;
+  genres: string[];
+  format?: string | null;
+}
+
+export interface MangaLibraryItem {
+  manga: Manga;
+  read_count: number;
+  total: number;
+  unread: number;
+  last_read_at: string | null;
+  next_number: string | null;
 }
 
 export interface Chapter {
@@ -465,8 +477,16 @@ export const mangaSearch = (query: string) =>
 export const mangaDetail = (anilistId: number) =>
   invoke<MangaDetail | null>("manga_detail", { anilistId });
 
-export const mangaFollow = (anilistId: number, lastRead: string | null = null) =>
-  invoke<Manga>("manga_follow", { anilistId, lastRead });
+export const mangaFollow = (
+  anilistId: number,
+  lastRead: string | null = null,
+  status: string = "reading",
+) => invoke<Manga>("manga_follow", { anilistId, lastRead, status });
+
+export const mangaSetStatus = (mangaId: number, status: string) =>
+  invoke<void>("manga_set_status", { mangaId, status });
+
+export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
 
 export const mangaUnfollow = (mangaId: number) =>
   invoke<void>("manga_unfollow", { mangaId });
