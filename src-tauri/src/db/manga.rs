@@ -283,6 +283,9 @@ impl Db {
 
     /// Chapters that appear below the highest one read were read before they were
     /// known: record them, so unmarking one keeps the earlier ones read.
+    /// They are `via='backfill'`: there is no real read moment for them, and
+    /// "follow from chapter N" marks N before any chapter exists, so this is what
+    /// fills 1..N-1 and must not count in statistics.
     fn read_up_to_watermark(&self, manga_id: i64) -> Result<()> {
         let Some(top) = self.read_manga_numbers(manga_id)?.pop() else {
             return Ok(());
@@ -299,8 +302,10 @@ impl Db {
             .collect::<rusqlite::Result<_>>()?;
         for n in numbers.iter().filter(|n| order(n) <= order(&top)) {
             self.conn.execute(
-                "INSERT INTO manga_progress (manga_id, number, read_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(manga_id, number) DO UPDATE SET read_at=COALESCE(read_at, excluded.read_at)",
+                "INSERT INTO manga_progress (manga_id, number, read_at, via) VALUES (?1, ?2, ?3, 'backfill')
+                 ON CONFLICT(manga_id, number) DO UPDATE SET
+                    via=CASE WHEN read_at IS NULL THEN excluded.via ELSE via END,
+                    read_at=COALESCE(read_at, excluded.read_at)",
                 params![manga_id, n, read_at],
             )?;
         }
@@ -342,6 +347,15 @@ impl Db {
 
     /// Marking read also reads every earlier chapter; unmarking also unreads every later one.
     pub fn set_manga_read_cascade(&self, manga_id: i64, number: &str, read: bool) -> Result<()> {
+        self.set_manga_read_cascade_via(manga_id, number, read, "user")
+    }
+
+    /// `via` records where a read mark came from, so statistics count only real reads.
+    /// Only the chapter the user marked gets `via`; the earlier ones the gap-free cascade
+    /// reads with it are `backfill`, because jumping ahead usually means they were read
+    /// before (the same rule as the anime hourly chart). "Followed from chapter N" is
+    /// `backfill` throughout.
+    pub fn set_manga_read_cascade_via(&self, manga_id: i64, number: &str, read: bool, via: &str) -> Result<()> {
         let target = order(number);
         let tx = self.conn.unchecked_transaction()?;
         let table = if read { "manga_chapters" } else { "manga_progress" };
@@ -356,9 +370,11 @@ impl Db {
             let value = order(&n);
             if read && value <= target {
                 self.conn.execute(
-                    "INSERT INTO manga_progress (manga_id, number, read_at) VALUES (?1, ?2, datetime('now'))
-                     ON CONFLICT(manga_id, number) DO UPDATE SET read_at=COALESCE(read_at, excluded.read_at)",
-                    params![manga_id, n],
+                    "INSERT INTO manga_progress (manga_id, number, read_at, via) VALUES (?1, ?2, datetime('now'), ?3)
+                     ON CONFLICT(manga_id, number) DO UPDATE SET
+                        via=CASE WHEN read_at IS NULL THEN excluded.via ELSE via END,
+                        read_at=COALESCE(read_at, excluded.read_at)",
+                    params![manga_id, n, if n == number { via } else { "backfill" }],
                 )?;
             } else if !read && value >= target {
                 self.conn.execute(

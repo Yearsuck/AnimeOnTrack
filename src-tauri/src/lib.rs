@@ -404,6 +404,7 @@ pub fn run() {
             commands::manga_chapter_page,
             commands::manga_get_languages,
             commands::manga_set_languages,
+            commands::manga_stats,
         ])
         .run(context)
         .expect("error while running tauri application");

@@ -245,7 +245,7 @@ pub async fn manga_follow(
         db.set_manga_status(id, &status)?;
         db.set_manga_details(id, &[], format.as_deref())?;
         if let Some(number) = last_read.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-            db.set_manga_read_cascade(id, number, true)?;
+            db.set_manga_read_cascade_via(id, number, true, "backfill")?;
         }
         Ok(id)
     })?;
