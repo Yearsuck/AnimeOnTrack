@@ -51,7 +51,8 @@ import { useIdlePreload } from "./lib/useIdlePreload";
 import type { Manga } from "./api";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
-import { MangaLibrary, MangaPendingList, MangaSearch } from "./views/manga/MangaLists";
+import { MangaLibrary, MangaSearch } from "./views/manga/MangaLists";
+import { MangaPendingList } from "./views/manga/MangaPending";
 import { MangaReader } from "./views/manga/MangaReader";
 import "./styles/manga.css";
 

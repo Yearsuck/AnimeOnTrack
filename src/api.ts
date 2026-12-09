@@ -401,6 +401,7 @@ export interface CatalogManga {
   chapters: number | null;
   site_url: string | null;
   start_year: number | null;
+  average_score?: number | null;
 }
 
 export interface OfficialLink {
@@ -436,6 +437,9 @@ export interface Manga {
   followed: boolean;
   last_checked_at: number | null;
   last_fetch_failed_at: number | null;
+  /** reading | planned | completed | paused | dropped. */
+  reading_status?: string;
+  genres?: string[];
 }
 
 export interface Chapter {
@@ -452,6 +456,9 @@ export interface PendingManga {
   manga: Manga;
   next_number: string;
   unread: number;
+  /** Not sent by the backend yet; the progress bar shows only when both are present. */
+  read_count?: number;
+  total?: number;
 }
 
 export interface MangaChapters {
@@ -497,6 +504,9 @@ export const mangaChapterPageCount = (chapterId: string) =>
 // Resolves to the path of the cached image file.
 export const mangaChapterPage = (chapterId: string, index: number) =>
   invoke<string>("manga_chapter_page", { chapterId, index });
+
+export const mangaSetStatus = (mangaId: number, status: string) =>
+  invoke<void>("manga_set_status", { mangaId, status });
 
 export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 

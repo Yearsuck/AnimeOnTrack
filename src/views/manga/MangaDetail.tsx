@@ -7,6 +7,7 @@ import {
   mangaListFollowed,
   mangaRefresh,
   mangaSetRead,
+  mangaSetStatus,
   mangaUnfollow,
   openEpisode,
   type Manga,
@@ -18,12 +19,15 @@ import { chapterList, nextUnread, parseLanguages, type ChapterEntry } from "../.
 import { CheckMark } from "../../components/CheckMark";
 import { takeCoverOrigin } from "../../lib/coverOrigin";
 import { flipDelta, flipTransform } from "../../lib/flip";
+import { MANGA_STATUSES, normalizeStatus, tabIndex } from "../../lib/mangaHome";
 import { readFraction } from "../../lib/mangaProgress";
 import { pop, prefersReducedMotion } from "../../lib/motion";
 import { mangaFormat } from "../../lib/mangaFormat";
 import { MangaCover } from "./MangaCover";
+import "../../styles/manga-home.css";
 
 const FIRST_CHAPTERS = 60;
+type DetailTab = "chapters" | "details" | "related" | "where";
 /** AniList lists every translation; only the languages this app offers are shown. */
 const LINK_LANGUAGES = new Set(["Spanish", "English", "Japanese", null]);
 
@@ -52,6 +56,8 @@ export function MangaDetail({
   const [lastRead, setLastRead] = useState("");
   const [all, setAll] = useState(false);
   const [fullText, setFullText] = useState(false);
+  const [languages, setLanguages] = useState<string[]>([]);
+  const [tab, setTab] = useState<DetailTab>("chapters");
   const coverRef = useRef<HTMLDivElement>(null);
 
   // The cover grows out of the card that was tapped; a fade when that is unknown.
@@ -76,6 +82,7 @@ export function MangaDetail({
       return;
     }
     const [data, languages] = await Promise.all([mangaChapters(followed.id), mangaGetLanguages()]);
+    setLanguages(parseLanguages(languages));
     setList(chapterList(data.chapters, data.read, parseLanguages(languages)));
   }, [anilistId]);
 
@@ -128,6 +135,28 @@ export function MangaDetail({
     .join("\n\n");
 
   const links = detail?.official_links.filter((link) => LINK_LANGUAGES.has(link.language)) ?? [];
+  const relations = detail?.relations ?? [];
+  const tabs: DetailTab[] = [
+    ...(manga ? (["chapters"] as const) : []),
+    "details",
+    ...(relations.length ? (["related"] as const) : []),
+    ...(links.length ? (["where"] as const) : []),
+  ];
+  const active = tabs.includes(tab) ? tab : tabs[0];
+  const status = normalizeStatus(manga?.reading_status);
+  const unread = list.length - readCount;
+  const score = detail?.manga.average_score;
+  const genres = manga?.genres ?? [];
+
+  function changeStatus(next: string) {
+    if (!manga || next === status) return;
+    const before = manga;
+    setManga({ ...manga, reading_status: next });
+    mangaSetStatus(manga.id, next).then(onChanged, (err) => {
+      setManga(before);
+      setError(String(err));
+    });
+  }
 
   return (
     <div className="manga-detail">
@@ -142,82 +171,188 @@ export function MangaDetail({
           </button>
         </p>
       )}
-      <div className="manga-head">
-        <MangaCover url={cover} title={title} country={manga?.country ?? detail?.manga.country} coverRef={coverRef} />
-        <div className="manga-head-text">
-          <h1>{title || t("common.loading")}</h1>
-          <span className="manga-meta">{meta}</span>
+      <header className="md-hero" style={cover ? ({ "--md-cover": `url(${JSON.stringify(cover)})` } as React.CSSProperties) : undefined}>
+        <div className="manga-head md-hero-in">
+          <MangaCover url={cover} title={title} country={manga?.country ?? detail?.manga.country} coverRef={coverRef} />
+          <div className="manga-head-text md-hero-text">
+            <h1>{title || t("common.loading")}</h1>
+            <span className="manga-meta">{meta}</span>
+            <dl className="md-facts">
+              {typeof score === "number" && (
+                <div>
+                  <dt>{t("manga.fact.score")}</dt>
+                  <dd className="md-score">★ {(score / 10).toFixed(1)}</dd>
+                </div>
+              )}
+              {manga && (
+                <>
+                  <div>
+                    <dt>{t("manga.fact.read")}</dt>
+                    <dd>
+                      {readCount} / {list.length}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("manga.fact.new")}</dt>
+                    <dd className="mh-new">{unread}</dd>
+                  </div>
+                  {!!languages.length && (
+                    <div>
+                      <dt>{t("manga.fact.languages")}</dt>
+                      <dd>{languages.map((l) => l.toUpperCase()).join(" · ")}</dd>
+                    </div>
+                  )}
+                </>
+              )}
+            </dl>
+          </div>
         </div>
+        {manga && (
+          <div className="manga-progress" role="progressbar" aria-valuemin={0} aria-valuemax={list.length} aria-valuenow={readCount} aria-label={t("manga.progress", { read: readCount, total: list.length })}>
+            <span className="manga-progress-fill" style={{ transform: `scaleX(${readFraction(readCount, list.length)})` }} />
+            <span className="manga-meta manga-progress-label">{t("manga.progress", { read: readCount, total: list.length })}</span>
+          </div>
+        )}
+        {manga && (
+          <div className="md-status" role="radiogroup" aria-label={t("manga.status.label")}>
+            {MANGA_STATUSES.map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={status === value}
+                className={`md-chip${status === value ? " on" : ""}`}
+                onClick={() => changeStatus(value)}
+              >
+                {t(`manga.status.${value}`)}
+              </button>
+            ))}
+          </div>
+        )}
+        {manga ? (
+          <div className="manga-actions">
+            {next && (
+              <button type="button" className="btn btn-primary manga-main-action" onClick={() => open(next)}>
+                {t("manga.continue", { number: next.number })}
+              </button>
+            )}
+            <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
+              {t("common.refresh")}
+            </button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
+              {t("manga.unfollow")}
+            </button>
+          </div>
+        ) : asking ? (
+          <form
+            className="manga-actions"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(() => mangaFollow(anilistId, lastRead.trim() || null)).then(() => setAsking(false));
+            }}
+          >
+            <label className="manga-last-read">
+              {t("manga.whichChapter")}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                inputMode="decimal"
+                autoFocus
+                value={lastRead}
+                onChange={(e) => setLastRead(e.target.value)}
+                placeholder={t("manga.fromStart")}
+              />
+            </label>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? t("common.loading") : t("manga.follow")}
+            </button>
+          </form>
+        ) : (
+          <div className="manga-actions">
+            <button type="button" className="btn btn-primary manga-main-action" onClick={() => setAsking(true)}>
+              {t("manga.follow")}
+            </button>
+          </div>
+        )}
+      </header>
+
+      <div
+        className="md-tabs"
+        role="tablist"
+        style={{ "--tab-i": tabIndex(tabs, active), "--tab-n": tabs.length } as React.CSSProperties}
+      >
+        {tabs.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={active === id}
+            className={`md-tab${active === id ? " on" : ""}`}
+            onClick={() => setTab(id)}
+          >
+            {t(`manga.tab.${id}`)}
+          </button>
+        ))}
+        <span className="md-tab-line" aria-hidden="true" />
       </div>
 
-      {manga && (
-        <div className="manga-progress" role="progressbar" aria-valuemin={0} aria-valuemax={list.length} aria-valuenow={readCount} aria-label={t("manga.progress", { read: readCount, total: list.length })}>
-          <span className="manga-progress-fill" style={{ transform: `scaleX(${readFraction(readCount, list.length)})` }} />
-          <span className="manga-meta manga-progress-label">{t("manga.progress", { read: readCount, total: list.length })}</span>
-        </div>
-      )}
-
-      {manga ? (
-        <div className="manga-actions">
-          {next && (
-            <button type="button" className="btn btn-primary manga-main-action" onClick={() => open(next)}>
-              {t("manga.continue", { number: next.number })}
+      {active === "details" && (
+        <section className="md-panel" role="tabpanel">
+          {synopsis ? (
+            <button
+              type="button"
+              className={`manga-description${fullText ? " open" : ""}`}
+              aria-expanded={fullText}
+              onClick={() => setFullText((v) => !v)}
+            >
+              {synopsis}
             </button>
+          ) : (
+            !detailFailed && detail && <p className="manga-meta">{t("manga.detail.noSynopsis")}</p>
           )}
-          <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
-            {t("common.refresh")}
-          </button>
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
-            {t("manga.unfollow")}
-          </button>
-        </div>
-      ) : asking ? (
-        <form
-          className="manga-actions"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(() => mangaFollow(anilistId, lastRead.trim() || null)).then(() => setAsking(false));
-          }}
-        >
-          <label className="manga-last-read">
-            {t("manga.whichChapter")}
-            <input
-              type="number"
-              min="0"
-              step="any"
-              inputMode="decimal"
-              autoFocus
-              value={lastRead}
-              onChange={(e) => setLastRead(e.target.value)}
-              placeholder={t("manga.fromStart")}
-            />
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? t("common.loading") : t("manga.follow")}
-          </button>
-        </form>
-      ) : (
-        <div className="manga-actions">
-          <button type="button" className="btn btn-primary manga-main-action" onClick={() => setAsking(true)}>
-            {t("manga.follow")}
-          </button>
-        </div>
+          {detailFailed && !detail && <p className="manga-meta">{t("manga.noInfo")}</p>}
+          {!!genres.length && (
+            <div className="md-genres">
+              <span className="manga-meta">{t("manga.detail.genres")}</span>
+              {genres.map((g) => (
+                <span key={g} className="md-chip static">
+                  {g}
+                </span>
+              ))}
+            </div>
+          )}
+          {detail?.manga.chapters != null && (
+            <p className="manga-meta">
+              {t("manga.detail.chapters")}: {detail.manga.chapters}
+            </p>
+          )}
+          {detail?.manga.status && (
+            <p className="manga-meta">
+              {t("manga.detail.status")}: {detail.manga.status}
+            </p>
+          )}
+        </section>
       )}
 
-      {synopsis && (
-        <button
-          type="button"
-          className={`manga-description${fullText ? " open" : ""}`}
-          aria-expanded={fullText}
-          onClick={() => setFullText((v) => !v)}
-        >
-          {synopsis}
-        </button>
+      {active === "related" && (
+        <ul className="manga-rows md-panel" role="tabpanel">
+          {relations.map((r) => (
+            <li key={`${r.relation_type}-${r.id}`}>
+              <span className="manga-row-text">
+                <strong>{r.title}</strong>
+                <span className="manga-meta">
+                  {r.relation_type.replace(/_/g, " ").toLowerCase()}
+                  {r.format ? ` · ${r.format.replace(/_/g, " ").toLowerCase()}` : ""}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-      {detailFailed && !detail && <p className="manga-meta">{t("manga.noInfo")}</p>}
 
-      {!!links.length && (
-        <div className="manga-links">
+      {active === "where" && (
+        <div className="manga-links md-panel" role="tabpanel">
           <span className="manga-meta">{t("manga.official")}</span>
           {links.map((link) => (
             <button key={link.url} type="button" className="btn btn-sm" onClick={() => openEpisode(link.url)}>
@@ -228,9 +363,8 @@ export function MangaDetail({
         </div>
       )}
 
-      {manga && (
-        <>
-          <h2>{t("manga.chapters")}</h2>
+      {manga && active === "chapters" && (
+        <section className="md-panel" role="tabpanel">
           {!list.length &&
             (busy ? (
               <p className="manga-meta">{t("common.loading")}</p>
@@ -279,7 +413,7 @@ export function MangaDetail({
               {t("manga.showAll", { count: list.length })}
             </button>
           )}
-        </>
+        </section>
       )}
     </div>
   );
