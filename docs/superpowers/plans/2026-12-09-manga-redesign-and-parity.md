@@ -58,3 +58,26 @@ Research notes: `2026-12-09-manga-sources-research.md`, plus the sites the autho
 1. Approve this plan (or change the tabs/sections above).
 2. Which sources, in order, from the probe results.
 3. Whether "Planificado" manga should appear in Pending (default: no, only in the Library tab).
+
+## API contract (fixed so backend and frontend tracks run in parallel)
+
+Rust structs are `serde::Serialize`, snake_case; `api.ts` wrappers use camelCase args. Existing types: `Manga`, `CatalogManga`, `PendingManga`, `MangaDetail` (see `src/api.ts`).
+
+**D1 + D2 + D5 (track B1: `db.rs` migration, `db/manga.rs`, `commands/manga.rs`)**
+- Migration: `manga.reading_status TEXT NOT NULL DEFAULT 'reading'` (values `reading|planned|completed|paused|dropped`), `manga.genres TEXT NOT NULL DEFAULT '[]'` (JSON array of AniList genre names, fill from the detail fetch on follow and by a background fill for existing rows).
+- `Manga` gains `reading_status: string` and `genres: string[]`.
+- `manga_set_status(manga_id: i64, status: String) -> ()` (validates the value).
+- `manga_library() -> Vec<MangaLibraryItem>`: `{ manga: Manga, read_count: i64, total: i64, unread: i64, last_read_at: Option<String>, next_number: Option<String> }`. One query, no N+1. `total` = distinct chapter numbers in the user's languages.
+- `manga_follow` takes an optional `status` (default `reading`). `planned` rows do not consume the chapter-refresh budget.
+- `manga_pending` excludes everything but `reading`.
+
+**D3 (track B2: `anilist/manga.rs`, new `commands/manga_catalog.rs`)**
+- `manga_browse(rail: String, page: i64, genre: Option<String>) -> Vec<CatalogManga>`; rails: `trending`, `popular`, `manhwa`, `manhua`, `new`, `genre` (needs `genre`). 24 items per page, interactive AniList priority, session cache per (rail, page, genre).
+- `manga_genres() -> Vec<String>` (AniList genre collection, cached).
+- `CatalogManga` gains `average_score: Option<i64>`, `chapters: Option<i64>`, `status: Option<String>`, `format: Option<String>` if missing.
+
+**D4 (track B3: new `db/manga_stats.rs`, `commands/manga_stats.rs`, migration for `manga_progress.via`)**
+- `manga_progress.via TEXT` (`user` | `backfill`, NULL for old rows = not counted). Backfill from "followed from chapter N" writes `backfill`; every user mark writes `user`.
+- `manga_stats(days: Option<i64>) -> MangaStats`: `{ chapters_read: i64, series_in_progress: i64, library_size: i64, unread_total: i64, caught_up_pct: f64, streak_current: i64, streak_best: i64, per_day: Vec<{date: String, count: i64}> (local-time buckets, zero-filled over the range, 182 days when `days` is None), genres: Vec<{name: String, count: i64}> (top 8), formats: Vec<{name: String, count: i64}> (manga/manhwa/manhua by country), top: Vec<{title: String, count: i64}> (top 5) }`. Only `via='user'` counts; a series' genres come from `manga.genres`.
+
+**Frontend tracks** write their own `api.ts` wrappers and types exactly per this contract (append inside the manga section of `api.ts`, nothing else), and code against them. Strings go through i18n (es source, en, ca). No new colour literals outside `:root`.
