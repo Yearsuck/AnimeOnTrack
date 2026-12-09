@@ -1,10 +1,11 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-09 (v0.29.1 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-09 (v0.30.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
-- Última versión: **v0.29.1** (2026-12-08): el detalle abierto desde el grafo ya no queda tapado, nodos más separados y el gráfico por horas solo cuenta lo marcado desde Pendientes (#246). 14 archivos en la release.
+- Última versión: **v0.30.0** (2026-12-09): mangas (seguir desde AniList, capítulos de MangaDex, lector propio con páginas o tira, caché de 500 MB), arreglos de Android (cuelgue al arrancar y al volver con «atrás», pantallas pequeñas) y tutorial nuevo (#248-#255). Sin verificar: móvil real, instaladores.
+- Anterior: **v0.29.1** (2026-12-08): el detalle abierto desde el grafo ya no queda tapado, nodos más separados y el gráfico por horas solo cuenta lo marcado desde Pendientes (#246). 14 archivos en la release.
 - Anterior: **v0.29.0** (2026-12-07): la sinopsis y el tráiler no se quedan cargando (#238), botón "Ver" partido con lista de webs en Pendientes y animaciones (#242), biblioteca y estadísticas desde memoria (#243), base de Android instalable (#240). 14 archivos en la release.
 - Anterior: **v0.28.0** (2026-12-07): descargas HLS en paralelo y 2 episodios a la vez (#230), indicador de actualización en la esquina (#231), arrastrar las cartas de Descubrir (#234), interacciones suaves y precarga de vistas (#233), y los totales de Estadísticas incluyen «Ya lo vi» (#229). 14 archivos en la release.
 - Anterior: **v0.27.2** (2026-12-06): Pendientes envía cada serie una sola vez y carga las imágenes en diferido (#220, #225); búsqueda y página del Catálogo más rápidas (#221, #223); la biblioteca no se reescribe si no cambia y solo se empaquetan los subconjuntos latinos de Inter (#222). Auditoría de rendimiento completa (`docs/perf/2026-11-27-perf-audit.md`). 14 archivos en la release.
@@ -23,16 +24,17 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- #248: tutorial nuevo (paso de Estadísticas, cada paso enseña su pestaña). Sin verificar: Android y tema claro.
-- Sin verificar de v0.29.1: instaladores, girar y acercar el grafo a mano, tema claro, Android.
-- Mangas fase 1 (plan `docs/superpowers/plans/2026-12-08-manga-phase-1.md`), sin publicar: datos y MangaDex (#250),
-  comandos, caché de páginas y lector (#251), pantallas y lector pulido (#252). Probado en el sandbox de Windows y en el
-  emulador con capítulos reales. Sin verificar: móvil real, títulos coreanos o chinos, caché llena (500 MB), tema claro.
-- Android (#253): arreglados el cuelgue al arrancar en frío y al volver con «atrás» desde el inicio, y la maqueta en
-  pantallas pequeñas. Abierto: «Actualizar» sin red falla en silencio, «1 series» / «1 resultados», pestañas cortadas con
+- Pulido de mangas (#256): tarjetas con hover y pulsación, portadas con esqueleto 2/3, etiqueta Manga/Manhwa/Manhua,
+  «+1» en Pendientes con «Deshacer», portada que crece hacia la ficha, barra de lectura, objetivos táctiles de 44 px.
+  Probado en el sandbox de Windows (hover, +1, deshacer, foco) y en el emulador (+1, marcar leídos, atrás). Sin
+  verificar: móvil real, tema claro, teclado en el lector (Enter, flechas, Escape).
+- Mangas: faltan los estados (leyendo, completado, en pausa, dropeado, planificado; necesitan columna y comandos) y,
+  en la biblioteca, el hover con acción rápida y la barra de lectura en la portada (necesitan un comando).
+- Mangas sin decidir: la fase 2b necesita que el autor elija webs. Investigación en
+  `docs/superpowers/plans/2026-12-09-manga-sources-research.md` (inglés: Mangapill, Weeb Central; español: LectorManga,
+  a probar a mano). El nombre nuevo lo decide el autor.
+- Abierto en Android: «Actualizar» sin red falla en silencio, «1 series» / «1 resultados», pestañas cortadas con
   letra grande, el botón de Drive aparece sin OAuth de Android.
-- Mangas sin decidir: MangaDex solo tiene al 90 % o más para leer en la app 5 de los 20 más populares en emisión
-  (medido 2026-12-08); la fase 2b necesita que el autor elija webs. El nombre nuevo lo decide el autor.
 - Delegación: Antigravity sin cuota hasta el 2026-12-15 y Copilot responde 403.
 - Sin verificar de v0.29.0: los instaladores, el aviso de AniList ante un 429 real, la animación de "mostrar más" a ojo
   y el menú de webs solo con teclado.
