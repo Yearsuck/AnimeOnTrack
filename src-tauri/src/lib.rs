@@ -389,6 +389,8 @@ pub fn run() {
             commands::sync_now,
             commands::manga_search,
             commands::manga_detail,
+            commands::manga_browse,
+            commands::manga_genres,
             commands::manga_follow,
             commands::manga_unfollow,
             commands::manga_list_followed,
