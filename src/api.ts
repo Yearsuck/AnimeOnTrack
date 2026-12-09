@@ -451,6 +451,7 @@ export interface MangaLibraryItem {
   last_read_at: string | null;
   next_number: string | null;
   /** reading | planned | completed | paused | dropped. */
+  /** reading | planned | completed | paused | dropped (absent on older backends). */
   reading_status?: string;
   genres?: string[];
 }
@@ -472,6 +473,15 @@ export interface PendingManga {
   /** Not sent by the backend yet; the progress bar shows only when both are present. */
   read_count?: number;
   total?: number;
+}
+
+export interface MangaLibraryItem {
+  manga: Manga;
+  read_count: number;
+  total: number;
+  unread: number;
+  last_read_at: string | null;
+  next_number: string | null;
 }
 
 export interface MangaChapters {
@@ -557,3 +567,7 @@ export interface MangaStats {
 
 export const mangaStats = (days: number | null = null) =>
   invoke<MangaStats>("manga_stats", { days });
+export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
+
+export const mangaSetStatus = (mangaId: number, status: string) =>
+  invoke<void>("manga_set_status", { mangaId, status });
