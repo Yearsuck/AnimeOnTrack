@@ -401,7 +401,6 @@ export interface CatalogManga {
   chapters: number | null;
   site_url: string | null;
   start_year: number | null;
-  average_score: number | null;
   average_score?: number | null;
 }
 
@@ -443,19 +442,6 @@ export interface Manga {
   format?: string | null;
 }
 
-export interface MangaLibraryItem {
-  manga: Manga;
-  read_count: number;
-  total: number;
-  unread: number;
-  last_read_at: string | null;
-  next_number: string | null;
-  /** reading | planned | completed | paused | dropped. */
-  /** reading | planned | completed | paused | dropped (absent on older backends). */
-  reading_status?: string;
-  genres?: string[];
-}
-
 export interface Chapter {
   number: string;
   language: string;
@@ -494,6 +480,7 @@ export const mangaSearch = (query: string) =>
 
 export type MangaRail = "trending" | "popular" | "manhwa" | "manhua" | "new" | "novel" | "genre";
 
+/** One page of a catalogue rail; `genre` is only for the `genre` rail. */
 export const mangaBrowse = (rail: MangaRail, page: number, genre: string | null = null) =>
   invoke<CatalogManga[]>("manga_browse", { rail, page, genre });
 
@@ -502,23 +489,18 @@ export const mangaGenres = () => invoke<string[]>("manga_genres");
 export const mangaDetail = (anilistId: number) =>
   invoke<MangaDetail | null>("manga_detail", { anilistId });
 
-export const mangaFollow = (
-  anilistId: number,
-  lastRead: string | null = null,
-  status: string = "reading",
-) => invoke<Manga>("manga_follow", { anilistId, lastRead, status });
+export const mangaFollow = (anilistId: number, lastRead: string | null = null, status: string | null = null) =>
+  invoke<Manga>("manga_follow", { anilistId, lastRead, status });
 
 export const mangaSetStatus = (mangaId: number, status: string) =>
   invoke<void>("manga_set_status", { mangaId, status });
-
-export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
-export const mangaFollow = (anilistId: number, lastRead: string | null = null, status: string | null = null) =>
-  invoke<Manga>("manga_follow", { anilistId, lastRead, status });
 
 export const mangaUnfollow = (mangaId: number) =>
   invoke<void>("manga_unfollow", { mangaId });
 
 export const mangaListFollowed = () => invoke<Manga[]>("manga_list_followed");
+
+export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
 
 export const mangaPending = () => invoke<PendingManga[]>("manga_pending");
 
@@ -544,14 +526,6 @@ export const mangaChapterPageCount = (chapterId: string) =>
 // Resolves to the path of the cached image file.
 export const mangaChapterPage = (chapterId: string, index: number) =>
   invoke<string>("manga_chapter_page", { chapterId, index });
-
-export const mangaSetStatus = (mangaId: number, status: string) =>
-  invoke<void>("manga_set_status", { mangaId, status });
-/** Catalogue rails: trending, popular, manhwa, manhua, new, genre (needs `genre`). 24 per page. */
-export const mangaBrowse = (rail: string, page: number, genre: string | null = null) =>
-  invoke<CatalogManga[]>("manga_browse", { rail, page, genre });
-
-export const mangaGenres = () => invoke<string[]>("manga_genres");
 
 export interface MangaStatCount {
   name: string;
@@ -590,24 +564,3 @@ export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 
 export const mangaSetLanguages = (languages: string) =>
   invoke<void>("manga_set_languages", { languages });
-
-export interface MangaStats {
-  chapters_read: number;
-  series_in_progress: number;
-  library_size: number;
-  unread_total: number;
-  caught_up_pct: number;
-  streak_current: number;
-  streak_best: number;
-  per_day: { date: string; count: number }[];
-  genres: { name: string; count: number }[];
-  formats: { name: string; count: number }[];
-  top: { title: string; count: number }[];
-}
-
-export const mangaStats = (days: number | null = null) =>
-  invoke<MangaStats>("manga_stats", { days });
-export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
-
-export const mangaSetStatus = (mangaId: number, status: string) =>
-  invoke<void>("manga_set_status", { mangaId, status });
