@@ -502,3 +502,20 @@ export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 
 export const mangaSetLanguages = (languages: string) =>
   invoke<void>("manga_set_languages", { languages });
+
+export interface MangaStats {
+  chapters_read: number;
+  series_in_progress: number;
+  library_size: number;
+  unread_total: number;
+  caught_up_pct: number;
+  streak_current: number;
+  streak_best: number;
+  per_day: { date: string; count: number }[];
+  genres: { name: string; count: number }[];
+  formats: { name: string; count: number }[];
+  top: { title: string; count: number }[];
+}
+
+export const mangaStats = (days: number | null = null) =>
+  invoke<MangaStats>("manga_stats", { days });
