@@ -1,6 +1,6 @@
 import type { MessageKey } from "../i18n";
 
-export type TutorialIllustration = "welcome" | "airing" | "pending" | "library" | "catalog" | "settings";
+export type TutorialIllustration = "welcome" | "airing" | "pending" | "library" | "catalog" | "stats" | "settings";
 
 export interface TutorialStep {
   id: string;
@@ -17,6 +17,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   { id: "pending", target: "pending", illustration: "pending", titleKey: "tutorial.pending.title", bodyKey: "tutorial.pending.body" },
   { id: "library", target: "library", illustration: "library", titleKey: "tutorial.library.title", bodyKey: "tutorial.library.body" },
   { id: "catalog", target: "catalog", illustration: "catalog", titleKey: "tutorial.catalog.title", bodyKey: "tutorial.catalog.body" },
+  { id: "stats", target: "stats", illustration: "stats", titleKey: "tutorial.stats.title", bodyKey: "tutorial.stats.body" },
   { id: "settings", target: "settings", illustration: "settings", titleKey: "tutorial.settings.title", bodyKey: "tutorial.settings.body" },
 ];
 

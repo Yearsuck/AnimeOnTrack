@@ -13,6 +13,8 @@
 /* With a ringed tab the ring's huge shadow does the dimming (spotlight). */
 .tutorial-backdrop-spot {
   background: transparent;
+  /* Card low down, so the screen the step talks about stays in view. */
+  align-items: flex-end;
 }
 
 .tutorial-ring {
@@ -21,7 +23,7 @@
   top: 0;
   border-radius: var(--radius);
   pointer-events: none;
-  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px var(--overlay-strong);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px color-mix(in srgb, var(--overlay-strong) 60%, transparent);
   transition: transform var(--dur-slow) var(--ease-out), width var(--dur-slow) var(--ease-out),
     height var(--dur-slow) var(--ease-out);
 }
@@ -38,6 +40,9 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
+  /* Short screens or large system font: scroll instead of hiding the buttons. */
+  max-height: 100%;
+  overflow-y: auto;
   animation: tutorial-pop var(--dur-slow) var(--ease-out);
 }
 
@@ -172,4 +177,11 @@ html[data-platform="mobile"] .tutorial-title {
 }
 html[data-platform="mobile"] .tutorial-body {
   font-size: var(--fs-base);
+}
+
+/* Landscape phone: the picture would push the card over the ringed tab. */
+@media (max-height: 500px) {
+  html[data-platform="mobile"] .tutorial-art {
+    display: none;
+  }
 }

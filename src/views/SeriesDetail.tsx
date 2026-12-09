@@ -19,6 +19,7 @@ import {
   setPlayerSettings,
   setSeenCascade,
 } from "../api";
+import { showDesktopOnlySettings } from "../lib/platform";
 
 import { useT, type MessageKey } from "../i18n";
 import { countdown, formatAired } from "../lib/airCountdown";
@@ -583,7 +584,8 @@ export function SeriesDetail({
                   {t("seriesDetail.jumpToCurrent")}
                 </button>
               )}
-              {episodes.length > 0 && (
+              {/* Window and player mode only exist on desktop: a phone opens the system browser. */}
+              {showDesktopOnlySettings() && episodes.length > 0 && (
                 <button
                   className={`btn ${playerFullscreen ? "btn-primary" : "btn-ghost"}`}
                   onClick={togglePlayerFullscreen}
@@ -592,7 +594,7 @@ export function SeriesDetail({
                   {playerFullscreen ? `⛶ ${t("settings.playerFullscreen")}` : `🗗 ${t("settings.playerWindowed")}`}
                 </button>
               )}
-              {episodes.length > 0 && (
+              {showDesktopOnlySettings() && episodes.length > 0 && (
                 <button
                   className={`btn ${playerClean ? "btn-primary" : "btn-ghost"}`}
                   onClick={togglePlayerClean}

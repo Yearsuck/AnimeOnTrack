@@ -1,0 +1,146 @@
+{
+  "result": "ok",
+  "data": [
+    {
+      "id": "ecb54ce4-da4e-4322-9c57-04a818284d53",
+      "type": "chapter",
+      "attributes": {
+        "volume": null,
+        "chapter": "232",
+        "title": "Chapter 232",
+        "translatedLanguage": "es",
+        "externalUrl": "https://mangaplus.shueisha.co.jp/viewer/2012736",
+        "isUnavailable": false,
+        "publishAt": "2026-03-25T01:08:35+00:00",
+        "pages": 1
+      },
+      "relationships": [
+        {
+          "id": "4f1de6a2-f0c5-4ac5-bce5-02c7dbb67deb",
+          "type": "scanlation_group",
+          "attributes": {
+            "name": "MangaPlus"
+          }
+        },
+        {
+          "id": "a77742b1-befd-49a4-bff5-1ad4e6b0ef7b",
+          "type": "manga"
+        }
+      ]
+    },
+    {
+      "id": "11111111-1111-1111-1111-111111111111",
+      "type": "chapter",
+      "attributes": {
+        "volume": "2",
+        "chapter": "12",
+        "title": "Latam Release",
+        "translatedLanguage": "es-la",
+        "externalUrl": null,
+        "isUnavailable": false,
+        "publishAt": "2026-02-01T12:00:00+00:00",
+        "pages": 18
+      },
+      "relationships": [
+        {
+          "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "type": "scanlation_group",
+          "attributes": {
+            "name": "ScanLatam"
+          }
+        }
+      ]
+    },
+    {
+      "id": "22222222-2222-2222-2222-222222222222",
+      "type": "chapter",
+      "attributes": {
+        "volume": null,
+        "chapter": null,
+        "title": "Oneshot",
+        "translatedLanguage": "en",
+        "externalUrl": null,
+        "isUnavailable": false,
+        "publishAt": "2025-11-10T00:00:00+00:00",
+        "pages": 44
+      },
+      "relationships": [
+        {
+          "id": "a77742b1-befd-49a4-bff5-1ad4e6b0ef7b",
+          "type": "manga"
+        }
+      ]
+    },
+    {
+      "id": "33333333-3333-3333-3333-333333333333",
+      "type": "chapter",
+      "attributes": {
+        "volume": "2",
+        "chapter": "13",
+        "title": "Unavailable",
+        "translatedLanguage": "es",
+        "externalUrl": null,
+        "isUnavailable": true,
+        "publishAt": "2026-02-10T00:00:00+00:00",
+        "pages": 20
+      },
+      "relationships": []
+    },
+    {
+      "id": "44444444-4444-4444-4444-444444444444",
+      "type": "chapter",
+      "attributes": {
+        "volume": "2",
+        "chapter": "14",
+        "title": "Empty Pages",
+        "translatedLanguage": "en",
+        "externalUrl": null,
+        "isUnavailable": false,
+        "publishAt": null,
+        "pages": 0
+      },
+      "relationships": []
+    },
+    {
+      "id": "55555555-5555-5555-5555-555555555555",
+      "type": "chapter",
+      "attributes": {
+        "volume": "2",
+        "chapter": "15",
+        "title": "Unsafe External",
+        "translatedLanguage": "en",
+        "externalUrl": "http://127.0.0.1/viewer/15",
+        "isUnavailable": false,
+        "publishAt": "2026-03-01T00:00:00+00:00",
+        "pages": 1
+      },
+      "relationships": []
+    },
+    {
+      "id": "66666666-6666-6666-6666-666666666666",
+      "type": "chapter",
+      "attributes": {
+        "volume": null,
+        "chapter": "233",
+        "title": "External Zero Pages",
+        "translatedLanguage": "en",
+        "externalUrl": "https://mangaplus.shueisha.co.jp/viewer/2012737",
+        "isUnavailable": false,
+        "publishAt": "2026-04-01T00:00:00+00:00",
+        "pages": 0
+      },
+      "relationships": [
+        {
+          "id": "4f1de6a2-f0c5-4ac5-bce5-02c7dbb67deb",
+          "type": "scanlation_group",
+          "attributes": {
+            "name": "MangaPlus"
+          }
+        }
+      ]
+    }
+  ],
+  "limit": 500,
+  "offset": 0,
+  "total": 7
+}

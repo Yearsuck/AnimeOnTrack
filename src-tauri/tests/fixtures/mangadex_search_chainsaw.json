@@ -1,0 +1,39 @@
+{
+  "result": "ok",
+  "data": [
+    {
+      "id": "e896c48c-3150-437d-ba57-d8567eb399ae",
+      "type": "manga",
+      "attributes": {
+        "title": {
+          "en": "Chainsaw Man (Official Colored)"
+        },
+        "links": {
+          "bw": "series/333770/list",
+          "mu": "ylx5wzn"
+        },
+        "originalLanguage": "ja",
+        "contentRating": "suggestive"
+      }
+    },
+    {
+      "id": "a77742b1-befd-49a4-bff5-1ad4e6b0ef7b",
+      "type": "manga",
+      "attributes": {
+        "title": {
+          "ja-ro": "Chensoman",
+          "en": "Chainsaw Man"
+        },
+        "links": {
+          "al": "105778",
+          "mu": "812345"
+        },
+        "originalLanguage": "ja",
+        "contentRating": "suggestive"
+      }
+    }
+  ],
+  "limit": 20,
+  "offset": 0,
+  "total": 2
+}

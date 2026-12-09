@@ -7,6 +7,8 @@ import "../styles/tutorial.css";
 
 interface TutorialProps {
   onClose: () => void;
+  /** Shows the screen a step talks about behind the card. */
+  onShowTab: (tab: string) => void;
 }
 
 interface Box {
@@ -69,6 +71,17 @@ function Illustration({ kind }: { kind: TutorialIllustration }) {
           <path className="ta-arrow" d="M100 12 V6 M95 11 L100 5 L105 11" />
         </>
       )}
+      {kind === "stats" && (
+        <>
+          {[28, 46, 20, 58].map((h, i) => (
+            <rect key={i} className="ta-card" x={22 + i * 20} y={78 - h} width="12" height={h} rx="3" />
+          ))}
+          <path className="ta-arrow" d="M126 62 L146 30 L174 52 L126 62" />
+          <circle className="ta-accent" cx="146" cy="30" r="10" />
+          <circle className="ta-muted" cx="126" cy="62" r="7" />
+          <circle className="ta-muted" cx="174" cy="52" r="7" />
+        </>
+      )}
       {kind === "settings" && (
         <>
           {[0, 1, 2].map((i) => (
@@ -84,7 +97,7 @@ function Illustration({ kind }: { kind: TutorialIllustration }) {
   );
 }
 
-export function Tutorial({ onClose }: TutorialProps) {
+export function Tutorial({ onClose, onShowTab }: TutorialProps) {
   const t = useT();
   const [index, setIndex] = useState(0);
   const [box, setBox] = useState<Box | null>(null);
@@ -111,6 +124,10 @@ export function Tutorial({ onClose }: TutorialProps) {
     }
     return t(step.bodyKey);
   }, [t, step]);
+
+  useEffect(() => {
+    if (step.target) onShowTab(step.target);
+  }, [step.target, onShowTab]);
 
   // Ring the tab for this step; fall back to a centered card when missing.
   useLayoutEffect(() => {
@@ -207,7 +224,7 @@ export function Tutorial({ onClose }: TutorialProps) {
         <div className="tutorial-step" key={step.id}>
           <Illustration kind={step.illustration} />
           <h2 id="tutorial-title" className="tutorial-title">
-            {t(step.titleKey)}
+            {t(isMobile && step.id === "settings" ? "tutorial.settings.titleMobile" : step.titleKey)}
           </h2>
           <p id="tutorial-body" className="tutorial-body">
             {bodyText}

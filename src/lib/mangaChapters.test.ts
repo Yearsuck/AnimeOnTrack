@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import type { Chapter } from "../api";
+import { chapterAfter, chapterList, nextUnread } from "./mangaChapters";
+
+const row = (number: string, language: string, id: string, external: string | null = null): Chapter => ({
+  number,
+  language,
+  source: "mangadex",
+  source_chapter_id: id,
+  group_name: null,
+  external_url: external,
+  published_at: null,
+});
+
+describe("chapter list", () => {
+  const rows = [
+    row("2", "es", "es2", "https://example.com/2"),
+    row("2", "en", "en2"),
+    row("10.5", "es", "es105"),
+    row("1", "en", "en1"),
+    row("1", "es", "es1"),
+  ];
+
+  it("keeps one row per number, newest first, preferring in-app over language", () => {
+    const list = chapterList(rows, ["1"], ["es", "en"]);
+    expect(list.map((c) => c.number)).toEqual(["10.5", "2", "1"]);
+    expect(list.map((c) => c.chapter.source_chapter_id)).toEqual(["es105", "en2", "es1"]);
+    expect(list.map((c) => c.read)).toEqual([false, false, true]);
+  });
+
+  it("finds the next to read and the one that follows", () => {
+    const list = chapterList(rows, ["1"], ["es", "en"]);
+    expect(nextUnread(list)?.number).toBe("2");
+    expect(chapterAfter(list, "2")?.number).toBe("10.5");
+    expect(chapterAfter(list, "10.5")).toBeUndefined();
+    expect(nextUnread([])).toBeUndefined();
+  });
+});

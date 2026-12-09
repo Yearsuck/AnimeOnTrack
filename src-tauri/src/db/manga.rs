@@ -1,0 +1,318 @@
+//! Followed manga, their chapters and what has been read.
+//!
+//! Reading is recorded by chapter **number**, not by chapter row: one chapter
+//! arrives once per language and scanlation group. As with episodes, reading is
+//! gap-free, so what is pending is everything above the highest number read —
+//! which also holds for chapters that are only fetched later.
+
+// Wired to commands in the next change.
+#![allow(dead_code)]
+
+use super::{parse_ep_number, Db};
+use anyhow::Result;
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use std::collections::{BTreeSet, HashSet};
+
+#[derive(Debug, Clone)]
+pub struct NewManga {
+    pub anilist_id: i64,
+    pub title: String,
+    pub title_native: Option<String>,
+    pub cover_url: Option<String>,
+    pub country: Option<String>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Manga {
+    pub id: i64,
+    pub anilist_id: i64,
+    pub mangadex_id: Option<String>,
+    pub title: String,
+    pub title_native: Option<String>,
+    pub cover_url: Option<String>,
+    pub country: Option<String>,
+    pub status: Option<String>,
+    pub followed: bool,
+    pub last_checked_at: Option<i64>,
+    pub last_fetch_failed_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewChapter {
+    pub number: String,
+    pub language: String,
+    pub source: String,
+    pub source_chapter_id: String,
+    pub group_name: Option<String>,
+    pub external_url: Option<String>,
+    pub published_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Chapter {
+    pub number: String,
+    pub language: String,
+    pub source: String,
+    pub source_chapter_id: String,
+    pub group_name: Option<String>,
+    pub external_url: Option<String>,
+    pub published_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingManga {
+    pub manga: Manga,
+    pub next_number: String,
+    pub unread: i64,
+}
+
+const MANGA_COLUMNS: &str = "id, anilist_id, mangadex_id, title, title_native, cover_url, country, status,
+    followed, last_checked_at, last_fetch_failed_at";
+
+fn manga_from_row(r: &rusqlite::Row) -> rusqlite::Result<Manga> {
+    Ok(Manga {
+        id: r.get(0)?,
+        anilist_id: r.get(1)?,
+        mangadex_id: r.get(2)?,
+        title: r.get(3)?,
+        title_native: r.get(4)?,
+        cover_url: r.get(5)?,
+        country: r.get(6)?,
+        status: r.get(7)?,
+        followed: r.get::<_, i64>(8)? != 0,
+        last_checked_at: r.get(9)?,
+        last_fetch_failed_at: r.get(10)?,
+    })
+}
+
+/// Reading order. A number with no leading digits sorts first, as a oneshot would.
+fn order(number: &str) -> f64 {
+    parse_ep_number(number).unwrap_or(0.0)
+}
+
+impl Db {
+    /// Insert or refresh a title's AniList metadata; never changes `followed`.
+    pub fn upsert_manga(&self, m: &NewManga) -> Result<i64> {
+        let id = self.conn.query_row(
+            "INSERT INTO manga (anilist_id, title, title_native, cover_url, country, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(anilist_id) DO UPDATE SET title=excluded.title, title_native=excluded.title_native,
+                cover_url=excluded.cover_url, country=excluded.country, status=excluded.status
+             RETURNING id",
+            params![m.anilist_id, m.title, m.title_native, m.cover_url, m.country, m.status],
+            |r| r.get(0),
+        )?;
+        Ok(id)
+    }
+
+    pub fn get_manga(&self, id: i64) -> Result<Option<Manga>> {
+        let sql = format!("SELECT {MANGA_COLUMNS} FROM manga WHERE id=?1");
+        Ok(self.conn.query_row(&sql, [id], manga_from_row).optional()?)
+    }
+
+    pub fn followed_manga(&self) -> Result<Vec<Manga>> {
+        let sql = format!("SELECT {MANGA_COLUMNS} FROM manga WHERE followed=1 ORDER BY title COLLATE NOCASE");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], manga_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn set_manga_followed(&self, id: i64, followed: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE manga SET followed=?1,
+                followed_at = CASE WHEN ?1=1 THEN COALESCE(followed_at, datetime('now')) ELSE NULL END
+             WHERE id=?2",
+            params![followed as i64, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_manga_source_id(&self, id: i64, mangadex_id: &str) -> Result<()> {
+        self.conn.execute("UPDATE manga SET mangadex_id=?1 WHERE id=?2", params![mangadex_id, id])?;
+        Ok(())
+    }
+
+    /// Record the outcome of a chapter check at `now` (unix seconds).
+    pub fn mark_manga_checked(&self, id: i64, now: i64, ok: bool) -> Result<()> {
+        let sql = if ok {
+            "UPDATE manga SET last_checked_at=?1, last_fetch_failed_at=NULL WHERE id=?2"
+        } else {
+            "UPDATE manga SET last_fetch_failed_at=?1 WHERE id=?2"
+        };
+        self.conn.execute(sql, params![now, id])?;
+        Ok(())
+    }
+
+    /// Make every followed manga due for a chapter check again.
+    pub fn forget_manga_checks(&self) -> Result<()> {
+        self.conn.execute("UPDATE manga SET last_checked_at=NULL, last_fetch_failed_at=NULL", [])?;
+        Ok(())
+    }
+
+    /// Store fetched chapters and return how many chapter numbers are new.
+    pub fn upsert_manga_chapters(&self, manga_id: i64, chapters: &[NewChapter]) -> Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut known: HashSet<String> = self
+            .conn
+            .prepare("SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1")?
+            .query_map([manga_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut added = 0;
+        {
+            let mut insert = self.conn.prepare(
+                "INSERT INTO manga_chapters
+                    (manga_id, number, language, source, source_chapter_id, group_name, external_url, published_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(source, source_chapter_id) DO UPDATE SET number=excluded.number,
+                    group_name=excluded.group_name, external_url=excluded.external_url",
+            )?;
+            for c in chapters {
+                insert.execute(params![
+                    manga_id, c.number, c.language, c.source, c.source_chapter_id, c.group_name,
+                    c.external_url, c.published_at
+                ])?;
+                if known.insert(c.number.clone()) {
+                    added += 1;
+                }
+            }
+        }
+        self.read_up_to_watermark(manga_id)?;
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// Chapters that appear below the highest one read were read before they were
+    /// known: record them, so unmarking one keeps the earlier ones read.
+    fn read_up_to_watermark(&self, manga_id: i64) -> Result<()> {
+        let Some(top) = self.read_manga_numbers(manga_id)?.pop() else {
+            return Ok(());
+        };
+        let read_at: String = self.conn.query_row(
+            "SELECT read_at FROM manga_progress WHERE manga_id=?1 AND number=?2",
+            params![manga_id, top],
+            |r| r.get(0),
+        )?;
+        let numbers: Vec<String> = self
+            .conn
+            .prepare("SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1")?
+            .query_map([manga_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for n in numbers.iter().filter(|n| order(n) <= order(&top)) {
+            self.conn.execute(
+                "INSERT INTO manga_progress (manga_id, number, read_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(manga_id, number) DO UPDATE SET read_at=COALESCE(read_at, excluded.read_at)",
+                params![manga_id, n, read_at],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Every stored chapter row, in reading order.
+    pub fn list_manga_chapters(&self, manga_id: i64) -> Result<Vec<Chapter>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT number, language, source, source_chapter_id, group_name, external_url, published_at
+             FROM manga_chapters WHERE manga_id=?1 ORDER BY language, published_at",
+        )?;
+        let mut rows = stmt
+            .query_map([manga_id], |r| {
+                Ok(Chapter {
+                    number: r.get(0)?,
+                    language: r.get(1)?,
+                    source: r.get(2)?,
+                    source_chapter_id: r.get(3)?,
+                    group_name: r.get(4)?,
+                    external_url: r.get(5)?,
+                    published_at: r.get(6)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.sort_by(|a, b| order(&a.number).total_cmp(&order(&b.number)));
+        Ok(rows)
+    }
+
+    pub fn read_manga_numbers(&self, manga_id: i64) -> Result<Vec<String>> {
+        let mut numbers: Vec<String> = self
+            .conn
+            .prepare("SELECT number FROM manga_progress WHERE manga_id=?1 AND read_at IS NOT NULL")?
+            .query_map([manga_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        numbers.sort_by(|a, b| order(a).total_cmp(&order(b)));
+        Ok(numbers)
+    }
+
+    /// Marking read also reads every earlier chapter; unmarking also unreads every later one.
+    pub fn set_manga_read_cascade(&self, manga_id: i64, number: &str, read: bool) -> Result<()> {
+        let target = order(number);
+        let tx = self.conn.unchecked_transaction()?;
+        let table = if read { "manga_chapters" } else { "manga_progress" };
+        let mut numbers: BTreeSet<String> = self
+            .conn
+            .prepare(&format!("SELECT DISTINCT number FROM {table} WHERE manga_id=?1"))?
+            .query_map([manga_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        // The clicked number counts even when no chapter row exists for it yet.
+        numbers.insert(number.to_string());
+        for n in numbers {
+            let value = order(&n);
+            if read && value <= target {
+                self.conn.execute(
+                    "INSERT INTO manga_progress (manga_id, number, read_at) VALUES (?1, ?2, datetime('now'))
+                     ON CONFLICT(manga_id, number) DO UPDATE SET read_at=COALESCE(read_at, excluded.read_at)",
+                    params![manga_id, n],
+                )?;
+            } else if !read && value >= target {
+                self.conn.execute(
+                    "DELETE FROM manga_progress WHERE manga_id=?1 AND number=?2",
+                    params![manga_id, n],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_manga_last_page(&self, manga_id: i64, number: &str, page: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO manga_progress (manga_id, number, last_page) VALUES (?1, ?2, ?3)
+             ON CONFLICT(manga_id, number) DO UPDATE SET last_page=excluded.last_page",
+            params![manga_id, number, page],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_manga_last_page(&self, manga_id: i64, number: &str) -> Result<Option<i64>> {
+        let page = self
+            .conn
+            .query_row(
+                "SELECT last_page FROM manga_progress WHERE manga_id=?1 AND number=?2",
+                params![manga_id, number],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?;
+        Ok(page.flatten())
+    }
+
+    /// Followed manga with unread chapters.
+    pub fn pending_manga(&self) -> Result<Vec<PendingManga>> {
+        let mut pending = Vec::new();
+        for manga in self.followed_manga()? {
+            let watermark = self.read_manga_numbers(manga.id)?.last().map(|n| order(n));
+            let mut unread: Vec<String> = self
+                .conn
+                .prepare("SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1")?
+                .query_map([manga.id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            unread.retain(|n| watermark.is_none_or(|w| order(n) > w));
+            unread.sort_by(|a, b| order(a).total_cmp(&order(b)));
+            if let Some(next) = unread.first() {
+                pending.push(PendingManga { next_number: next.clone(), unread: unread.len() as i64, manga });
+            }
+        }
+        Ok(pending)
+    }
+}
+
+#[cfg(test)]
+mod tests;

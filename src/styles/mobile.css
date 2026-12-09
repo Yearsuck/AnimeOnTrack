@@ -164,7 +164,7 @@
   .topbar .tab .badge {
     position: absolute;
     top: 4px;
-    right: calc(50% - 18px);
+    left: calc(50% + 2px);
     margin: 0;
     min-width: 16px;
     height: 16px;
@@ -530,7 +530,7 @@ html[data-platform="mobile"] .topbar .tab .tab-label {
 html[data-platform="mobile"] .topbar .tab .badge {
   position: absolute;
   top: 4px;
-  right: calc(50% - 18px);
+  left: calc(50% + 2px);
   margin: 0;
   min-width: 16px;
   height: 16px;
@@ -774,6 +774,68 @@ html[data-platform="mobile"] .poster-action {
   pointer-events: auto !important;
 }
 
+/* Onboarding: as a margin this space collapsed through #root and made the page
+   scroll with nothing below. */
+html[data-platform="mobile"] .onboard {
+  margin-top: 0;
+  padding-top: calc(14vh + var(--sp-5));
+}
+
+/* The update indicator sits above the bottom tab bar, not on top of "Ajustes". */
+html[data-platform="mobile"] .scan-widget {
+  --scan-widget-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Pendientes on a portrait phone: beside the poster the episode rows were too
+   narrow ("Epi..." and a cut check on a 360dp screen), so they go below it. */
+@media (max-width: 480px) {
+  .pending-block {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--sp-3);
+    padding: var(--sp-3);
+  }
+  .pending-thumb,
+  .pending-thumb img,
+  .pending-thumb .poster-fallback {
+    width: 56px;
+  }
+  .pending-thumb img,
+  .pending-thumb .poster-fallback {
+    height: 84px;
+  }
+  .pending-main {
+    display: contents;
+  }
+  .pending-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .pending-title {
+    white-space: normal;
+    text-align: left;
+  }
+  .pending-eps,
+  .pending-more {
+    grid-column: 1 / -1;
+  }
+  .pending-eps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* A segmented filter wider than the screen scrolls; it used to be cut off
+     (Biblioteca's "Todas" was unreachable on a 360dp screen). */
+  .filter-row > .seg {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .filter-row > .seg .seg-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
 /* --------------------------------------------------------------------
    Touch targets (UI audit #9). Coarse pointers (finger) get >= --hit-min
    on every interactive control. Fine pointers (mouse) are untouched.
@@ -800,7 +862,8 @@ html[data-platform="mobile"] .poster-action {
   html .split .btn {
     min-height: var(--hit-min);
   }
-  html .split .split-toggle {
+  html .split .split-toggle,
+  html .ep-actions .btn {
     min-width: var(--hit-min);
   }
 

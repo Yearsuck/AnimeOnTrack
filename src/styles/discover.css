@@ -409,6 +409,8 @@
 @media (max-width: 960px) {
   .disc-layout {
     flex-direction: column-reverse;
+    /* flex-start (the row layout) would let the history rail widen the page. */
+    align-items: stretch;
   }
   .disc-drawer {
     position: static;

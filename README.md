@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0291">What's New in v0.29.1</a></li>
+    <li><a href="#whats-new-in-v0300">What's New in v0.30.0</a></li>
+    <li><a href="#previous-release-v0291">Previous release: v0.29.1</a></li>
     <li><a href="#previous-release-v0290">Previous release: v0.29.0</a></li>
     <li><a href="#previous-release-v0280">Previous release: v0.28.0</a></li>
     <li><a href="#previous-release-v0272">Previous release: v0.27.2</a></li>
@@ -123,6 +124,9 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 ---
 
 ## Key Features
+
+### 📖 Manga: follow and read in the app
+Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters in Spanish or English come from MangaDex and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. Chapters that are only published on an official site open there. MangaDex does not carry every chapter of every series, especially licensed ones. Scanlation groups are credited on each chapter.
 
 ### 💾 Offline Episode Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
@@ -371,7 +375,20 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.29.1
+## What's New in v0.30.0
+
+* **Manga**: follow manga from AniList, see the chapters you have not read, and mark them as you go. An Anime / Manga switch sits in Pending, Library and Catalogue. Chapters come from MangaDex (es, en and more); other sources are not in yet.
+* **A built-in reader**: pages or a vertical strip, left-to-right or right-to-left, swipe, tap, pinch and double-tap zoom, smooth page turns (switch them off in the reader settings), next-chapter button. Pages are cached on disk (500 MB, least recently read go first).
+* **Android fixes**: no more freeze on a cold start or when reopening after Back, and the screens fit small phones. There is still no APK to install.
+* **A refreshed tutorial** that tours the real screens.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0291"></a>
+
+## Previous release: v0.29.1
 
 * **Opening a series from the stats graph works**: the graph panels no longer draw over the series page.
 * **A roomier graph**: series with the same genres are spread further apart.
