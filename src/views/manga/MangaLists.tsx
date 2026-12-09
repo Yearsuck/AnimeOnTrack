@@ -3,10 +3,8 @@ import {
   mangaGetLanguages,
   mangaListFollowed,
   mangaPending,
-  mangaSearch,
   mangaSetLanguages,
   mangaSetRead,
-  type CatalogManga,
   type Manga,
   type PendingManga,
 } from "../../api";
@@ -261,100 +259,6 @@ export function MangaLibrary({
           ))}
         </div>
       )}
-    </>
-  );
-}
-
-export function MangaSearch({
-  query,
-  onQuery,
-  onOpen,
-}: {
-  query: string;
-  onQuery: (query: string) => void;
-  onOpen: (anilistId: number) => void;
-}) {
-  const t = useT();
-  const [results, setResults] = useState<CatalogManga[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  // Searches as you type, once the typing pauses.
-  useEffect(() => {
-    const text = query.trim();
-    let cancelled = false;
-    setError(null);
-    if (text.length < 2) {
-      setResults(null);
-      setBusy(false);
-      return;
-    }
-    setBusy(true);
-    const timer = setTimeout(() => {
-      mangaSearch(text)
-        .then(
-          (found) => !cancelled && setResults(found),
-          (err) => !cancelled && setError(String(err))
-        )
-        .finally(() => !cancelled && setBusy(false));
-    }, 450);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, attempt]);
-
-  return (
-    <>
-      <input
-        type="search"
-        className="manga-search"
-        data-shortcut-search
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-        placeholder={t("manga.searchPlaceholder")}
-        aria-label={t("manga.searchPlaceholder")}
-      />
-      {error && (
-        <div className="empty" role="alert">
-          <p>{t(/rate-limited/i.test(error) ? "manga.busy" : "manga.searchFailed")}</p>
-          <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
-            {t("reader.retry")}
-          </button>
-        </div>
-      )}
-      {busy && !results && <MangaGridSkeleton label={t("common.loading")} count={6} />}
-      {busy && results && (
-        <p className="manga-meta" role="status">
-          {t("common.loading")}
-        </p>
-      )}
-      {!busy && !error && results && !results.length && (
-        <div className="empty">
-          <p>{t("manga.noResults")}</p>
-          <button type="button" className="btn btn-primary" onClick={() => onQuery("")}>
-            {t("manga.clearSearch")}
-          </button>
-        </div>
-      )}
-      <div className="manga-grid">
-        {results?.map((manga, i) => (
-          <button
-            key={manga.id}
-            type="button"
-            className="manga-card manga-enter"
-            style={stagger(i)}
-            onClick={(e) => {
-              rememberCover(coverOf(e.currentTarget));
-              onOpen(manga.id);
-            }}
-          >
-            <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} />
-            <span>{manga.title}</span>
-          </button>
-        ))}
-      </div>
     </>
   );
 }
