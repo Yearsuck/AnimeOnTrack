@@ -401,6 +401,7 @@ export interface CatalogManga {
   chapters: number | null;
   site_url: string | null;
   start_year: number | null;
+  average_score: number | null;
 }
 
 export interface OfficialLink {
@@ -473,6 +474,13 @@ export interface MangaChapters {
 
 export const mangaSearch = (query: string) =>
   invoke<CatalogManga[]>("manga_search", { query });
+
+export type MangaRail = "trending" | "popular" | "manhwa" | "manhua" | "new" | "novel" | "genre";
+
+export const mangaBrowse = (rail: MangaRail, page: number, genre: string | null = null) =>
+  invoke<CatalogManga[]>("manga_browse", { rail, page, genre });
+
+export const mangaGenres = () => invoke<string[]>("manga_genres");
 
 export const mangaDetail = (anilistId: number) =>
   invoke<MangaDetail | null>("manga_detail", { anilistId });
