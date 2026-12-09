@@ -42,6 +42,8 @@ chrono = "0.4"
 # Cloud backup (src-tauri/src/backup/): PKCE challenge hashing, base64url
 # encode/decode for the verifier/challenge, and URL-encoding OAuth params.
 sha2 = "0.10"
+# MD5 only for the MangaTaro chapter-list request token (manga/mangataro.rs); not a security use.
+md-5 = "0.10"
 base64 = "0.22"
 urlencoding = "2"
 # OS-backed CSPRNG for the OAuth PKCE verifier / state nonce (see
