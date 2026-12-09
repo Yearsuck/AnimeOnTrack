@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   mangaChapters,
   mangaDetail,
@@ -15,6 +15,12 @@ import {
 import { useT } from "../../i18n";
 import { parseDescription } from "../../lib/anilistDescription";
 import { chapterList, nextUnread, parseLanguages, type ChapterEntry } from "../../lib/mangaChapters";
+import { CheckMark } from "../../components/CheckMark";
+import { takeCoverOrigin } from "../../lib/coverOrigin";
+import { flipDelta, flipTransform } from "../../lib/flip";
+import { readFraction } from "../../lib/mangaProgress";
+import { pop, prefersReducedMotion } from "../../lib/motion";
+import { mangaFormat } from "../../lib/mangaFormat";
 import { MangaCover } from "./MangaCover";
 
 const FIRST_CHAPTERS = 60;
@@ -46,6 +52,21 @@ export function MangaDetail({
   const [lastRead, setLastRead] = useState("");
   const [all, setAll] = useState(false);
   const [fullText, setFullText] = useState(false);
+  const coverRef = useRef<HTMLDivElement>(null);
+
+  // The cover grows out of the card that was tapped; a fade when that is unknown.
+  useLayoutEffect(() => {
+    const el = coverRef.current;
+    const origin = takeCoverOrigin();
+    if (!el || prefersReducedMotion() || typeof el.animate !== "function") return;
+    const delta = origin ? flipDelta(origin, el.getBoundingClientRect()) : null;
+    el.animate(
+      delta
+        ? [{ transform: flipTransform(delta) }, { transform: "none" }]
+        : [{ opacity: 0 }, { opacity: 1 }],
+      { duration: 380, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
+  }, []);
 
   const reload = useCallback(async () => {
     const followed = (await mangaListFollowed()).find((m) => m.anilist_id === anilistId) ?? null;
@@ -96,8 +117,10 @@ export function MangaDetail({
 
   const title = manga?.title ?? detail?.manga.title ?? "";
   const cover = manga?.cover_url ?? detail?.manga.cover_url ?? null;
-  const meta = [manga?.country ?? detail?.manga.country, detail?.manga.start_year].filter(Boolean).join(" · ");
+  const kind = mangaFormat(manga?.country ?? detail?.manga.country);
+  const meta = [kind ? t(`manga.format.${kind}`) : null, detail?.manga.start_year].filter(Boolean).join(" · ");
   const next = nextUnread(list);
+  const readCount = list.filter((c) => c.read).length;
   const visible = all ? list : list.slice(0, FIRST_CHAPTERS);
   // Spoilers are left out; tapping the synopsis unfolds it.
   const synopsis = parseDescription(detail?.description)
@@ -113,16 +136,26 @@ export function MangaDetail({
       </button>
       {error && (
         <p className="manga-error" role="alert">
-          {/rate-limited/i.test(error) ? t("manga.busy") : error}
+          {/rate-limited/i.test(error) ? t("manga.busy") : error}{" "}
+          <button type="button" className="btn btn-sm" onClick={() => reload().then(() => setError(null), (err) => setError(String(err)))}>
+            {t("reader.retry")}
+          </button>
         </p>
       )}
       <div className="manga-head">
-        <MangaCover url={cover} title={title} />
+        <MangaCover url={cover} title={title} country={manga?.country ?? detail?.manga.country} coverRef={coverRef} />
         <div className="manga-head-text">
           <h1>{title || t("common.loading")}</h1>
           <span className="manga-meta">{meta}</span>
         </div>
       </div>
+
+      {manga && (
+        <div className="manga-progress" role="progressbar" aria-valuemin={0} aria-valuemax={list.length} aria-valuenow={readCount} aria-label={t("manga.progress", { read: readCount, total: list.length })}>
+          <span className="manga-progress-fill" style={{ transform: `scaleX(${readFraction(readCount, list.length)})` }} />
+          <span className="manga-meta manga-progress-label">{t("manga.progress", { read: readCount, total: list.length })}</span>
+        </div>
+      )}
 
       {manga ? (
         <div className="manga-actions">
@@ -198,10 +231,20 @@ export function MangaDetail({
       {manga && (
         <>
           <h2>{t("manga.chapters")}</h2>
-          {!list.length && <p className="manga-meta">{busy ? t("common.loading") : t("manga.noChapters")}</p>}
+          {!list.length &&
+            (busy ? (
+              <p className="manga-meta">{t("common.loading")}</p>
+            ) : (
+              <div className="empty">
+                <p>{t("manga.noChapters")}</p>
+                <button type="button" className="btn btn-primary" onClick={() => run(() => mangaRefresh(manga.id))}>
+                  {t("common.refresh")}
+                </button>
+              </div>
+            ))}
           <ul className="manga-chapter-list">
-            {visible.map((entry) => (
-              <li key={entry.number} className={entry.read ? "read" : ""}>
+            {visible.map((entry, i) => (
+              <li key={entry.number} className={`manga-enter${entry.read ? " read" : ""}`} style={{ "--i": Math.min(i, 12) } as React.CSSProperties}>
                 <button type="button" className="manga-chapter" onClick={() => open(entry)}>
                   <strong>{t("reader.chapter", { number: entry.number })}</strong>
                   <span className="manga-meta">
@@ -219,9 +262,14 @@ export function MangaDetail({
                   disabled={busy}
                   aria-pressed={entry.read}
                   aria-label={t(entry.read ? "manga.markUnread" : "manga.markRead", { number: entry.number })}
-                  onClick={() => run(() => mangaSetRead(manga.id, entry.number, !entry.read))}
+                  onClick={(e) => {
+                    if (!entry.read) pop(e.currentTarget.querySelector<HTMLElement>(".manga-tick"));
+                    run(() => mangaSetRead(manga.id, entry.number, !entry.read));
+                  }}
                 >
-                  {entry.read ? "✓" : "○"}
+                  <span className={`manga-tick${entry.read ? " on" : ""}`}>
+                    <CheckMark />
+                  </span>
                 </button>
               </li>
             ))}
