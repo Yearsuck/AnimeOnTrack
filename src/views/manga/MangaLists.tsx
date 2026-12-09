@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  mangaGetLanguages,
-  mangaListFollowed,
   mangaPending,
   mangaSearch,
-  mangaSetLanguages,
   mangaSetRead,
   type CatalogManga,
   type Manga,
@@ -174,93 +171,6 @@ export function MangaPendingList({
         </ul>
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
-    </>
-  );
-}
-
-const LANGUAGE_CHOICES = ["es,en", "es", "en"] as const;
-
-export function MangaLibrary({
-  version,
-  onOpen,
-  onSearch,
-}: {
-  version: number;
-  onOpen: (anilistId: number) => void;
-  onSearch: () => void;
-}) {
-  const t = useT();
-  const [items, setItems] = useState<Manga[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [languages, setLanguages] = useState("es,en");
-  useEffect(() => {
-    mangaListFollowed().then(
-      (list) => {
-        setFailed(false);
-        setItems(list);
-      },
-      (err) => {
-        console.error("manga library failed", err);
-        setFailed(true);
-        setItems((prev) => prev ?? []);
-      }
-    );
-    mangaGetLanguages().then(setLanguages, () => {});
-  }, [version, attempt]);
-
-  function choose(value: string) {
-    setLanguages(value);
-    mangaSetLanguages(value).catch((err) => console.error("manga languages not saved", err));
-  }
-
-  if (!items) return <MangaGridSkeleton label={t("common.loading")} />;
-  return (
-    <>
-      <div className="manga-languages">
-        <span className="manga-meta">{t("manga.languages")}</span>
-        <div className="seg">
-          {LANGUAGE_CHOICES.map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={`seg-btn${languages === value ? " active" : ""}`}
-              aria-pressed={languages === value}
-              onClick={() => choose(value)}
-            >
-              {value.toUpperCase().replace(",", " + ")}
-            </button>
-          ))}
-        </div>
-      </div>
-      {failed && !items.length ? (
-        <LoadFailed onRetry={() => setAttempt((n) => n + 1)} />
-      ) : !items.length ? (
-        <div className="empty">
-          <p>{t("manga.noneFollowed")}</p>
-          <button type="button" className="btn btn-primary" onClick={onSearch}>
-            {t("manga.find")}
-          </button>
-        </div>
-      ) : (
-        <div className="manga-grid">
-          {items.map((manga, i) => (
-            <button
-              key={manga.id}
-              type="button"
-              className="manga-card manga-enter"
-              style={stagger(i)}
-              onClick={(e) => {
-                rememberCover(coverOf(e.currentTarget));
-                onOpen(manga.anilist_id);
-              }}
-            >
-              <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} />
-              <span>{manga.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </>
   );
 }

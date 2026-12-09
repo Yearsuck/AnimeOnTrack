@@ -51,7 +51,8 @@ import { useIdlePreload } from "./lib/useIdlePreload";
 import type { Manga } from "./api";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
-import { MangaLibrary, MangaPendingList, MangaSearch } from "./views/manga/MangaLists";
+import { MangaPendingList, MangaSearch } from "./views/manga/MangaLists";
+import { MangaLibraryView } from "./views/manga/MangaLibraryView";
 import { MangaReader } from "./views/manga/MangaReader";
 import "./styles/manga.css";
 
@@ -754,7 +755,12 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <MediaKindSwitch value={kind} onChange={changeKind} />
             {kind === "manga" ? (
-              <MangaLibrary version={mangaVersion} onOpen={setMangaId} onSearch={() => navigate("catalog")} />
+              <MangaLibraryView
+                version={mangaVersion}
+                onOpen={setMangaId}
+                onSearch={() => navigate("catalog")}
+                onChanged={mangaChanged}
+              />
             ) : (
               <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
                 <Library

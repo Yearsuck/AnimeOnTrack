@@ -436,6 +436,9 @@ export interface Manga {
   followed: boolean;
   last_checked_at: number | null;
   last_fetch_failed_at: number | null;
+  /** reading | planned | completed | paused | dropped (absent on older backends). */
+  reading_status?: string;
+  genres?: string[];
 }
 
 export interface Chapter {
@@ -452,6 +455,15 @@ export interface PendingManga {
   manga: Manga;
   next_number: string;
   unread: number;
+}
+
+export interface MangaLibraryItem {
+  manga: Manga;
+  read_count: number;
+  total: number;
+  unread: number;
+  last_read_at: string | null;
+  next_number: string | null;
 }
 
 export interface MangaChapters {
@@ -502,3 +514,8 @@ export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 
 export const mangaSetLanguages = (languages: string) =>
   invoke<void>("manga_set_languages", { languages });
+
+export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
+
+export const mangaSetStatus = (mangaId: number, status: string) =>
+  invoke<void>("manga_set_status", { mangaId, status });
