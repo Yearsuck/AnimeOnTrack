@@ -87,10 +87,10 @@ pub const SELECTORS: &[SiteSelectors] = &[
     // the static shell).
     SiteSelectors {
         site: "aniwaves",
-        players: &["#player", "#w-player", ".player"],
-        switchers: &["#w-servers", ".servers"],
+        players: &[".player-container"],
+        switchers: &[".player-controls-container"],
         dynamic: true,
-        anchor: "#wrapper",
+        anchor: "#app-wrapper",
     },
     SiteSelectors {
         site: "monoschinos",
