@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0300">What's New in v0.30.0</a></li>
+    <li><a href="#whats-new-in-v0310">What's New in v0.31.0</a></li>
+    <li><a href="#previous-release-v0300">Previous release: v0.30.0</a></li>
     <li><a href="#previous-release-v0291">Previous release: v0.29.1</a></li>
     <li><a href="#previous-release-v0290">Previous release: v0.29.0</a></li>
     <li><a href="#previous-release-v0280">Previous release: v0.28.0</a></li>
@@ -126,7 +127,9 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 ## Key Features
 
 ### 📖 Manga: follow and read in the app
-Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters in Spanish or English come from MangaDex and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. Chapters that are only published on an official site open there. MangaDex does not carry every chapter of every series, especially licensed ones. Scanlation groups are credited on each chapter.
+Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru and MangaTaro (English), Manga-Oni and ManhwaWeb (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. In Pending, **+1** marks the next chapter read and offers an Undo for a few seconds. Chapters that are only published on an official site open there. The **Where to read** tab of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed) or link it again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a different title may not be found. Each chapter shows its source, and its scanlation group when the source names one.
+
+Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and filters by format, genre and new chapters. The manga Catalog shows a featured title, rails (trending, popular, manhwa, manhua, new releases, light novels), genre browsing and AniList search. The manga Statistics view shows chapters read, series in progress, unread and caught-up figures, chapters per day with streaks, and your most read genres, formats and titles. Light novels can be tracked by reading state only; they cannot be read in the app.
 
 ### 💾 Offline Episode Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
@@ -163,13 +166,13 @@ Search AniList, follow a title and say which chapter you are on; new chapters sh
 * **Yearly Activity Heatmap**: A full-year contribution-style grid with quartile-based intensity levels.
 
 ### ☁️ Encrypted Google Drive Backup
-* **Zero Cloud Lock-In**: End-to-end database backups saved to a private, hidden folder in your own Google Drive.
+* **Zero Cloud Lock-In**: End-to-end database backups saved to a private, hidden folder in your own Google Drive (desktop only; Android has no Drive sign-in, use folder sync there).
 * **PKCE OAuth**: Easy one-click setup directly within Settings without custom compilation or baked-in secrets.
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
 ### 🔁 Device Sync
 * **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
-* **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder.
+* **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 
 ### 🌐 Tri-Lingual Support
@@ -204,7 +207,7 @@ Ten adapters are bundled out of the box, all conforming to a pluggable `SiteAdap
 | **JKanime** | `jkanime.net` | `jkanime` | Spanish (Castilian / LatAm) | Mp4upload, Mediafire, Mixdrop, Vidhide, VOE… |
 | **GogoAnime** | `gogoanime.by` | `gogoanime` | English (Sub / Dub) | HLS |
 | **AnimeLand** | `w7.animeland.tv` | `animeland` | English (Dubbed) | not possible (see research doc) |
-| **Aniwaves** | `aniwaves.ru` | `aniwaves` | English | - |
+| **Aniwaves** | `aniwaves.pro` | `aniwaves` | English | - |
 | **MonosChinos** | `monoschinos.st` | `monoschinos` | Spanish (Castilian / LatAm) | Mp4upload, Ok.ru, VOE… |
 | **AnimeFenix** | `animefenix.com.co` | `animefenix` | Spanish (Castilian / LatAm) | - |
 | **AnimoraTV** | `www.animoratv.com` | `animoratv` | Spanish (Castilian / LatAm) | - |
@@ -375,7 +378,23 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.30.0
+## What's New in v0.31.0
+
+* **A redesigned manga side**: Pending, Library, Catalogue, Statistics and the title page were rebuilt. Titles have a reading state (reading, planned, completed, paused, dropped), genres and format, and the library filters by all of them.
+* **Manhwa, manhua and light novels** from AniList, with their own catalogue rails. Novels are tracked by state only: they have no chapters to read in the app.
+* **Chapters from five sources**: besides MangaDex, Atsumaru and MangaTaro (English) and Manga-Oni and ManhwaWeb (Spanish), merged by chapter number. Each chapter shows where it comes from, and a wrong match can be unlinked per title. A site that is down no longer stops the others.
+* **Reading statistics** count only the chapters you marked, not the earlier ones filled in for you.
+* **The Anime / Manga switch moved to the top bar**, next to Refresh, instead of a row above every screen. The top bar also fits a narrow desktop window.
+* **Aniwaves works again** at its new address, aniwaves.pro. Series followed there before need to be found again.
+* **Android**: Refresh without a connection now says so, counts read "1 series" correctly, tab labels stay readable with large system fonts, and Google Drive is no longer offered where it cannot sign in. There is still no APK to install.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0300"></a>
+
+## Previous release: v0.30.0
 
 * **Manga**: follow manga from AniList, see the chapters you have not read, and mark them as you go. An Anime / Manga switch sits in Pending, Library and Catalogue. Chapters come from MangaDex (es, en and more); other sources are not in yet.
 * **A built-in reader**: pages or a vertical strip, left-to-right or right-to-left, swipe, tap, pinch and double-tap zoom, smooth page turns (switch them off in the reader settings), next-chapter button. Pages are cached on disk (500 MB, least recently read go first).
@@ -470,7 +489,7 @@ AnimeOnTrack/
 
 ## Previous release: v0.26.0
 
-* **Sync between your devices**: Settings → Data & backup → "Sync between devices" keeps followed shows, watched episodes, "Ya lo vi" and your want/discarded lists in step across PC and Android, through a shared folder (OneDrive, Syncthing, Google Drive for desktop…) or your Google Drive. Changes from each device are merged field by field; an old or out-of-date copy of the sync file never undoes newer progress, and a show you removed on one device is not brought back. Settings, downloads and credentials stay on each device. Nothing is uploaded when nothing changed.
+* **Sync between your devices**: Settings → Data & backup → "Sync between devices" keeps followed shows, watched episodes, "Ya lo vi" and your want/discarded lists in step across PC and Android, through a shared folder (OneDrive, Syncthing, Google Drive for desktop…) or, on desktop, your Google Drive. Changes from each device are merged field by field; an old or out-of-date copy of the sync file never undoes newer progress, and a show you removed on one device is not brought back. Settings, downloads and credentials stay on each device. Nothing is uploaded when nothing changed.
 * **Android: scans keep going with the screen off**: a scan runs as a foreground service with a "Buscando episodios nuevos…" notification, so Android no longer pauses it when the screen turns off. The first scan asks once for permission to show that notification.
 * **Android: episodes open in your browser**: the in-app window covered the whole screen with the site's ads, had no close button and ignored the back key; the system browser has its own back navigation.
 * **Android: Google Drive secrets are kept in the Android Keystore**.

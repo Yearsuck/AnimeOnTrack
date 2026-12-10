@@ -33,7 +33,7 @@ pub fn all_sites() -> &'static [SiteInfo] {
         SiteInfo { id: "jkanime", name: "JKanime", default_base_url: "https://jkanime.net" },
         SiteInfo { id: "gogoanime", name: "GogoAnime", default_base_url: "https://gogoanime.by" },
         SiteInfo { id: "animeland", name: "AnimeLand", default_base_url: "https://w7.animeland.tv" },
-        SiteInfo { id: "aniwaves", name: "Aniwaves", default_base_url: "https://aniwaves.ru" },
+        SiteInfo { id: "aniwaves", name: "Aniwaves", default_base_url: "https://aniwaves.pro" },
         SiteInfo { id: "monoschinos", name: "MonosChinos", default_base_url: "https://monoschinos.st" },
         SiteInfo { id: "animefenix", name: "AnimeFenix", default_base_url: "https://animefenix.com.co" },
         SiteInfo { id: "animoratv", name: "AnimoraTV", default_base_url: "https://www.animoratv.com" },

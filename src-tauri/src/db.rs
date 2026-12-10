@@ -61,6 +61,7 @@ impl Db {
         db.init_schema()?;
         db.migrate_animeytx_domain()?;
         db.migrate_animeflv_domain()?;
+        db.migrate_aniwaves_domain()?;
         // Never fatal: a failed repair (or its backup) must not stop the app opening.
         let backup = (path != ":memory:").then(|| format!("{path}.before-synthetic-repair"));
         match db.repair_scraped_synthetic_rows(backup.as_deref()) {
@@ -82,6 +83,13 @@ impl Db {
     /// episode links change shape, which the scan's by-number refresh handles.
     fn migrate_animeflv_domain(&self) -> Result<()> {
         self.migrate_site_domain("animeflv", "animeflv.net", "https://animeflv.or.at", "mirror_urls:animeflv")
+    }
+
+    /// Aniwaves' `aniwaves.ru` expired and is parked (Dec 2026); the site is now
+    /// https://aniwaves.pro on a new engine. Old series paths (`/watch/<slug>-<id>`) do
+    /// not exist there, so those series need relinking; this only moves the host.
+    fn migrate_aniwaves_domain(&self) -> Result<()> {
+        self.migrate_site_domain("aniwaves", "aniwaves.ru", "https://aniwaves.pro", "mirror_urls:aniwaves")
     }
 
     /// Point everything stored for a site that changed domain at its new one, once and
@@ -623,6 +631,30 @@ impl Db {
                 PRIMARY KEY (manga_id, number)
             );",
         )?;
+        // Library status (reading|planned|completed|paused|dropped) and the AniList
+        // genre names as a JSON array. Existing rows read as 'reading' / '[]'.
+        // `format` is AniList's MediaFormat (MANGA, NOVEL, ONE_SHOT), NULL until filled.
+        ensure_column(&self.conn, "manga", "reading_status", "TEXT NOT NULL DEFAULT 'reading'")?;
+        ensure_column(&self.conn, "manga", "genres", "TEXT NOT NULL DEFAULT '[]'")?;
+        ensure_column(&self.conn, "manga", "format", "TEXT")?;
+        // Set once AniList has answered for genres and format, even with nothing.
+        ensure_column(&self.conn, "manga", "details_checked_at", "TEXT")?;
+        // `user` | `backfill`; NULL = unknown (rows from before this column), never counted in stats.
+        ensure_column(&self.conn, "manga_progress", "via", "TEXT")?;
+        // Chapter sources besides MangaDex: which entry each title is there (see
+        // db/manga_sources.rs). `search_titles` is the JSON list of AniList titles and synonyms.
+        ensure_column(&self.conn, "manga", "search_titles", "TEXT")?;
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS manga_source_links (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                source TEXT NOT NULL,
+                source_manga_id TEXT,
+                searched_at INTEGER,
+                blocked INTEGER NOT NULL DEFAULT 0,
+                last_failed_at INTEGER,
+                PRIMARY KEY (manga_id, source)
+            );",
+        )?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
@@ -734,6 +766,9 @@ mod sources;
 mod settings;
 mod episodes;
 pub(crate) mod manga;
+mod manga_sources;
+pub use manga_sources::SourceLink;
+pub(crate) mod manga_stats;
 mod catalog;
 pub(crate) mod extras;
 pub(crate) mod stats;
@@ -1189,6 +1224,19 @@ https://other.example")
         );
         db.migrate_animeflv_domain().unwrap();
         assert_eq!(db.get_series_url(sid).unwrap().as_deref(), Some("https://animeflv.or.at/anime/dungeon-meshi"));
+    }
+
+    #[test]
+    fn aniwaves_parked_domain_moves_to_the_new_one() {
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("Aniwaves", "https://aniwaves.ru", "aniwaves").unwrap();
+        db.set_setting("mirror_urls:aniwaves", "https://aniwaves.ru").unwrap();
+
+        db.migrate_aniwaves_domain().unwrap();
+        db.migrate_aniwaves_domain().unwrap();
+
+        assert_eq!(db.get_source_base_url(src).unwrap().as_deref(), Some("https://aniwaves.pro"));
+        assert_eq!(db.get_setting("mirror_urls:aniwaves").unwrap().as_deref(), Some("https://aniwaves.pro"));
     }
 
     #[test]

@@ -389,10 +389,14 @@ pub fn run() {
             commands::sync_now,
             commands::manga_search,
             commands::manga_detail,
+            commands::manga_browse,
+            commands::manga_genres,
             commands::manga_follow,
             commands::manga_unfollow,
             commands::manga_list_followed,
             commands::manga_pending,
+            commands::manga_set_status,
+            commands::manga_library,
             commands::manga_chapters,
             commands::manga_refresh,
             commands::manga_set_read,
@@ -400,8 +404,11 @@ pub fn run() {
             commands::manga_last_page,
             commands::manga_chapter_page_count,
             commands::manga_chapter_page,
+            commands::manga_sources,
+            commands::manga_set_source,
             commands::manga_get_languages,
             commands::manga_set_languages,
+            commands::manga_stats,
         ])
         .run(context)
         .expect("error while running tauri application");

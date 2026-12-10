@@ -51,7 +51,10 @@ import { useIdlePreload } from "./lib/useIdlePreload";
 import type { Manga } from "./api";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
-import { MangaLibrary, MangaPendingList, MangaSearch } from "./views/manga/MangaLists";
+import { MangaPendingList } from "./views/manga/MangaPending";
+import { MangaLibraryView } from "./views/manga/MangaLibraryView";
+import { MangaCatalogView } from "./views/manga/MangaCatalogView";
+import { MangaStatsView } from "./views/manga/MangaStatsView";
 import { MangaReader } from "./views/manga/MangaReader";
 import "./styles/manga.css";
 
@@ -413,6 +416,11 @@ export default function App() {
   const [navDir, setNavDir] = useState<"fwd" | "back">("fwd");
   // Sliding pill behind the nav tabs and every .seg control (no per-caller code).
   useEffect(() => installSlidingIndicators(), []);
+  // The tab bar can scroll (phone bottom bar at a large font, a narrow desktop window):
+  // keep the active tab in sight.
+  useEffect(() => {
+    document.querySelector(".topbar .tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [view]);
   useEffect(() => {
     setFresh(true);
     const id = setTimeout(() => setFresh(false), 1200);
@@ -667,8 +675,11 @@ export default function App() {
   };
 
   const dragProp = isMobile ? undefined : "";
+  const KIND_VIEWS: View[] = ["pending", "library", "catalog", "stats"];
+  const refreshWord = t("common.refresh").replace(/^↻\s*/, "");
 
-  const tab = (id: View, label: string) => (
+  // On a narrow desktop window the long labels give way to the short ones (CSS).
+  const tab = (id: View, label: string, short?: string) => (
     <button
       key={id}
       className={`tab ${view === id ? "active" : ""}`}
@@ -678,7 +689,8 @@ export default function App() {
       onFocus={() => preloadTab(id)}
     >
       {isMobile && tabIcons[id]}
-      <span className="tab-label">{label}</span>
+      <span className={`tab-label${short ? " tab-long" : ""}`}>{label}</span>
+      {short && <span className="tab-label tab-short">{short}</span>}
       {id === "pending" && pending > 0 && (
         <span className="badge" ref={badgeRef}>
           {pending}
@@ -697,19 +709,41 @@ export default function App() {
       <div className="topbar" data-tauri-drag-region={dragProp}>
         <div className="brand" data-tauri-drag-region={dragProp}>
           <img className="brand-logo" src="/app-icon.png" alt="" width={26} height={26} />
-          AnimeOnTrack
+          <span className="brand-name">AnimeOnTrack</span>
         </div>
         <div className="tabs">
           {tab("pending", t("nav.pending"))}
           {tab("airing", t("nav.airing"))}
-          {tab("library", isMobile ? t("nav.libraryShort") : t("nav.library"))}
+          {isMobile ? tab("library", t("nav.libraryShort")) : tab("library", t("nav.library"), t("nav.libraryShort"))}
           {tab("catalog", t("nav.catalog"))}
-          {tab("stats", isMobile ? t("nav.statsShort") : t("nav.stats"))}
+          {isMobile ? tab("stats", t("nav.statsShort")) : tab("stats", t("nav.stats"), t("nav.statsShort"))}
           {tab("settings", isMobile ? t("nav.settingsShort") : t("nav.settings"))}
         </div>
         <div className="spacer" data-tauri-drag-region={dragProp} />
-        <button className="btn btn-primary topbar-refresh" onClick={doRefresh} disabled={refreshing} aria-busy={refreshing}>
-          <BusyLabel busy={refreshing} idle={t("common.refresh")} busyText={t("common.refreshing")} />
+        {/* Anime or manga applies to these tabs only, and not under an open detail; it sits by
+            Refresh, so hiding it moves nothing else. */}
+        {KIND_VIEWS.includes(view) && !selected && mangaId === null && !reading && (
+          <MediaKindSwitch value={kind} onChange={changeKind} />
+        )}
+        {/* Where the bar is short of room the words hide and the icon or spinner stays (CSS). */}
+        <button
+          className="btn btn-primary topbar-refresh"
+          onClick={doRefresh}
+          disabled={refreshing}
+          aria-busy={refreshing}
+          aria-label={refreshing ? t("common.refreshing") : refreshWord}
+          title={refreshWord}
+        >
+          <BusyLabel
+            busy={refreshing}
+            idle={
+              <>
+                <span aria-hidden="true">↻</span>
+                <span className="topbar-word"> {refreshWord}</span>
+              </>
+            }
+            busyText={<span className="topbar-word">{t("common.refreshing")}</span>}
+          />
         </button>
         <WindowControls />
       </div>
@@ -723,7 +757,6 @@ export default function App() {
       >
         {view === "pending" && (
           <div className="view-panel view-enter" ref={panelRef}>
-            <MediaKindSwitch value={kind} onChange={changeKind} />
             {kind === "manga" ? (
               <MangaPendingList
                 version={mangaVersion}
@@ -752,9 +785,13 @@ export default function App() {
         )}
         {view === "library" && (
           <div className="view-panel view-enter" ref={panelRef}>
-            <MediaKindSwitch value={kind} onChange={changeKind} />
             {kind === "manga" ? (
-              <MangaLibrary version={mangaVersion} onOpen={setMangaId} onSearch={() => navigate("catalog")} />
+              <MangaLibraryView
+                version={mangaVersion}
+                onOpen={setMangaId}
+                onSearch={() => navigate("catalog")}
+                onChanged={mangaChanged}
+              />
             ) : (
               <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
                 <Library
@@ -768,9 +805,8 @@ export default function App() {
         )}
         {view === "catalog" && (
           <div className="view-panel view-enter" ref={panelRef}>
-            <MediaKindSwitch value={kind} onChange={changeKind} />
             {kind === "manga" ? (
-              <MangaSearch query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} />
+              <MangaCatalogView version={mangaVersion} query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} onChanged={mangaChanged} />
             ) : (
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               {(() => {
@@ -798,10 +834,12 @@ export default function App() {
         )}
         {statsVisited && (
           <div className="view-panel view-enter" hidden={view !== "stats"}>
+            {kind === "manga" && <MangaStatsView version={mangaVersion} />}
+            <div hidden={kind === "manga"}>
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Stats
                 // Covered by the detail: stop rendering and ignore Escape/back.
-                active={view === "stats" && !selected}
+                active={view === "stats" && !selected && kind === "anime"}
                 onOpenSeries={(id) => {
                   // The graph only knows ids; SeriesDetail needs the full row.
                   listLibrary()
@@ -813,6 +851,7 @@ export default function App() {
                 }}
               />
             </Suspense>
+            </div>
           </div>
         )}
         {view === "settings" && (

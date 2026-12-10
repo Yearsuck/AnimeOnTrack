@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   mangaChapters,
   mangaDetail,
@@ -7,17 +7,30 @@ import {
   mangaListFollowed,
   mangaRefresh,
   mangaSetRead,
+  mangaSetSource,
+  mangaSetStatus,
+  mangaSources,
   mangaUnfollow,
   openEpisode,
   type Manga,
   type MangaDetail as Detail,
+  type MangaSourceState,
 } from "../../api";
 import { useT } from "../../i18n";
 import { parseDescription } from "../../lib/anilistDescription";
-import { chapterList, nextUnread, parseLanguages, type ChapterEntry } from "../../lib/mangaChapters";
+import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
+import { CheckMark } from "../../components/CheckMark";
+import { takeCoverOrigin } from "../../lib/coverOrigin";
+import { flipDelta, flipTransform } from "../../lib/flip";
+import { MANGA_STATUSES, normalizeStatus, tabIndex } from "../../lib/mangaHome";
+import { readFraction } from "../../lib/mangaProgress";
+import { pop, prefersReducedMotion } from "../../lib/motion";
+import { mangaFormat } from "../../lib/mangaFormat";
 import { MangaCover } from "./MangaCover";
+import "../../styles/manga-home.css";
 
 const FIRST_CHAPTERS = 60;
+type DetailTab = "chapters" | "details" | "related" | "where";
 /** AniList lists every translation; only the languages this app offers are shown. */
 const LINK_LANGUAGES = new Set(["Spanish", "English", "Japanese", null]);
 
@@ -40,22 +53,58 @@ export function MangaDetail({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailFailed, setDetailFailed] = useState(false);
   const [list, setList] = useState<ChapterEntry[]>([]);
+  const [sources, setSources] = useState<MangaSourceState[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [lastRead, setLastRead] = useState("");
   const [all, setAll] = useState(false);
   const [fullText, setFullText] = useState(false);
+  const [languages, setLanguages] = useState<string[]>([]);
+  const [tab, setTab] = useState<DetailTab>("chapters");
+  const coverRef = useRef<HTMLDivElement>(null);
+  const latest = useRef(0);
 
+  // The cover grows out of the card that was tapped; a fade when that is unknown.
+  useLayoutEffect(() => {
+    const el = coverRef.current;
+    const origin = takeCoverOrigin();
+    if (!el || prefersReducedMotion() || typeof el.animate !== "function") return;
+    const delta = origin ? flipDelta(origin, el.getBoundingClientRect()) : null;
+    el.animate(
+      delta
+        ? [{ transform: flipTransform(delta) }, { transform: "none" }]
+        : [{ opacity: 0 }, { opacity: 1 }],
+      { duration: 380, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
+  }, []);
+
+  // Only the newest reload counts: an older one must not restore a previous status or read list.
   const reload = useCallback(async () => {
-    const followed = (await mangaListFollowed()).find((m) => m.anilist_id === anilistId) ?? null;
-    setManga(followed);
-    if (!followed) {
-      setList([]);
-      return;
+    const mine = ++latest.current;
+    const stale = () => mine !== latest.current;
+    try {
+      const followed = (await mangaListFollowed()).find((m) => m.anilist_id === anilistId) ?? null;
+      if (stale()) return;
+      setManga(followed);
+      if (!followed) {
+        setList([]);
+        setSources([]);
+        return;
+      }
+      const [data, languages, states] = await Promise.all([
+        mangaChapters(followed.id),
+        mangaGetLanguages(),
+        // The chapter list must not depend on the source list.
+        mangaSources(followed.id).catch(() => []),
+      ]);
+      if (stale()) return;
+      setSources(states);
+      setLanguages(parseLanguages(languages));
+      setList(chapterList(data.chapters, data.read, parseLanguages(languages)));
+    } catch (err) {
+      if (!stale()) throw err;
     }
-    const [data, languages] = await Promise.all([mangaChapters(followed.id), mangaGetLanguages()]);
-    setList(chapterList(data.chapters, data.read, parseLanguages(languages)));
   }, [anilistId]);
 
   useEffect(() => {
@@ -96,15 +145,60 @@ export function MangaDetail({
 
   const title = manga?.title ?? detail?.manga.title ?? "";
   const cover = manga?.cover_url ?? detail?.manga.cover_url ?? null;
-  const meta = [manga?.country ?? detail?.manga.country, detail?.manga.start_year].filter(Boolean).join(" · ");
+  const format = manga?.format ?? detail?.manga.format;
+  const kind = mangaFormat(manga?.country ?? detail?.manga.country, format);
+  const novel = kind === "novel";
+  const meta = [kind ? t(`manga.format.${kind}`) : null, detail?.manga.start_year].filter(Boolean).join(" · ");
   const next = nextUnread(list);
+  const readCount = list.filter((c) => c.read).length;
   const visible = all ? list : list.slice(0, FIRST_CHAPTERS);
   // Spoilers are left out; tapping the synopsis unfolds it.
   const synopsis = parseDescription(detail?.description)
     .map((paragraph) => paragraph.map((s) => (s.spoiler ? "" : s.text)).join(""))
     .join("\n\n");
 
-  const links = detail?.official_links.filter((link) => LINK_LANGUAGES.has(link.language)) ?? [];
+  // AniList can list one site twice for a language (different URLs): one button each.
+  const links = (detail?.official_links ?? []).filter(
+    (link, i, all) =>
+      LINK_LANGUAGES.has(link.language) &&
+      all.findIndex((o) => o.site === link.site && o.language === link.language) === i
+  );
+  const relations = detail?.relations ?? [];
+  const showSources = !!manga && !novel;
+  const tabs: DetailTab[] = [
+    ...(manga ? (["chapters"] as const) : []),
+    "details",
+    ...(relations.length ? (["related"] as const) : []),
+    ...(links.length || showSources ? (["where"] as const) : []),
+  ];
+  const active = tabs.includes(tab) ? tab : tabs[0];
+  const status = normalizeStatus(manga?.reading_status);
+  const unread = list.length - readCount;
+  const score = detail?.manga.average_score;
+  const genres = manga?.genres ?? [];
+
+  function toggleSource(state: MangaSourceState) {
+    if (!manga) return;
+    run(async () => {
+      await mangaSetSource(manga.id, state.source, state.blocked);
+      if (!state.blocked) return;
+      // Linking only allows the source again; a refresh is what searches it.
+      await reload();
+      await mangaRefresh(manga.id);
+    });
+  }
+
+  function changeStatus(next: string) {
+    if (!manga || next === status) return;
+    const before = manga;
+    // A reload already in flight carries the old status.
+    latest.current++;
+    setManga({ ...manga, reading_status: next });
+    mangaSetStatus(manga.id, next).then(onChanged, (err) => {
+      setManga(before);
+      setError(String(err));
+    });
+  }
 
   return (
     <div className="manga-detail">
@@ -113,78 +207,195 @@ export function MangaDetail({
       </button>
       {error && (
         <p className="manga-error" role="alert">
-          {/rate-limited/i.test(error) ? t("manga.busy") : error}
+          {/rate-limited/i.test(error) ? t("manga.busy") : error}{" "}
+          <button type="button" className="btn btn-sm" onClick={() => reload().then(() => setError(null), (err) => setError(String(err)))}>
+            {t("reader.retry")}
+          </button>
         </p>
       )}
-      <div className="manga-head">
-        <MangaCover url={cover} title={title} />
-        <div className="manga-head-text">
-          <h1>{title || t("common.loading")}</h1>
-          <span className="manga-meta">{meta}</span>
+      <header className="md-hero" style={cover ? ({ "--md-cover": `url(${JSON.stringify(cover)})` } as React.CSSProperties) : undefined}>
+        <div className="manga-head md-hero-in">
+          <MangaCover url={cover} title={title} country={manga?.country ?? detail?.manga.country} format={format} coverRef={coverRef} />
+          <div className="manga-head-text md-hero-text">
+            <h1>{title || t("common.loading")}</h1>
+            <span className="manga-meta">{meta}</span>
+            <dl className="md-facts">
+              {typeof score === "number" && (
+                <div>
+                  <dt>{t("manga.fact.score")}</dt>
+                  <dd className="md-score">★ {(score / 10).toFixed(1)}</dd>
+                </div>
+              )}
+              {manga && (
+                <>
+                  <div>
+                    <dt>{t("manga.fact.read")}</dt>
+                    <dd>
+                      {readCount} / {list.length}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("manga.fact.new")}</dt>
+                    <dd className="mh-new">{unread}</dd>
+                  </div>
+                  {!!languages.length && (
+                    <div>
+                      <dt>{t("manga.fact.languages")}</dt>
+                      <dd>{languages.map((l) => l.toUpperCase()).join(" · ")}</dd>
+                    </div>
+                  )}
+                </>
+              )}
+            </dl>
+          </div>
         </div>
+        {manga && (
+          <div className="manga-progress" role="progressbar" aria-valuemin={0} aria-valuemax={list.length} aria-valuenow={readCount} aria-label={t("manga.progress", { read: readCount, total: list.length })}>
+            <span className="manga-progress-fill" style={{ transform: `scaleX(${readFraction(readCount, list.length)})` }} />
+            <span className="manga-meta manga-progress-label">{t("manga.progress", { read: readCount, total: list.length })}</span>
+          </div>
+        )}
+        {manga && (
+          <div className="md-status" role="group" aria-label={t("manga.status.label")}>
+            {MANGA_STATUSES.map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={status === value}
+                className={`md-chip${status === value ? " on" : ""}`}
+                onClick={() => changeStatus(value)}
+              >
+                {t(`manga.status.${value}`)}
+              </button>
+            ))}
+          </div>
+        )}
+        {manga ? (
+          <div className="manga-actions">
+            {next && (
+              <button type="button" className="btn btn-primary manga-main-action" onClick={() => open(next)}>
+                {t("manga.continue", { number: next.number })}
+              </button>
+            )}
+            {!novel && (
+              <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
+                {t("common.refresh")}
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
+              {t("manga.unfollow")}
+            </button>
+          </div>
+        ) : asking ? (
+          <form
+            className="manga-actions"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(() => mangaFollow(anilistId, lastRead.trim() || null)).then(() => setAsking(false));
+            }}
+          >
+            <label className="manga-last-read">
+              {t("manga.whichChapter")}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                inputMode="decimal"
+                autoFocus
+                value={lastRead}
+                onChange={(e) => setLastRead(e.target.value)}
+                placeholder={t("manga.fromStart")}
+              />
+            </label>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? t("common.loading") : t("manga.follow")}
+            </button>
+          </form>
+        ) : (
+          <div className="manga-actions">
+            <button type="button" className="btn btn-primary manga-main-action" onClick={() => setAsking(true)}>
+              {t("manga.follow")}
+            </button>
+          </div>
+        )}
+      </header>
+
+      <div
+        className="md-tabs"
+        role="group"
+        aria-label={t("manga.tabsAria")}
+        style={{ "--tab-i": tabIndex(tabs, active), "--tab-n": tabs.length } as React.CSSProperties}
+      >
+        {tabs.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={active === id}
+            className={`md-tab${active === id ? " on" : ""}`}
+            onClick={() => setTab(id)}
+          >
+            {t(`manga.tab.${id}`)}
+          </button>
+        ))}
+        <span className="md-tab-line" aria-hidden="true" />
       </div>
 
-      {manga ? (
-        <div className="manga-actions">
-          {next && (
-            <button type="button" className="btn btn-primary manga-main-action" onClick={() => open(next)}>
-              {t("manga.continue", { number: next.number })}
+      {active === "details" && (
+        <section className="md-panel">
+          {synopsis ? (
+            <button
+              type="button"
+              className={`manga-description${fullText ? " open" : ""}`}
+              aria-expanded={fullText}
+              onClick={() => setFullText((v) => !v)}
+            >
+              {synopsis}
             </button>
+          ) : (
+            !detailFailed && detail && <p className="manga-meta">{t("manga.detail.noSynopsis")}</p>
           )}
-          <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
-            {t("common.refresh")}
-          </button>
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
-            {t("manga.unfollow")}
-          </button>
-        </div>
-      ) : asking ? (
-        <form
-          className="manga-actions"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(() => mangaFollow(anilistId, lastRead.trim() || null)).then(() => setAsking(false));
-          }}
-        >
-          <label className="manga-last-read">
-            {t("manga.whichChapter")}
-            <input
-              type="number"
-              min="0"
-              step="any"
-              inputMode="decimal"
-              autoFocus
-              value={lastRead}
-              onChange={(e) => setLastRead(e.target.value)}
-              placeholder={t("manga.fromStart")}
-            />
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? t("common.loading") : t("manga.follow")}
-          </button>
-        </form>
-      ) : (
-        <div className="manga-actions">
-          <button type="button" className="btn btn-primary manga-main-action" onClick={() => setAsking(true)}>
-            {t("manga.follow")}
-          </button>
-        </div>
+          {detailFailed && !detail && <p className="manga-meta">{t("manga.noInfo")}</p>}
+          {!!genres.length && (
+            <div className="md-genres">
+              <span className="manga-meta">{t("manga.detail.genres")}</span>
+              {genres.map((g) => (
+                <span key={g} className="md-chip static">
+                  {g}
+                </span>
+              ))}
+            </div>
+          )}
+          {detail?.manga.chapters != null && (
+            <p className="manga-meta">
+              {t("manga.detail.chapters")}: {detail.manga.chapters}
+            </p>
+          )}
+          {detail?.manga.status && (
+            <p className="manga-meta">
+              {t("manga.detail.status")}: {detail.manga.status}
+            </p>
+          )}
+        </section>
       )}
 
-      {synopsis && (
-        <button
-          type="button"
-          className={`manga-description${fullText ? " open" : ""}`}
-          aria-expanded={fullText}
-          onClick={() => setFullText((v) => !v)}
-        >
-          {synopsis}
-        </button>
+      {active === "related" && (
+        <ul className="manga-rows md-panel">
+          {relations.map((r) => (
+            <li key={`${r.relation_type}-${r.id}`}>
+              <span className="manga-row-text">
+                <strong>{r.title}</strong>
+                <span className="manga-meta">
+                  {r.relation_type.replace(/_/g, " ").toLowerCase()}
+                  {r.format ? ` · ${r.format.replace(/_/g, " ").toLowerCase()}` : ""}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-      {detailFailed && !detail && <p className="manga-meta">{t("manga.noInfo")}</p>}
 
-      {!!links.length && (
-        <div className="manga-links">
+      {active === "where" && links.length > 0 && (
+        <div className="manga-links md-panel">
           <span className="manga-meta">{t("manga.official")}</span>
           {links.map((link) => (
             <button key={link.url} type="button" className="btn btn-sm" onClick={() => openEpisode(link.url)}>
@@ -195,17 +406,59 @@ export function MangaDetail({
         </div>
       )}
 
-      {manga && (
-        <>
-          <h2>{t("manga.chapters")}</h2>
-          {!list.length && <p className="manga-meta">{busy ? t("common.loading") : t("manga.noChapters")}</p>}
+      {active === "where" && showSources && (
+        <section className="md-panel">
+          <span className="manga-meta">{t("manga.sources.title")}</span>
+          {!sources.length && <p className="manga-meta">{t("manga.sources.none")}</p>}
+          <ul className="manga-rows manga-sources">
+            {sources.map((state) => {
+              const name = sourceName(state.source);
+              const label = state.blocked ? "unlinked" : state.failed ? "failed" : state.found ? "found" : "notFound";
+              return (
+                <li key={state.source}>
+                  <span className={`manga-source-dot ${label}`} aria-hidden="true" />
+                  <span className="manga-row-text">
+                    <strong>{name}</strong>
+                    <span className="manga-meta">{t(`manga.sources.${label}`)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm manga-source-toggle"
+                    disabled={busy}
+                    aria-label={t(state.blocked ? "manga.sources.relinkAria" : "manga.sources.unlinkAria", { name })}
+                    onClick={() => toggleSource(state)}
+                  >
+                    {t(state.blocked ? "manga.sources.relink" : "manga.sources.unlink")}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {manga && active === "chapters" && (
+        <section className="md-panel">
+          {!list.length &&
+            (novel ? (
+              <p className="manga-meta">{t("manga.novelNoReading")}</p>
+            ) : busy ? (
+              <p className="manga-meta">{t("common.loading")}</p>
+            ) : (
+              <div className="empty">
+                <p>{t("manga.noChapters")}</p>
+                <button type="button" className="btn btn-primary" onClick={() => run(() => mangaRefresh(manga.id))}>
+                  {t("common.refresh")}
+                </button>
+              </div>
+            ))}
           <ul className="manga-chapter-list">
-            {visible.map((entry) => (
-              <li key={entry.number} className={entry.read ? "read" : ""}>
+            {visible.map((entry, i) => (
+              <li key={entry.number} className={`manga-enter${entry.read ? " read" : ""}`} style={{ "--i": Math.min(i, 12) } as React.CSSProperties}>
                 <button type="button" className="manga-chapter" onClick={() => open(entry)}>
                   <strong>{t("reader.chapter", { number: entry.number })}</strong>
                   <span className="manga-meta">
-                    {entry.chapter.language.toUpperCase()}
+                    {entry.chapter.language.toUpperCase()} · {sourceName(entry.chapter.source)}
                     {entry.chapter.external_url
                       ? ` · ${t("manga.external")}`
                       : entry.chapter.group_name
@@ -219,9 +472,14 @@ export function MangaDetail({
                   disabled={busy}
                   aria-pressed={entry.read}
                   aria-label={t(entry.read ? "manga.markUnread" : "manga.markRead", { number: entry.number })}
-                  onClick={() => run(() => mangaSetRead(manga.id, entry.number, !entry.read))}
+                  onClick={(e) => {
+                    if (!entry.read) pop(e.currentTarget.querySelector<HTMLElement>(".manga-tick"));
+                    run(() => mangaSetRead(manga.id, entry.number, !entry.read));
+                  }}
                 >
-                  {entry.read ? "✓" : "○"}
+                  <span className={`manga-tick${entry.read ? " on" : ""}`}>
+                    <CheckMark />
+                  </span>
                 </button>
               </li>
             ))}
@@ -231,7 +489,7 @@ export function MangaDetail({
               {t("manga.showAll", { count: list.length })}
             </button>
           )}
-        </>
+        </section>
       )}
     </div>
   );

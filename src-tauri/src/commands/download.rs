@@ -1708,7 +1708,7 @@ mod tests {
         assert_eq!(site_of("https://monoschinos.st/ver/haikyuu-episodio-1"), Some(Site::MonosChinos));
         assert_eq!(site_label("https://monoschinos.st/ver/haikyuu-episodio-1"), "monoschinos");
         assert_eq!(site_of("https://monoschinos.st.evil.example/x"), None);
-        assert_eq!(site_of("https://aniwaves.ru/watch/78821/ep-1"), None, "aniwaves hosts are not readable yet");
+        assert_eq!(site_of("https://aniwaves.pro/title/88516/31912809-episode-1"), None, "aniwaves hosts are not readable yet");
         assert_eq!(site_of("https://www4.animeflv.net/ver/x-1"), None);
         assert_eq!(site_of("https://gogoanime.by.evil.example/x"), None);
         assert_eq!(site_of("not a url"), None);

@@ -282,8 +282,9 @@ export function ProgressBar({ error = false, onDismissError }: ProgressBarProps)
     : isDone
       ? t("progress.completed")
       : labelState.title;
-  const pillStage =
-    !isDone && !isError && labelState.stage
+  const pillStage = isError
+    ? t("progress.errorHint")
+    : !isDone && labelState.stage
       ? STAGE_LABEL[labelState.stage] ?? labelState.stage
       : null;
   const showCount = !isError && labelState.total > 0;
@@ -304,7 +305,7 @@ export function ProgressBar({ error = false, onDismissError }: ProgressBarProps)
     >
       {/* Keep announcements stable during a run; series titles stay visual only. */}
       <span className="sr-only" aria-live="polite">
-        {isError ? t("progress.error") : isDone ? t("progress.completed") : t("common.refreshing")}
+        {isError ? `${t("progress.error")}. ${t("progress.errorHint")}` : isDone ? t("progress.completed") : t("common.refreshing")}
       </span>
       <div className="scan-widget-pill" aria-hidden="true">
         <div className="scan-widget-text">

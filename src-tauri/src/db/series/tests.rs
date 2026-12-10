@@ -2412,3 +2412,17 @@ fn persist_listing_rolls_back_everything_when_one_row_fails() {
     assert_eq!(title, "existing", "earlier update rolled back");
     assert!(db.conn.is_autocommit(), "transaction closed");
 }
+
+/// Aniwaves moved from `/watch/<slug>-<id>` to `/title/<id>-<slug>`: the same
+/// title under the new slug must fold into the old row, keeping followed.
+#[test]
+fn upsert_series_folds_an_old_aniwaves_path_into_the_new_one() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("Aniwaves", "https://aniwaves.pro", "aniwaves").unwrap();
+    let old = db.upsert_series(src, &mk_airing("one-piece-100", "One Piece", None)).unwrap();
+    db.set_followed(old, true).unwrap();
+    let new = db.upsert_series(src, &mk_airing("100-one-piece", "One Piece", None)).unwrap();
+    assert_eq!(old, new, "same title must reuse the old row");
+    let other = db.upsert_series(src, &mk_airing("200-one-piece-film", "One Piece Film", None)).unwrap();
+    assert_ne!(old, other, "a different title stays its own row");
+}

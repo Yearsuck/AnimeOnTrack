@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
+
 interface BusyLabelProps {
   busy: boolean;
-  idle: string;
-  busyText: string;
+  idle: ReactNode;
+  busyText: ReactNode;
 }
 
 /**

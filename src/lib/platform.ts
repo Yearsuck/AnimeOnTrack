@@ -13,3 +13,8 @@ export const isMobile: boolean = detectMobile();
 export function showDesktopOnlySettings(mobile: boolean = isMobile): boolean {
   return !mobile;
 }
+
+/** Google Drive sign-in uses a desktop OAuth loopback client: there is none on Android. */
+export function driveAvailable(mobile: boolean = isMobile): boolean {
+  return !mobile;
+}

@@ -66,12 +66,20 @@ pub use storage::*;
 mod manga;
 pub use manga::*;
 
+mod manga_stats;
+pub use manga_stats::*;
+mod manga_catalog;
+pub use manga_catalog::*;
+mod manga_sources;
+pub use manga_sources::*;
+
 #[derive(Serialize, Clone)]
 struct RefreshProgress {
     current: usize,
     total: usize,
     done: bool,
     title: String,
+    error: bool,
 }
 
 fn emit_refresh_progress(app: &AppHandle, current: usize, total: usize, title: &str, done: bool) {
@@ -82,7 +90,17 @@ fn emit_refresh_progress(app: &AppHandle, current: usize, total: usize, title: &
             total,
             title: title.to_string(),
             done,
+            error: false,
         },
+    );
+}
+
+/// Terminal event of a failed run: without it the widget stays "running" until
+/// its inactivity watchdog, and a caller other than the topbar shows no error.
+fn emit_refresh_failed(app: &AppHandle) {
+    let _ = app.emit(
+        "refresh-progress",
+        RefreshProgress { current: 0, total: 0, title: String::new(), done: false, error: true },
     );
 }
 

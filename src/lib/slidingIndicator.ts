@@ -39,13 +39,18 @@ export function tabDirection<T>(order: readonly T[], from: T, to: T): "fwd" | "b
   return a >= 0 && b >= 0 && b < a ? "back" : "fwd";
 }
 
+/** Width the pill may occupy: a scrolling container's items go past clientWidth. */
+export function contentWidth(el: { clientWidth: number; scrollWidth: number }): number {
+  return el.clientWidth > 0 ? Math.max(el.clientWidth, el.scrollWidth) : 0;
+}
+
 type Mode = "slide" | "snap";
 type Read = { el: HTMLElement; box: IndicatorBox | null; mode: Mode };
 
 /** Phase 1: layout reads only (no writes, so one layout for all containers). */
 function read(el: HTMLElement, mode: Mode): Read {
   const item = el.querySelector<HTMLElement>(ACTIVE_ITEM);
-  return { el, box: item ? measureIndicator(item, el.clientWidth) : null, mode };
+  return { el, box: item ? measureIndicator(item, contentWidth(el)) : null, mode };
 }
 
 function enableSlideLater(el: HTMLElement) {

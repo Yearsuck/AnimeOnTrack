@@ -1,0 +1,229 @@
+/* Manga catalogue: genre chips, featured card, horizontal rails, paged grid. */
+.mcat {
+  padding-top: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding-inline: var(--sp-4);
+}
+
+/* `.mcat` already insets: drop the search's and grid's own margins. */
+.mcat .manga-search {
+  width: 100%;
+  margin-inline: 0;
+}
+.mcat .manga-grid {
+  margin-inline: 0;
+}
+
+.mcat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.mcat-chip {
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-round);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.mcat-chip.active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.mcat-chip:focus-visible,
+.mcat-seeall:focus-visible,
+.mcat-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Featured ---------- */
+.mcat-feature {
+  display: flex;
+  gap: var(--sp-6);
+  padding: var(--sp-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.mcat-feature-cover {
+  flex: none;
+  width: 140px;
+}
+.mcat-feature-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.mcat-feature-body h2 {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.mcat-pill {
+  padding: 2px var(--sp-3);
+  border-radius: var(--radius-round);
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+.mcat-feature-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: auto;
+}
+.mcat-feature-actions .btn {
+  min-height: 44px;
+}
+
+/* ---------- Sections and rails ---------- */
+.mcat-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.mcat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.mcat-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.mcat-seeall {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.mcat-rail {
+  display: flex;
+  gap: var(--sp-4);
+  overflow-x: auto;
+  padding-bottom: var(--sp-2);
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+.mcat-rail > .mcat-card {
+  flex: none;
+  width: 150px;
+  scroll-snap-align: start;
+}
+
+.mcat-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+.mcat-title {
+  font-size: var(--fs-base);
+  font-weight: var(--fw-medium);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* Child selector: has to outrank `.manga-card > span` (two-line clamp). */
+.mcat-card > .mcat-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.mcat-score {
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+}
+
+.mcat-rail-error {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.mcat-rail-error .btn,
+.mcat-head .btn,
+.mcat-more .btn {
+  min-height: 44px;
+}
+.mcat-more {
+  display: flex;
+  justify-content: center;
+}
+
+@media (hover: hover) {
+  .mcat-chip:hover:not(.active) {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+  .mcat-seeall:hover {
+    text-decoration: underline;
+  }
+  .mcat-card .manga-cover {
+    transition: transform var(--dur) var(--ease-out);
+  }
+  .mcat-card:hover .manga-cover {
+    transform: translateY(-3px);
+  }
+}
+
+@media (max-width: 640px) {
+  .mcat-feature {
+    flex-direction: column;
+    padding: var(--sp-4);
+  }
+  .mcat-feature-cover {
+    width: 110px;
+  }
+  .mcat-chip {
+    min-height: 44px;
+  }
+  .mcat-rail > .mcat-card {
+    width: 124px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcat-chip,
+  .mcat-card .manga-cover {
+    transition: none;
+  }
+  .mcat-rail {
+    scroll-behavior: auto;
+  }
+}
+
+/* Phones: eighteen genres would fill the screen, so they scroll in one row. */
+@media (max-width: 600px) {
+  .mcat-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mcat-chip {
+    flex: none;
+    min-height: 44px;
+  }
+}

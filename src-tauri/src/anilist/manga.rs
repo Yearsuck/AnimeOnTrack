@@ -19,6 +19,8 @@ pub struct CatalogManga {
     pub chapters: Option<i64>,
     pub site_url: Option<String>,
     pub start_year: Option<i64>,
+    #[serde(default)]
+    pub average_score: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,7 +56,9 @@ const MANGA_CARD_FIELDS: &str = r#"id
       format
       chapters
       siteUrl
-      startDate { year }"#;
+      startDate { year }
+      averageScore
+      popularity"#;
 
 fn search_query() -> String {
     format!(
@@ -120,6 +124,10 @@ struct RawMangaMedia {
     site_url: Option<String>,
     #[serde(rename = "startDate", default)]
     start_date: Option<RawStartDate>,
+    #[serde(rename = "averageScore", default)]
+    average_score: Option<i64>,
+    #[serde(default)]
+    popularity: Option<i64>,
     #[serde(default)]
     description: Option<String>,
     #[serde(rename = "externalLinks", default)]
@@ -225,6 +233,7 @@ fn into_catalog_manga(m: RawMangaMedia) -> CatalogManga {
         chapters: m.chapters,
         site_url: clean_opt(m.site_url),
         start_year: m.start_date.and_then(|d| d.year),
+        average_score: m.average_score,
     }
 }
 
@@ -287,6 +296,11 @@ fn parse_relations(raw: Option<RawRelations>) -> Vec<MangaRelation> {
 }
 
 pub fn parse_manga_search(data: serde_json::Value) -> Result<Vec<CatalogManga>> {
+    Ok(parse_page(data)?.into_iter().map(|(_, m)| m).collect())
+}
+
+/// A page of results with each title's popularity, used to merge queries.
+fn parse_page(data: serde_json::Value) -> Result<Vec<(i64, CatalogManga)>> {
     let parsed: RawSearchData = serde_json::from_value(data)
         .map_err(|e| anyhow!("AniList manga search had an unexpected shape: {e}"))?;
     let Some(page) = parsed.page else {
@@ -298,7 +312,7 @@ pub fn parse_manga_search(data: serde_json::Value) -> Result<Vec<CatalogManga>> 
         .flatten()
         .flatten()
         .filter(|m| m.is_adult != Some(true))
-        .map(into_catalog_manga)
+        .map(|m| (m.popularity.unwrap_or(0), into_catalog_manga(m)))
         .collect();
     Ok(items)
 }
@@ -354,6 +368,162 @@ pub async fn fetch_manga_detail(id: i64) -> Result<Option<MangaDetail>> {
     }
 }
 
+/// Items per browse page.
+pub const BROWSE_PER_PAGE: i64 = 24;
+
+/// A catalogue rail. `Genre` carries its genre.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BrowseRail {
+    Trending,
+    Popular,
+    Manhwa,
+    Manhua,
+    New,
+    /// Light novels: `type: MANGA` on AniList, `format: NOVEL`.
+    Novel,
+    Genre(String),
+}
+
+impl BrowseRail {
+    pub fn parse(rail: &str, genre: Option<&str>) -> Result<Self> {
+        Ok(match rail {
+            "trending" => Self::Trending,
+            "popular" => Self::Popular,
+            "manhwa" => Self::Manhwa,
+            "manhua" => Self::Manhua,
+            "new" => Self::New,
+            "novel" => Self::Novel,
+            "genre" => {
+                let g = genre.map(str::trim).filter(|g| !g.is_empty());
+                match g {
+                    Some(g) => Self::Genre(g.to_string()),
+                    None => return Err(anyhow!("manga browse rail 'genre' needs a genre")),
+                }
+            }
+            other => return Err(anyhow!("unknown manga browse rail '{other}'")),
+        })
+    }
+
+    /// The `media(...)` filter arguments for this rail. `$genre` and
+    /// `$startFrom` are declared only for the rails that use them.
+    fn media_args(&self) -> &'static str {
+        match self {
+            Self::Trending => "sort: TRENDING_DESC",
+            Self::Popular => "sort: POPULARITY_DESC",
+            Self::Manhwa => "countryOfOrigin: \"KR\", status: RELEASING, sort: POPULARITY_DESC",
+            Self::Manhua => "status: RELEASING, sort: POPULARITY_DESC",
+            Self::New => "status: RELEASING, startDate_greater: $startFrom, sort: START_DATE_DESC",
+            Self::Novel => "format: NOVEL, sort: POPULARITY_DESC",
+            Self::Genre(_) => "genre_in: [$genre], sort: POPULARITY_DESC",
+        }
+    }
+
+    fn extra_var_decl(&self) -> &'static str {
+        match self {
+            Self::New => ", $startFrom: FuzzyDateInt",
+            Self::Genre(_) => ", $genre: String",
+            _ => "",
+        }
+    }
+}
+
+/// AniList takes one `countryOfOrigin` per query, so manhua needs two.
+fn browse_queries(rail: &BrowseRail) -> Vec<String> {
+    match rail {
+        BrowseRail::Manhua => ["CN", "TW"]
+            .iter()
+            .map(|c| browse_query(rail, &format!("countryOfOrigin: \"{c}\", ")))
+            .collect(),
+        _ => vec![browse_query(rail, "")],
+    }
+}
+
+fn browse_query(rail: &BrowseRail, country: &str) -> String {
+    format!(
+        r#"query ($page: Int{decl}) {{
+  Page(page: $page, perPage: {BROWSE_PER_PAGE}) {{
+    media(type: MANGA, isAdult: false, {country}{args}) {{
+      {MANGA_CARD_FIELDS}
+    }}
+  }}
+}}"#,
+        decl = rail.extra_var_decl(),
+        args = rail.media_args(),
+    )
+}
+
+/// `YYYYMMDD` for AniList's FuzzyDateInt.
+fn fuzzy_date(date: chrono::NaiveDate) -> i64 {
+    use chrono::Datelike;
+    i64::from(date.year()) * 10_000 + i64::from(date.month()) * 100 + i64::from(date.day())
+}
+
+fn browse_variables(rail: &BrowseRail, page: i64, today: chrono::NaiveDate) -> serde_json::Value {
+    let mut vars = serde_json::json!({ "page": page.max(1) });
+    match rail {
+        BrowseRail::New => {
+            let from = today - chrono::Duration::days(90);
+            vars["startFrom"] = serde_json::json!(fuzzy_date(from));
+        }
+        BrowseRail::Genre(g) => vars["genre"] = serde_json::json!(g),
+        _ => {}
+    }
+    vars
+}
+
+const GENRE_QUERY: &str = "query { GenreCollection }";
+
+pub fn parse_genre_collection(data: serde_json::Value) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(rename = "GenreCollection")]
+        genres: Option<Vec<Option<String>>>,
+    }
+    let parsed: Raw = serde_json::from_value(data)
+        .map_err(|e| anyhow!("AniList genre collection had an unexpected shape: {e}"))?;
+    let Some(genres) = parsed.genres else {
+        return Err(anyhow!("AniList genre collection was null"));
+    };
+    Ok(genres
+        .into_iter()
+        .flatten()
+        .map(|g| g.trim().to_string())
+        .filter(|g| !g.is_empty() && !g.eq_ignore_ascii_case("Hentai"))
+        .collect())
+}
+
+/// Merge several result pages, most popular first, one entry per id.
+fn merge_by_popularity(pages: Vec<Vec<(i64, CatalogManga)>>) -> Vec<CatalogManga> {
+    let mut all: Vec<(i64, CatalogManga)> = pages.into_iter().flatten().collect();
+    all.sort_by_key(|(popularity, _)| std::cmp::Reverse(*popularity));
+    let mut seen = std::collections::HashSet::new();
+    all.into_iter()
+        .filter(|(_, m)| seen.insert(m.id))
+        .map(|(_, m)| m)
+        .collect()
+}
+
+/// One page of a rail. Manhua merges a CN and a TW page, so it can hold up to
+/// twice `BROWSE_PER_PAGE`; truncating would lose titles between pages.
+pub async fn browse_manga(rail: &BrowseRail, page: i64) -> Result<Vec<CatalogManga>> {
+    let today = chrono::Local::now().date_naive();
+    let variables = browse_variables(rail, page, today);
+    let mut pages = Vec::new();
+    for query in browse_queries(rail) {
+        let body = serde_json::json!({ "query": query, "variables": variables });
+        let (data, _) =
+            post_graphql_as(body, &format!("manga browse {rail:?}"), Priority::Interactive).await?;
+        pages.push(parse_page(data)?);
+    }
+    Ok(merge_by_popularity(pages))
+}
+
+pub async fn fetch_manga_genres() -> Result<Vec<String>> {
+    let body = serde_json::json!({ "query": GENRE_QUERY });
+    let (data, _) = post_graphql_as(body, "manga genres", Priority::Interactive).await?;
+    parse_genre_collection(data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +551,7 @@ mod tests {
                 chapters: None,
                 site_url: Some("https://anilist.co/manga/30013".into()),
                 start_year: Some(1997),
+                average_score: None,
             }
         );
 
@@ -400,6 +571,7 @@ mod tests {
                 chapters: Some(327),
                 site_url: Some("https://anilist.co/manga/30656".into()),
                 start_year: None,
+                average_score: None,
             }
         );
     }
@@ -535,6 +707,111 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].id, 2);
         assert_eq!(results[0].title, "Visible");
+    }
+
+    #[test]
+    fn browse_rails_parse_and_genre_needs_a_genre() {
+        assert_eq!(BrowseRail::parse("trending", None).unwrap(), BrowseRail::Trending);
+        assert_eq!(BrowseRail::parse("manhwa", None).unwrap(), BrowseRail::Manhwa);
+        assert_eq!(
+            BrowseRail::parse("genre", Some(" Action ")).unwrap(),
+            BrowseRail::Genre("Action".into())
+        );
+        assert_eq!(BrowseRail::parse("novel", None).unwrap(), BrowseRail::Novel);
+        assert!(BrowseRail::parse("genre", None).is_err());
+        assert!(BrowseRail::parse("genre", Some("  ")).is_err());
+        assert!(BrowseRail::parse("bogus", None).is_err());
+    }
+
+    #[test]
+    fn browse_queries_use_the_right_sort_and_filters_and_never_adult() {
+        let q = |r: BrowseRail| browse_queries(&r).join("
+");
+        assert!(q(BrowseRail::Trending).contains("sort: TRENDING_DESC"));
+        assert!(q(BrowseRail::Popular).contains("sort: POPULARITY_DESC"));
+        let kr = q(BrowseRail::Manhwa);
+        assert!(kr.contains("countryOfOrigin: \"KR\"") && kr.contains("status: RELEASING"));
+        let cn = browse_queries(&BrowseRail::Manhua);
+        assert_eq!(cn.len(), 2);
+        assert!(cn[0].contains("countryOfOrigin: \"CN\""));
+        assert!(cn[1].contains("countryOfOrigin: \"TW\""));
+        let novel = q(BrowseRail::Novel);
+        assert!(novel.contains("format: NOVEL, sort: POPULARITY_DESC"));
+        let new = q(BrowseRail::New);
+        assert!(new.contains("START_DATE_DESC") && new.contains("startDate_greater: $startFrom"));
+        assert!(new.contains("$startFrom: FuzzyDateInt"));
+        let g = q(BrowseRail::Genre("Action".into()));
+        assert!(g.contains("genre_in: [$genre]") && g.contains("$genre: String"));
+        for r in [BrowseRail::Trending, BrowseRail::New, BrowseRail::Genre("x".into())] {
+            let s = q(r);
+            assert!(s.contains("type: MANGA, isAdult: false"));
+            assert!(!s.contains("format_in"));
+            assert!(s.contains("perPage: 24"));
+            assert!(s.contains("averageScore"));
+        }
+    }
+
+    #[test]
+    fn browse_variables_carry_page_genre_and_a_90_day_window() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let v = browse_variables(&BrowseRail::New, 0, today);
+        assert_eq!(v["page"], 1);
+        assert_eq!(v["startFrom"], 20260910);
+        let v = browse_variables(&BrowseRail::Genre("Drama".into()), 3, today);
+        assert_eq!(v["page"], 3);
+        assert_eq!(v["genre"], "Drama");
+        assert!(browse_variables(&BrowseRail::Trending, 2, today).get("startFrom").is_none());
+    }
+
+    #[test]
+    fn browse_parses_average_score_and_drops_adult() {
+        let data = serde_json::json!({
+            "Page": { "media": [
+                { "id": 5, "isAdult": false, "averageScore": 87, "countryOfOrigin": "KR",
+                  "title": { "romaji": "Solo", "english": "Solo Leveling", "native": null } },
+                { "id": 6, "isAdult": true, "averageScore": 90,
+                  "title": { "romaji": "No", "english": null, "native": null } }
+            ] }
+        });
+        let r = parse_manga_search(data).unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].average_score, Some(87));
+        assert_eq!(r[0].title, "Solo Leveling");
+    }
+
+    #[test]
+    fn cn_and_kr_items_keep_their_country() {
+        let data = serde_json::json!({
+            "Page": { "media": [
+                { "id": 1, "countryOfOrigin": "CN", "title": { "romaji": "Manhua" } },
+                { "id": 2, "countryOfOrigin": "KR", "title": { "romaji": "Manhwa" } }
+            ] }
+        });
+        let r = parse_manga_search(data).unwrap();
+        assert_eq!(r[0].country.as_deref(), Some("CN"));
+        assert_eq!(r[1].country.as_deref(), Some("KR"));
+    }
+
+    #[test]
+    fn merge_orders_by_popularity_and_dedupes_by_id() {
+        let page = |items: serde_json::Value| {
+            parse_page(serde_json::json!({ "Page": { "media": items } })).unwrap()
+        };
+        let merged = merge_by_popularity(vec![
+            page(serde_json::json!([{ "id": 1, "popularity": 50 }, { "id": 2, "popularity": 10 }])),
+            page(serde_json::json!([{ "id": 3, "popularity": 30 }, { "id": 1, "popularity": 50 }])),
+        ]);
+        let ids: Vec<i64> = merged.iter().map(|m| m.id).collect();
+        assert_eq!(ids, vec![1, 3, 2]);
+    }
+
+    #[test]
+    fn genre_collection_drops_hentai_and_blanks() {
+        let data = serde_json::json!({
+            "GenreCollection": ["Action", "Hentai", null, " ", "Drama", "hentai"]
+        });
+        assert_eq!(parse_genre_collection(data).unwrap(), vec!["Action", "Drama"]);
+        assert!(parse_genre_collection(serde_json::json!({ "GenreCollection": null })).is_err());
     }
 
     #[tokio::test]

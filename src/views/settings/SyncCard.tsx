@@ -3,6 +3,7 @@ import { SettingsRow } from "./SettingsRow";
 import { Chip } from "../../components/Chip";
 import { setSyncTransport, syncNow, syncStatus } from "../../api";
 import { useT } from "../../i18n";
+import { driveAvailable } from "../../lib/platform";
 import type { SyncStatus, SyncTransport } from "../../types";
 
 export function SyncCard() {
@@ -114,15 +115,17 @@ export function SyncCard() {
           >
             {t("settings.syncTransportFolder")}
           </Chip>
-          <Chip
-            active={currentTransport === "drive"}
-            disabled={isBusy || !status.drive_connected}
-            onClick={() => handleSelectTransport("drive")}
-          >
-            {t("settings.syncTransportDrive")}
-          </Chip>
+          {driveAvailable() && (
+            <Chip
+              active={currentTransport === "drive"}
+              disabled={isBusy || !status.drive_connected}
+              onClick={() => handleSelectTransport("drive")}
+            >
+              {t("settings.syncTransportDrive")}
+            </Chip>
+          )}
         </div>
-        {!status.drive_connected && (
+        {driveAvailable() && !status.drive_connected && (
           <p className="muted text-sm">{t("settings.syncDriveNotConnected")}</p>
         )}
       </SettingsRow>

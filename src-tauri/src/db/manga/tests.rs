@@ -32,7 +32,7 @@ fn followed(db: &Db, numbers: &[&str]) -> i64 {
 }
 
 fn pending(db: &Db) -> Vec<(String, i64)> {
-    db.pending_manga().unwrap().into_iter().map(|p| (p.next_number, p.unread)).collect()
+    db.pending_manga(&["es".to_string(), "en".to_string()]).unwrap().into_iter().map(|p| (p.next_number, p.unread)).collect()
 }
 
 #[test]
@@ -66,6 +66,22 @@ fn upsert_refreshes_metadata_without_unfollowing() {
     assert_eq!(m.title, "A, renamed");
     assert!(m.followed);
     assert_eq!(m.mangadex_id.as_deref(), Some("dex-1"));
+}
+
+#[test]
+fn pruning_drops_the_other_ids_of_one_source_and_keeps_progress() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2"]);
+    let mut other = mk_chapter("2", "es", "x2");
+    other.source = "atsumaru".into();
+    db.upsert_manga_chapters(id, &[other]).unwrap();
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+
+    assert_eq!(db.prune_manga_chapters(id, "mangadex", &["c1"]).unwrap(), 1);
+
+    let left: Vec<String> = db.list_manga_chapters(id).unwrap().into_iter().map(|c| c.source_chapter_id).collect();
+    assert_eq!(left, ["c1", "x2"]);
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "2"]);
 }
 
 #[test]
@@ -134,7 +150,7 @@ fn unfollowed_manga_are_not_pending() {
     let db = Db::open(":memory:").unwrap();
     let id = followed(&db, &["1"]);
     db.set_manga_followed(id, false).unwrap();
-    assert!(db.pending_manga().unwrap().is_empty());
+    assert!(db.pending_manga(&["es".to_string()]).unwrap().is_empty());
     assert!(db.followed_manga().unwrap().is_empty());
 }
 
@@ -156,4 +172,166 @@ fn chapters_and_progress_are_found_by_index() {
         let plan: String = db.conn.query_row(&format!("EXPLAIN QUERY PLAN {sql}"), [], |r| r.get(3)).unwrap();
         assert!(plan.contains("USING"), "{plan}");
     }
+}
+
+fn langs(l: &[&str]) -> Vec<String> {
+    l.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn status_defaults_to_reading_validates_and_gates_pending() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2"]);
+    assert_eq!(db.get_manga(id).unwrap().unwrap().reading_status, "reading");
+    assert!(db.get_manga(id).unwrap().unwrap().genres.is_empty());
+    assert_eq!(pending(&db).len(), 1);
+    for s in ["planned", "completed", "paused", "dropped"] {
+        db.set_manga_status(id, s).unwrap();
+        assert!(pending(&db).is_empty(), "{s}");
+    }
+    assert!(db.set_manga_status(id, "bogus").is_err());
+    db.set_manga_status(id, "reading").unwrap();
+    assert_eq!(pending(&db).len(), 1);
+}
+
+#[test]
+fn genres_and_format_round_trip_and_missing_ones_are_listed() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1"]);
+    assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1);
+    db.set_manga_details(id, &["Action".into(), "Drama".into()], None).unwrap();
+    db.set_manga_details(id, &[], Some("NOVEL")).unwrap();
+    assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1, "AniList not asked yet");
+    db.mark_manga_details_checked(id).unwrap();
+    assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1, "titles still missing");
+    db.set_manga_search_titles(id, &["A".to_string()]).unwrap();
+    let m = db.get_manga(id).unwrap().unwrap();
+    assert_eq!(m.genres, ["Action", "Drama"]);
+    assert_eq!(m.format.as_deref(), Some("NOVEL"));
+    assert!(db.followed_manga_missing_details().unwrap().is_empty());
+}
+
+#[test]
+fn an_existing_manga_table_gains_status_and_genres() {
+    let dir = std::env::temp_dir().join(format!("aot-manga-status-migration-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("old.sqlite");
+    let path = path.to_str().unwrap();
+    {
+        let db = Db::open(path).unwrap();
+        db.conn.execute_batch("DROP TABLE manga_progress; DROP TABLE manga_chapters; DROP TABLE manga;").unwrap();
+        db.conn
+            .execute_batch(
+                "CREATE TABLE manga (id INTEGER PRIMARY KEY, anilist_id INTEGER NOT NULL UNIQUE, mangadex_id TEXT,
+                    title TEXT NOT NULL, title_native TEXT, cover_url TEXT, country TEXT, status TEXT,
+                    followed INTEGER NOT NULL DEFAULT 0, followed_at TEXT, last_checked_at INTEGER,
+                    last_fetch_failed_at INTEGER);
+                 INSERT INTO manga (anilist_id, title, followed) VALUES (7, 'Old', 1);",
+            )
+            .unwrap();
+    }
+    let db = Db::open(path).unwrap();
+    let m = db.followed_manga().unwrap().pop().unwrap();
+    assert_eq!((m.reading_status.as_str(), m.genres.len(), m.format), ("reading", 0, None));
+    drop(Db::open(path).unwrap()); // idempotent
+    drop(db);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn library_counts_are_right_and_respect_languages() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_manga(&mk_manga(1, "A")).unwrap();
+    db.set_manga_followed(a, true).unwrap();
+    let mut chapters = vec![mk_chapter("1", "es", "a1"), mk_chapter("2", "es", "a2"), mk_chapter("2", "en", "a2en")];
+    chapters.push(mk_chapter("3", "es", "a3"));
+    chapters.push(mk_chapter("4", "en", "a4"));
+    db.upsert_manga_chapters(a, &chapters).unwrap();
+    db.set_manga_read_cascade(a, "2", true).unwrap();
+    let b = db.upsert_manga(&mk_manga(2, "B")).unwrap();
+    db.set_manga_followed(b, true).unwrap();
+    let c = db.upsert_manga(&mk_manga(3, "C")).unwrap(); // not followed
+    db.upsert_manga_chapters(c, &[mk_chapter("1", "es", "c1")]).unwrap();
+
+    let lib = db.manga_library(&langs(&["es"])).unwrap();
+    assert_eq!(lib.len(), 2);
+    let item = &lib[0];
+    assert_eq!(item.manga.title, "A");
+    assert_eq!((item.read_count, item.total, item.unread), (2, 3, 1));
+    assert_eq!(item.next_number.as_deref(), Some("3"));
+    assert!(item.last_read_at.is_some());
+    let empty = &lib[1];
+    assert_eq!((empty.read_count, empty.total, empty.unread), (0, 0, 0));
+    assert!(empty.next_number.is_none() && empty.last_read_at.is_none());
+
+    let both = db.manga_library(&langs(&["es", "en"])).unwrap();
+    assert_eq!((both[0].total, both[0].unread, both[0].next_number.as_deref()), (4, 2, Some("3")));
+}
+
+#[test]
+fn library_is_one_statement_without_per_row_scans_at_size() {
+    let db = Db::open(":memory:").unwrap();
+    for m in 0..40 {
+        let id = db.upsert_manga(&mk_manga(m + 1, &format!("M{m}"))).unwrap();
+        db.set_manga_followed(id, true).unwrap();
+        let chapters: Vec<_> = (1..=100).map(|n| mk_chapter(&n.to_string(), "es", &format!("{m}-{n}"))).collect();
+        db.upsert_manga_chapters(id, &chapters).unwrap();
+        db.set_manga_read_cascade(id, "50", true).unwrap();
+    }
+    let langs = langs(&["es", "en"]);
+    let start = std::time::Instant::now();
+    let lib = db.manga_library(&langs).unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(2), "{:?}", start.elapsed());
+    assert_eq!(lib.len(), 40);
+    assert!(lib.iter().all(|i| (i.read_count, i.total, i.unread) == (50, 100, 50)));
+
+    // The plan of the statement `manga_library` really runs. Rows name the aliases
+    // (`c` chapters, `p` progress), and every access to them must use an index.
+    let plan: Vec<String> = db
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {}", library_sql()))
+        .unwrap()
+        .query_map(["[\"es\",\"en\"]"], |r| r.get::<_, String>(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let touches: Vec<&String> = plan
+        .iter()
+        .filter(|line| {
+            let mut words = line.split_whitespace();
+            matches!(words.next(), Some("SCAN" | "SEARCH"))
+                && matches!(words.next(), Some("c" | "p" | "manga_chapters" | "manga_progress"))
+        })
+        .collect();
+    assert!(touches.len() >= 3, "{plan:#?}");
+    assert!(touches.iter().all(|line| line.starts_with("SEARCH ")), "{plan:#?}");
+}
+
+#[test]
+fn progress_counts_use_only_the_chosen_languages() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2", "3"]);
+    db.upsert_manga_chapters(id, &[mk_chapter("0.5", "en", "e05"), mk_chapter("4", "en", "e4")]).unwrap();
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+    let es = ["es".to_string()];
+
+    let pending = db.pending_manga(&es).unwrap();
+    assert_eq!((pending[0].read_count, pending[0].total), (2, 3));
+
+    let item = &db.manga_library(&es).unwrap()[0];
+    assert_eq!((item.read_count, item.total, item.unread), (2, 3, 1), "the mark on 0.5 (en) does not count");
+}
+
+#[test]
+fn a_chapter_from_several_sources_counts_once() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2"]);
+    let mut other = mk_chapter("2", "es", "other-2");
+    other.source = "mangaoni".into();
+    assert_eq!(db.upsert_manga_chapters(id, &[other]).unwrap(), 0);
+
+    let item = &db.manga_library(&["es".to_string()]).unwrap()[0];
+    assert_eq!((item.total, item.unread), (2, 2));
+    assert_eq!(pending(&db), vec![("1".to_string(), 2)]);
+    assert_eq!(db.pending_manga(&["es".to_string()]).unwrap()[0].total, 2);
 }

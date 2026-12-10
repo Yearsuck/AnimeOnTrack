@@ -1,6 +1,6 @@
 [package]
 name = "aot-scaffold"
-version = "0.30.0"
+version = "0.31.0"
 description = "Tracks currently-airing anime across multiple streaming sites and tells you when new episodes drop."
 authors = ["Yearsuck"]
 license = "GPL-3.0-or-later"
@@ -42,6 +42,8 @@ chrono = "0.4"
 # Cloud backup (src-tauri/src/backup/): PKCE challenge hashing, base64url
 # encode/decode for the verifier/challenge, and URL-encoding OAuth params.
 sha2 = "0.10"
+# MD5 only for the MangaTaro chapter-list request token (manga/mangataro.rs); not a security use.
+md-5 = "0.10"
 base64 = "0.22"
 urlencoding = "2"
 # OS-backed CSPRNG for the OAuth PKCE verifier / state nonce (see
