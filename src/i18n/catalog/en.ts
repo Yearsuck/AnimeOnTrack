@@ -964,6 +964,7 @@ export const en: Messages = {
   "reader.empty": "This chapter has no pages.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
+  "manga.kindAria": "Anime or manga",
   "manga.back": "Back",
   "manga.continue": "Continue · ch. {number}",
   "manga.follow": "Follow",
