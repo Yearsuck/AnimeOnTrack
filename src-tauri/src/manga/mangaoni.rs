@@ -202,7 +202,7 @@ fn parse_unicap(html: &str) -> Result<Vec<String>> {
     let raw = &body[..end];
     let cut = raw.len() - raw.len() % 4;
     let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&raw[..cut])
+        .decode(&raw.as_bytes()[..cut])
         .map_err(|e| anyhow!("bad unicap base64: {e}"))?;
     let text = String::from_utf8(bytes).map_err(|e| anyhow!("unicap is not utf-8: {e}"))?;
     let mut parts = text.split("||");

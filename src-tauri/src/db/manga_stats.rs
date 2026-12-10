@@ -161,11 +161,15 @@ impl Db {
         // numbers above the highest one read. Two queries for all followed series.
         let mut chapters: HashMap<i64, Vec<f64>> = HashMap::new();
         {
+            // The chosen chapter languages, as on the pending and library screens.
+            let setting = self.get_setting("manga_languages")?.unwrap_or_else(|| "es,en".into());
+            let languages = serde_json::to_string(&setting.split(',').collect::<Vec<_>>())?;
             let mut stmt = self.conn.prepare(
                 "SELECT DISTINCT c.manga_id, c.number FROM manga_chapters c
-                 JOIN manga m ON m.id = c.manga_id WHERE m.followed=1 AND m.reading_status='reading'",
+                 JOIN manga m ON m.id = c.manga_id WHERE m.followed=1 AND m.reading_status='reading'
+                 AND c.language IN (SELECT value FROM json_each(?1))",
             )?;
-            for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            for row in stmt.query_map([languages], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
                 let (id, n) = row?;
                 chapters.entry(id).or_default().push(parse_ep_number(&n).unwrap_or(0.0));
             }

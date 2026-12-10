@@ -184,8 +184,9 @@ fn genres_and_format_round_trip_and_missing_ones_are_listed() {
     let id = followed(&db, &["1"]);
     assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1);
     db.set_manga_details(id, &["Action".into(), "Drama".into()], None).unwrap();
-    assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1, "format still missing");
     db.set_manga_details(id, &[], Some("NOVEL")).unwrap();
+    assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1, "AniList not asked yet");
+    db.mark_manga_details_checked(id).unwrap();
     let m = db.get_manga(id).unwrap().unwrap();
     assert_eq!(m.genres, ["Action", "Drama"]);
     assert_eq!(m.format.as_deref(), Some("NOVEL"));

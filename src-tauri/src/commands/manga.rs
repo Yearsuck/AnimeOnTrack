@@ -117,9 +117,10 @@ pub(crate) fn spawn_manga_refresh(app: AppHandle, force: bool) {
     }
     tauri::async_runtime::spawn(async move {
         refresh_followed_manga(&app.state::<AppState>(), force).await;
-        fill_missing_details(&app.state::<AppState>()).await;
         REFRESHING.store(false, Ordering::SeqCst);
         let _ = app.emit("manga-refreshed", ());
+        // New chapters reach the screen first; genres can take a request per title.
+        spawn_manga_details_fill(app);
     });
 }
 
@@ -163,8 +164,7 @@ async fn refresh_followed_manga(state: &AppState, force: bool) {
 }
 
 /// Fill `genres` and `format` of followed manga that lack them, at background priority.
-/// Stops after [`MAX_CONSECUTIVE_FAILURES`] failures in a row; a title AniList
-/// does not know is skipped (it keeps `[]` and is retried next time).
+/// Stops after [`MAX_CONSECUTIVE_FAILURES`] failures in a row. Each title is asked for once.
 async fn fill_missing_details(state: &AppState) {
     if FILLING.swap(true, Ordering::SeqCst) {
         return;
@@ -182,12 +182,14 @@ async fn fill_details(state: &AppState) {
         match fetch_manga_tags(manga.anilist_id).await {
             Ok(tags) => {
                 failures = 0;
-                if let Some(tags) = tags {
-                    let stored = state
-                        .with_db(|db| Ok(db.set_manga_details(manga.id, &tags.genres, tags.format.as_deref())?));
-                    if let Err(e) = stored {
-                        eprintln!("[manga] genres: {}: {e}", manga.id);
-                    }
+                // A title AniList does not know is marked too, so it is not asked for again.
+                let (genres, format) = tags.map(|t| (t.genres, t.format)).unwrap_or_default();
+                let stored = state.with_db(|db| {
+                    db.set_manga_details(manga.id, &genres, format.as_deref())?;
+                    Ok(db.mark_manga_details_checked(manga.id)?)
+                });
+                if let Err(e) = stored {
+                    eprintln!("[manga] genres: {}: {e}", manga.id);
                 }
             }
             Err(e) => {

@@ -629,6 +629,8 @@ impl Db {
         ensure_column(&self.conn, "manga", "reading_status", "TEXT NOT NULL DEFAULT 'reading'")?;
         ensure_column(&self.conn, "manga", "genres", "TEXT NOT NULL DEFAULT '[]'")?;
         ensure_column(&self.conn, "manga", "format", "TEXT")?;
+        // Set once AniList has answered for genres and format, even with nothing.
+        ensure_column(&self.conn, "manga", "details_checked_at", "TEXT")?;
         // `user` | `backfill`; NULL = unknown (rows from before this column), never counted in stats.
         ensure_column(&self.conn, "manga_progress", "via", "TEXT")?;
 

@@ -184,10 +184,16 @@ impl Db {
         Ok(())
     }
 
-    /// Followed manga whose genres or format were never filled in.
+    /// AniList answered for this title's genres and format, even with nothing.
+    pub fn mark_manga_details_checked(&self, id: i64) -> Result<()> {
+        self.conn.execute("UPDATE manga SET details_checked_at=datetime('now') WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    /// Followed manga AniList has not been asked about for genres and format.
     pub fn followed_manga_missing_details(&self) -> Result<Vec<Manga>> {
         let sql = format!(
-            "SELECT {MANGA_COLUMNS} FROM manga WHERE followed=1 AND (genres='[]' OR format IS NULL) ORDER BY title COLLATE NOCASE"
+            "SELECT {MANGA_COLUMNS} FROM manga WHERE followed=1 AND details_checked_at IS NULL ORDER BY title COLLATE NOCASE"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], manga_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -412,28 +418,24 @@ impl Db {
     }
 
     /// Followed manga being read (status 'reading') with unread chapters.
-    /// `total` and `read_count` follow [`Db::manga_library`]: only chapters in `languages`.
+    /// Every figure follows [`Db::manga_library`]: only chapters in `languages`.
     pub fn pending_manga(&self, languages: &[String]) -> Result<Vec<PendingManga>> {
         let languages = serde_json::to_string(languages)?;
         let mut pending = Vec::new();
         for manga in self.followed_manga()?.into_iter().filter(|m| m.reading_status == "reading") {
             let watermark = self.read_manga_numbers(manga.id)?.last().map(|n| order(n));
-            let mut unread: Vec<String> = self
+            let numbers: Vec<String> = self
                 .conn
-                .prepare("SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1")?
-                .query_map([manga.id], |r| r.get(0))?
+                .prepare(
+                    "SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1
+                     AND language IN (SELECT value FROM json_each(?2))",
+                )?
+                .query_map(params![manga.id, languages], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
+            let mut unread = numbers.clone();
             unread.retain(|n| watermark.is_none_or(|w| order(n) > w));
             unread.sort_by(|a, b| order(a).total_cmp(&order(b)));
             if let Some(next) = unread.first() {
-                let numbers: Vec<String> = self
-                    .conn
-                    .prepare(
-                        "SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1
-                         AND language IN (SELECT value FROM json_each(?2))",
-                    )?
-                    .query_map(params![manga.id, languages], |r| r.get(0))?
-                    .collect::<rusqlite::Result<_>>()?;
                 let total = numbers.len() as i64;
                 let read_count = numbers.iter().filter(|n| watermark.is_some_and(|w| order(n) <= w)).count() as i64;
                 pending.push(PendingManga {
