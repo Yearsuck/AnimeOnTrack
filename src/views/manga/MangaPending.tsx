@@ -134,8 +134,8 @@ export function MangaPendingList({
           <ul className="mh-hero">
             {hero.map((item, i) => {
               const { manga, next_number, unread, read_count, total } = item;
-              const format = mangaFormat(manga.country);
-              const hasBar = read_count != null && total != null && total > 0;
+              const format = mangaFormat(manga.country, manga.format);
+              const hasBar = total > 0;
               return (
                 <li key={manga.id} className="mh-card manga-enter" style={stagger(i)}>
                   <button
@@ -147,7 +147,7 @@ export function MangaPendingList({
                       onOpen(manga.anilist_id);
                     }}
                   >
-                    <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} />
+                    <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
                   </button>
                   <div className="mh-info">
                     <h3>{manga.title}</h3>
@@ -191,7 +191,7 @@ export function MangaPendingList({
               <ul className="manga-rows">
                 {rest.map((item, i) => {
                   const { manga, next_number, unread } = item;
-                  const format = mangaFormat(manga.country);
+                  const format = mangaFormat(manga.country, manga.format);
                   return (
                     <li key={manga.id} className="manga-enter" style={stagger(i)}>
                       <button
@@ -202,7 +202,7 @@ export function MangaPendingList({
                           onOpen(manga.anilist_id);
                         }}
                       >
-                        <MangaCover url={manga.cover_url} title={manga.title} />
+                        <MangaCover url={manga.cover_url} title={manga.title} format={manga.format} />
                         <span className="manga-row-text">
                           <strong>{manga.title}</strong>
                           <span className="manga-meta">

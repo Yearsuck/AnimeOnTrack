@@ -456,9 +456,9 @@ export interface PendingManga {
   manga: Manga;
   next_number: string;
   unread: number;
-  /** Not sent by the backend yet; the progress bar shows only when both are present. */
-  read_count?: number;
-  total?: number;
+  /** Distinct chapter numbers in the chosen languages, as in the library. */
+  read_count: number;
+  total: number;
 }
 
 export interface MangaLibraryItem {

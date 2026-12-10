@@ -11,9 +11,13 @@ describe("mergePage", () => {
 });
 
 describe("hasMorePages", () => {
-  it("needs a full page", () => {
-    expect(hasMorePages(24)).toBe(true);
-    expect(hasMorePages(23)).toBe(false);
+  it("goes on while a page brings something new, whatever its size", () => {
+    expect(hasMorePages([], [m(1)])).toBe(true);
+    expect(hasMorePages([m(1)], [m(1), m(2)])).toBe(true);
+  });
+  it("stops on an empty page or one with only known ids", () => {
+    expect(hasMorePages([m(1)], [])).toBe(false);
+    expect(hasMorePages([m(1)], [m(1)])).toBe(false);
   });
 });
 

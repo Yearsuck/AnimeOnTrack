@@ -98,7 +98,11 @@ export function MangaStatsView({ version }: { version?: number }) {
             type="button"
             className={`seg-btn${range === r ? " active" : ""}`}
             aria-pressed={range === r}
-            onClick={() => setRange(r)}
+            onClick={() => {
+              if (r === range) return;
+              setData(null);
+              setRange(r);
+            }}
           >
             {t(`mangaStats.range.${r}`)}
           </button>

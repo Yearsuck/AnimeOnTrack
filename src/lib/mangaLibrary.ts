@@ -1,12 +1,12 @@
 import type { MangaLibraryItem } from "../api";
 import { mangaFormat, type MangaFormat } from "./mangaFormat";
+import { MANGA_STATUSES, normalizeStatus, type MangaStatus } from "./mangaHome";
 import { readFraction } from "./mangaProgress";
 
-export type MangaStatus = "reading" | "planned" | "completed" | "paused" | "dropped";
+export { MANGA_STATUSES, type MangaStatus };
 export type MangaTab = MangaStatus | "all";
 export type MangaSort = "recent" | "title" | "unread" | "progress";
 
-export const MANGA_STATUSES: readonly MangaStatus[] = ["reading", "planned", "completed", "paused", "dropped"];
 export const MANGA_TABS: readonly MangaTab[] = [...MANGA_STATUSES, "all"];
 export const MANGA_SORTS: readonly MangaSort[] = ["recent", "title", "unread", "progress"];
 
@@ -20,8 +20,7 @@ export interface MangaLibraryFilters {
 export const NO_FILTERS: MangaLibraryFilters = { query: "", format: "all", genre: "all", onlyNew: false };
 
 export function statusOf(item: MangaLibraryItem): MangaStatus {
-  const s = item.manga.reading_status;
-  return (MANGA_STATUSES as readonly string[]).includes(s ?? "") ? (s as MangaStatus) : "reading";
+  return normalizeStatus(item.manga.reading_status);
 }
 
 export function filtersActive(f: MangaLibraryFilters): boolean {
@@ -34,7 +33,7 @@ export function applyFilters(items: MangaLibraryItem[], f: MangaLibraryFilters):
   return items.filter((it) => {
     const m = it.manga;
     if (q && !`${m.title} ${m.title_native ?? ""}`.toLowerCase().includes(q)) return false;
-    if (f.format !== "all" && mangaFormat(m.country) !== f.format) return false;
+    if (f.format !== "all" && mangaFormat(m.country, m.format) !== f.format) return false;
     if (f.genre !== "all" && !(m.genres ?? []).includes(f.genre)) return false;
     if (f.onlyNew && it.unread <= 0) return false;
     return true;

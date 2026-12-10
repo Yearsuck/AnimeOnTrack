@@ -3,6 +3,12 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
+  padding-inline: var(--sp-4);
+}
+
+/* `.mlib` already insets: drop the grid's own margin. */
+.mlib .manga-grid {
+  margin-inline: 0;
 }
 
 .mlib-bar {
@@ -53,6 +59,11 @@
   gap: var(--sp-1);
   width: 100%;
   padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
   text-align: left;
   font-size: var(--fs-sm);
 }
@@ -62,9 +73,6 @@
   display: block;
   overflow: hidden;
   border-radius: var(--radius-sm);
-}
-
-.mlib-cover .manga-cover {
   transition: transform 300ms var(--manga-ease);
 }
 
@@ -124,7 +132,7 @@
 }
 
 @media (hover: hover) {
-  .mlib-open:hover .manga-cover {
+  .mlib-open:hover .mlib-cover {
     transform: translateY(-4px);
   }
 
@@ -133,7 +141,7 @@
   }
 }
 
-.mlib-open:active .manga-cover {
+.mlib-open:active .mlib-cover {
   transform: scale(0.97);
   transition-duration: 100ms;
 }
@@ -157,14 +165,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mlib-cover .manga-cover,
+  .mlib-cover,
   .mlib-cover .manga-cover img {
     transition: none;
   }
 
-  .mlib-open:hover .manga-cover,
+  .mlib-open:hover .mlib-cover,
   .mlib-open:hover .manga-cover img,
-  .mlib-open:active .manga-cover {
+  .mlib-open:active .mlib-cover {
     transform: none;
   }
 }

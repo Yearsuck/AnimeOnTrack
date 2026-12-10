@@ -778,7 +778,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <MediaKindSwitch value={kind} onChange={changeKind} />
             {kind === "manga" ? (
-              <MangaCatalogView query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} onChanged={mangaChanged} />
+              <MangaCatalogView version={mangaVersion} query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} onChanged={mangaChanged} />
             ) : (
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               {(() => {

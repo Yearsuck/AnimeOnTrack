@@ -81,6 +81,8 @@ pub struct PendingManga {
     pub manga: Manga,
     pub next_number: String,
     pub unread: i64,
+    pub read_count: i64,
+    pub total: i64,
 }
 
 const MANGA_COLUMNS: &str = "id, anilist_id, mangadex_id, title, title_native, cover_url, country, status,
@@ -216,7 +218,8 @@ impl Db {
                     chapters.iter().filter(|n| watermark.is_none_or(|w| order(n) > w)).collect();
                 unread.sort_by(|a, b| order(a).total_cmp(&order(b)));
                 MangaLibraryItem {
-                    read_count: read.len() as i64,
+                    // Not `read.len()`: marks in other languages would exceed `total`.
+                    read_count: (chapters.len() - unread.len()) as i64,
                     total: chapters.len() as i64,
                     unread: unread.len() as i64,
                     next_number: unread.first().map(|n| (*n).clone()),
@@ -409,7 +412,9 @@ impl Db {
     }
 
     /// Followed manga being read (status 'reading') with unread chapters.
-    pub fn pending_manga(&self) -> Result<Vec<PendingManga>> {
+    /// `total` and `read_count` follow [`Db::manga_library`]: only chapters in `languages`.
+    pub fn pending_manga(&self, languages: &[String]) -> Result<Vec<PendingManga>> {
+        let languages = serde_json::to_string(languages)?;
         let mut pending = Vec::new();
         for manga in self.followed_manga()?.into_iter().filter(|m| m.reading_status == "reading") {
             let watermark = self.read_manga_numbers(manga.id)?.last().map(|n| order(n));
@@ -421,7 +426,23 @@ impl Db {
             unread.retain(|n| watermark.is_none_or(|w| order(n) > w));
             unread.sort_by(|a, b| order(a).total_cmp(&order(b)));
             if let Some(next) = unread.first() {
-                pending.push(PendingManga { next_number: next.clone(), unread: unread.len() as i64, manga });
+                let numbers: Vec<String> = self
+                    .conn
+                    .prepare(
+                        "SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1
+                         AND language IN (SELECT value FROM json_each(?2))",
+                    )?
+                    .query_map(params![manga.id, languages], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let total = numbers.len() as i64;
+                let read_count = numbers.iter().filter(|n| watermark.is_some_and(|w| order(n) <= w)).count() as i64;
+                pending.push(PendingManga {
+                    next_number: next.clone(),
+                    unread: unread.len() as i64,
+                    read_count,
+                    total,
+                    manga,
+                });
             }
         }
         Ok(pending)

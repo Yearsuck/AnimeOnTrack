@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { mangaBrowse, mangaFollow, mangaGenres, mangaSearch, type CatalogManga } from "../../api";
+import { mangaBrowse, mangaFollow, mangaGenres, mangaListFollowed, mangaSearch, type CatalogManga } from "../../api";
 import { useT } from "../../i18n";
+import { BackLevel, useBackLayer } from "../../lib/backStack";
 import { rememberCover } from "../../lib/coverOrigin";
 import { RAILS, hasMorePages, mergePage, scoreLabel, type RailId } from "../../lib/mangaDiscover";
 import { MangaCover, MangaGridSkeleton } from "./MangaCover";
@@ -25,7 +26,7 @@ function CatalogCard({ manga, onOpen }: { manga: CatalogManga; onOpen: (id: numb
         onOpen(manga.id);
       }}
     >
-      <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} />
+      <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
       <span className="mcat-title">{manga.title}</span>
       <span className="manga-meta mcat-sub">
         {score && <span className="mcat-score">★ {score}</span>}
@@ -62,10 +63,13 @@ function RailError({ rail, onRetry }: { rail: string; onRetry: () => void }) {
 
 function Featured({
   manga,
+  followed,
   onOpen,
   onChanged,
 }: {
   manga: CatalogManga;
+  /** Null until the followed list is known; following again would reset the reading status. */
+  followed: boolean | null;
   onOpen: (id: number) => void;
   onChanged: () => void;
 }) {
@@ -86,7 +90,7 @@ function Featured({
   return (
     <section className="mcat-feature" aria-label={t("mangaCat.featured")}>
       <div className="mcat-feature-cover">
-        <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} />
+        <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
       </div>
       <div className="mcat-feature-body">
         <span className="mcat-pill">{t("mangaCat.featured")}</span>
@@ -105,10 +109,10 @@ function Featured({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={state === "busy" || state === "done"}
+            disabled={followed !== false || state === "busy" || state === "done"}
             onClick={follow}
           >
-            {state === "done" ? t("mangaCat.following") : t("mangaCat.follow")}
+            {followed || state === "done" ? t("mangaCat.following") : t("mangaCat.follow")}
           </button>
           <button type="button" className="btn" onClick={() => onOpen(manga.id)}>
             {t("mangaCat.openDetail")}
@@ -141,6 +145,7 @@ function RailGrid({
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
   const token = useRef(0);
+  const shown = useRef<CatalogManga[]>([]);
 
   const load = useCallback(
     (next: number) => {
@@ -150,9 +155,11 @@ function RailGrid({
       mangaBrowse(rail, next, genre).then(
         (list) => {
           if (mine !== token.current) return;
-          setItems((prev) => (next === 1 ? list : mergePage(prev, list)));
+          const prev = next === 1 ? [] : shown.current;
+          shown.current = mergePage(prev, list);
+          setItems(shown.current);
           setPage(next);
-          setMore(hasMorePages(list.length));
+          setMore(hasMorePages(prev, list));
           setBusy(false);
         },
         (err) => {
@@ -270,11 +277,14 @@ function SearchResults({ query, onQuery, onOpen }: { query: string; onQuery: (q:
 }
 
 export function MangaCatalogView({
+  version,
   query,
   onQuery,
   onOpen,
   onChanged,
 }: {
+  /** Bumped when following changed elsewhere, e.g. on the detail screen above. */
+  version: number;
   query: string;
   onQuery: (query: string) => void;
   onOpen: (anilistId: number) => void;
@@ -285,9 +295,21 @@ export function MangaCatalogView({
   const [genres, setGenres] = useState<string[]>([]);
   const [rails, setRails] = useState<Record<RailId, RailState>>(() => {
     const idle: RailState = { items: [], status: "idle" };
-    return { popular: idle, trending: idle, manhwa: idle, manhua: idle, new: idle };
+    return { popular: idle, trending: idle, manhwa: idle, manhua: idle, new: idle, novel: idle };
   });
+  const [followedIds, setFollowedIds] = useState<Set<number> | null>(null);
   const started = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    mangaListFollowed().then(
+      (list) => !cancelled && setFollowedIds(new Set(list.map((m) => m.anilist_id))),
+      (err) => console.error("manga followed failed", err)
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
 
   const loadRail = useCallback((rail: RailId) => {
     setRails((prev) => ({ ...prev, [rail]: { items: prev[rail].items, status: "loading" } }));
@@ -321,6 +343,8 @@ export function MangaCatalogView({
   const searching = query.trim().length >= 2;
   const featured = rails.trending.items[0];
   const activeGenre = mode.kind === "grid" && mode.rail === "genre" ? mode.genre : null;
+  // Back leaves the grid; the detail screen's overlay layer stays above this one.
+  useBackLayer(mode.kind === "grid" && !searching, () => setMode({ kind: "browse" }), BackLevel.tab);
 
   return (
     <div className="mcat">
@@ -375,7 +399,15 @@ export function MangaCatalogView({
             </section>
           ) : (
             <>
-              {featured && <Featured key={featured.id} manga={featured} onOpen={onOpen} onChanged={onChanged} />}
+              {featured && (
+                <Featured
+                  key={featured.id}
+                  manga={featured}
+                  followed={followedIds ? followedIds.has(featured.id) : null}
+                  onOpen={onOpen}
+                  onChanged={onChanged}
+                />
+              )}
               {RAILS.map((rail) => {
                 const state = rails[rail];
                 const name = t(`mangaCat.rail.${rail}`);

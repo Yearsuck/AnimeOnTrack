@@ -32,7 +32,7 @@ fn followed(db: &Db, numbers: &[&str]) -> i64 {
 }
 
 fn pending(db: &Db) -> Vec<(String, i64)> {
-    db.pending_manga().unwrap().into_iter().map(|p| (p.next_number, p.unread)).collect()
+    db.pending_manga(&["es".to_string(), "en".to_string()]).unwrap().into_iter().map(|p| (p.next_number, p.unread)).collect()
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn unfollowed_manga_are_not_pending() {
     let db = Db::open(":memory:").unwrap();
     let id = followed(&db, &["1"]);
     db.set_manga_followed(id, false).unwrap();
-    assert!(db.pending_manga().unwrap().is_empty());
+    assert!(db.pending_manga(&["es".to_string()]).unwrap().is_empty());
     assert!(db.followed_manga().unwrap().is_empty());
 }
 
@@ -286,4 +286,19 @@ fn library_is_one_statement_without_per_row_scans_at_size() {
         .collect();
     assert!(touches.len() >= 3, "{plan:#?}");
     assert!(touches.iter().all(|line| line.starts_with("SEARCH ")), "{plan:#?}");
+}
+
+#[test]
+fn progress_counts_use_only_the_chosen_languages() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2", "3"]);
+    db.upsert_manga_chapters(id, &[mk_chapter("0.5", "en", "e05"), mk_chapter("4", "en", "e4")]).unwrap();
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+    let es = ["es".to_string()];
+
+    let pending = db.pending_manga(&es).unwrap();
+    assert_eq!((pending[0].read_count, pending[0].total), (2, 3));
+
+    let item = &db.manga_library(&es).unwrap()[0];
+    assert_eq!((item.read_count, item.total, item.unread), (2, 3, 1), "the mark on 0.5 (en) does not count");
 }

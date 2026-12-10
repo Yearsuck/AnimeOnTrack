@@ -3,6 +3,16 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-5);
+  padding-inline: var(--sp-4);
+}
+
+/* `.mcat` already insets: drop the search's and grid's own margins. */
+.mcat .manga-search {
+  width: 100%;
+  margin-inline: 0;
+}
+.mcat .manga-grid {
+  margin-inline: 0;
 }
 
 .mcat-chips {
@@ -135,8 +145,10 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.mcat-sub {
+/* Child selector: has to outrank `.manga-card > span` (two-line clamp). */
+.mcat-card > .mcat-sub {
   display: flex;
+  align-items: center;
   gap: var(--sp-2);
 }
 .mcat-score {

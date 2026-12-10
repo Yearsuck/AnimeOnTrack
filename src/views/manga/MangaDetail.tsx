@@ -59,6 +59,7 @@ export function MangaDetail({
   const [languages, setLanguages] = useState<string[]>([]);
   const [tab, setTab] = useState<DetailTab>("chapters");
   const coverRef = useRef<HTMLDivElement>(null);
+  const latest = useRef(0);
 
   // The cover grows out of the card that was tapped; a fade when that is unknown.
   useLayoutEffect(() => {
@@ -74,16 +75,25 @@ export function MangaDetail({
     );
   }, []);
 
+  // Only the newest reload counts: an older one must not restore a previous status or read list.
   const reload = useCallback(async () => {
-    const followed = (await mangaListFollowed()).find((m) => m.anilist_id === anilistId) ?? null;
-    setManga(followed);
-    if (!followed) {
-      setList([]);
-      return;
+    const mine = ++latest.current;
+    const stale = () => mine !== latest.current;
+    try {
+      const followed = (await mangaListFollowed()).find((m) => m.anilist_id === anilistId) ?? null;
+      if (stale()) return;
+      setManga(followed);
+      if (!followed) {
+        setList([]);
+        return;
+      }
+      const [data, languages] = await Promise.all([mangaChapters(followed.id), mangaGetLanguages()]);
+      if (stale()) return;
+      setLanguages(parseLanguages(languages));
+      setList(chapterList(data.chapters, data.read, parseLanguages(languages)));
+    } catch (err) {
+      if (!stale()) throw err;
     }
-    const [data, languages] = await Promise.all([mangaChapters(followed.id), mangaGetLanguages()]);
-    setLanguages(parseLanguages(languages));
-    setList(chapterList(data.chapters, data.read, parseLanguages(languages)));
   }, [anilistId]);
 
   useEffect(() => {
@@ -124,7 +134,9 @@ export function MangaDetail({
 
   const title = manga?.title ?? detail?.manga.title ?? "";
   const cover = manga?.cover_url ?? detail?.manga.cover_url ?? null;
-  const kind = mangaFormat(manga?.country ?? detail?.manga.country);
+  const format = manga?.format ?? detail?.manga.format;
+  const kind = mangaFormat(manga?.country ?? detail?.manga.country, format);
+  const novel = kind === "novel";
   const meta = [kind ? t(`manga.format.${kind}`) : null, detail?.manga.start_year].filter(Boolean).join(" · ");
   const next = nextUnread(list);
   const readCount = list.filter((c) => c.read).length;
@@ -151,6 +163,8 @@ export function MangaDetail({
   function changeStatus(next: string) {
     if (!manga || next === status) return;
     const before = manga;
+    // A reload already in flight carries the old status.
+    latest.current++;
     setManga({ ...manga, reading_status: next });
     mangaSetStatus(manga.id, next).then(onChanged, (err) => {
       setManga(before);
@@ -173,7 +187,7 @@ export function MangaDetail({
       )}
       <header className="md-hero" style={cover ? ({ "--md-cover": `url(${JSON.stringify(cover)})` } as React.CSSProperties) : undefined}>
         <div className="manga-head md-hero-in">
-          <MangaCover url={cover} title={title} country={manga?.country ?? detail?.manga.country} coverRef={coverRef} />
+          <MangaCover url={cover} title={title} country={manga?.country ?? detail?.manga.country} format={format} coverRef={coverRef} />
           <div className="manga-head-text md-hero-text">
             <h1>{title || t("common.loading")}</h1>
             <span className="manga-meta">{meta}</span>
@@ -214,13 +228,12 @@ export function MangaDetail({
           </div>
         )}
         {manga && (
-          <div className="md-status" role="radiogroup" aria-label={t("manga.status.label")}>
+          <div className="md-status" role="group" aria-label={t("manga.status.label")}>
             {MANGA_STATUSES.map((value) => (
               <button
                 key={value}
                 type="button"
-                role="radio"
-                aria-checked={status === value}
+                aria-pressed={status === value}
                 className={`md-chip${status === value ? " on" : ""}`}
                 onClick={() => changeStatus(value)}
               >
@@ -236,9 +249,11 @@ export function MangaDetail({
                 {t("manga.continue", { number: next.number })}
               </button>
             )}
-            <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
-              {t("common.refresh")}
-            </button>
+            {!novel && (
+              <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
+                {t("common.refresh")}
+              </button>
+            )}
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
               {t("manga.unfollow")}
             </button>
@@ -279,15 +294,15 @@ export function MangaDetail({
 
       <div
         className="md-tabs"
-        role="tablist"
+        role="group"
+        aria-label={t("manga.tabsAria")}
         style={{ "--tab-i": tabIndex(tabs, active), "--tab-n": tabs.length } as React.CSSProperties}
       >
         {tabs.map((id) => (
           <button
             key={id}
             type="button"
-            role="tab"
-            aria-selected={active === id}
+            aria-pressed={active === id}
             className={`md-tab${active === id ? " on" : ""}`}
             onClick={() => setTab(id)}
           >
@@ -298,7 +313,7 @@ export function MangaDetail({
       </div>
 
       {active === "details" && (
-        <section className="md-panel" role="tabpanel">
+        <section className="md-panel">
           {synopsis ? (
             <button
               type="button"
@@ -336,7 +351,7 @@ export function MangaDetail({
       )}
 
       {active === "related" && (
-        <ul className="manga-rows md-panel" role="tabpanel">
+        <ul className="manga-rows md-panel">
           {relations.map((r) => (
             <li key={`${r.relation_type}-${r.id}`}>
               <span className="manga-row-text">
@@ -352,7 +367,7 @@ export function MangaDetail({
       )}
 
       {active === "where" && (
-        <div className="manga-links md-panel" role="tabpanel">
+        <div className="manga-links md-panel">
           <span className="manga-meta">{t("manga.official")}</span>
           {links.map((link) => (
             <button key={link.url} type="button" className="btn btn-sm" onClick={() => openEpisode(link.url)}>
@@ -364,9 +379,11 @@ export function MangaDetail({
       )}
 
       {manga && active === "chapters" && (
-        <section className="md-panel" role="tabpanel">
+        <section className="md-panel">
           {!list.length &&
-            (busy ? (
+            (novel ? (
+              <p className="manga-meta">{t("manga.novelNoReading")}</p>
+            ) : busy ? (
               <p className="manga-meta">{t("common.loading")}</p>
             ) : (
               <div className="empty">

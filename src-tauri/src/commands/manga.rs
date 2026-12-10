@@ -287,7 +287,10 @@ pub async fn manga_library(state: State<'_, AppState>) -> Result<Vec<MangaLibrar
 
 #[tauri::command]
 pub async fn manga_pending(state: State<'_, AppState>) -> Result<Vec<PendingManga>, String> {
-    Ok(state.with_db(|db| Ok(db.pending_manga()?))?)
+    Ok(state.with_db(|db| {
+        let languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
+        Ok(db.pending_manga(&languages)?)
+    })?)
 }
 
 #[tauri::command]

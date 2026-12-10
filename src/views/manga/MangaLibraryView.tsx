@@ -37,7 +37,7 @@ import "../../styles/manga-library.css";
 const TAB_KEY = "aot.manga.library.tab";
 const SORT_KEY = "aot.manga.library.sort";
 const LANGUAGE_CHOICES = ["es,en", "es", "en"] as const;
-const FORMATS: MangaFormat[] = ["manga", "manhwa", "manhua"];
+const FORMATS: MangaFormat[] = ["manga", "manhwa", "manhua", "novel"];
 
 function readStored(key: string): string | null {
   try {
@@ -117,7 +117,10 @@ export function MangaLibraryView({
   function chooseLanguages(value: string) {
     setLanguages(value);
     mangaSetLanguages(value)
-      .then(() => load())
+      .then(() => {
+        onChanged?.();
+        return load();
+      })
       .catch((err) => console.error("manga languages not saved", err));
   }
 
@@ -134,7 +137,7 @@ export function MangaLibraryView({
         onChanged?.();
         setToast({
           id: ++toastId.current,
-          message: t("mlib.statusChanged", { title: item.manga.title, status: t(`mlib.status.${status}`) }),
+          message: t("mlib.statusChanged", { title: item.manga.title, status: t(`manga.status.${status}`) }),
           actionLabel: t("manga.undo"),
           onAction: () => {
             apply(before);
@@ -271,7 +274,7 @@ export function MangaLibraryView({
             aria-pressed={tab === k}
             onClick={() => setTab(k)}
           >
-            {t(k === "all" ? "mlib.tab.all" : `mlib.status.${k}`)}
+            {t(k === "all" ? "mlib.tab.all" : `manga.status.${k}`)}
             <span className="seg-count">{counts[k]}</span>
           </button>
         ))}
@@ -332,7 +335,7 @@ export function MangaLibraryView({
                   }}
                 >
                   <span className="mlib-cover">
-                    <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} />
+                    <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
                     {item.unread > 0 && (
                       <span className="mlib-badge" aria-label={t("mlib.unreadAria", { count: item.unread })}>
                         {item.unread}
@@ -354,7 +357,7 @@ export function MangaLibraryView({
                   <Menu
                     label={t("mlib.statusMenu", { title: manga.title })}
                     items={MANGA_STATUSES.filter((s) => s !== current).map((s) => ({
-                      label: t(`mlib.status.${s}`),
+                      label: t(`manga.status.${s}`),
                       onSelect: () => changeStatus(item, s),
                     }))}
                   />
