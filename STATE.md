@@ -24,17 +24,20 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- Pulido de mangas (#256): tarjetas con hover y pulsación, portadas con esqueleto 2/3, etiqueta Manga/Manhwa/Manhua,
-  «+1» en Pendientes con «Deshacer», portada que crece hacia la ficha, barra de lectura, objetivos táctiles de 44 px.
-  Probado en el sandbox de Windows (hover, +1, deshacer, foco) y en el emulador (+1, marcar leídos, atrás). Sin
-  verificar: móvil real, tema claro, teclado en el lector (Enter, flechas, Escape).
-- Mangas: faltan los estados (leyendo, completado, en pausa, dropeado, planificado; necesitan columna y comandos) y,
-  en la biblioteca, el hover con acción rápida y la barra de lectura en la portada (necesitan un comando).
-- Mangas sin decidir: la fase 2b necesita que el autor elija webs. Investigación en
-  `docs/superpowers/plans/2026-12-09-manga-sources-research.md` (inglés: Mangapill, Weeb Central; español: LectorManga,
-  a probar a mano). El nombre nuevo lo decide el autor.
-- Abierto en Android: «Actualizar» sin red falla en silencio, «1 series» / «1 resultados», pestañas cortadas con
-  letra grande, el botón de Drive aparece sin OAuth de Android.
+- #256: pulido de mangas (+1 con «Deshacer», portadas con esqueleto, objetivos táctiles).
+- #259 (plan #258): estados de lectura (leyendo, planificado, completado, en pausa, dropeado), géneros y formato;
+  Pendientes, Biblioteca, Catálogo, Estadísticas y Ficha rediseñados; manhwa, manhua y novelas ligeras (las novelas
+  solo con estado, sin capítulos). Migraciones aditivas: `manga.reading_status`, `genres`, `format`,
+  `details_checked_at`, `manga_progress.via`. Las estadísticas solo cuentan el capítulo que marcas.
+  Probado en el sandbox sobre una copia de la base real y en el emulador. Sin verificar: móvil real, tema claro,
+  teclado en el lector.
+- **Fuentes de manga hechas pero sin conectar**: Atsumaru, MangaTaro (inglés, JSON), Manga-Oni, ManhwaWeb (español).
+  Siguiente trabajo: generalizar `manga/pages.rs` (validación de id y caché por fuente, AVIF, `Referer` de ManhwaWeb,
+  sin informe a MangaDex), registro de fuentes y qué fuente da cada capítulo; límite de tamaño de respuesta.
+  Emparejan solo por título exacto: falta poder elegir el título a mano.
+- Decisiones del autor pendientes: progreso manual para novelas (sí/no), el nombre nuevo, publicar.
+- Abierto en Android: «Actualizar» sin red falla en silencio, «1 series», pestañas cortadas con letra grande, el
+  botón de Drive aparece sin OAuth de Android.
 - Delegación: Antigravity sin cuota hasta el 2026-12-15 y Copilot responde 403.
 - Sin verificar de v0.29.0: los instaladores, el aviso de AniList ante un 429 real, la animación de "mostrar más" a ojo
   y el menú de webs solo con teclado.
