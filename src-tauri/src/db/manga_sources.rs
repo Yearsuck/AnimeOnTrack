@@ -48,6 +48,36 @@ impl Db {
         Ok(())
     }
 
+    /// Take the entry `source_manga_id` of a title-matched source for `manga_id`.
+    /// `false` when another followed title already holds it: chapter ids are unique per
+    /// source, so a second title would get no chapters. An unfollowed holder is
+    /// released (its link and that source's chapters go; it searches again if followed).
+    pub fn claim_manga_source(&self, manga_id: i64, source: &str, source_manga_id: &str) -> Result<bool> {
+        let holders: Vec<(i64, bool)> = self
+            .conn
+            .prepare(
+                "SELECT l.manga_id, m.followed FROM manga_source_links l JOIN manga m ON m.id=l.manga_id
+                 WHERE l.source=?1 AND l.source_manga_id=?2 AND l.manga_id<>?3",
+            )?
+            .query_map(params![source, source_manga_id, manga_id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if holders.iter().any(|(_, followed)| *followed) {
+            return Ok(false);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        for (holder, _) in holders {
+            self.conn.execute(
+                "UPDATE manga_source_links SET source_manga_id=NULL, searched_at=NULL
+                 WHERE manga_id=?1 AND source=?2",
+                params![holder, source],
+            )?;
+            self.conn
+                .execute("DELETE FROM manga_chapters WHERE manga_id=?1 AND source=?2", params![holder, source])?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Record the outcome of asking one source: `failed_at` is `None` when it answered.
     pub fn mark_manga_source(&self, manga_id: i64, source: &str, failed_at: Option<i64>) -> Result<()> {
         self.conn.execute(
@@ -156,6 +186,34 @@ mod tests {
 
         db.set_manga_source_blocked(id, "atsumaru", false).unwrap();
         assert!(!db.manga_source_links(id).unwrap()[0].blocked);
+    }
+
+    #[test]
+    fn an_entry_goes_to_one_followed_title_at_a_time() {
+        let (db, first) = db_with_manga();
+        let second = db
+            .upsert_manga(&NewManga {
+                anilist_id: 2,
+                title: "B".into(),
+                title_native: None,
+                cover_url: None,
+                country: None,
+                status: None,
+            })
+            .unwrap();
+        db.set_manga_followed(first, true).unwrap();
+        db.set_manga_followed(second, true).unwrap();
+        assert!(db.claim_manga_source(first, "atsumaru", "x").unwrap());
+        db.save_manga_source_match(first, "atsumaru", Some("x"), 10).unwrap();
+        db.upsert_manga_chapters(first, &[chapter("atsumaru", "b")]).unwrap();
+
+        assert!(!db.claim_manga_source(second, "atsumaru", "x").unwrap());
+        assert!(db.claim_manga_source(second, "atsumaru", "y").unwrap());
+
+        db.set_manga_followed(first, false).unwrap();
+        assert!(db.claim_manga_source(second, "atsumaru", "x").unwrap());
+        assert_eq!(db.manga_source_links(first).unwrap()[0].source_manga_id, None);
+        assert!(db.list_manga_chapters(first).unwrap().is_empty());
     }
 
     #[test]

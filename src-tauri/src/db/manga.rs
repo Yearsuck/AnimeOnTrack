@@ -190,10 +190,10 @@ impl Db {
         Ok(())
     }
 
-    /// Followed manga AniList has not been asked about for genres and format.
+    /// Followed manga lacking what AniList is asked for: genres and format, or search titles.
     pub fn followed_manga_missing_details(&self) -> Result<Vec<Manga>> {
         let sql = format!(
-            "SELECT {MANGA_COLUMNS} FROM manga WHERE followed=1 AND details_checked_at IS NULL ORDER BY title COLLATE NOCASE"
+            "SELECT {MANGA_COLUMNS} FROM manga WHERE followed=1 AND (details_checked_at IS NULL OR search_titles IS NULL) ORDER BY title COLLATE NOCASE"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], manga_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -288,6 +288,19 @@ impl Db {
         self.read_up_to_watermark(manga_id)?;
         tx.commit()?;
         Ok(added)
+    }
+
+    /// Drop this title's chapters of `source` that are not in `keep`: a source can change
+    /// ids (Atsumaru switches scanlation) and the old ones are dead. Call it only after a
+    /// successful fetch that returned something. Reading progress is keyed by number and
+    /// is not touched.
+    pub fn prune_manga_chapters(&self, manga_id: i64, source: &str, keep: &[&str]) -> Result<usize> {
+        let keep = serde_json::to_string(keep)?;
+        Ok(self.conn.execute(
+            "DELETE FROM manga_chapters WHERE manga_id=?1 AND source=?2
+             AND source_chapter_id NOT IN (SELECT value FROM json_each(?3))",
+            params![manga_id, source, keep],
+        )?)
     }
 
     /// Chapters that appear below the highest one read were read before they were
