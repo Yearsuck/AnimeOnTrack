@@ -983,6 +983,7 @@ export const es = {
   "reader.empty": "Este capítulo no tiene páginas.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
+  "manga.kindAria": "Anime o manga",
   "manga.back": "Volver",
   "manga.continue": "Seguir leyendo · cap. {number}",
   "manga.follow": "Seguir",

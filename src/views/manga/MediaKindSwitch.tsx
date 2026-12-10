@@ -23,13 +23,12 @@ export function writeKind(kind: MediaKind): void {
 export function MediaKindSwitch({ value, onChange }: { value: MediaKind; onChange: (kind: MediaKind) => void }) {
   const t = useT();
   return (
-    <div className="seg manga-kind" role="tablist">
+    <div className="seg kind-switch" role="group" aria-label={t("manga.kindAria")}>
       {(["anime", "manga"] as const).map((kind) => (
         <button
           key={kind}
           type="button"
-          role="tab"
-          aria-selected={value === kind}
+          aria-pressed={value === kind}
           className={`seg-btn${value === kind ? " active" : ""}`}
           onClick={() => onChange(kind)}
         >

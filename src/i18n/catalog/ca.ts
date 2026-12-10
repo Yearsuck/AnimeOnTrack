@@ -979,6 +979,7 @@ export const ca: Messages = {
   "reader.empty": "Aquest capítol no té pàgines.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
+  "manga.kindAria": "Anime o manga",
   "manga.back": "Torna",
   "manga.continue": "Continua llegint · cap. {number}",
   "manga.follow": "Segueix",

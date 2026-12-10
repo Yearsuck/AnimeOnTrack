@@ -1,15 +1,4 @@
 /* ---------- Manga screens ---------- */
-.manga-kind {
-  display: inline-grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(96px, 1fr);
-  margin-bottom: var(--sp-4);
-}
-
-.manga-kind .seg-btn {
-  min-height: 44px;
-}
-
 .manga-meta {
   font-size: var(--fs-sm);
   color: var(--muted);
@@ -213,11 +202,6 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-}
-
-/* The view panels carry no padding of their own. */
-.manga-kind {
-  margin: var(--sp-3) var(--sp-4) var(--sp-3);
 }
 
 .manga-rows,

@@ -1003,6 +1003,71 @@ textarea.input {
   background: var(--accent-dim);
   color: var(--accent);
 }
+/* Anime or manga: a mode of the whole app, so it lives in the top bar, sized like the
+   tabs beside it rather than as a row of its own above every screen. */
+.kind-switch {
+  flex: none;
+}
+.kind-switch .seg-btn {
+  min-height: 30px;
+  padding: 0 var(--sp-3);
+}
+@media (pointer: coarse) {
+  .kind-switch .seg-btn {
+    min-height: 44px;
+  }
+  /* The bar is as tall with or without the switch, so changing tab never jumps. */
+  .topbar {
+    min-height: 60px;
+  }
+}
+/* Whatever the width, the tabs give way before the bar pushes the window controls out. */
+html:not([data-platform="mobile"]) .topbar .tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Room for the focus ring, which the scroll box would otherwise clip; the negative
+     margin keeps the bar's height. */
+  padding-block: var(--sp-1);
+  margin-block: calc(-1 * var(--sp-1));
+}
+html:not([data-platform="mobile"]) .topbar .tab {
+  flex: none;
+  white-space: nowrap;
+}
+.tab-short {
+  display: none;
+}
+/* A desktop window narrower than the full bar (its minimum is 940px; the width was
+   measured with the Catalan labels, the longest): logo without
+   the name, short tab labels, and the tabs scroll as a last resort. Android uses the
+   bottom bar at every width, so it is left out. */
+@media (max-width: 1320px) {
+  html:not([data-platform="mobile"]) .topbar {
+    gap: var(--sp-2);
+  }
+  html:not([data-platform="mobile"]) .brand-name,
+  html:not([data-platform="mobile"]) .tab-long {
+    display: none;
+  }
+  html:not([data-platform="mobile"]) .tab-short {
+    display: inline;
+  }
+  html:not([data-platform="mobile"]) .topbar-word {
+    display: none;
+  }
+}
+/* On a phone the header holds the logo, the anime/manga switch and Refresh as an icon. */
+@media (max-width: 600px) {
+  .topbar-word,
+  .brand-name {
+    display: none;
+  }
+  .topbar .topbar-refresh {
+    min-width: 44px;
+    justify-content: center;
+  }
+}
 /* A segmented control sitting in a filter row matches the 32px inputs,
    selects and buttons next to it (30px + the 1px border top and bottom). */
 .filter-row .seg-btn,
@@ -3944,6 +4009,11 @@ select.settings-select {
 }
 .tabs::before {
   border-radius: var(--radius-sm);
+}
+/* The desktop tab bar is padded for the focus ring: the pill covers the tab only. */
+html:not([data-platform="mobile"]) .topbar .tabs::before {
+  top: var(--sp-1);
+  bottom: var(--sp-1);
 }
 .tabs[data-ind]::before,
 .seg[data-ind]::before {
