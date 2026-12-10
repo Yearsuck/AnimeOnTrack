@@ -213,3 +213,16 @@
     scroll-behavior: auto;
   }
 }
+
+/* Phones: eighteen genres would fill the screen, so they scroll in one row. */
+@media (max-width: 600px) {
+  .mcat-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mcat-chip {
+    flex: none;
+    min-height: 44px;
+  }
+}
