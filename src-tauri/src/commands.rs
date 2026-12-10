@@ -79,6 +79,7 @@ struct RefreshProgress {
     total: usize,
     done: bool,
     title: String,
+    error: bool,
 }
 
 fn emit_refresh_progress(app: &AppHandle, current: usize, total: usize, title: &str, done: bool) {
@@ -89,7 +90,17 @@ fn emit_refresh_progress(app: &AppHandle, current: usize, total: usize, title: &
             total,
             title: title.to_string(),
             done,
+            error: false,
         },
+    );
+}
+
+/// Terminal event of a failed run: without it the widget stays "running" until
+/// its inactivity watchdog, and a caller other than the topbar shows no error.
+fn emit_refresh_failed(app: &AppHandle) {
+    let _ = app.emit(
+        "refresh-progress",
+        RefreshProgress { current: 0, total: 0, title: String::new(), done: false, error: true },
     );
 }
 

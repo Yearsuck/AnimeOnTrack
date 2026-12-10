@@ -172,6 +172,12 @@ pub fn plan_refresh(inputs: &RefreshInputs, now_unix: i64, force: bool) -> Refre
     plan
 }
 
+/// The listing scan failed and no series page loaded either: no network, or
+/// the site is down. `refresh` reports it as an error instead of "0 new".
+pub fn reached_nothing(listing_scanned: bool, series_fetched: usize) -> bool {
+    !listing_scanned && series_fetched == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,5 +457,12 @@ mod tests {
         s.failed_age_secs = Some(FAILED_FETCH_RETRY_SECS);
         let inputs = RefreshInputs { listing_scanned: true, series: vec![s] };
         assert_eq!(plan_refresh(&inputs, NOW, false).to_fetch, vec![1]);
+    }
+
+    #[test]
+    fn a_refresh_that_reached_nothing_is_a_failure() {
+        assert!(reached_nothing(false, 0));
+        assert!(!reached_nothing(false, 1));
+        assert!(!reached_nothing(true, 0));
     }
 }
