@@ -77,6 +77,9 @@
 
   /* Fixed touch-friendly BOTTOM navigation bar (thumb zone ergonomic reachability) */
   .topbar .tabs {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
     position: fixed !important;
     bottom: 0 !important;
     left: 0 !important;
@@ -84,10 +87,10 @@
     top: auto !important;
     width: 100% !important;
     min-height: 56px !important;
-    height: 56px;
+    height: auto;
     z-index: 100;
     display: flex !important;
-    justify-content: space-around;
+    justify-content: flex-start;
     align-items: center;
     background: var(--surface) !important;
     border-top: 1px solid var(--border) !important;
@@ -107,10 +110,8 @@
 
   /* Touch targets >= 44px with icons and short labels */
   .topbar .tab {
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 0 auto;
     min-height: 52px;
-    height: 52px;
     padding: var(--sp-1) 2px;
     display: flex;
     flex-direction: column;
@@ -155,10 +156,7 @@
 
   .topbar .tab .tab-label {
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 100%;
   }
 
   .topbar .tab .badge {
@@ -445,6 +443,9 @@ html[data-platform="mobile"] .topbar .spacer {
 }
 
 html[data-platform="mobile"] .topbar .tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   position: fixed !important;
   bottom: 0 !important;
   left: 0 !important;
@@ -452,10 +453,10 @@ html[data-platform="mobile"] .topbar .tabs {
   top: auto !important;
   width: 100% !important;
   min-height: 56px !important;
-  height: 56px;
+  height: auto;
   z-index: 100;
   display: flex !important;
-  justify-content: space-around;
+  justify-content: flex-start;
   align-items: center;
   background: var(--surface) !important;
   border-top: 1px solid var(--border) !important;
@@ -472,11 +473,11 @@ html[data-platform="mobile"] .topbar .tabs::before {
   display: none !important;
 }
 
+/* Tabs share the width and never go below their label: at a large system font
+   the bar scrolls instead of cutting names off. */
 html[data-platform="mobile"] .topbar .tab {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 0 auto;
   min-height: 52px;
-  height: 52px;
   padding: var(--sp-1) 2px;
   display: flex;
   flex-direction: column;
@@ -521,10 +522,7 @@ html[data-platform="mobile"] .topbar .tab .tab-icon {
 
 html[data-platform="mobile"] .topbar .tab .tab-label {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
 }
 
 html[data-platform="mobile"] .topbar .tab .badge {
@@ -584,11 +582,12 @@ html[data-platform="mobile"] .page-head .lib-filter-bar {
 
 html[data-platform="mobile"] .page-head .lib-filter-bar .seg {
   flex: 1;
+  min-width: 0;
   display: flex;
 }
 
 html[data-platform="mobile"] .page-head .lib-filter-bar .seg-btn {
-  flex: 1;
+  flex: 1 0 auto;
   text-align: center;
   justify-content: center;
 }
@@ -772,6 +771,34 @@ html[data-platform="mobile"] .poster-card .card-menu-btn {
 html[data-platform="mobile"] .poster-action {
   opacity: 1 !important;
   pointer-events: auto !important;
+}
+
+/* Segmented tabs wider than the screen (large system font) scroll sideways. */
+html[data-platform="mobile"] .seg {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+html[data-platform="mobile"] .seg-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Its row already scrolls as a whole. */
+html[data-platform="mobile"] .airing-toolbar-filters .seg {
+  max-width: none;
+}
+
+/* Equal columns (the indicator relies on it): long labels wrap inside theirs. */
+html[data-platform="mobile"] .md-tabs {
+  grid-template-columns: repeat(var(--tab-n, 1), minmax(0, 1fr));
+}
+
+html[data-platform="mobile"] .md-tab {
+  padding: 0 var(--sp-1);
+  overflow-wrap: anywhere;
 }
 
 /* Onboarding: as a margin this space collapsed through #root and made the page

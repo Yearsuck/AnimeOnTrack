@@ -1005,6 +1005,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     );
 
     let mut total_new = 0i64;
+    let mut series_fetched = 0usize;
     for chunk in to_fetch.chunks(REFRESH_CONCURRENCY) {
         for s in chunk {
             emit_refresh_progress(&app, idx, total_series, &s.title, false);
@@ -1061,6 +1062,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
                 })?;
                 continue;
             };
+            series_fetched += 1;
             // A per-series DB error (a data-integrity problem this
             // particular series' scraped page happens to trip, a locked
             // file, whatever) must never abort the whole cycle — the other
@@ -1133,6 +1135,15 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         // simply "old delay ÷ concurrency"; halving it keeps a comparable
         // pace to before while trimming the fixed idle time in half.
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+
+    // Return before the cover phases (their WebView2 fallbacks only time out
+    // offline) with an error event: `done` would show a success check.
+    if crate::refresh_plan::reached_nothing(listing_slugs.is_some(), series_fetched) {
+        // The manga check, backup and sync do not depend on the anime site.
+        spawn_after_refresh(&app, force);
+        emit_refresh_failed(&app);
+        return Err("no se pudo conectar con la web".into());
     }
 
     // Clear the cover backlog collected above — bounded and self-limiting:
@@ -1362,13 +1373,22 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         }
     }
 
-    crate::commands::spawn_manga_refresh(app.clone(), force);
+    spawn_after_refresh(&app, force);
 
     emit_refresh_progress(&app, 0, 0, "Completado", true);
     eprintln!(
         "[scrape] refresh() wall time: {:?} for {total_series} followed series ({skipped} skipped), {total_new} new episodes",
         refresh_started.elapsed()
     );
+
+    crate::commands::fallback::spawn_episode_fallback(app.clone());
+
+    Ok(total_new)
+}
+
+/// Detached work that follows every refresh, failed or not.
+fn spawn_after_refresh(app: &AppHandle, force: bool) {
+    crate::commands::spawn_manga_refresh(app.clone(), force);
 
     // Opportunistic cloud backup (throttled 24h, only if changed & connected)
     // — fire-and-forget so a slow/failed upload never delays this command's
@@ -1387,10 +1407,6 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
             crate::commands::sync::auto_sync(app3).await;
         });
     }
-
-    crate::commands::fallback::spawn_episode_fallback(app.clone());
-
-    Ok(total_new)
 }
 
 /// All episodes of a series (progress view), oldest first.

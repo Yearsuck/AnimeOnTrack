@@ -8,6 +8,7 @@ import {
   setGoogleCredentials,
 } from "../../api";
 import { useT } from "../../i18n";
+import { driveAvailable } from "../../lib/platform";
 import type { BackupStatus } from "../../types";
 
 /// Setup form for Google OAuth client credentials.
@@ -105,6 +106,15 @@ export function BackupCard() {
       setBusy(null);
     }
   };
+
+  if (!driveAvailable()) {
+    return (
+      <div className="settings-section">
+        <h3 className="settings-section-title">{t("settings.backupHeading")}</h3>
+        <p className="settings-section-desc">{t("settings.backupAndroid")}</p>
+      </div>
+    );
+  }
 
   if (!status) return null;
 

@@ -165,13 +165,13 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Yearly Activity Heatmap**: A full-year contribution-style grid with quartile-based intensity levels.
 
 ### ☁️ Encrypted Google Drive Backup
-* **Zero Cloud Lock-In**: End-to-end database backups saved to a private, hidden folder in your own Google Drive.
+* **Zero Cloud Lock-In**: End-to-end database backups saved to a private, hidden folder in your own Google Drive (desktop only; Android has no Drive sign-in, use folder sync there).
 * **PKCE OAuth**: Easy one-click setup directly within Settings without custom compilation or baked-in secrets.
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
 ### 🔁 Device Sync
 * **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
-* **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder.
+* **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 
 ### 🌐 Tri-Lingual Support
@@ -472,7 +472,7 @@ AnimeOnTrack/
 
 ## Previous release: v0.26.0
 
-* **Sync between your devices**: Settings → Data & backup → "Sync between devices" keeps followed shows, watched episodes, "Ya lo vi" and your want/discarded lists in step across PC and Android, through a shared folder (OneDrive, Syncthing, Google Drive for desktop…) or your Google Drive. Changes from each device are merged field by field; an old or out-of-date copy of the sync file never undoes newer progress, and a show you removed on one device is not brought back. Settings, downloads and credentials stay on each device. Nothing is uploaded when nothing changed.
+* **Sync between your devices**: Settings → Data & backup → "Sync between devices" keeps followed shows, watched episodes, "Ya lo vi" and your want/discarded lists in step across PC and Android, through a shared folder (OneDrive, Syncthing, Google Drive for desktop…) or, on desktop, your Google Drive. Changes from each device are merged field by field; an old or out-of-date copy of the sync file never undoes newer progress, and a show you removed on one device is not brought back. Settings, downloads and credentials stay on each device. Nothing is uploaded when nothing changed.
 * **Android: scans keep going with the screen off**: a scan runs as a foreground service with a "Buscando episodios nuevos…" notification, so Android no longer pauses it when the screen turns off. The first scan asks once for permission to show that notification.
 * **Android: episodes open in your browser**: the in-app window covered the whole screen with the site's ads, had no close button and ignored the back key; the system browser has its own back navigation.
 * **Android: Google Drive secrets are kept in the Android Keystore**.

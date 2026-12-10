@@ -59,10 +59,18 @@ function getInitialLang(): Lang {
   return "es";
 }
 
+// `{name}` inserts a value; `{name|one|other}` picks a word by it (1 is the only
+// singular in es, en and ca). Either stays as written when the param is missing.
 export function interpolate(template: string, params?: Record<string, string | number>): string {
   if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    Object.prototype.hasOwnProperty.call(params, key) ? String(params[key]) : match
+  return template.replace(
+    /\{(\w+)(?:\|([^{}|]*)\|([^{}|]*))?\}/g,
+    (match, key: string, one?: string, other?: string) => {
+      if (!Object.prototype.hasOwnProperty.call(params, key)) return match;
+      const value = String(params[key]);
+      if (one === undefined) return value;
+      return value === "1" ? one : (other as string);
+    }
   );
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { measureIndicator, tabDirection } from "./slidingIndicator";
+import { measureIndicator, tabDirection, contentWidth } from "./slidingIndicator";
 
 describe("measureIndicator", () => {
   it("returns the item's offset and width", () => {
@@ -24,5 +24,13 @@ describe("tabDirection", () => {
   });
   it("defaults to fwd for unknown views", () => {
     expect(tabDirection(order, "x" as never, "a")).toBe("fwd");
+  });
+});
+
+describe("contentWidth", () => {
+  it("covers the scrolled-out part, and stays 0 when hidden", () => {
+    expect(contentWidth({ clientWidth: 300, scrollWidth: 450 })).toBe(450);
+    expect(contentWidth({ clientWidth: 300, scrollWidth: 300 })).toBe(300);
+    expect(contentWidth({ clientWidth: 0, scrollWidth: 450 })).toBe(0);
   });
 });

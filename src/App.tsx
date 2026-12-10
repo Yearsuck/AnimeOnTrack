@@ -416,6 +416,10 @@ export default function App() {
   const [navDir, setNavDir] = useState<"fwd" | "back">("fwd");
   // Sliding pill behind the nav tabs and every .seg control (no per-caller code).
   useEffect(() => installSlidingIndicators(), []);
+  // Phone: at a large system font the bottom bar scrolls; keep the active tab in sight.
+  useEffect(() => {
+    if (isMobile) document.querySelector(".topbar .tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [view]);
   useEffect(() => {
     setFresh(true);
     const id = setTimeout(() => setFresh(false), 1200);
