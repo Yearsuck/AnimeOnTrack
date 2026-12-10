@@ -36,3 +36,26 @@ describe("chapter list", () => {
     expect(nextUnread([])).toBeUndefined();
   });
 });
+
+describe("rows of one chapter from several sources", () => {
+  const from = (source: string, language: string, external: string | null = null): Chapter => ({
+    ...row("1", language, `${source}-${language}`, external),
+    source,
+  });
+  const pick = (rows: Chapter[], languages: string[]) => chapterList(rows, [], languages)[0].chapter.source_chapter_id;
+
+  it("prefers a row readable in the app over source order", () => {
+    expect(pick([from("mangadex", "en", "https://example.com"), from("manhwaweb", "es")], ["en", "es"])).toBe("manhwaweb-es");
+  });
+
+  it("prefers the reader's language over source order", () => {
+    expect(pick([from("mangadex", "en"), from("manhwaweb", "es")], ["es", "en"])).toBe("manhwaweb-es");
+  });
+
+  it("falls back to the source order whatever order the rows arrive in", () => {
+    const en = ["mangataro", "atsumaru", "mangadex"].map((s) => from(s, "en"));
+    expect(pick(en, ["en"])).toBe("mangadex-en");
+    expect(pick(en.slice(0, 2), ["en"])).toBe("atsumaru-en");
+    expect(pick([from("manhwaweb", "es"), from("mangaoni", "es")], ["es"])).toBe("mangaoni-es");
+  });
+});

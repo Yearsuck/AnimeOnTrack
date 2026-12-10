@@ -12,10 +12,27 @@ export interface ChapterEntry {
 
 export const chapterValue = (number: string): number => Number.parseFloat(number) || 0;
 
-/** A page readable in the app beats a link out; then the reader's language order. */
+/** Proper names, in the backend's source preference order (`SourceKind::ALL`). */
+export const SOURCE_NAMES: Record<string, string> = {
+  mangadex: "MangaDex",
+  atsumaru: "Atsumaru",
+  mangataro: "MangaTaro",
+  mangaoni: "Manga-Oni",
+  manhwaweb: "ManhwaWeb",
+};
+const SOURCE_ORDER = Object.keys(SOURCE_NAMES);
+
+export const sourceName = (source: string): string => SOURCE_NAMES[source] ?? source;
+
+/** A page readable in the app beats a link out; then the reader's language order; then the source. */
 function rank(c: Chapter, languages: string[]): number {
   const language = languages.indexOf(c.language);
-  return (c.external_url ? 100 : 0) + (language < 0 ? languages.length : language);
+  const source = SOURCE_ORDER.indexOf(c.source);
+  return (
+    (c.external_url ? 10_000 : 0) +
+    (language < 0 ? languages.length : language) * 100 +
+    (source < 0 ? SOURCE_ORDER.length : source)
+  );
 }
 
 /** Newest first. */
