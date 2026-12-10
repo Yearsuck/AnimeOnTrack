@@ -633,6 +633,20 @@ impl Db {
         ensure_column(&self.conn, "manga", "details_checked_at", "TEXT")?;
         // `user` | `backfill`; NULL = unknown (rows from before this column), never counted in stats.
         ensure_column(&self.conn, "manga_progress", "via", "TEXT")?;
+        // Chapter sources besides MangaDex: which entry each title is there (see
+        // db/manga_sources.rs). `search_titles` is the JSON list of AniList titles and synonyms.
+        ensure_column(&self.conn, "manga", "search_titles", "TEXT")?;
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS manga_source_links (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                source TEXT NOT NULL,
+                source_manga_id TEXT,
+                searched_at INTEGER,
+                blocked INTEGER NOT NULL DEFAULT 0,
+                last_failed_at INTEGER,
+                PRIMARY KEY (manga_id, source)
+            );",
+        )?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
@@ -744,6 +758,8 @@ mod sources;
 mod settings;
 mod episodes;
 pub(crate) mod manga;
+mod manga_sources;
+pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;
 mod catalog;
 pub(crate) mod extras;

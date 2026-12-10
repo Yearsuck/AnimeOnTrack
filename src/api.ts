@@ -520,12 +520,25 @@ export const mangaSetPage = (mangaId: number, number: string, page: number) =>
 export const mangaLastPage = (mangaId: number, number: string) =>
   invoke<number | null>("manga_last_page", { mangaId, number });
 
-export const mangaChapterPageCount = (chapterId: string) =>
-  invoke<number>("manga_chapter_page_count", { chapterId });
+export const mangaChapterPageCount = (source: string, chapterId: string) =>
+  invoke<number>("manga_chapter_page_count", { source, chapterId });
 
 // Resolves to the path of the cached image file.
-export const mangaChapterPage = (chapterId: string, index: number) =>
-  invoke<string>("manga_chapter_page", { chapterId, index });
+export const mangaChapterPage = (source: string, chapterId: string, index: number) =>
+  invoke<string>("manga_chapter_page", { source, chapterId, index });
+
+export interface MangaSourceState {
+  source: string;
+  found: boolean;
+  blocked: boolean;
+  failed: boolean;
+}
+
+export const mangaSources = (mangaId: number) =>
+  invoke<MangaSourceState[]>("manga_sources", { mangaId });
+
+export const mangaSetSource = (mangaId: number, source: string, enabled: boolean) =>
+  invoke<void>("manga_set_source", { mangaId, source, enabled });
 
 export interface MangaStatCount {
   name: string;

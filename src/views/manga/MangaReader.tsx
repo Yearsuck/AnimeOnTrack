@@ -60,6 +60,7 @@ export function MangaReader({
   const entry = list?.find((c) => c.number === current);
   const next = list ? chapterAfter(list, current) : undefined;
   const chapterId = entry?.chapter.source_chapter_id ?? "";
+  const source = entry?.chapter.source ?? "";
 
   const finished = useCallback(() => {
     // A finished chapter reopens at its start.
@@ -86,8 +87,8 @@ export function MangaReader({
       country={manga.country}
       prefsKey={String(manga.anilist_id)}
       initialPage={at.page}
-      loadPageCount={() => mangaChapterPageCount(chapterId)}
-      loadPage={async (index) => convertFileSrc(await mangaChapterPage(chapterId, index))}
+      loadPageCount={() => mangaChapterPageCount(source, chapterId)}
+      loadPage={async (index) => convertFileSrc(await mangaChapterPage(source, chapterId, index))}
       onPageChange={(page) => {
         mangaSetPage(manga.id, current, page).catch(() => {});
       }}

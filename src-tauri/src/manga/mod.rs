@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod atsumaru;
+pub mod kind;
 pub mod mangadex;
 pub mod mangataro;
 pub mod mangaoni;

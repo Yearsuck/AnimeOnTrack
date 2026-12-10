@@ -8,8 +8,10 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
+use sha2::{Digest, Sha256};
 
-use super::mangadex::{report_page_fetch, validate_id, MangaDex};
+use super::kind::SourceKind;
+use super::mangadex::{report_page_fetch, validate_id};
 use super::source::{MangaSource, PageList};
 use crate::cover_cache::{check_payload_limit, extension_from_content_type};
 use crate::scraper_engine::is_safe_external_url;
@@ -53,18 +55,32 @@ static PAGE_LISTS: LazyLock<Mutex<PageLists>> = LazyLock::new(Default::default);
 /// half-written file or removes a directory that is about to be written into.
 static DISK: Mutex<()> = Mutex::new(());
 
-pub async fn chapter_page_count(source: &MangaDex, root: &Path, chapter_id: &str) -> Result<usize> {
-    count_from(source, root, chapter_id).await
+pub async fn chapter_page_count(source: SourceKind, root: &Path, chapter_id: &str) -> Result<usize> {
+    count_from(&source, root, chapter_id).await
+}
+
+/// Where a chapter's pages are cached: one flat folder level, which is all `evict` walks.
+/// MangaDex ids are folder names as they are; other sites' ids can hold slashes.
+fn cache_dir(root: &Path, source: &str, chapter_id: &str) -> Result<PathBuf> {
+    if source == "mangadex" || source == "fake" {
+        validate_id(chapter_id)?;
+        return Ok(root.join(chapter_id));
+    }
+    if chapter_id.is_empty() {
+        return Err(anyhow!("empty chapter id"));
+    }
+    let hash: String = Sha256::digest(chapter_id.as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect();
+    Ok(root.join(format!("{source}-{hash}")))
 }
 
 /// The count is also kept on disk, so a cached chapter opens without the source.
 async fn count_from<S: MangaSource>(source: &S, root: &Path, chapter_id: &str) -> Result<usize> {
-    validate_id(chapter_id)?;
-    let saved = root.join(chapter_id).join("count");
+    let dir = cache_dir(root, source.id(), chapter_id)?;
+    let saved = dir.join("count");
     match page_list(source, chapter_id).await {
         Ok(urls) => {
             let _disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = fs::create_dir_all(root.join(chapter_id));
+            let _ = fs::create_dir_all(&dir);
             let _ = fs::write(&saved, urls.len().to_string());
             Ok(urls.len())
         }
@@ -81,12 +97,12 @@ fn touch(path: &Path) {
 
 /// Path of page `index` (0-based) under `root`, downloading it if not cached.
 pub async fn chapter_page(
-    source: &MangaDex,
+    source: SourceKind,
     root: &Path,
     chapter_id: &str,
     index: usize,
 ) -> Result<PathBuf> {
-    page_from(source, root, chapter_id, index).await
+    page_from(&source, root, chapter_id, index).await
 }
 
 async fn page_from<S: MangaSource>(
@@ -95,8 +111,7 @@ async fn page_from<S: MangaSource>(
     chapter_id: &str,
     index: usize,
 ) -> Result<PathBuf> {
-    validate_id(chapter_id)?;
-    let dir = root.join(chapter_id);
+    let dir = cache_dir(root, source.id(), chapter_id)?;
     let cached = PAGE_EXTENSIONS
         .iter()
         .map(|ext| dir.join(format!("{index}.{ext}")))
@@ -115,7 +130,7 @@ async fn page_from<S: MangaSource>(
         match download(url).await {
             Ok(page) => break page,
             Err(err) => {
-                page_lists().remove(chapter_id);
+                page_lists().remove(&list_key(source.id(), chapter_id));
                 if retried {
                     return Err(err);
                 }
@@ -131,12 +146,17 @@ fn page_lists() -> std::sync::MutexGuard<'static, PageLists> {
     PAGE_LISTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn list_key(source: &str, chapter_id: &str) -> String {
+    format!("{source}:{chapter_id}")
+}
+
 fn is_fresh(fetched: Instant, now: Instant) -> bool {
     now.saturating_duration_since(fetched) < PAGE_LIST_TTL
 }
 
 async fn page_list<S: MangaSource>(source: &S, chapter_id: &str) -> Result<Vec<String>> {
-    if let Some((fetched, urls)) = page_lists().get(chapter_id) {
+    let key = list_key(source.id(), chapter_id);
+    if let Some((fetched, urls)) = page_lists().get(&key) {
         if is_fresh(*fetched, Instant::now()) {
             return Ok(urls.clone());
         }
@@ -145,7 +165,7 @@ async fn page_list<S: MangaSource>(source: &S, chapter_id: &str) -> Result<Vec<S
     let now = Instant::now();
     let mut lists = page_lists();
     lists.retain(|_, (fetched, _)| is_fresh(*fetched, now));
-    lists.insert(chapter_id.to_string(), (now, urls.clone()));
+    lists.insert(key, (now, urls.clone()));
     Ok(urls)
 }
 
@@ -418,7 +438,7 @@ mod tests {
         let root = temp_root("count");
         let online = FakeSource::new(&["https://example.com/1.jpg", "https://example.com/2.jpg"]);
         assert_eq!(count_from(&online, &root, "abc-5").await.unwrap(), 2);
-        page_lists().remove("abc-5");
+        page_lists().remove(&list_key("fake", "abc-5"));
 
         let offline = FakeSource { fail: true, ..FakeSource::new(&[]) };
         assert_eq!(count_from(&offline, &root, "abc-5").await.unwrap(), 2);
@@ -442,6 +462,16 @@ mod tests {
         assert_eq!(page_extension("text/html"), None);
         assert_eq!(page_extension("image/avif"), None);
         assert_eq!(page_extension(""), None);
+    }
+
+    #[test]
+    fn other_sources_get_a_flat_folder_per_chapter() {
+        let root = Path::new("r");
+        let a = cache_dir(root, "mangaoni", "slug/1").unwrap();
+        assert_eq!(a.parent(), Some(root));
+        assert_ne!(a, cache_dir(root, "mangaoni", "slug/2").unwrap());
+        assert_eq!(cache_dir(root, "mangadex", "abc-1").unwrap(), root.join("abc-1"));
+        assert!(cache_dir(root, "mangadex", "../x").is_err());
     }
 
     /// `$APPDATA` already includes the app identifier (see AGENTS.md).

@@ -4,6 +4,7 @@ use super::*;
 use crate::anilist::manga::{fetch_manga_detail, search_manga, CatalogManga, MangaDetail};
 use crate::anilist::manga_genres::fetch_manga_tags;
 use crate::db::manga::{Chapter, Manga, MangaLibraryItem, NewChapter, NewManga, PendingManga, READING_STATUSES};
+use crate::manga::kind::SourceKind;
 use crate::manga::mangadex::MangaDex;
 use crate::manga::pages;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -357,10 +358,14 @@ pub async fn manga_set_languages(state: State<'_, AppState>, languages: String) 
 }
 
 #[tauri::command]
-pub async fn manga_chapter_page_count(app: AppHandle, chapter_id: String) -> Result<usize, String> {
-    pages::chapter_page_count(&MangaDex::new(), &cache_root(&app)?, &chapter_id)
+pub async fn manga_chapter_page_count(app: AppHandle, source: String, chapter_id: String) -> Result<usize, String> {
+    pages::chapter_page_count(source_kind(&source)?, &cache_root(&app)?, &chapter_id)
         .await
         .map_err(|e| e.to_string())
+}
+
+fn source_kind(source: &str) -> Result<SourceKind, String> {
+    SourceKind::parse(source).ok_or_else(|| format!("unknown manga source '{source}'"))
 }
 
 fn cache_root(app: &AppHandle) -> Result<std::path::PathBuf, String> {
@@ -369,8 +374,13 @@ fn cache_root(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 
 /// Path of one cached page image, for the frontend to open through the asset protocol.
 #[tauri::command]
-pub async fn manga_chapter_page(app: AppHandle, chapter_id: String, index: usize) -> Result<String, String> {
-    let path = pages::chapter_page(&MangaDex::new(), &cache_root(&app)?, &chapter_id, index)
+pub async fn manga_chapter_page(
+    app: AppHandle,
+    source: String,
+    chapter_id: String,
+    index: usize,
+) -> Result<String, String> {
+    let path = pages::chapter_page(source_kind(&source)?, &cache_root(&app)?, &chapter_id, index)
         .await
         .map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().replace('\\', "/"))
