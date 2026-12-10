@@ -51,7 +51,10 @@ import { useIdlePreload } from "./lib/useIdlePreload";
 import type { Manga } from "./api";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
-import { MangaLibrary, MangaPendingList, MangaSearch } from "./views/manga/MangaLists";
+import { MangaPendingList } from "./views/manga/MangaPending";
+import { MangaLibraryView } from "./views/manga/MangaLibraryView";
+import { MangaCatalogView } from "./views/manga/MangaCatalogView";
+import { MangaStatsView } from "./views/manga/MangaStatsView";
 import { MangaReader } from "./views/manga/MangaReader";
 import "./styles/manga.css";
 
@@ -754,7 +757,12 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <MediaKindSwitch value={kind} onChange={changeKind} />
             {kind === "manga" ? (
-              <MangaLibrary version={mangaVersion} onOpen={setMangaId} onSearch={() => navigate("catalog")} />
+              <MangaLibraryView
+                version={mangaVersion}
+                onOpen={setMangaId}
+                onSearch={() => navigate("catalog")}
+                onChanged={mangaChanged}
+              />
             ) : (
               <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
                 <Library
@@ -770,7 +778,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <MediaKindSwitch value={kind} onChange={changeKind} />
             {kind === "manga" ? (
-              <MangaSearch query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} />
+              <MangaCatalogView version={mangaVersion} query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} onChanged={mangaChanged} />
             ) : (
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               {(() => {
@@ -798,10 +806,13 @@ export default function App() {
         )}
         {statsVisited && (
           <div className="view-panel view-enter" hidden={view !== "stats"}>
+            <MediaKindSwitch value={kind} onChange={changeKind} />
+            {kind === "manga" && <MangaStatsView version={mangaVersion} />}
+            <div hidden={kind === "manga"}>
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Stats
                 // Covered by the detail: stop rendering and ignore Escape/back.
-                active={view === "stats" && !selected}
+                active={view === "stats" && !selected && kind === "anime"}
                 onOpenSeries={(id) => {
                   // The graph only knows ids; SeriesDetail needs the full row.
                   listLibrary()
@@ -813,6 +824,7 @@ export default function App() {
                 }}
               />
             </Suspense>
+            </div>
           </div>
         )}
         {view === "settings" && (

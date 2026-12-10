@@ -401,6 +401,7 @@ export interface CatalogManga {
   chapters: number | null;
   site_url: string | null;
   start_year: number | null;
+  average_score?: number | null;
 }
 
 export interface OfficialLink {
@@ -436,6 +437,9 @@ export interface Manga {
   followed: boolean;
   last_checked_at: number | null;
   last_fetch_failed_at: number | null;
+  reading_status: string;
+  genres: string[];
+  format?: string | null;
 }
 
 export interface Chapter {
@@ -452,6 +456,18 @@ export interface PendingManga {
   manga: Manga;
   next_number: string;
   unread: number;
+  /** Distinct chapter numbers in the chosen languages, as in the library. */
+  read_count: number;
+  total: number;
+}
+
+export interface MangaLibraryItem {
+  manga: Manga;
+  read_count: number;
+  total: number;
+  unread: number;
+  last_read_at: string | null;
+  next_number: string | null;
 }
 
 export interface MangaChapters {
@@ -462,16 +478,29 @@ export interface MangaChapters {
 export const mangaSearch = (query: string) =>
   invoke<CatalogManga[]>("manga_search", { query });
 
+export type MangaRail = "trending" | "popular" | "manhwa" | "manhua" | "new" | "novel" | "genre";
+
+/** One page of a catalogue rail; `genre` is only for the `genre` rail. */
+export const mangaBrowse = (rail: MangaRail, page: number, genre: string | null = null) =>
+  invoke<CatalogManga[]>("manga_browse", { rail, page, genre });
+
+export const mangaGenres = () => invoke<string[]>("manga_genres");
+
 export const mangaDetail = (anilistId: number) =>
   invoke<MangaDetail | null>("manga_detail", { anilistId });
 
-export const mangaFollow = (anilistId: number, lastRead: string | null = null) =>
-  invoke<Manga>("manga_follow", { anilistId, lastRead });
+export const mangaFollow = (anilistId: number, lastRead: string | null = null, status: string | null = null) =>
+  invoke<Manga>("manga_follow", { anilistId, lastRead, status });
+
+export const mangaSetStatus = (mangaId: number, status: string) =>
+  invoke<void>("manga_set_status", { mangaId, status });
 
 export const mangaUnfollow = (mangaId: number) =>
   invoke<void>("manga_unfollow", { mangaId });
 
 export const mangaListFollowed = () => invoke<Manga[]>("manga_list_followed");
+
+export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
 
 export const mangaPending = () => invoke<PendingManga[]>("manga_pending");
 
@@ -497,6 +526,39 @@ export const mangaChapterPageCount = (chapterId: string) =>
 // Resolves to the path of the cached image file.
 export const mangaChapterPage = (chapterId: string, index: number) =>
   invoke<string>("manga_chapter_page", { chapterId, index });
+
+export interface MangaStatCount {
+  name: string;
+  count: number;
+}
+
+export interface MangaStatDay {
+  date: string;
+  count: number;
+}
+
+export interface MangaStatTop {
+  title: string;
+  count: number;
+}
+
+export interface MangaStats {
+  chapters_read: number;
+  series_in_progress: number;
+  library_size: number;
+  unread_total: number;
+  caught_up_pct: number;
+  streak_current: number;
+  streak_best: number;
+  per_day: MangaStatDay[];
+  genres: MangaStatCount[];
+  formats: MangaStatCount[];
+  top: MangaStatTop[];
+}
+
+/** `days` null = everything (the per-day series then spans 182 days). */
+export const mangaStats = (days: number | null = null) =>
+  invoke<MangaStats>("manga_stats", { days });
 
 export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 

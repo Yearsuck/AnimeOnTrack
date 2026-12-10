@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::anilist::manga::{fetch_manga_detail, search_manga, CatalogManga, MangaDetail};
-use crate::db::manga::{Chapter, Manga, NewChapter, NewManga, PendingManga};
+use crate::anilist::manga_genres::fetch_manga_tags;
+use crate::db::manga::{Chapter, Manga, MangaLibraryItem, NewChapter, NewManga, PendingManga, READING_STATUSES};
 use crate::manga::mangadex::MangaDex;
 use crate::manga::pages;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +16,8 @@ const RECHECK_AFTER_SECS: i64 = 60 * 60;
 /// A source that keeps failing is down: stop instead of timing out on every title.
 const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 static REFRESHING: AtomicBool = AtomicBool::new(false);
+/// One details fill at a time: a follow and a refresh would fetch the same rows.
+static FILLING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize)]
 pub struct MangaChapters {
@@ -41,6 +44,10 @@ fn is_due(last_checked_at: Option<i64>, last_failed_at: Option<i64>, now: i64, f
     force || !(within(last_failed_at, FAILURE_BACKOFF_SECS) || within(last_checked_at, RECHECK_AFTER_SECS))
 }
 
+fn has_chapter_source(format: Option<&str>) -> bool {
+    format != Some("NOVEL")
+}
+
 fn to_new_chapter(c: SourceChapter) -> NewChapter {
     NewChapter {
         number: c.number,
@@ -62,6 +69,10 @@ fn load_manga(state: &AppState, manga_id: i64) -> Result<Manga, String> {
 /// Fetch and store the chapters; returns how many chapter numbers are new.
 /// The DB lock is only taken between network calls, never across one.
 async fn fetch_chapters(state: &AppState, manga: &Manga) -> Result<usize, String> {
+    // MangaDex has no light novels: do not spend its request budget on them.
+    if !has_chapter_source(manga.format.as_deref()) {
+        return Ok(0);
+    }
     let source = MangaDex::new();
     let source_id = match &manga.mangadex_id {
         Some(id) => id.clone(),
@@ -108,6 +119,16 @@ pub(crate) fn spawn_manga_refresh(app: AppHandle, force: bool) {
         refresh_followed_manga(&app.state::<AppState>(), force).await;
         REFRESHING.store(false, Ordering::SeqCst);
         let _ = app.emit("manga-refreshed", ());
+        // New chapters reach the screen first; genres can take a request per title.
+        spawn_manga_details_fill(app);
+    });
+}
+
+/// Fill missing genres and formats without making the caller wait.
+fn spawn_manga_details_fill(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        fill_missing_details(&app.state::<AppState>()).await;
+        let _ = app.emit("manga-refreshed", ());
     });
 }
 
@@ -123,6 +144,9 @@ async fn refresh_followed_manga(state: &AppState, force: bool) {
     let now = chrono::Utc::now().timestamp();
     let mut failures = 0;
     for manga in followed {
+        if manga.reading_status != "reading" || !has_chapter_source(manga.format.as_deref()) {
+            continue;
+        }
         if !is_due(manga.last_checked_at, manga.last_fetch_failed_at, now, force) {
             continue;
         }
@@ -130,6 +154,46 @@ async fn refresh_followed_manga(state: &AppState, force: bool) {
             Ok(_) => failures = 0,
             Err(e) => {
                 eprintln!("[manga] refresh: {} ({}): {e}", manga.id, manga.title);
+                failures += 1;
+                if failures >= MAX_CONSECUTIVE_FAILURES {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// Fill `genres` and `format` of followed manga that lack them, at background priority.
+/// Stops after [`MAX_CONSECUTIVE_FAILURES`] failures in a row. Each title is asked for once.
+async fn fill_missing_details(state: &AppState) {
+    if FILLING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    fill_details(state).await;
+    FILLING.store(false, Ordering::SeqCst);
+}
+
+async fn fill_details(state: &AppState) {
+    let Ok(missing) = state.with_db(|db| Ok(db.followed_manga_missing_details()?)) else {
+        return;
+    };
+    let mut failures = 0;
+    for manga in missing {
+        match fetch_manga_tags(manga.anilist_id).await {
+            Ok(tags) => {
+                failures = 0;
+                // A title AniList does not know is marked too, so it is not asked for again.
+                let (genres, format) = tags.map(|t| (t.genres, t.format)).unwrap_or_default();
+                let stored = state.with_db(|db| {
+                    db.set_manga_details(manga.id, &genres, format.as_deref())?;
+                    Ok(db.mark_manga_details_checked(manga.id)?)
+                });
+                if let Err(e) = stored {
+                    eprintln!("[manga] genres: {}: {e}", manga.id);
+                }
+            }
+            Err(e) => {
+                eprintln!("[manga] genres: {} ({}): {e}", manga.id, manga.title);
                 failures += 1;
                 if failures >= MAX_CONSECUTIVE_FAILURES {
                     break;
@@ -151,15 +215,24 @@ pub async fn manga_detail(anilist_id: i64) -> Result<Option<MangaDetail>, String
 
 #[tauri::command]
 pub async fn manga_follow(
+    app: AppHandle,
     state: State<'_, AppState>,
     anilist_id: i64,
     last_read: Option<String>,
+    status: Option<String>,
 ) -> Result<Manga, String> {
+    let status = status.unwrap_or_else(|| "reading".into());
+    if !READING_STATUSES.contains(&status.as_str()) {
+        return Err(format!("invalid reading status '{status}'"));
+    }
     let detail = fetch_manga_detail(anilist_id)
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("AniList has no manga {anilist_id}"))?
         .manga;
+    // The detail payload has no genres: the detached fill below gets them, so
+    // following never waits on a background-priority AniList request.
+    let format = detail.format;
     let new = NewManga {
         anilist_id: detail.id,
         title: detail.title,
@@ -171,16 +244,24 @@ pub async fn manga_follow(
     let id = state.with_db(|db| {
         let id = db.upsert_manga(&new)?;
         db.set_manga_followed(id, true)?;
+        db.set_manga_status(id, &status)?;
+        db.set_manga_details(id, &[], format.as_deref())?;
         if let Some(number) = last_read.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-            db.set_manga_read_cascade(id, number, true)?;
+            db.set_manga_read_cascade_via(id, number, true, "backfill")?;
         }
         Ok(id)
     })?;
     let manga = load_manga(&state, id)?;
-    if let Err(e) = check_chapters(&state, &manga).await {
-        eprintln!("[manga] follow: {id} ({}): {e}", manga.title);
+    // A planned title is not read yet: its chapters arrive at the first refresh
+    // after its status becomes `reading`.
+    if status == "reading" {
+        if let Err(e) = check_chapters(&state, &manga).await {
+            eprintln!("[manga] follow: {id} ({}): {e}", manga.title);
+        }
     }
-    load_manga(&state, id)
+    let result = load_manga(&state, id);
+    spawn_manga_details_fill(app);
+    result
 }
 
 #[tauri::command]
@@ -194,8 +275,24 @@ pub async fn manga_list_followed(state: State<'_, AppState>) -> Result<Vec<Manga
 }
 
 #[tauri::command]
+pub async fn manga_set_status(state: State<'_, AppState>, manga_id: i64, status: String) -> Result<(), String> {
+    Ok(state.with_db(|db| Ok(db.set_manga_status(manga_id, &status)?))?)
+}
+
+#[tauri::command]
+pub async fn manga_library(state: State<'_, AppState>) -> Result<Vec<MangaLibraryItem>, String> {
+    Ok(state.with_db(|db| {
+        let languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
+        Ok(db.manga_library(&languages)?)
+    })?)
+}
+
+#[tauri::command]
 pub async fn manga_pending(state: State<'_, AppState>) -> Result<Vec<PendingManga>, String> {
-    Ok(state.with_db(|db| Ok(db.pending_manga()?))?)
+    Ok(state.with_db(|db| {
+        let languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
+        Ok(db.pending_manga(&languages)?)
+    })?)
 }
 
 #[tauri::command]
@@ -302,6 +399,14 @@ mod tests {
         assert!(!is_due(Some(NOW - 600), None, NOW, false));
         assert!(is_due(None, None, NOW, false));
         assert!(is_due(Some(NOW - 600), Some(NOW - HOUR), NOW, true));
+    }
+
+    #[test]
+    fn light_novels_have_no_chapter_source() {
+        assert!(!has_chapter_source(Some("NOVEL")));
+        assert!(has_chapter_source(Some("MANGA")));
+        assert!(has_chapter_source(Some("ONE_SHOT")));
+        assert!(has_chapter_source(None));
     }
 
     #[test]

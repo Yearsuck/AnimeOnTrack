@@ -6,8 +6,7 @@
   margin-bottom: var(--sp-4);
 }
 
-.manga-kind .seg-btn,
-.manga-languages .seg-btn {
+.manga-kind .seg-btn {
   min-height: 44px;
 }
 
@@ -127,14 +126,6 @@
   margin-bottom: var(--sp-4);
 }
 
-.manga-languages {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-4);
-}
-
 .manga-detail {
   display: flex;
   flex-direction: column;
@@ -230,8 +221,7 @@
 }
 
 .manga-rows,
-.manga-grid,
-.manga-languages {
+.manga-grid {
   margin-inline: var(--sp-4);
   padding-bottom: var(--sp-4);
 }

@@ -1,0 +1,178 @@
+/* Manga library: filter bar, status tabs and the card grid. */
+.mlib {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding-inline: var(--sp-4);
+}
+
+/* `.mlib` already insets: drop the grid's own margin. */
+.mlib .manga-grid {
+  margin-inline: 0;
+}
+
+.mlib-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.mlib-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.mlib-select,
+.mlib-new,
+.mlib-bar .btn,
+.mlib-langs .seg-btn,
+.mlib-tabs .seg-btn {
+  min-height: 44px;
+}
+
+.mlib-tabs {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mlib-tabs .seg-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.mlib-genres {
+  padding-bottom: var(--sp-1);
+}
+
+.mlib-card {
+  position: relative;
+  min-width: 0;
+}
+
+.mlib-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  font-size: var(--fs-sm);
+}
+
+.mlib-cover {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  transition: transform 300ms var(--manga-ease);
+}
+
+.mlib-cover .manga-cover img {
+  transition:
+    opacity var(--dur-slow) var(--ease-out),
+    transform 300ms var(--manga-ease);
+}
+
+.mlib-badge {
+  position: absolute;
+  top: var(--sp-1);
+  right: var(--sp-1);
+  min-width: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-round);
+  background: var(--accent-solid);
+  color: var(--on-accent);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  line-height: 24px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.mlib-bar-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--overlay-strong);
+  pointer-events: none;
+}
+
+.mlib-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+}
+
+.mlib-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: var(--fw-semibold);
+}
+
+/* The status menu sits under the badge column, top-left stays for the format tag. */
+.mlib-menu {
+  position: absolute;
+  top: var(--sp-8);
+  right: var(--sp-1);
+  z-index: 2;
+}
+
+@media (hover: hover) {
+  .mlib-open:hover .mlib-cover {
+    transform: translateY(-4px);
+  }
+
+  .mlib-open:hover .manga-cover img {
+    transform: scale(1.03);
+  }
+}
+
+.mlib-open:active .mlib-cover {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+
+.mlib-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  .mlib-menu .card-menu-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .mlib-menu {
+    right: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mlib-cover,
+  .mlib-cover .manga-cover img {
+    transition: none;
+  }
+
+  .mlib-open:hover .mlib-cover,
+  .mlib-open:hover .manga-cover img,
+  .mlib-open:active .mlib-cover {
+    transform: none;
+  }
+}

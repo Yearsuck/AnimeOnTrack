@@ -5,24 +5,26 @@ import { mangaFormat } from "../../lib/mangaFormat";
 /**
  * Cover from AniList's CDN: a shimmering 2/3 placeholder until the image has
  * loaded (then it fades in), the initial letter when there is none, and a
- * small format tag (Manga / Manhwa / Manhua) when `country` says which.
+ * small format tag (Manga / Manhwa / Manhua / Novel) from `format` and `country`.
  */
 export function MangaCover({
   url,
   title,
   country,
+  format,
   coverRef,
 }: {
   url: string | null;
   title: string;
   country?: string | null;
+  format?: string | null;
   coverRef?: React.Ref<HTMLDivElement>;
 }) {
   const t = useT();
   const [failed, setFailed] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
   const showImage = url && failed !== url;
-  const format = mangaFormat(country);
+  const kind = mangaFormat(country, format);
   return (
     <div className={`manga-cover${showImage && loaded !== url ? " loading" : ""}`} ref={coverRef}>
       {showImage ? (
@@ -38,7 +40,7 @@ export function MangaCover({
       ) : (
         <span aria-hidden="true">{title.slice(0, 1)}</span>
       )}
-      {format && <span className="manga-tag">{t(`manga.format.${format}`)}</span>}
+      {kind && <span className="manga-tag">{t(`manga.format.${kind}`)}</span>}
     </div>
   );
 }

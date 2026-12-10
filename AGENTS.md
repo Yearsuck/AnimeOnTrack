@@ -115,6 +115,11 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages are MangaDex (`mang
 - MangaDex matches only by its `links.al` field, never by title similarity.
 - MangaDex's acceptable use policy: own User-Agent, credit MangaDex and the groups, no hotlinking (pages are downloaded to `$APPDATA/manga_cache`, 500 MB, least recently read first), report each image fetch, 5 requests/s and 40/min for `/at-home/`.
 - The chapter check runs detached from `refresh` and emits `manga-refreshed`; it stops after three failures in a row.
+- `reading_status` gates the work: the background refresh checks only `reading` titles (the detail screen's Refresh checks any), and only they appear in pending. The other states keep their library row.
+- Novels (AniList format `NOVEL`) have no chapter source: MangaDex is never queried for them.
+- `manga_progress.via` separates real reads from inferred ones. Only the chapter the user marked is `user`; the earlier chapters the cascade marks and the "follow from chapter N" backfill are `backfill`. Statistics of what was read (totals, per day, streaks, genres, formats, top) count only `user` rows.
+- Genres and format come from AniList in a background fill (`fill_missing_details`), run after a follow and with the chapter refresh, for followed titles that lack them.
+- Four more `MangaSource` adapters exist (`manga/atsumaru.rs`, `mangaoni.rs`, `mangataro.rs`, `manhwaweb.rs`) but are not wired: commands only use `MangaDex`.
 
 ### Read memo
 
