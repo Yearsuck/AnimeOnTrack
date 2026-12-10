@@ -1542,9 +1542,18 @@ body:has(.update-banner) .scan-widget {
   pointer-events: none;
 }
 .scan-widget:hover .scan-widget-pill,
-.scan-widget:focus-within .scan-widget-pill {
+.scan-widget:focus-within .scan-widget-pill,
+.scan-widget[data-state="error"] .scan-widget-pill {
   opacity: 1;
   transform: translateY(-50%) scaleX(1);
+}
+/* An error stays readable without hover (touch): grow and wrap, never cut. */
+.scan-widget[data-state="error"] .scan-widget-pill {
+  height: auto;
+  min-height: calc(var(--scan-ring-size) + var(--sp-2));
+}
+.scan-widget[data-state="error"] :is(.scan-widget-title, .scan-widget-stage) {
+  white-space: normal;
 }
 .scan-widget-text {
   display: flex;
