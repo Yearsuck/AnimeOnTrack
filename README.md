@@ -206,7 +206,7 @@ Ten adapters are bundled out of the box, all conforming to a pluggable `SiteAdap
 | **JKanime** | `jkanime.net` | `jkanime` | Spanish (Castilian / LatAm) | Mp4upload, Mediafire, Mixdrop, Vidhide, VOE… |
 | **GogoAnime** | `gogoanime.by` | `gogoanime` | English (Sub / Dub) | HLS |
 | **AnimeLand** | `w7.animeland.tv` | `animeland` | English (Dubbed) | not possible (see research doc) |
-| **Aniwaves** | `aniwaves.ru` | `aniwaves` | English | - |
+| **Aniwaves** | `aniwaves.pro` | `aniwaves` | English | - |
 | **MonosChinos** | `monoschinos.st` | `monoschinos` | Spanish (Castilian / LatAm) | Mp4upload, Ok.ru, VOE… |
 | **AnimeFenix** | `animefenix.com.co` | `animefenix` | Spanish (Castilian / LatAm) | - |
 | **AnimoraTV** | `www.animoratv.com` | `animoratv` | Spanish (Castilian / LatAm) | - |

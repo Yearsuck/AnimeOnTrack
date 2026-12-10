@@ -126,7 +126,7 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "jkanime.net",
     "gogoanime.by",
     "animeland.tv",
-    "aniwaves.ru",
+    "aniwaves.pro",
     "monoschinos.st",
     "animefenix.com.co",
     "animoratv.com",
