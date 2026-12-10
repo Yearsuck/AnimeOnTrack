@@ -15,6 +15,7 @@ use anyhow::{anyhow, bail, Result};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
 use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
 use super::title_match::find_exact;
 use crate::retry::{retry_with_hint, RetryPolicy};
@@ -94,9 +95,10 @@ async fn get_text(url: &str) -> Result<String> {
             if !status.is_success() {
                 return Err(E::Fatal(anyhow!("ManhwaWeb HTTP {status}")));
             }
-            resp.text()
-                .await
-                .map_err(|e| E::Retry(anyhow!("failed reading ManhwaWeb response: {e}")))
+            read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
+                BodyError::Read(_) => E::Retry(anyhow!("failed reading ManhwaWeb response: {e}")),
+                BodyError::TooLarge(_) => E::Fatal(anyhow!("ManhwaWeb {e}")),
+            })
         },
         |e| matches!(e, E::Retry(_)),
         |_| None,

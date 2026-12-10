@@ -16,6 +16,7 @@ use reqwest::header::DATE;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::http::{is_worth_retrying, read_capped, MAX_BODY_BYTES};
 use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
 use super::title_match::find_exact;
 use crate::retry::{retry_with_hint, RetryPolicy};
@@ -101,13 +102,12 @@ async fn send(build: impl Fn() -> reqwest::RequestBuilder, context: &str) -> Res
                 .get(DATE)
                 .and_then(|v| v.to_str().ok())
                 .and_then(parse_http_date);
-            let body = resp
-                .text()
-                .await
-                .map_err(|e| anyhow!("failed reading MangaTaro response ({context}): {e}"))?;
+            let body = read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| {
+                anyhow::Error::new(e).context(format!("failed reading MangaTaro response ({context})"))
+            })?;
             Ok(Reply { status, server_time, body })
         },
-        |_| true,
+        is_worth_retrying,
         |_| None,
     )
     .await
