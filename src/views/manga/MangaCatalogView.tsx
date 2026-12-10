@@ -4,6 +4,7 @@ import { useT } from "../../i18n";
 import { BackLevel, useBackLayer } from "../../lib/backStack";
 import { rememberCover } from "../../lib/coverOrigin";
 import { RAILS, hasMorePages, mergePage, scoreLabel, type RailId } from "../../lib/mangaDiscover";
+import { mangaFormat } from "../../lib/mangaFormat";
 import { MangaCover, MangaGridSkeleton } from "./MangaCover";
 import "../../styles/manga-catalog.css";
 
@@ -75,6 +76,7 @@ function Featured({
 }) {
   const t = useT();
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  const kind = mangaFormat(manga.country, manga.format);
   const score = scoreLabel(manga.average_score);
   async function follow() {
     setState("busy");
@@ -98,7 +100,7 @@ function Featured({
         <p className="manga-meta">
           {score && <span className="mcat-score">★ {score} </span>}
           {[
-            manga.format,
+            kind ? t(`manga.format.${kind}`) : null,
             manga.start_year,
             manga.chapters ? t("mangaCat.chapters", { count: manga.chapters }) : null,
           ]

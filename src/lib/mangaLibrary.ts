@@ -96,7 +96,8 @@ export function visibleGenres(all: string[], active: string, showAll: boolean, c
 }
 
 export function readOutOfTotal(item: MangaLibraryItem): string {
-  return `${item.read_count} / ${item.total}`;
+  // No chapter list (novels, titles not being read): nothing to count.
+  return item.total ? `${item.read_count} / ${item.total}` : "";
 }
 
 /** Same stored value as the anime library: unknown or unreadable falls back. */

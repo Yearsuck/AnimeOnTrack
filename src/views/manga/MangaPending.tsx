@@ -134,7 +134,6 @@ export function MangaPendingList({
           <ul className="mh-hero">
             {hero.map((item, i) => {
               const { manga, next_number, unread, read_count, total } = item;
-              const format = mangaFormat(manga.country, manga.format);
               const hasBar = total > 0;
               return (
                 <li key={manga.id} className="mh-card manga-enter" style={stagger(i)}>
@@ -151,10 +150,6 @@ export function MangaPendingList({
                   </button>
                   <div className="mh-info">
                     <h3>{manga.title}</h3>
-                    <span className="manga-meta">
-                      {format ? `${t(`manga.format.${format}`)} · ` : ""}
-                      {t("manga.pendingLine", { number: next_number, count: unread })}
-                    </span>
                     {hasBar && (
                       <div className="mh-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={read_count} aria-label={t("manga.home.readProgress", { read: read_count, total })}>
                         <span style={{ transform: `scaleX(${readFraction(read_count, total)})` }} />
