@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { detectMobile, showDesktopOnlySettings } from "./platform";
+import { detectMobile, showDesktopOnlySettings, driveAvailable } from "./platform";
 
 describe("detectMobile", () => {
   const originalUserAgent = navigator.userAgent;
@@ -63,5 +63,12 @@ describe("showDesktopOnlySettings", () => {
   });
   it("hides desktop-only settings on mobile", () => {
     expect(showDesktopOnlySettings(true)).toBe(false);
+  });
+});
+
+describe("driveAvailable", () => {
+  it("is desktop only", () => {
+    expect(driveAvailable(false)).toBe(true);
+    expect(driveAvailable(true)).toBe(false);
   });
 });
