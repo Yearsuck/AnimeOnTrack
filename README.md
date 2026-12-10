@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0300">What's New in v0.30.0</a></li>
+    <li><a href="#whats-new-in-v0310">What's New in v0.31.0</a></li>
+    <li><a href="#previous-release-v0300">Previous release: v0.30.0</a></li>
     <li><a href="#previous-release-v0291">Previous release: v0.29.1</a></li>
     <li><a href="#previous-release-v0290">Previous release: v0.29.0</a></li>
     <li><a href="#previous-release-v0280">Previous release: v0.28.0</a></li>
@@ -377,7 +378,23 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.30.0
+## What's New in v0.31.0
+
+* **A redesigned manga side**: Pending, Library, Catalogue, Statistics and the title page were rebuilt. Titles have a reading state (reading, planned, completed, paused, dropped), genres and format, and the library filters by all of them.
+* **Manhwa, manhua and light novels** from AniList, with their own catalogue rails. Novels are tracked by state only: they have no chapters to read in the app.
+* **Chapters from five sources**: besides MangaDex, Atsumaru and MangaTaro (English) and Manga-Oni and ManhwaWeb (Spanish), merged by chapter number. Each chapter shows where it comes from, and a wrong match can be unlinked per title. A site that is down no longer stops the others.
+* **Reading statistics** count only the chapters you marked, not the earlier ones filled in for you.
+* **The Anime / Manga switch moved to the top bar**, next to Refresh, instead of a row above every screen. The top bar also fits a narrow desktop window.
+* **Aniwaves works again** at its new address, aniwaves.pro. Series followed there before need to be found again.
+* **Android**: Refresh without a connection now says so, counts read "1 series" correctly, tab labels stay readable with large system fonts, and Google Drive is no longer offered where it cannot sign in. There is still no APK to install.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0300"></a>
+
+## Previous release: v0.30.0
 
 * **Manga**: follow manga from AniList, see the chapters you have not read, and mark them as you go. An Anime / Manga switch sits in Pending, Library and Catalogue. Chapters come from MangaDex (es, en and more); other sources are not in yet.
 * **A built-in reader**: pages or a vertical strip, left-to-right or right-to-left, swipe, tap, pinch and double-tap zoom, smooth page turns (switch them off in the reader settings), next-chapter button. Pages are cached on disk (500 MB, least recently read go first).
