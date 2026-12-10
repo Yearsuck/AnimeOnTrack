@@ -8,8 +8,10 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
+use sha2::{Digest, Sha256};
 
-use super::mangadex::{report_page_fetch, validate_id, MangaDex};
+use super::kind::SourceKind;
+use super::mangadex::{report_page_fetch, validate_id};
 use super::source::{MangaSource, PageList};
 use crate::cover_cache::{check_payload_limit, extension_from_content_type};
 use crate::scraper_engine::is_safe_external_url;
@@ -23,14 +25,15 @@ const MAX_CACHE_BYTES: u64 = 500 * 1024 * 1024;
 const PAGE_TIMEOUT: Duration = Duration::from_secs(30);
 /// At-home page URLs expire, so a list is not reused for longer than this.
 const PAGE_LIST_TTL: Duration = Duration::from_secs(10 * 60);
-const PAGE_EXTENSIONS: [&str; 4] = ["jpg", "png", "webp", "gif"];
+const PAGE_EXTENSIONS: [&str; 5] = ["jpg", "png", "webp", "gif", "avif"];
 const USER_AGENT: &str = concat!("AnimeOnTrack/", env!("CARGO_PKG_VERSION"));
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(PAGE_TIMEOUT)
-        // reqwest adds a Referer on redirects unless told not to.
+        // reqwest adds a Referer on redirects unless told not to. One set on the
+        // request itself (see `page_request`) is still carried across hops.
         .referer(false)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
@@ -49,26 +52,54 @@ type PageLists = HashMap<String, (Instant, Vec<String>)>;
 
 static PAGE_LISTS: LazyLock<Mutex<PageLists>> = LazyLock::new(Default::default);
 
+/// What a page download does differently per source.
+#[derive(Clone, Copy)]
+struct PageOptions {
+    referer: Option<&'static str>,
+    /// MangaDex@Home asks for a report of every fetch; no other site may get it.
+    report: bool,
+}
+
+impl PageOptions {
+    fn of(source: SourceKind) -> Self {
+        Self { referer: source.image_referer(), report: source == SourceKind::MangaDex }
+    }
+}
+
 /// Held while writing and evicting, so eviction never sees another page's
 /// half-written file or removes a directory that is about to be written into.
 static DISK: Mutex<()> = Mutex::new(());
 
-pub async fn chapter_page_count(source: &MangaDex, root: &Path, chapter_id: &str) -> Result<usize> {
-    count_from(source, root, chapter_id).await
+pub async fn chapter_page_count(source: SourceKind, root: &Path, chapter_id: &str) -> Result<usize> {
+    count_from(&source, root, chapter_id).await
+}
+
+/// Where a chapter's pages are cached: one flat folder level, which is all `evict` walks.
+/// MangaDex ids are folder names as they are; other sites' ids can hold slashes.
+fn cache_dir(root: &Path, source: &str, chapter_id: &str) -> Result<PathBuf> {
+    if source == "mangadex" || source == "fake" {
+        validate_id(chapter_id)?;
+        return Ok(root.join(chapter_id));
+    }
+    if chapter_id.is_empty() {
+        return Err(anyhow!("empty chapter id"));
+    }
+    let hash: String = Sha256::digest(chapter_id.as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect();
+    Ok(root.join(format!("{source}-{hash}")))
 }
 
 /// The count is also kept on disk, so a cached chapter opens without the source.
 async fn count_from<S: MangaSource>(source: &S, root: &Path, chapter_id: &str) -> Result<usize> {
-    validate_id(chapter_id)?;
-    let saved = root.join(chapter_id).join("count");
+    let dir = cache_dir(root, source.id(), chapter_id)?;
+    let saved = dir.join("count");
     match page_list(source, chapter_id).await {
         Ok(urls) => {
             let _disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = fs::create_dir_all(root.join(chapter_id));
+            let _ = fs::create_dir_all(&dir);
             let _ = fs::write(&saved, urls.len().to_string());
             Ok(urls.len())
         }
-        Err(err) => fs::read_to_string(&saved).ok().and_then(|s| s.parse().ok()).ok_or(err),
+        Err(err) => fs::read_to_string(&saved).ok().and_then(|s| s.parse().ok()).filter(|n| *n > 0).ok_or(err),
     }
 }
 
@@ -81,22 +112,22 @@ fn touch(path: &Path) {
 
 /// Path of page `index` (0-based) under `root`, downloading it if not cached.
 pub async fn chapter_page(
-    source: &MangaDex,
+    source: SourceKind,
     root: &Path,
     chapter_id: &str,
     index: usize,
 ) -> Result<PathBuf> {
-    page_from(source, root, chapter_id, index).await
+    page_from(&source, PageOptions::of(source), root, chapter_id, index).await
 }
 
 async fn page_from<S: MangaSource>(
     source: &S,
+    options: PageOptions,
     root: &Path,
     chapter_id: &str,
     index: usize,
 ) -> Result<PathBuf> {
-    validate_id(chapter_id)?;
-    let dir = root.join(chapter_id);
+    let dir = cache_dir(root, source.id(), chapter_id)?;
     let cached = PAGE_EXTENSIONS
         .iter()
         .map(|ext| dir.join(format!("{index}.{ext}")))
@@ -112,10 +143,10 @@ async fn page_from<S: MangaSource>(
         let url = urls
             .get(index)
             .ok_or_else(|| anyhow!("page {index} out of range ({} pages)", urls.len()))?;
-        match download(url).await {
+        match download(url, options).await {
             Ok(page) => break page,
             Err(err) => {
-                page_lists().remove(chapter_id);
+                page_lists().remove(&list_key(source.id(), chapter_id));
                 if retried {
                     return Err(err);
                 }
@@ -131,21 +162,30 @@ fn page_lists() -> std::sync::MutexGuard<'static, PageLists> {
     PAGE_LISTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn list_key(source: &str, chapter_id: &str) -> String {
+    format!("{source}:{chapter_id}")
+}
+
 fn is_fresh(fetched: Instant, now: Instant) -> bool {
     now.saturating_duration_since(fetched) < PAGE_LIST_TTL
 }
 
 async fn page_list<S: MangaSource>(source: &S, chapter_id: &str) -> Result<Vec<String>> {
-    if let Some((fetched, urls)) = page_lists().get(chapter_id) {
+    let key = list_key(source.id(), chapter_id);
+    if let Some((fetched, urls)) = page_lists().get(&key) {
         if is_fresh(*fetched, Instant::now()) {
             return Ok(urls.clone());
         }
     }
     let PageList { urls } = source.pages(chapter_id).await?;
+    // A source that answers with nothing is not a chapter with no pages: keep the old count.
+    if urls.is_empty() {
+        return Err(anyhow!("source returned no pages"));
+    }
     let now = Instant::now();
     let mut lists = page_lists();
     lists.retain(|_, (fetched, _)| is_fresh(*fetched, now));
-    lists.insert(chapter_id.to_string(), (now, urls.clone()));
+    lists.insert(key, (now, urls.clone()));
     Ok(urls)
 }
 
@@ -153,8 +193,64 @@ fn page_extension(content_type: &str) -> Option<&'static str> {
     extension_from_content_type(content_type).filter(|ext| PAGE_EXTENSIONS.contains(ext))
 }
 
-/// Download one page image and report the attempt to MangaDex@Home.
-async fn download(url: &str) -> Result<(Vec<u8>, &'static str)> {
+/// A server that does not say what it sends; the bytes decide then.
+fn is_generic_content_type(content_type: &str) -> bool {
+    let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    matches!(mime.as_str(), "" | "application/octet-stream" | "binary/octet-stream")
+}
+
+/// Whether the body is worth downloading at all.
+fn may_be_image(content_type: &str) -> bool {
+    is_generic_content_type(content_type) || page_extension(content_type).is_some()
+}
+
+fn page_ext(content_type: &str, bytes: &[u8]) -> Option<&'static str> {
+    if is_generic_content_type(content_type) {
+        sniff_image(bytes)
+    } else {
+        page_extension(content_type)
+    }
+}
+
+fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else if is_avif(bytes) {
+        Some("avif")
+    } else {
+        None
+    }
+}
+
+/// An ISO media file whose `ftyp` box names an AVIF brand, as major or compatible one.
+fn is_avif(bytes: &[u8]) -> bool {
+    if bytes.get(4..8) != Some(b"ftyp") {
+        return false;
+    }
+    let size = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let Some(brands) = bytes.get(8..size.min(bytes.len())) else {
+        return false;
+    };
+    // The second word is the minor version, not a brand.
+    brands.as_chunks::<4>().0.iter().enumerate().any(|(i, brand)| i != 1 && matches!(brand, b"avif" | b"avis"))
+}
+
+fn page_request(url: &str, referer: Option<&str>) -> reqwest::RequestBuilder {
+    let request = HTTP_CLIENT.get(url);
+    match referer {
+        Some(referer) => request.header(reqwest::header::REFERER, referer),
+        None => request,
+    }
+}
+
+/// Download one page image; for MangaDex, report the attempt to MangaDex@Home.
+async fn download(url: &str, options: PageOptions) -> Result<(Vec<u8>, &'static str)> {
     if !is_safe_external_url(url) {
         return Err(anyhow!("unsafe or private page URL"));
     }
@@ -162,20 +258,27 @@ async fn download(url: &str) -> Result<(Vec<u8>, &'static str)> {
     let started = Instant::now();
     let mut bytes = Vec::new();
     let mut cache_hit = false;
-    let result = fetch_image(url, &mut bytes, &mut cache_hit).await;
+    let result = fetch_image(url, options.referer, &mut bytes, &mut cache_hit).await;
 
-    let (url, success, len) = (url.to_string(), result.is_ok(), bytes.len() as u64);
-    let duration_ms = started.elapsed().as_millis() as u64;
-    // Spawned so a slow report endpoint never delays the page.
-    tauri::async_runtime::spawn(async move {
-        report_page_fetch(&url, success, len, duration_ms, cache_hit).await;
-    });
+    if options.report {
+        let (url, success, len) = (url.to_string(), result.is_ok(), bytes.len() as u64);
+        let duration_ms = started.elapsed().as_millis() as u64;
+        // Spawned so a slow report endpoint never delays the page.
+        tauri::async_runtime::spawn(async move {
+            report_page_fetch(&url, success, len, duration_ms, cache_hit).await;
+        });
+    }
 
     result.map(|ext| (bytes, ext))
 }
 
-async fn fetch_image(url: &str, bytes: &mut Vec<u8>, cache_hit: &mut bool) -> Result<&'static str> {
-    let mut resp = HTTP_CLIENT.get(url).send().await.context("page request failed")?;
+async fn fetch_image(
+    url: &str,
+    referer: Option<&str>,
+    bytes: &mut Vec<u8>,
+    cache_hit: &mut bool,
+) -> Result<&'static str> {
+    let mut resp = page_request(url, referer).send().await.context("page request failed")?;
 
     *cache_hit = resp
         .headers()
@@ -190,9 +293,12 @@ async fn fetch_image(url: &str, bytes: &mut Vec<u8>, cache_hit: &mut bool) -> Re
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let ext = page_extension(content_type)
-        .ok_or_else(|| anyhow!("unsupported page content type: {content_type:?}"))?;
+        .unwrap_or("")
+        .to_string();
+    let unsupported = || anyhow!("unsupported page content type: {content_type:?}");
+    if !may_be_image(&content_type) {
+        return Err(unsupported());
+    }
 
     let too_large = |size| anyhow!("page exceeds {MAX_PAGE_BYTES} bytes ({size})");
     if let Some(len) = resp.content_length() {
@@ -207,7 +313,7 @@ async fn fetch_image(url: &str, bytes: &mut Vec<u8>, cache_hit: &mut bool) -> Re
     if bytes.is_empty() {
         return Err(anyhow!("page is 0 bytes"));
     }
-    Ok(ext)
+    page_ext(&content_type, bytes).ok_or_else(unsupported)
 }
 
 /// Write beside the target and rename into place (a non-empty file counts as
@@ -265,6 +371,8 @@ mod tests {
     use crate::manga::source::{SourceChapter, SourceManga};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::SystemTime;
+
+    const NO_OPTIONS: PageOptions = PageOptions { referer: None, report: false };
 
     /// Serves a fixed page list and counts how often it was asked for it.
     struct FakeSource {
@@ -357,7 +465,7 @@ mod tests {
         let root = temp_root("bad_id");
         let source = FakeSource::new(&["https://example.com/1.jpg"]);
 
-        assert!(page_from(&source, &root, "../x", 0).await.is_err());
+        assert!(page_from(&source, NO_OPTIONS, &root, "../x", 0).await.is_err());
 
         assert_eq!(source.calls(), 0);
         assert!(!root.exists());
@@ -370,7 +478,7 @@ mod tests {
         put(&file, 4, 0);
         let source = FakeSource::new(&[]);
 
-        let got = page_from(&source, &root, "abc-1", 2).await.unwrap();
+        let got = page_from(&source, NO_OPTIONS, &root, "abc-1", 2).await.unwrap();
 
         assert_eq!(got, file);
         assert_eq!(source.calls(), 0);
@@ -383,7 +491,7 @@ mod tests {
         // Refused by the safety check, so no request leaves the machine.
         let source = FakeSource::new(&["http://127.0.0.1/1.jpg"]);
 
-        assert!(page_from(&source, &root, "abc-2", 0).await.is_err());
+        assert!(page_from(&source, NO_OPTIONS, &root, "abc-2", 0).await.is_err());
 
         assert_eq!(source.calls(), 2);
         assert!(!root.exists());
@@ -395,7 +503,7 @@ mod tests {
         let source = FakeSource::new(&["https://example.com/1.jpg", "https://example.com/2.jpg"]);
 
         assert_eq!(page_list(&source, "abc-3").await.unwrap().len(), 2);
-        assert!(page_from(&source, &root, "abc-3", 2).await.is_err());
+        assert!(page_from(&source, NO_OPTIONS, &root, "abc-3", 2).await.is_err());
 
         assert_eq!(source.calls(), 1);
     }
@@ -406,7 +514,7 @@ mod tests {
         let file = root.join("abc-4").join("0.jpg");
         put(&file, 4, 1000);
 
-        page_from(&FakeSource::new(&[]), &root, "abc-4", 0).await.unwrap();
+        page_from(&FakeSource::new(&[]), NO_OPTIONS, &root, "abc-4", 0).await.unwrap();
 
         let age = SystemTime::now().duration_since(fs::metadata(&file).unwrap().modified().unwrap()).unwrap_or_default();
         assert!(age < Duration::from_secs(60));
@@ -418,11 +526,24 @@ mod tests {
         let root = temp_root("count");
         let online = FakeSource::new(&["https://example.com/1.jpg", "https://example.com/2.jpg"]);
         assert_eq!(count_from(&online, &root, "abc-5").await.unwrap(), 2);
-        page_lists().remove("abc-5");
+        page_lists().remove(&list_key("fake", "abc-5"));
 
         let offline = FakeSource { fail: true, ..FakeSource::new(&[]) };
         assert_eq!(count_from(&offline, &root, "abc-5").await.unwrap(), 2);
         assert!(count_from(&offline, &root, "abc-6").await.is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn an_empty_page_list_keeps_the_saved_count() {
+        let root = temp_root("empty");
+        let full = FakeSource::new(&["https://example.com/1.jpg", "https://example.com/2.jpg"]);
+        assert_eq!(count_from(&full, &root, "abc-7").await.unwrap(), 2);
+        page_lists().remove(&list_key("fake", "abc-7"));
+
+        let empty = FakeSource::new(&[]);
+        assert_eq!(count_from(&empty, &root, "abc-7").await.unwrap(), 2);
+        assert!(count_from(&empty, &root, "abc-8").await.is_err());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -433,6 +554,56 @@ mod tests {
         assert!(!is_fresh(fetched, fetched + Duration::from_secs(600)));
     }
 
+    const AVIF: &[u8] = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf";
+
+    #[test]
+    fn generic_content_types_are_recognised_by_their_first_bytes() {
+        let cases: [(&[u8], &str); 7] = [
+            (b"\xff\xd8\xff\xe0", "jpg"),
+            (b"\x89PNG\r\n\x1a\n", "png"),
+            (b"RIFF\x10\0\0\0WEBPVP8 ", "webp"),
+            (b"GIF87a", "gif"),
+            (b"GIF89a", "gif"),
+            (AVIF, "avif"),
+            (b"\0\0\0\x18ftypmif1\0\0\0\0mif1avif", "avif"),
+        ];
+        for content_type in ["", "application/octet-stream", "Binary/Octet-Stream; x=1"] {
+            for (bytes, ext) in cases {
+                assert_eq!(page_ext(content_type, bytes), Some(ext), "{content_type} {ext}");
+            }
+            assert_eq!(page_ext(content_type, b"<!DOCTYPE html><html>"), None);
+            assert_eq!(page_ext(content_type, b"\0\0\0\x18ftypheic\0\0\0\0mif1heic"), None);
+            // A brand past the end of the box does not count.
+            assert_eq!(page_ext(content_type, b"\0\0\0\x10ftypmif1\0\0\0\0avif"), None);
+        }
+        // A declared type that is not an image stays rejected, whatever the bytes say.
+        assert_eq!(page_ext("text/html", b"\x89PNG\r\n\x1a\n"), None);
+        assert_eq!(page_ext("image/bmp", b"BM"), None);
+        assert_eq!(page_ext("image/avif", AVIF), Some("avif"));
+        assert!(may_be_image("application/octet-stream"));
+        assert!(!may_be_image("text/html; charset=utf-8"));
+    }
+
+    #[test]
+    fn only_mangadex_is_reported_and_only_its_pages_go_without_referer() {
+        for kind in SourceKind::ALL {
+            let options = PageOptions::of(kind);
+            assert_eq!(options.report, kind == SourceKind::MangaDex);
+            assert_eq!(options.referer, kind.image_referer());
+        }
+        assert_eq!(PageOptions::of(SourceKind::MangaDex).referer, None);
+    }
+
+    #[test]
+    fn page_requests_carry_the_referer_of_the_source() {
+        let sent = |referer| {
+            let request = page_request("https://example.com/1.jpg", referer).build().unwrap();
+            request.headers().get(reqwest::header::REFERER).map(|v| v.to_str().unwrap().to_string())
+        };
+        assert_eq!(sent(Some("https://manhwaweb.com/")).as_deref(), Some("https://manhwaweb.com/"));
+        assert_eq!(sent(None), None);
+    }
+
     #[test]
     fn only_the_supported_image_types_are_accepted() {
         assert_eq!(page_extension("image/jpeg"), Some("jpg"));
@@ -440,8 +611,18 @@ mod tests {
         assert_eq!(page_extension("image/webp"), Some("webp"));
         assert_eq!(page_extension("image/gif"), Some("gif"));
         assert_eq!(page_extension("text/html"), None);
-        assert_eq!(page_extension("image/avif"), None);
+        assert_eq!(page_extension("image/avif"), Some("avif"));
         assert_eq!(page_extension(""), None);
+    }
+
+    #[test]
+    fn other_sources_get_a_flat_folder_per_chapter() {
+        let root = Path::new("r");
+        let a = cache_dir(root, "mangaoni", "slug/1").unwrap();
+        assert_eq!(a.parent(), Some(root));
+        assert_ne!(a, cache_dir(root, "mangaoni", "slug/2").unwrap());
+        assert_eq!(cache_dir(root, "mangadex", "abc-1").unwrap(), root.join("abc-1"));
+        assert!(cache_dir(root, "mangadex", "../x").is_err());
     }
 
     /// `$APPDATA` already includes the app identifier (see AGENTS.md).

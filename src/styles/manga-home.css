@@ -276,3 +276,38 @@ ul.md-panel {
     transition: none;
   }
 }
+
+/* Chapter sources of one title: a status dot, the name, and unlink at the far end. */
+.md-panel .manga-sources {
+  margin: 0;
+  padding: 0;
+}
+.manga-sources li {
+  gap: var(--sp-3);
+}
+.manga-source-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--muted);
+}
+.manga-source-dot.found {
+  background: var(--success);
+}
+.manga-source-dot.failed {
+  background: var(--danger);
+}
+.manga-source-dot.unlinked {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.manga-source-toggle {
+  margin-left: auto;
+  flex: none;
+}
+@media (pointer: coarse) {
+  .manga-source-toggle {
+    min-height: 44px;
+  }
+}

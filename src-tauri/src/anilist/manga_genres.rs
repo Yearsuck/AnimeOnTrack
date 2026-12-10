@@ -1,4 +1,5 @@
-//! Genres and format of one manga, to fill `manga.genres` and `manga.format`.
+//! Genres, format and titles of one manga, to fill `manga.genres`, `manga.format` and
+//! `manga.search_titles`.
 
 use anyhow::Result;
 
@@ -9,12 +10,14 @@ pub struct MangaTags {
     pub genres: Vec<String>,
     /// AniList MediaFormat: MANGA, NOVEL or ONE_SHOT.
     pub format: Option<String>,
+    /// English, romaji, synonyms and native, without repeats.
+    pub titles: Vec<String>,
 }
 
-/// Genres and format for a manga; `None` when AniList has no such title.
+/// Genres, format and titles for a manga; `None` when AniList has no such title.
 pub async fn fetch_manga_tags(id: i64) -> Result<Option<MangaTags>> {
     let body = serde_json::json!({
-        "query": "query ($id: Int) { Media(id: $id, type: MANGA) { genres format } }",
+        "query": "query ($id: Int) { Media(id: $id, type: MANGA) { genres format title { romaji english native } synonyms } }",
         "variables": { "id": id },
     });
     match post_graphql_as(body, &format!("manga genres {id}"), Priority::Background).await {
@@ -32,7 +35,25 @@ fn parse_tags(data: &serde_json::Value) -> Option<MangaTags> {
         .map(|g| g.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     let format = media.get("format").and_then(|f| f.as_str()).map(str::to_string);
-    Some(MangaTags { genres, format })
+    Some(MangaTags { genres, format, titles: parse_titles(media) })
+}
+
+/// The adapters only search with the first titles, so the likeliest ones go first.
+fn parse_titles(media: &serde_json::Value) -> Vec<String> {
+    let title = |key: &str| media.get("title").and_then(|t| t.get(key));
+    let synonyms = media.get("synonyms").and_then(|s| s.as_array()).into_iter().flatten();
+    let candidates = [title("english"), title("romaji")]
+        .into_iter()
+        .flatten()
+        .chain(synonyms)
+        .chain(title("native"));
+    let mut titles: Vec<String> = Vec::new();
+    for name in candidates.filter_map(|v| v.as_str()).map(str::trim) {
+        if !name.is_empty() && !titles.iter().any(|t| t.to_lowercase() == name.to_lowercase()) {
+            titles.push(name.to_string());
+        }
+    }
+    titles
 }
 
 #[cfg(test)]
@@ -47,5 +68,16 @@ mod tests {
         assert_eq!(tags.format.as_deref(), Some("NOVEL"));
         assert_eq!(parse_tags(&serde_json::json!({ "Media": null })), None);
         assert_eq!(parse_tags(&serde_json::json!({ "Media": { "genres": null } })), Some(MangaTags::default()));
+    }
+
+    #[test]
+    fn titles_are_ordered_english_romaji_synonyms_native_without_repeats() {
+        let data = serde_json::json!({ "Media": {
+            "title": { "romaji": "Romaji", "english": " English ", "native": "Native" },
+            "synonyms": ["Other", "english", "", null],
+        } });
+        assert_eq!(parse_tags(&data).unwrap().titles, ["English", "Romaji", "Other", "Native"]);
+        let data = serde_json::json!({ "Media": { "title": { "romaji": "R", "english": null } } });
+        assert_eq!(parse_tags(&data).unwrap().titles, ["R"]);
     }
 }

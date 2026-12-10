@@ -109,17 +109,20 @@ AniList requests have two priorities (`post_graphql_as`). The detail view's on-d
 
 ### Manga
 
-Identity is AniList (`anilist/manga.rs`), chapters and pages are MangaDex (`manga/mangadex.rs`, behind the `MangaSource` trait), state is `db/manga.rs`, commands are `commands/manga.rs`, screens are `src/views/manga/` plus `views/Reader.tsx`. Rules that bite:
+Identity is AniList (`anilist/manga.rs`), chapters and pages come from five sites behind the `MangaSource` trait (`manga/mangadex.rs`, `atsumaru.rs`, `mangataro.rs`, `mangaoni.rs`, `manhwaweb.rs`; `manga/kind.rs` `SourceKind` dispatches, and `SourceKind::ALL` is also the preference order), state is `db/manga.rs`, commands are `commands/manga.rs`, screens are `src/views/manga/` plus `views/Reader.tsx`. Rules that bite:
 
 - Reading is keyed by **chapter number** (one chapter arrives once per language and group) and is gap-free: pending is everything above the highest number read.
-- MangaDex matches only by its `links.al` field, never by title similarity.
-- MangaDex's acceptable use policy: own User-Agent, credit MangaDex and the groups, no hotlinking (pages are downloaded to `$APPDATA/manga_cache`, 500 MB, least recently read first), report each image fetch, 5 requests/s and 40/min for `/at-home/`.
-- The chapter check runs detached from `refresh` and emits `manga-refreshed`; it stops after three failures in a row.
+- MangaDex matches only by its `links.al` field, never by title similarity. The other four are searched with the AniList titles (`manga.search_titles`: romaji, English, native, synonyms); a miss is searched again after 7 days.
+- MangaDex's acceptable use policy: own User-Agent, credit MangaDex and the groups, no hotlinking (pages are downloaded to `$APPDATA/manga_cache`, 500 MB, least recently read first), report each image fetch to MangaDex@Home (never for other sources), 5 requests/s and 40/min for `/at-home/`.
+- The chapter check runs detached from `refresh` and emits `manga-refreshed`. Failures are per source: one source failing never backs off a title that another answered, three consecutive failures skip that source for the rest of the run, and the title counts as checked when any source answered.
+- Page images carry each source's `Referer`. MangaDex caches pages in `<chapter id>/`, the other sources in `<source>-<hash>/`. Chapter numbers of every source except MangaDex go through `canonical_number`.
 - `reading_status` gates the work: the background refresh checks only `reading` titles (the detail screen's Refresh checks any), and only they appear in pending. The other states keep their library row.
-- Novels (AniList format `NOVEL`) have no chapter source: MangaDex is never queried for them.
+- Novels (AniList format `NOVEL`) have no chapter source: no source is queried for them.
 - `manga_progress.via` separates real reads from inferred ones. Only the chapter the user marked is `user`; the earlier chapters the cascade marks and the "follow from chapter N" backfill are `backfill`. Statistics of what was read (totals, per day, streaks, genres, formats, top) count only `user` rows.
 - Genres and format come from AniList in a background fill (`fill_missing_details`), run after a follow and with the chapter refresh, for followed titles that lack them.
-- Four more `MangaSource` adapters exist (`manga/atsumaru.rs`, `mangaoni.rs`, `mangataro.rs`, `manhwaweb.rs`) but are not wired: commands only use `MangaDex`.
+- MangaDex serves the chosen languages, Atsumaru and MangaTaro only English, Manga-Oni and ManhwaWeb only Spanish. A source is asked only if it serves one of the reader's languages and the title has not unlinked it (`manga_source_links`, `db/manga_sources.rs`).
+- The chapter list shows one row per number (`src/lib/mangaChapters.ts`): readable in the app, then language order, then source order. Its source order must match `SourceKind::ALL`.
+- Unlinking a source deletes its chapters; linking it again only allows it, so the detail screen refreshes right after.
 
 ### Read memo
 

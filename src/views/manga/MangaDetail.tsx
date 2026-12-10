@@ -7,15 +7,18 @@ import {
   mangaListFollowed,
   mangaRefresh,
   mangaSetRead,
+  mangaSetSource,
   mangaSetStatus,
+  mangaSources,
   mangaUnfollow,
   openEpisode,
   type Manga,
   type MangaDetail as Detail,
+  type MangaSourceState,
 } from "../../api";
 import { useT } from "../../i18n";
 import { parseDescription } from "../../lib/anilistDescription";
-import { chapterList, nextUnread, parseLanguages, type ChapterEntry } from "../../lib/mangaChapters";
+import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
 import { CheckMark } from "../../components/CheckMark";
 import { takeCoverOrigin } from "../../lib/coverOrigin";
 import { flipDelta, flipTransform } from "../../lib/flip";
@@ -50,6 +53,7 @@ export function MangaDetail({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailFailed, setDetailFailed] = useState(false);
   const [list, setList] = useState<ChapterEntry[]>([]);
+  const [sources, setSources] = useState<MangaSourceState[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -85,10 +89,17 @@ export function MangaDetail({
       setManga(followed);
       if (!followed) {
         setList([]);
+        setSources([]);
         return;
       }
-      const [data, languages] = await Promise.all([mangaChapters(followed.id), mangaGetLanguages()]);
+      const [data, languages, states] = await Promise.all([
+        mangaChapters(followed.id),
+        mangaGetLanguages(),
+        // The chapter list must not depend on the source list.
+        mangaSources(followed.id).catch(() => []),
+      ]);
       if (stale()) return;
+      setSources(states);
       setLanguages(parseLanguages(languages));
       setList(chapterList(data.chapters, data.read, parseLanguages(languages)));
     } catch (err) {
@@ -146,19 +157,36 @@ export function MangaDetail({
     .map((paragraph) => paragraph.map((s) => (s.spoiler ? "" : s.text)).join(""))
     .join("\n\n");
 
-  const links = detail?.official_links.filter((link) => LINK_LANGUAGES.has(link.language)) ?? [];
+  // AniList can list one site twice for a language (different URLs): one button each.
+  const links = (detail?.official_links ?? []).filter(
+    (link, i, all) =>
+      LINK_LANGUAGES.has(link.language) &&
+      all.findIndex((o) => o.site === link.site && o.language === link.language) === i
+  );
   const relations = detail?.relations ?? [];
+  const showSources = !!manga && !novel;
   const tabs: DetailTab[] = [
     ...(manga ? (["chapters"] as const) : []),
     "details",
     ...(relations.length ? (["related"] as const) : []),
-    ...(links.length ? (["where"] as const) : []),
+    ...(links.length || showSources ? (["where"] as const) : []),
   ];
   const active = tabs.includes(tab) ? tab : tabs[0];
   const status = normalizeStatus(manga?.reading_status);
   const unread = list.length - readCount;
   const score = detail?.manga.average_score;
   const genres = manga?.genres ?? [];
+
+  function toggleSource(state: MangaSourceState) {
+    if (!manga) return;
+    run(async () => {
+      await mangaSetSource(manga.id, state.source, state.blocked);
+      if (!state.blocked) return;
+      // Linking only allows the source again; a refresh is what searches it.
+      await reload();
+      await mangaRefresh(manga.id);
+    });
+  }
 
   function changeStatus(next: string) {
     if (!manga || next === status) return;
@@ -366,7 +394,7 @@ export function MangaDetail({
         </ul>
       )}
 
-      {active === "where" && (
+      {active === "where" && links.length > 0 && (
         <div className="manga-links md-panel">
           <span className="manga-meta">{t("manga.official")}</span>
           {links.map((link) => (
@@ -376,6 +404,37 @@ export function MangaDetail({
             </button>
           ))}
         </div>
+      )}
+
+      {active === "where" && showSources && (
+        <section className="md-panel">
+          <span className="manga-meta">{t("manga.sources.title")}</span>
+          {!sources.length && <p className="manga-meta">{t("manga.sources.none")}</p>}
+          <ul className="manga-rows manga-sources">
+            {sources.map((state) => {
+              const name = sourceName(state.source);
+              const label = state.blocked ? "unlinked" : state.failed ? "failed" : state.found ? "found" : "notFound";
+              return (
+                <li key={state.source}>
+                  <span className={`manga-source-dot ${label}`} aria-hidden="true" />
+                  <span className="manga-row-text">
+                    <strong>{name}</strong>
+                    <span className="manga-meta">{t(`manga.sources.${label}`)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm manga-source-toggle"
+                    disabled={busy}
+                    aria-label={t(state.blocked ? "manga.sources.relinkAria" : "manga.sources.unlinkAria", { name })}
+                    onClick={() => toggleSource(state)}
+                  >
+                    {t(state.blocked ? "manga.sources.relink" : "manga.sources.unlink")}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       {manga && active === "chapters" && (
@@ -399,7 +458,7 @@ export function MangaDetail({
                 <button type="button" className="manga-chapter" onClick={() => open(entry)}>
                   <strong>{t("reader.chapter", { number: entry.number })}</strong>
                   <span className="manga-meta">
-                    {entry.chapter.language.toUpperCase()}
+                    {entry.chapter.language.toUpperCase()} · {sourceName(entry.chapter.source)}
                     {entry.chapter.external_url
                       ? ` · ${t("manga.external")}`
                       : entry.chapter.group_name

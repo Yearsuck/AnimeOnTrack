@@ -70,6 +70,8 @@ mod manga_stats;
 pub use manga_stats::*;
 mod manga_catalog;
 pub use manga_catalog::*;
+mod manga_sources;
+pub use manga_sources::*;
 
 #[derive(Serialize, Clone)]
 struct RefreshProgress {

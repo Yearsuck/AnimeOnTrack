@@ -404,6 +404,8 @@ pub fn run() {
             commands::manga_last_page,
             commands::manga_chapter_page_count,
             commands::manga_chapter_page,
+            commands::manga_sources,
+            commands::manga_set_source,
             commands::manga_get_languages,
             commands::manga_set_languages,
             commands::manga_stats,

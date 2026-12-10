@@ -69,6 +69,22 @@ fn upsert_refreshes_metadata_without_unfollowing() {
 }
 
 #[test]
+fn pruning_drops_the_other_ids_of_one_source_and_keeps_progress() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2"]);
+    let mut other = mk_chapter("2", "es", "x2");
+    other.source = "atsumaru".into();
+    db.upsert_manga_chapters(id, &[other]).unwrap();
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+
+    assert_eq!(db.prune_manga_chapters(id, "mangadex", &["c1"]).unwrap(), 1);
+
+    let left: Vec<String> = db.list_manga_chapters(id).unwrap().into_iter().map(|c| c.source_chapter_id).collect();
+    assert_eq!(left, ["c1", "x2"]);
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "2"]);
+}
+
+#[test]
 fn only_unseen_chapter_numbers_count_as_new() {
     let db = Db::open(":memory:").unwrap();
     let id = followed(&db, &["1"]);
@@ -187,6 +203,8 @@ fn genres_and_format_round_trip_and_missing_ones_are_listed() {
     db.set_manga_details(id, &[], Some("NOVEL")).unwrap();
     assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1, "AniList not asked yet");
     db.mark_manga_details_checked(id).unwrap();
+    assert_eq!(db.followed_manga_missing_details().unwrap().len(), 1, "titles still missing");
+    db.set_manga_search_titles(id, &["A".to_string()]).unwrap();
     let m = db.get_manga(id).unwrap().unwrap();
     assert_eq!(m.genres, ["Action", "Drama"]);
     assert_eq!(m.format.as_deref(), Some("NOVEL"));
@@ -302,4 +320,18 @@ fn progress_counts_use_only_the_chosen_languages() {
 
     let item = &db.manga_library(&es).unwrap()[0];
     assert_eq!((item.read_count, item.total, item.unread), (2, 3, 1), "the mark on 0.5 (en) does not count");
+}
+
+#[test]
+fn a_chapter_from_several_sources_counts_once() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2"]);
+    let mut other = mk_chapter("2", "es", "other-2");
+    other.source = "mangaoni".into();
+    assert_eq!(db.upsert_manga_chapters(id, &[other]).unwrap(), 0);
+
+    let item = &db.manga_library(&["es".to_string()]).unwrap()[0];
+    assert_eq!((item.total, item.unread), (2, 2));
+    assert_eq!(pending(&db), vec![("1".to_string(), 2)]);
+    assert_eq!(db.pending_manga(&["es".to_string()]).unwrap()[0].total, 2);
 }

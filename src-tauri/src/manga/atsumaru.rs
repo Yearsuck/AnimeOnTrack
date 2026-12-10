@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
 
+use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
 use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
 use super::title_match::find_exact;
 use crate::retry::{retry_with_hint, RetryPolicy};
@@ -93,9 +94,10 @@ async fn get_text(url: &str, context: &str) -> Result<String> {
             if !status.is_success() {
                 return Err(FetchError::Fatal(anyhow!("Atsumaru HTTP {status} ({context})")));
             }
-            resp.text()
-                .await
-                .map_err(|e| FetchError::Retry(format!("failed reading Atsumaru response ({context}): {e}")))
+            read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
+                BodyError::Read(_) => FetchError::Retry(format!("failed reading Atsumaru response ({context}): {e}")),
+                BodyError::TooLarge(_) => FetchError::Fatal(anyhow!("Atsumaru {e} ({context})")),
+            })
         },
         |e| matches!(e, FetchError::Retry(_)),
         |_| None,
