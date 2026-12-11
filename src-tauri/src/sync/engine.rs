@@ -244,7 +244,7 @@ mod tests {
             is_airing: false,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, anilist_id).unwrap();

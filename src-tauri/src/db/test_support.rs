@@ -12,7 +12,7 @@ pub(crate) fn mk_airing(slug: &str, title: &str, next_episode_at: Option<i64>) -
         is_airing: true,
         followed: false,
         next_episode_at,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     }
 }
 

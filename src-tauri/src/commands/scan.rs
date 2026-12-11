@@ -1431,7 +1431,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         }
     }
 
@@ -1534,7 +1534,7 @@ mod tests {
             is_airing: false,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         db.upsert_series(src, &s).unwrap()
     }

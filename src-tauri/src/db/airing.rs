@@ -76,6 +76,7 @@ impl Db {
                     COALESCE(c.cover_url, s.cover_url) AS cover_url,
                     COALESCE(c.title, s.title) AS title,
                     s.followed, s.next_episode_at AS scraped_next,
+                    s.next_episode_estimated AS scraped_estimated,
                     c.next_airing_at AS catalog_next,
                     s.title AS site_title, c.title AS c_title,
                     c.title_romaji AS c_romaji, c.title_english AS c_english,
@@ -117,7 +118,8 @@ impl Db {
                 let mut catalog_upcoming = false;
                 let mut catalog_active = false;
                 let mut catalog_ended = false;
-                let mut next_episode_estimated = false;
+                // A scraped date the adapter extrapolated stays an estimate; an AniList date below replaces it.
+                let mut next_episode_estimated = r.get::<_, i64>("scraped_estimated")? != 0;
                 let mut catalog_format: Option<String> = None;
                 if anilist_id.is_some() && r.get::<_, Option<String>>("c_title")?.is_some() {
                     let site_title: String = r.get("site_title")?;
@@ -143,6 +145,7 @@ impl Db {
                         if let Some(cat) = catalog_next.filter(|&cat| cat > now) {
                             effective_next = Some(cat);
                             catalog_upcoming = true;
+                            next_episode_estimated = false;
                         } else if let Some(cat) = catalog_next {
                             const SEVEN_DAYS_SECS: i64 = 7 * 86400;
                             let scraped_upcoming = scraped_next.is_some_and(|s| s > now);
@@ -182,6 +185,7 @@ impl Db {
                         followed,
                         next_episode_at: effective_next,
                         site_episode_count: r.get("site_episode_count")?,
+                        next_episode_estimated,
                     },
                 })
             })?
@@ -297,6 +301,7 @@ impl Db {
             }
             series.followed = followed_any;
             series.next_episode_at = freshest_next_episode_at;
+            series.next_episode_estimated = next_date_rolled;
             if next_date_rolled {
                 rolled_series_ids.insert(series.id);
             }
@@ -892,7 +897,7 @@ impl Db {
                             s.cover_url
                         ) AS cover_url,
                         s.is_airing, s.followed,
-                        s.next_episode_at, s.site_episode_count
+                        s.next_episode_at, s.site_episode_count, s.next_episode_estimated
                  FROM series s
                  LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
                  WHERE s.id IN ({ids_str})"
@@ -909,6 +914,7 @@ impl Db {
                     followed: true,
                     next_episode_at: r.get(7)?,
                     site_episode_count: r.get(8)?,
+                    next_episode_estimated: r.get::<_, i64>(9)? != 0,
                 })
             })?;
             for s in rows {

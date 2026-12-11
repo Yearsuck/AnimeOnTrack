@@ -564,6 +564,7 @@ AnimeOnTrack/
 
 * **Open-source ad blocker**: the viewer windows now run Brave's `adblock` engine with bundled EasyList, EasyList Spanish, EasyPrivacy and uBlock filter lists, so pop-ups, pop-unders and tracker frames from the streaming sites are cancelled before they load. The site, its video hosts and AniList are always allowed. It can be switched off in Settings (Player), and the lists are a snapshot with refresh steps in `src-tauri/filters/README.md`.
 * **No more black screen on AniList**: the clean player no longer runs on anilist.co, where its generic selectors hid the whole page behind a black layer. Viewer windows also cancel navigations to known ad hosts.
+* **Extrapolated animeyt dates are flagged**: animeyt.cc only shows when the last episode aired, so the app used to present "last slot + 1 week" as a published date. The scan now stores that date as an estimate, the airing grid shows it with "≈" and the "estimated date" tooltip, and an AniList date replaces it.
 * **Consistent next-episode date**: the series screen now rolls an expired AniList date forward by a week, the same rule the airing grid uses, and an exact ani.zip date wins over that estimate.
 * **Sturdier statistics tests**: the day-bucket tests no longer depend on the time of day or on daylight-saving changes.
 * **README**: all ten sites, the missing feature sections and highlights of v0.11 to v0.21.

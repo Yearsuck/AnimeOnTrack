@@ -122,6 +122,7 @@ function AiringCard({
           <span
             className="chip chip-countdown"
             title={isEstimated ? t("airing.estimatedTooltip") : undefined}
+            aria-label={isEstimated ? `${label}, ${t("airing.estimatedTooltip")}` : undefined}
           >
             {label}
           </span>

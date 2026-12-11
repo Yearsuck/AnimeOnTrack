@@ -86,7 +86,7 @@ mod tests {
     fn row(series_id: i64, episode_id: i64) -> (Series, Episode) {
         let series = Series {
             id: series_id, slug: String::new(), title: format!("Show {series_id}"), url: String::new(),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let episode = Episode {
             id: episode_id, series_id, number: episode_id.to_string(), title: None, url: String::new(),

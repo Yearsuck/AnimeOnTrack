@@ -259,13 +259,14 @@ impl Db {
             Some(id) => id,
             None => {
                 self.conn.execute(
-                    "INSERT INTO series(source_id, slug, title, url, cover_url, is_airing, next_episode_at, site_episode_count, last_listed_at)
-                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, CASE WHEN ?6 != 0 THEN ?9 END)",
+                    "INSERT INTO series(source_id, slug, title, url, cover_url, is_airing, next_episode_at, site_episode_count, last_listed_at, next_episode_estimated)
+                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, CASE WHEN ?6 != 0 THEN ?9 END, ?10)",
                     (
                         source_id, &s.slug, &s.title, &s.url,
                         &s.cover_url, s.is_airing as i64,
                         s.next_episode_at, s.site_episode_count,
                         chrono::Utc::now().timestamp(),
+                        s.next_episode_estimated as i64,
                     ),
                 )?;
                 return Ok(self.conn.last_insert_rowid());
@@ -301,6 +302,7 @@ impl Db {
                      AND substr(COALESCE(?5, ''), 1, 5) NOT IN ('data:', 'file:')
                     THEN cover_url ELSE ?5 END,
                 is_airing=?6, next_episode_at=?7, site_episode_count=?8,
+                next_episode_estimated=?10,
                 last_listed_at = CASE WHEN ?6 != 0 THEN ?9 ELSE last_listed_at END
              WHERE id=?1",
             (
@@ -308,6 +310,7 @@ impl Db {
                 &s.cover_url, s.is_airing as i64,
                 s.next_episode_at, s.site_episode_count,
                 chrono::Utc::now().timestamp(),
+                s.next_episode_estimated as i64,
             ),
         )?;
         Ok(target_id)
@@ -1097,6 +1100,7 @@ impl Db {
             followed: r.get::<_, i64>("followed")? != 0,
             next_episode_at: r.get("next_episode_at")?,
             site_episode_count: r.get("site_episode_count")?,
+            next_episode_estimated: r.get::<_, i64>("next_episode_estimated")? != 0,
         })
     }
 
@@ -1144,6 +1148,7 @@ impl Db {
                     s.url,
                     COALESCE(c.cover_url, s.cover_url) AS cover_url,
                     s.is_airing, s.followed, s.next_episode_at, s.site_episode_count,
+                    s.next_episode_estimated,
                     s.watched_externally, s.kind,
                     COUNT(e.id) AS total,
                     SUM(CASE WHEN e.seen=1 THEN 1 ELSE 0 END) AS seen,
@@ -1288,7 +1293,7 @@ impl Db {
     /// `row_to_series` columns plus the two grouping keys.
     const CLASSIFIED_COLUMNS: &str =
         "id, source_id, anilist_id, slug, title, url, cover_url, is_airing, followed,
-         next_episode_at, site_episode_count";
+         next_episode_at, site_episode_count, next_episode_estimated";
 
     /// Collapse `series` rows drawn from **all** sites to one entry per
     /// canonical show (`library::canon_key`: AniList id, else normalized
@@ -1547,7 +1552,7 @@ impl Db {
     /// other shows on animeyt.cc and filled the row with their episodes.
     pub fn list_followed(&self, source_id: i64) -> Result<Vec<crate::models::Series>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, slug, title, url, cover_url, is_airing, followed, next_episode_at, site_episode_count
+            "SELECT id, slug, title, url, cover_url, is_airing, followed, next_episode_at, site_episode_count, next_episode_estimated
              FROM series WHERE source_id=?1 AND followed=1 AND slug NOT LIKE 'anilist-%' ORDER BY title",
         )?;
         let rows = stmt
@@ -1568,7 +1573,7 @@ impl Db {
     /// Synthetic `anilist-%` rows are excluded for the same reason as `list_followed`.
     pub fn followed_series_without_episodes(&self, source_id: i64) -> Result<Vec<crate::models::Series>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, slug, title, url, cover_url, is_airing, followed, next_episode_at, site_episode_count
+            "SELECT id, slug, title, url, cover_url, is_airing, followed, next_episode_at, site_episode_count, next_episode_estimated
              FROM series s
              WHERE s.source_id=?1 AND s.followed=1 AND s.slug NOT LIKE 'anilist-%'
                AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.series_id=s.id)

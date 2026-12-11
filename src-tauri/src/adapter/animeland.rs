@@ -100,7 +100,7 @@ impl SiteAdapter for AnimelandAdapter {
                 // No episode-count/release-date signal on this site's
                 // homepage cards at all — see the module doc comment.
                 next_episode_at: None,
-                site_episode_count: None,
+                site_episode_count: None, next_episode_estimated: false,
             });
         }
         Ok(out)

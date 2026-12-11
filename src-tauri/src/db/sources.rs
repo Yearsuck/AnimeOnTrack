@@ -63,7 +63,7 @@ mod tests {
             url: "https://wwv.animeytx.net/tv/baki-dou/".into(),
             cover_url: None,
             is_airing: true,
-            followed: false, next_episode_at: None, site_episode_count: None,
+            followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         // upsert again with new title => same row updated, not duplicated
