@@ -1,10 +1,15 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-11, tarde (v0.31.0 publicada, `develop` con #268-#276 sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-11 (v0.32.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
-- Última versión: **v0.31.0** (2026-12-11): mangas rediseñados con estados de lectura, manhwa, manhua y novelas ligeras
+- Última versión: **v0.32.0** (2026-12-11): «Ponerme al día» en Pendientes, fechas estimadas con «≈», contador de
+  novelas, estado por fuente de manga y elección manual del título, exportar la biblioteca (JSON/CSV), descargas
+  comprobadas enteras, fallos de pantalla contenidos, locks envenenados recuperados y Tauri 2.13 (#268-#278). 14 archivos
+  en la release. Sin verificar: el pánico de cierre de sesión con un cierre real, la actualización automática desde
+  0.31.0, el CSV en Excel real, exportar y Tauri 2.13 en un móvil Android.
+- Anterior: **v0.31.0** (2026-12-11): mangas rediseñados con estados de lectura, manhwa, manhua y novelas ligeras
   (solo estado), capítulos de cinco fuentes (MangaDex, Atsumaru, MangaTaro, Manga-Oni, ManhwaWeb) con desvinculación por
   título, selector Anime/Manga en la barra superior, Aniwaves en aniwaves.pro y arreglos de Android (#256-#265).
   Sin verificar: móvil real, emulador con la barra nueva, lectura de MangaTaro (la web daba 504), páginas AVIF en WebView2.
@@ -28,22 +33,12 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- Candidata a **v0.32.0** (minor: hay `feat`), solo con el sí del autor:
-  - #268 un fallo de render en una vista muestra una tarjeta con «Recargar» y deja viva la barra superior.
-  - #269 «Ponerme al día» en Pendientes (marca lo atrasado con deshacer).
-  - #270 fechas estimadas de animeytx marcadas con «≈» (columna `series.next_episode_estimated`).
-  - #271 novelas: contador por tomos (o capítulos en novelas web), con historial para estadísticas.
-  - #272 fuentes de manga: estado por fuente («no buscado», «no para tus idiomas»), nueva búsqueda de emparejamientos
-    muertos (404), elegir el título a mano, DNS que descarta IPs privadas, cuerpos de MangaDex con límite.
-  - #273 descargas: estructura MP4/TS comprobada entera antes de guardar (T6).
-  - #274 locks envenenados recuperados en vez de pánico (`lock_util.rs`).
-  - #275 Tauri 2.13 (tao 0.38: arregla el pánico al cerrar sesión en Windows).
-  - #276 exportar la biblioteca a JSON o CSV desde Ajustes.
-- Sin verificar de lo anterior: el pánico de cierre de sesión con un cierre real, la actualización automática desde
-  0.31.0 a un build con Tauri 2.13, el CSV en Excel real, exportar y Tauri 2.13 en Android en un móvil.
-- Decisiones del autor pendientes: plan #267 (estados de anime y nota personal: ¿estrellas o 0-10?, ¿seguir buscando
-  temporadas nuevas en series Completadas?), el nombre nuevo, publicar v0.32.0.
+- Nada aún: `develop` = v0.32.0 + el plan #267.
+- En curso, plan `docs/superpowers/plans/2026-12-11-watch-states-and-scores.md` (aprobado: nota 0-10 en número; las
+  series Completadas siguen buscando temporadas nuevas): pista A (estados, temporadas nuevas, sync) en
+  `feature/watch-states`, pista B (nota y comentario, estadísticas, Descubrir) en `feature/user-score`, que sale de A.
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
+- Decisión del autor pendiente: el nombre nuevo.
 - Aniwaves: las series seguidas antes del cambio de dominio se reenlazan solas si el título coincide; si no, hay que
   buscarlas de nuevo.
 - Drive: el archivo de sincronización duplicado no se borra a propósito (Drive v3 no permite un borrado seguro).
