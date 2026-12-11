@@ -238,3 +238,14 @@
   white-space: nowrap;
   color: var(--text);
 }
+
+/* Export card: one button per file format. */
+.settings-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.settings-export-btn {
+  min-height: 44px;
+}

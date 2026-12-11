@@ -915,6 +915,12 @@ export const ca: Messages = {
   "settings.diagnosticsExporting": "Exportant…",
   "settings.diagnosticsSaved": "Informe desat a: {path}",
   "settings.diagnosticsReveal": "Mostra la carpeta",
+  "settings.exportHeading": "Exporta la meva biblioteca",
+  "settings.exportDesc": "Desa la teva biblioteca de tots els llocs (anime i manga) en JSON o CSV, a Baixades o a la carpeta d'exportacions de l'app.",
+  "settings.exportJson": "JSON",
+  "settings.exportCsv": "CSV",
+  "settings.exporting": "Exportant...",
+  "settings.exportDone": "Exportats {anime} anime i {manga} manga a: {path}",
 
   // continue watching
   "continue.discover": "Descobrir anime",

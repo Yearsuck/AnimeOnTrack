@@ -21,6 +21,7 @@ mod genres;
 mod hls;
 mod html_cache;
 mod manga;
+mod library_export;
 mod matching;
 mod metered_data;
 mod models;
@@ -378,6 +379,7 @@ pub fn run() {
             commands::get_downloads_size,
             commands::clear_all_downloads,
             commands::export_diagnostics,
+            commands::export_library,
             commands::reveal_in_folder,
             commands::scan_download_orphans,
             commands::delete_download_orphans,

@@ -919,6 +919,12 @@ export const es = {
   "settings.diagnosticsExporting": "Exportando…",
   "settings.diagnosticsSaved": "Informe guardado en: {path}",
   "settings.diagnosticsReveal": "Mostrar carpeta",
+  "settings.exportHeading": "Exportar mi biblioteca",
+  "settings.exportDesc": "Guarda tu biblioteca de todos los sitios (anime y manga) en JSON o CSV, en Descargas o en la carpeta de exportaciones de la app.",
+  "settings.exportJson": "JSON",
+  "settings.exportCsv": "CSV",
+  "settings.exporting": "Exportando...",
+  "settings.exportDone": "Exportados {anime} anime y {manga} manga en: {path}",
 
   // continue watching
   "continue.discover": "Descubrir anime",

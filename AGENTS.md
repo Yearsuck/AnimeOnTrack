@@ -136,6 +136,10 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from five site
 - Picking the title by hand: `manga_source_search(source, query)` returns candidates (`MangaSource::search`, at most 10) and `manga_set_source_match` stores the pick through `Db::set_manual_source_match` (`claim_manga_source` first: an entry held by another followed title is refused; it also links the source again if it was unlinked and drops the replaced entry's chapters). The UI then refreshes the title.
 - Every manga HTTP client (`manga/pages.rs` and the five adapters) resolves names through `safe_dns::PublicResolver`, which drops loopback, private, link-local, CGNAT and mapped/NAT64/6to4 answers (`scraper_engine::is_safe_ip`); a name with no public address is refused at connect time. Literal IPs and redirects still go through `is_safe_external_url`. MangaDex bodies are read through `http::read_capped` like the other adapters.
 
+### Library export
+
+`commands/library_export.rs` (`export_library(format)`: `json` | `mal` | `csv`) writes to the Downloads dir (fallback `<app_data>/exports`); there is no dialog plugin. `db/export.rs` reads `series` + `manga` **across all sites** (grouped by `canonical_group_keys`, highest seen episode is the raw max, not the aligned watermark) and `library_export.rs` is the pure formatter (XML escaping, CSV quoting + formula guard). No MAL id is stored (no `idMal` column), so every `mal_id` is `None` and the MAL file is empty until one is added; titles without one are counted in `omitted`. Novels add `novel_read`, `novel_unit`, `novel_volumes`, `novel_chapters` to the JSON (only titles that are novels or have progress) and use `novel_read` as the CSV progress. The UI hides the MyAnimeList button until MAL ids are stored (schema change).
+
 ### Read memo
 
 `read_memo.rs` keeps the last JSON of `list_library`, `get_watch_summary` and `get_watch_insights` until
