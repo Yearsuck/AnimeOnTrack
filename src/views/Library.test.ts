@@ -27,6 +27,19 @@ describe("progressPct", () => {
   });
 });
 
+describe("statusOf explicit state", () => {
+  it("an explicit state beats the progress-derived one", () => {
+    expect(statusOf({ ...item(12, 12), watch_status: "paused" })).toBe("paused");
+    expect(statusOf({ ...item(0, 12), watch_status: "dropped" })).toBe("dropped");
+    expect(statusOf({ ...item(0, 12), watch_status: "planned" })).toBe("plan");
+    expect(statusOf({ ...item(12, 12), watch_status: "watching" })).toBe("watching");
+  });
+  it("null or unknown falls back to the derived state", () => {
+    expect(statusOf({ ...item(12, 12), watch_status: null })).toBe("completed");
+    expect(statusOf({ ...item(0, 12), watch_status: "reading" })).toBe("plan");
+  });
+});
+
 describe("statusOf", () => {
   it("seen > total on a finished series is completed", () => {
     expect(statusOf(item(13, 12))).toBe("completed");

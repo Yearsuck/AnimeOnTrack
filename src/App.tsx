@@ -388,6 +388,30 @@ export default function App() {
     };
   }, [onPendingDataChanged]);
 
+  // Several sequels at once arrive as one summary instead of one toast per show.
+  useEffect(() => {
+    const unlisten = listen<number>("new-seasons", (e) => {
+      if (shouldNotify({ newCount: 1, enabled: readNotifyPref(), windowFocused: document.hasFocus() })) {
+        void notifyNewEpisodes(1, t("notify.title"), t("notify.newSeasons", { count: e.payload }));
+      }
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, [t]);
+
+  // A Completed show got a new season (a new episode past its seen ones, or a releasing sequel).
+  useEffect(() => {
+    const unlisten = listen<string>("new-season", (e) => {
+      if (shouldNotify({ newCount: 1, enabled: readNotifyPref(), windowFocused: document.hasFocus() })) {
+        void notifyNewEpisodes(1, t("notify.title"), t("notify.newSeason", { title: e.payload }));
+      }
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, [t]);
+
   // Everyone who has not seen the tutorial gets it once, existing users
   // updating from a build without it included.
   function maybeAutoShowTutorial() {

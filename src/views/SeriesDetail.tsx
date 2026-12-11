@@ -25,6 +25,7 @@ import { useT, type MessageKey } from "../i18n";
 import { countdown, formatAired } from "../lib/airCountdown";
 import { aniListTarget, seasonOf, sitePageUrl } from "../lib/anilistLinks";
 import { isUnlinkedCatalogRow } from "../lib/catalogLink";
+import { WatchStateChips } from "../components/WatchStateChips";
 import { summarizeDownloads } from "../lib/downloadSummary";
 import { epNum } from "../lib/episodeNumber";
 import { launchEpisode } from "../lib/launchEpisode";
@@ -539,6 +540,7 @@ export function SeriesDetail({
                 </a>
               )}
             </div>
+            <WatchStateChips seriesId={series.id} onChanged={onChanged} />
             {catalogInfo ? (
               facts.length > 0 && (
                 <dl className="detail-facts">

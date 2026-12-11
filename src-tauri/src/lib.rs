@@ -301,6 +301,8 @@ pub fn run() {
             commands::get_popularity_bias,
             commands::backfill_genres,
             commands::set_followed,
+            commands::set_watch_status,
+            commands::get_watch_state,
             commands::refresh,
             commands::list_pending,
             commands::pending_count,

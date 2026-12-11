@@ -933,6 +933,12 @@ export const es = {
   // notifications
   "notify.title": "AnimeOnTrack",
   "notify.body": "{count} {count|episodio nuevo|episodios nuevos}",
+  "watch.status.label": "Estado de visionado",
+  "watch.status.watching": "Viendo",
+  "watch.moveTo": "Mover a: {status}",
+  "watch.newSeasonAiring": "Nueva temporada en emisión",
+  "notify.newSeason": "Nueva temporada de {title}",
+  "notify.newSeasons": "{count} {count|nueva temporada en emisión|nuevas temporadas en emisión}",
   "settings.notifyLabel": "Notificaciones",
   "settings.notifyOn": "Activadas",
   "settings.notifyOff": "Desactivadas",

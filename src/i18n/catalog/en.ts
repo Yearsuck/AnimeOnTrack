@@ -914,6 +914,12 @@ export const en: Messages = {
   // notifications
   "notify.title": "AnimeOnTrack",
   "notify.body": "{count} new {count|episode|episodes}",
+  "watch.status.label": "Watch status",
+  "watch.status.watching": "Watching",
+  "watch.moveTo": "Move to: {status}",
+  "watch.newSeasonAiring": "New season airing",
+  "notify.newSeason": "New season of {title}",
+  "notify.newSeasons": "{count} new {count|season|seasons} airing",
   "settings.notifyLabel": "Notifications",
   "settings.notifyOn": "On",
   "settings.notifyOff": "Off",

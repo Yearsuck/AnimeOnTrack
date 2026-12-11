@@ -145,6 +145,11 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **In-App Anime Trailers**: Watch official YouTube trailers embedded directly in the Airing series detail view and catalog info sheets (`TrailerBox.tsx`).
 * **Browse related titles in the app**: prequels, sequels and spin-offs open in the app's own sheet instead of AniList's page, and you can keep jumping from one to the next and step back (back button, Escape or system back). A manga's related manga opens its page, and its related anime opens the anime sheet.
 
+### 🏷️ Watch States for Anime
+* **Five states**: every followed show is Watching, Planned, Completed, On hold or Dropped, chosen with chips on the series page or from the card menu in the Library, which has a tab per state. The state applies to the show on every site.
+* **Only Watching shows count**: On hold, Dropped, Planned and Completed shows leave Pending and send no notifications; On hold, Dropped and Planned shows are not checked for new episodes either, but keep their library row and progress. Unfollowing clears the state.
+* **Completed shows keep watching for a new season**: if a Completed show you had started gets an episode past the last one you saw, it goes back to Watching with a "New season of ..." notification. When AniList lists an airing sequel you do not follow, the Library card and the series page show a "New season airing" chip that opens it, and you are told once per sequel.
+
 ### ⚡ Intelligent Airing Detection
 * **Sub-2-Second Quiet Scans**: Release schedule heuristics skip titles that cannot have updated yet, cutting refresh cycles from ~510s down to ~1.5s.
 * **AniList-Driven Next-Episode Timing**: Airing schedule dates and next-episode countdowns synchronize directly from AniList, auto-refreshed periodically with focus-aware prioritization.
@@ -173,7 +178,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
 ### 🔁 Device Sync
-* **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
+* **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
 * **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 

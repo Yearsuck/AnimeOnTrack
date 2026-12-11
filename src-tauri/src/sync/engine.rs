@@ -104,6 +104,24 @@ pub async fn sync_once<R: SyncRemote>(
                         if snap_v != cur_v { return false; }
                         cur_v != Some(v) || snap_v.is_none()
                     }
+                    FieldChange::Status(v) => {
+                        let snap_v = snap.map(|s| &s.status);
+                        let cur_v = cur.map(|s| &s.status);
+                        if snap_v != cur_v { return false; }
+                        cur_v != Some(v) || snap_v.is_none()
+                    }
+                    FieldChange::Score(v) => {
+                        let snap_v = snap.map(|s| s.score);
+                        let cur_v = cur.map(|s| s.score);
+                        if snap_v != cur_v { return false; }
+                        cur_v != Some(*v) || snap_v.is_none()
+                    }
+                    FieldChange::Note(v) => {
+                        let snap_v = snap.map(|s| &s.note);
+                        let cur_v = cur.map(|s| &s.note);
+                        if snap_v != cur_v { return false; }
+                        cur_v != Some(v) || snap_v.is_none()
+                    }
                     FieldChange::Watermark(_) => {
                         let snap_v = snap.map(|s| s.watermark);
                         let cur_v = cur.map(|s| s.watermark);
@@ -152,6 +170,9 @@ pub async fn sync_once<R: SyncRemote>(
                         FieldChange::Watched(_) => observed.watched = after.watched,
                         FieldChange::Backlog(_) => observed.backlog = after.backlog.clone(),
                         FieldChange::Watermark(_) => observed.watermark = after.watermark,
+                        FieldChange::Status(_) => observed.status = after.status.clone(),
+                        FieldChange::Score(_) => observed.score = after.score,
+                        FieldChange::Note(_) => observed.note = after.note.clone(),
                     }
                 }
                 if observed.anilist_id.is_none() {
@@ -168,6 +189,9 @@ pub async fn sync_once<R: SyncRemote>(
                     FieldChange::Watched(_) => observed.watched = snap.watched,
                     FieldChange::Backlog(_) => observed.backlog = snap.backlog.clone(),
                     FieldChange::Watermark(_) => observed.watermark = snap.watermark,
+                    FieldChange::Status(_) => observed.status = snap.status.clone(),
+                    FieldChange::Score(_) => observed.score = snap.score,
+                    FieldChange::Note(_) => observed.note = snap.note.clone(),
                 }
             }
             new_base.insert(
