@@ -6,6 +6,7 @@ import { AiringGrid } from "./views/AiringGrid";
 import { Pending } from "./views/Pending";
 import { ProgressBar } from "./views/ProgressBar";
 import { BusyLabel } from "./components/BusyLabel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ViewSkeleton } from "./components/ViewSkeleton";
 import { WindowControls } from "./views/WindowControls";
 import { ShortcutsOverlay } from "./views/ShortcutsOverlay";
@@ -757,6 +758,7 @@ export default function App() {
       >
         {view === "pending" && (
           <div className="view-panel view-enter" ref={panelRef}>
+            <ErrorBoundary name="pending" resetKey={kind}>
             {kind === "manga" ? (
               <MangaPendingList
                 version={mangaVersion}
@@ -772,19 +774,23 @@ export default function App() {
               onGoDiscover={() => goCatalogSection("swipe")}
             />
             )}
+            </ErrorBoundary>
           </div>
         )}
         {view === "airing" && (
           <div className="view-panel view-enter" ref={panelRef}>
+            <ErrorBoundary name="airing">
             <AiringGrid
               onOpenSeries={openSeries}
               refreshSignal={airingRefreshSignal}
               onChanged={onPendingDataChanged}
             />
+            </ErrorBoundary>
           </div>
         )}
         {view === "library" && (
           <div className="view-panel view-enter" ref={panelRef}>
+            <ErrorBoundary name="library" resetKey={kind}>
             {kind === "manga" ? (
               <MangaLibraryView
                 version={mangaVersion}
@@ -801,10 +807,12 @@ export default function App() {
                 />
               </Suspense>
             )}
+            </ErrorBoundary>
           </div>
         )}
         {view === "catalog" && (
           <div className="view-panel view-enter" ref={panelRef}>
+            <ErrorBoundary name="catalog" resetKey={kind}>
             {kind === "manga" ? (
               <MangaCatalogView version={mangaVersion} query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} onChanged={mangaChanged} />
             ) : (
@@ -830,10 +838,12 @@ export default function App() {
               })()}
             </Suspense>
             )}
+            </ErrorBoundary>
           </div>
         )}
         {statsVisited && (
           <div className="view-panel view-enter" hidden={view !== "stats"}>
+            <ErrorBoundary name="stats" resetKey={kind}>
             {kind === "manga" && <MangaStatsView version={mangaVersion} />}
             <div hidden={kind === "manga"}>
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
@@ -852,18 +862,22 @@ export default function App() {
               />
             </Suspense>
             </div>
+            </ErrorBoundary>
           </div>
         )}
         {view === "settings" && (
           <div className="view-panel view-enter" ref={panelRef}>
+            <ErrorBoundary name="settings">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Settings onSiteChanged={onSiteChanged} onReplayTutorial={() => setTutorialOpen(true)} />
             </Suspense>
+            </ErrorBoundary>
           </div>
         )}
 
         {mangaId !== null && (
           <div className="view-panel view-enter">
+            <ErrorBoundary name="manga-detail" resetKey={mangaId} onBack={() => setMangaId(null)}>
             <MangaDetail
               key={mangaId}
               anilistId={mangaId}
@@ -872,11 +886,13 @@ export default function App() {
               onRead={readManga}
               onChanged={mangaChanged}
             />
+            </ErrorBoundary>
           </div>
         )}
 
         {selected && (
           <div className="view-panel">
+            <ErrorBoundary name="series-detail" resetKey={selected.id} onBack={closeSeries}>
             {/* The detail overlay sits on top of whichever tab is showing —
                 including Pendientes, whose list it can invalidate by marking
                 episodes seen. `onPendingDataChanged` reloads that list
@@ -890,6 +906,7 @@ export default function App() {
                 onOpenSeries={openSeries}
               />
             </Suspense>
+            </ErrorBoundary>
           </div>
         )}
       </div>
@@ -897,7 +914,9 @@ export default function App() {
       <UpdateBanner />
       <LaunchHost />
       {reading && (
-        <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+        <ErrorBoundary name="manga-reader" fixed onBack={closeReader} backLabel={t("common.close")} resetKey={`${reading.manga.anilist_id}:${reading.number}`}>
+          <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+        </ErrorBoundary>
       )}
       {tutorialOpen && <Tutorial onClose={closeTutorial} onShowTab={showTourTab} />}
     </div>

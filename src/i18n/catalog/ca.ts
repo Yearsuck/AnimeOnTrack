@@ -18,6 +18,11 @@ export const ca: Messages = {
 
   // Common / shared across multiple views.
   "common.loading": "Carregant…",
+  "common.close": "Tanca",
+  "error.title": "Aquesta pantalla ha fallat",
+  "error.body": "Alguna cosa s'ha trencat en dibuixar aquesta pantalla. La resta de l'app segueix funcionant.",
+  "error.reload": "Recarrega",
+  "error.copy": "Copia els detalls",
   "common.refresh": "↻ Actualitza",
   "common.refreshing": "Actualitzant…",
   "common.cancel": "Cancel·la",
