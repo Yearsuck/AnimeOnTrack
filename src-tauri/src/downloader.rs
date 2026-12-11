@@ -71,6 +71,7 @@ impl std::fmt::Display for DlError {
 /// localhost or the LAN.
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .connect_timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {

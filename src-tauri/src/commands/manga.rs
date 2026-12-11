@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashSet;
 use std::time::Duration;
 use tauri::{Emitter, Manager};
-use crate::manga::source::{MangaSource, SourceChapter, SourceManga};
+use crate::manga::source::{is_not_found, MangaSource, SourceChapter, SourceManga};
 
-const LANGUAGES_SETTING: &str = "manga_languages";
+pub(super) const LANGUAGES_SETTING: &str = "manga_languages";
 const FAILURE_BACKOFF_SECS: i64 = 6 * 60 * 60;
 const RECHECK_AFTER_SECS: i64 = 60 * 60;
 /// A title a source did not have is searched there again after this long.
@@ -22,7 +22,7 @@ const RESEARCH_AFTER_SECS: i64 = 7 * 24 * 60 * 60;
 /// Something that keeps failing is down: stop instead of timing out on every title.
 const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 /// One source's whole answer (search and chapters) must come within this long, or it failed.
-const SOURCE_TIMEOUT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(20) };
+pub(super) const SOURCE_TIMEOUT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(20) };
 static REFRESHING: AtomicBool = AtomicBool::new(false);
 /// One details fill at a time: a follow and a refresh would fetch the same rows.
 static FILLING: AtomicBool = AtomicBool::new(false);
@@ -33,7 +33,7 @@ pub struct MangaChapters {
     pub read: Vec<String>,
 }
 
-fn parse_languages(setting: Option<&str>) -> Vec<String> {
+pub(super) fn parse_languages(setting: Option<&str>) -> Vec<String> {
     let mut languages: Vec<String> = Vec::new();
     for raw in setting.unwrap_or_default().split(',') {
         let language = raw.trim();
@@ -143,6 +143,8 @@ struct Outcome {
     /// The result of a search: `Some(None)` when the source does not have the title.
     found: Option<Option<String>>,
     chapters: Result<Vec<SourceChapter>, String>,
+    /// The stored entry answered 404: it is gone from the source, not just unreachable.
+    gone: bool,
 }
 
 /// The network part of one source, bounded by [`SOURCE_TIMEOUT`]. No DB access here.
@@ -161,6 +163,7 @@ async fn ask_source<S: MangaSource>(
         Err(_) => Some(Outcome {
             kind,
             found: None,
+            gone: false,
             chapters: Err(format!("no answer in {} s", SOURCE_TIMEOUT.as_secs_f32().max(1.0).round())),
         }),
     }
@@ -177,19 +180,24 @@ async fn ask_source_unbounded<S: MangaSource>(
         Action::Fetch(id) => (id, None),
         Action::Search(titles) => match source.find_by_anilist_id(anilist_id, &titles).await {
             Ok(Some(SourceManga { source_manga_id: id, .. })) => (id.clone(), Some(Some(id))),
-            Ok(None) => return Some(Outcome { kind, found: Some(None), chapters: Ok(Vec::new()) }),
-            Err(e) => return Some(Outcome { kind, found: None, chapters: Err(e.to_string()) }),
+            Ok(None) => return Some(Outcome { kind, found: Some(None), chapters: Ok(Vec::new()), gone: false }),
+            Err(e) => return Some(Outcome { kind, found: None, chapters: Err(e.to_string()), gone: false }),
         },
     };
-    let chapters = source.chapters(&id, languages).await.map_err(|e| e.to_string());
-    Some(Outcome { kind, found, chapters })
+    let (chapters, gone) = match source.chapters(&id, languages).await {
+        Ok(list) => (Ok(list), false),
+        // Only the stored entry counts: a freshly found one that 404s is not a stale match.
+        Err(e) => (Err(e.to_string()), found.is_none() && is_not_found(&e)),
+    };
+    Some(Outcome { kind, found, chapters, gone })
 }
 
 /// A title-matched source's answer that must not be taken: the entry already belongs to
 /// another followed title, or a one-shot would get a whole series. It becomes "not here".
 /// Returns whether it was rejected.
-fn reject_wrong_match(db: &Db, manga: &Manga, outcome: &mut Outcome) -> anyhow::Result<bool> {
-    if outcome.kind == SourceKind::MangaDex {
+fn reject_wrong_match(db: &Db, manga: &Manga, outcome: &mut Outcome, manual: bool) -> anyhow::Result<bool> {
+    // An entry the user picked is theirs to judge: a one-shot may well have many chapters there.
+    if outcome.kind == SourceKind::MangaDex || manual {
         return Ok(false);
     }
     let one_shot = manga.format.as_deref() == Some("ONE_SHOT");
@@ -225,7 +233,8 @@ fn record(db: &Db, manga_id: i64, outcomes: &mut [Outcome], now: i64) -> anyhow:
             continue;
         }
         if let Some(manga) = &manga {
-            if reject_wrong_match(db, manga, outcome)? {
+            let manual = links.iter().any(|l| l.source == source && l.manual);
+            if reject_wrong_match(db, manga, outcome, manual)? {
                 db.prune_manga_chapters(manga_id, source, &[])?;
             }
         }
@@ -234,6 +243,12 @@ fn record(db: &Db, manga_id: i64, outcomes: &mut [Outcome], now: i64) -> anyhow:
             if let (SourceKind::MangaDex, Some(id)) = (outcome.kind, found) {
                 db.set_manga_source_id(manga_id, id)?;
             }
+        }
+        // Searched again on the next refresh, not asked for the same dead entry for ever.
+        // One 404 is a failure; a second in a row (the first left `last_failed_at`) is a gone
+        // entry. A hand-picked entry stays and is only reported as failing.
+        if outcome.gone && links.iter().any(|l| l.source == source && l.last_failed_at.is_some() && !l.manual) {
+            db.forget_manga_source_match(manga_id, source)?;
         }
         // After the match: saving one clears the failure.
         db.mark_manga_source(manga_id, source, outcome.chapters.is_err().then_some(now))?;
@@ -767,6 +782,7 @@ mod tests {
             searched_at,
             blocked,
             last_failed_at: None,
+            manual: false,
         }
     }
 
@@ -860,6 +876,8 @@ mod tests {
         asked: AtomicBool,
         /// Never answers.
         hangs: bool,
+        /// The chapters of a stored entry answer 404.
+        gone: bool,
     }
 
     impl MangaSource for Fake {
@@ -878,8 +896,15 @@ mod tests {
             }
         }
 
+        async fn search(&self, _: &str) -> anyhow::Result<Vec<SourceManga>> {
+            Ok(Vec::new())
+        }
+
         async fn chapters(&self, _: &str, _: &[String]) -> anyhow::Result<Vec<SourceChapter>> {
             self.asked.store(true, Ordering::SeqCst);
+            if self.gone {
+                return Err(anyhow::Error::new(crate::manga::source::NotFound("Fake HTTP 404".into())));
+            }
             let numbers = self.numbers.as_ref().ok_or_else(|| anyhow::anyhow!("chapters down"))?;
             Ok(numbers.iter().map(|n| source_chapter(&format!("{}-{n}", self.id()), n)).collect())
         }
@@ -898,6 +923,7 @@ mod tests {
                 numbers: Some(vec![]),
                 asked: AtomicBool::new(false),
                 hangs: false,
+                gone: false,
             };
             set(&mut fake);
             fake
@@ -945,6 +971,61 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_entry_that_answers_404_is_searched_again() {
+        let (db, manga) = titled_db();
+        run(&db, &manga, &only_atsumaru(Some(vec!["1"])), None);
+        let link = |db: &Mutex<Db>| {
+            db.lock().unwrap().manga_source_links(manga.id).unwrap().into_iter().find(|l| l.source == "atsumaru").unwrap()
+        };
+        assert_eq!(link(&db).source_manga_id.as_deref(), Some("a"));
+
+        let gone = fakes(|f| f.gone = f.kind == SourceKind::Atsumaru);
+        let checked = run(&db, &manga, &gone, None);
+        assert!(checked.errors.iter().any(|e| e.starts_with("atsumaru:")));
+        let first = link(&db);
+        assert_eq!((first.source_manga_id.as_deref(), first.last_failed_at), (Some("a"), Some(NOW)), "one 404 is a failure");
+        assert_eq!(db.lock().unwrap().list_manga_chapters(manga.id).unwrap().len(), 1);
+
+        run(&db, &manga, &gone, None);
+        let after = link(&db);
+        assert_eq!((after.source_manga_id, after.searched_at, after.last_failed_at), (None, None, Some(NOW)));
+        assert!(db.lock().unwrap().list_manga_chapters(manga.id).unwrap().is_empty(), "its chapters go");
+
+        // It is looked up again, and a new entry replaces the dead one.
+        let again = fakes(|f| {
+            if f.kind == SourceKind::Atsumaru {
+                (f.found, f.numbers) = (Ok(Some("b")), Some(vec!["1"]));
+            }
+        });
+        run(&db, &manga, &again, None);
+        assert_eq!(link(&db).source_manga_id.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_hand_picked_entry_is_never_forgotten() {
+        let (db, manga) = titled_db();
+        assert!(db.lock().unwrap().set_manual_source_match(manga.id, "atsumaru", "a", NOW).unwrap());
+        let gone = fakes(|f| f.gone = f.kind == SourceKind::Atsumaru);
+        for _ in 0..3 {
+            let checked = run(&db, &manga, &gone, None);
+            assert!(checked.errors.iter().any(|e| e.starts_with("atsumaru:")), "reported as a failure");
+        }
+        let links = db.lock().unwrap().manga_source_links(manga.id).unwrap();
+        let link = links.iter().find(|l| l.source == "atsumaru").unwrap();
+        assert_eq!((link.source_manga_id.as_deref(), link.manual, link.last_failed_at), (Some("a"), true, Some(NOW)));
+    }
+
+    #[test]
+    fn a_network_failure_keeps_the_stored_entry() {
+        let (db, manga) = titled_db();
+        run(&db, &manga, &only_atsumaru(Some(vec!["1"])), None);
+        run(&db, &manga, &only_atsumaru(None), None);
+        let links = db.lock().unwrap().manga_source_links(manga.id).unwrap();
+        let link = links.iter().find(|l| l.source == "atsumaru").unwrap();
+        assert_eq!(link.source_manga_id.as_deref(), Some("a"));
+    }
+
+    #[test]
     fn a_title_fails_only_when_every_asked_source_failed() {
         let (db, manga) = titled_db();
         let checked = run(&db, &manga, &fakes(|f| f.found = Err(())), None);
@@ -985,6 +1066,7 @@ mod tests {
             kind: SourceKind::Atsumaru,
             found: Some(Some("a".into())),
             chapters: Ok(vec![source_chapter("x", "1")]),
+            gone: false,
         };
         db.lock().unwrap().set_manga_source_blocked(manga.id, "atsumaru", true).unwrap();
         record(&db.lock().unwrap(), manga.id, &mut [outcome], NOW).unwrap();

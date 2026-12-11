@@ -6,7 +6,8 @@ use anyhow::{anyhow, Result};
 use reqwest::header::RETRY_AFTER;
 use serde::{Deserialize, Serialize};
 
-use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
+use super::http::{read_capped, MAX_BODY_BYTES};
+use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
 use crate::retry::{retry_with_hint, RetryPolicy};
 use crate::scraper_engine::is_safe_external_url;
 
@@ -27,6 +28,7 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
                 attempt.error("too many redirects")
@@ -167,12 +169,13 @@ async fn get_text(url: &str, is_at_home: bool, context: &str) -> Result<String> 
                 return Err(FetchError::RateLimited(retry_after));
             }
             if !status.is_success() {
-                return Err(FetchError::Fatal(anyhow!(
-                    "MangaDex HTTP {status} ({context})"
+                return Err(FetchError::Fatal(status_error(
+                    status,
+                    format!("MangaDex HTTP {status} ({context})"),
                 )));
             }
 
-            resp.text().await.map_err(|e| {
+            read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| {
                 FetchError::Fatal(anyhow!("failed reading MangaDex response ({context}): {e}"))
             })
         },
@@ -291,6 +294,24 @@ fn pick_title(titles: &BTreeMap<String, Option<String>>) -> String {
         }
     }
     String::new()
+}
+
+/// Every hit of a search, whatever its AniList link.
+pub(crate) fn parse_search_all(body: &str) -> Result<Vec<SourceManga>> {
+    let parsed: SearchResponse = serde_json::from_str(body)
+        .map_err(|e| anyhow!("invalid MangaDex search JSON: {e}"))?;
+    if parsed.result.as_deref() == Some("error") {
+        return Err(anyhow!("MangaDex search response reported error"));
+    }
+    Ok(parsed
+        .data
+        .into_iter()
+        .map(|entry| SourceManga {
+            title: entry.attributes.title.as_ref().map(pick_title).unwrap_or_default(),
+            source_manga_id: entry.id,
+        })
+        .filter(|m| !m.title.is_empty())
+        .collect())
 }
 
 pub(crate) fn parse_search_match(body: &str, anilist_id: i64) -> Result<Option<SourceManga>> {
@@ -602,6 +623,13 @@ impl MangaSource for MangaDex {
         Ok(None)
     }
 
+    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
+        let body = get_text(&search_url(query.trim()), false, "manga search").await?;
+        let mut found = parse_search_all(&body)?;
+        found.truncate(MAX_CANDIDATES);
+        Ok(found)
+    }
+
     async fn chapters(
         &self,
         source_manga_id: &str,
@@ -701,6 +729,14 @@ mod tests {
                 title: "Chainsaw Man".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn a_typed_search_lists_every_hit_with_a_title() {
+        let json = include_str!("../../tests/fixtures/mangadex_search_chainsaw.json");
+        let all = parse_search_all(json).unwrap();
+        assert!(!all.is_empty());
+        assert!(all.iter().all(|m| !m.title.is_empty() && !m.source_manga_id.is_empty()));
     }
 
     #[test]

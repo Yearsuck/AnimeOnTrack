@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   mangaChapters,
   mangaDetail,
@@ -8,18 +8,22 @@ import {
   mangaRefresh,
   mangaSetRead,
   mangaSetSource,
+  mangaSetSourceMatch,
+  mangaSourceSearch,
   mangaSetStatus,
   mangaSources,
   mangaUnfollow,
   openEpisode,
   type Manga,
   type MangaDetail as Detail,
+  type MangaSourceCandidate,
   type MangaSourceState,
 } from "../../api";
 import { useT } from "../../i18n";
 import { NovelProgressPanel } from "./NovelProgress";
 import { parseDescription } from "../../lib/anilistDescription";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
+import { sourceLabel } from "../../lib/mangaSources";
 import { CheckMark } from "../../components/CheckMark";
 import { takeCoverOrigin } from "../../lib/coverOrigin";
 import { flipDelta, flipTransform } from "../../lib/flip";
@@ -55,6 +59,12 @@ export function MangaDetail({
   const [detailFailed, setDetailFailed] = useState(false);
   const [list, setList] = useState<ChapterEntry[]>([]);
   const [sources, setSources] = useState<MangaSourceState[]>([]);
+  // The source whose "choose title" search box is open, and what it shows.
+  const [pickFor, setPickFor] = useState<string | null>(null);
+  const [pickQuery, setPickQuery] = useState("");
+  const [pickResults, setPickResults] = useState<MangaSourceCandidate[] | null>(null);
+  const [pickBusy, setPickBusy] = useState(false);
+  const pickRun = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -185,6 +195,46 @@ export function MangaDetail({
       if (!state.blocked) return;
       // Linking only allows the source again; a refresh is what searches it.
       await reload();
+      await mangaRefresh(manga.id);
+    });
+  }
+
+  function openPick(source: string) {
+    pickRun.current++;
+    setPickFor(pickFor === source ? null : source);
+    setPickQuery(manga?.title ?? "");
+    setPickResults(null);
+    setPickBusy(false);
+  }
+
+  function searchPick(source: string) {
+    const query = pickQuery.trim();
+    if (!query) return;
+    const mine = ++pickRun.current;
+    setPickBusy(true);
+    setError(null);
+    mangaSourceSearch(source, query).then(
+      (found) => {
+        if (mine !== pickRun.current) return;
+        setPickResults(found);
+        setPickBusy(false);
+      },
+      (err) => {
+        if (mine !== pickRun.current) return;
+        setPickResults([]);
+        setPickBusy(false);
+        setError(String(err));
+      }
+    );
+  }
+
+  function pickCandidate(source: string, candidate: MangaSourceCandidate) {
+    if (!manga) return;
+    pickRun.current++;
+    setPickFor(null);
+    setPickResults(null);
+    run(async () => {
+      await mangaSetSourceMatch(manga.id, source, candidate.id);
       await mangaRefresh(manga.id);
     });
   }
@@ -414,13 +464,18 @@ export function MangaDetail({
           <ul className="manga-rows manga-sources">
             {sources.map((state) => {
               const name = sourceName(state.source);
-              const label = state.blocked ? "unlinked" : state.failed ? "failed" : state.found ? "found" : "notFound";
+              const label = sourceLabel(state);
+              const picking = pickFor === state.source;
               return (
-                <li key={state.source}>
+                <Fragment key={state.source}>
+                <li>
                   <span className={`manga-source-dot ${label}`} aria-hidden="true" />
                   <span className="manga-row-text">
                     <strong>{name}</strong>
-                    <span className="manga-meta">{t(`manga.sources.${label}`)}</span>
+                    <span className="manga-meta">
+                      {t(`manga.sources.${label}`)}
+                      {state.manual && label === "found" ? ` · ${t("manga.sources.manual")}` : ""}
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -431,7 +486,66 @@ export function MangaDetail({
                   >
                     {t(state.blocked ? "manga.sources.relink" : "manga.sources.unlink")}
                   </button>
+                  {!state.blocked && state.serves && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm manga-source-toggle"
+                      disabled={busy}
+                      aria-expanded={picking}
+                      aria-label={t("manga.sources.chooseAria", { name })}
+                      onClick={() => openPick(state.source)}
+                    >
+                      {t("manga.sources.choose")}
+                    </button>
+                  )}
                 </li>
+                {picking && (
+                  <li className="manga-source-pick">
+                    <form
+                      className="manga-source-pick-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        searchPick(state.source);
+                      }}
+                    >
+                      <input
+                        type="search"
+                        className="manga-source-pick-input"
+                        value={pickQuery}
+                        aria-label={t("manga.sources.queryLabel", { name })}
+                        onChange={(e) => setPickQuery(e.target.value)}
+                        autoFocus
+                      />
+                      <button type="submit" className="btn btn-sm" disabled={pickBusy || !pickQuery.trim()}>
+                        {t(pickBusy ? "manga.sources.searching" : "manga.sources.search")}
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPick(state.source)}>
+                        {t("manga.sources.close")}
+                      </button>
+                    </form>
+                    {pickResults && !pickResults.length && (
+                      <p className="manga-meta">{t("manga.sources.noResults")}</p>
+                    )}
+                    {pickResults && pickResults.length > 0 && (
+                      <ul className="manga-source-pick-list">
+                        {pickResults.map((candidate) => (
+                          <li key={candidate.id}>
+                            <button
+                              type="button"
+                              className="manga-source-pick-item"
+                              disabled={busy}
+                              aria-label={t("manga.sources.pick", { title: candidate.title, name })}
+                              onClick={() => pickCandidate(state.source, candidate)}
+                            >
+                              {candidate.title}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                )}
+                </Fragment>
               );
             })}
           </ul>

@@ -38,6 +38,17 @@ impl SourceKind {
         languages.iter().any(|language| language == only)
     }
 
+    /// Whether `id` is a well-formed entry id of this site, as its own adapter checks it.
+    pub fn validate_id(self, id: &str) -> Result<()> {
+        match self {
+            Self::MangaDex => super::mangadex::validate_id(id),
+            Self::Atsumaru => super::atsumaru::validate_id(id),
+            Self::MangaTaro => super::mangataro::validate_id(id),
+            Self::MangaOni => super::mangaoni::validate_series_id(id),
+            Self::ManhwaWeb => super::manhwaweb::validate_series_id(id),
+        }
+    }
+
     /// The `Referer` the site's image host demands, if any.
     pub fn image_referer(self) -> Option<&'static str> {
         match self {
@@ -92,6 +103,10 @@ impl MangaSource for SourceKind {
         dispatch!(self, source => source.find_by_anilist_id(anilist_id, titles).await)
     }
 
+    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
+        dispatch!(self, source => source.search(query).await)
+    }
+
     async fn chapters(&self, source_manga_id: &str, languages: &[String]) -> Result<Vec<SourceChapter>> {
         dispatch!(self, source => source.chapters(source_manga_id, languages).await)
     }
@@ -132,6 +147,18 @@ mod tests {
         assert!(SourceKind::MangaDex.serves(&es));
         assert!(SourceKind::ManhwaWeb.serves(&es));
         assert!(!SourceKind::Atsumaru.serves(&es));
+    }
+
+    #[test]
+    fn entry_ids_are_checked_by_the_sites_own_rules() {
+        assert!(SourceKind::Atsumaru.validate_id("abc_1-x").is_ok());
+        assert!(SourceKind::Atsumaru.validate_id("../x").is_err());
+        assert!(SourceKind::MangaDex.validate_id("not a uuid").is_err());
+        assert!(SourceKind::MangaOni.validate_id("manga/kagurabachi").is_ok());
+        assert!(SourceKind::MangaOni.validate_id("kagurabachi").is_err());
+        assert!(SourceKind::ManhwaWeb.validate_id("a-1").is_ok());
+        assert!(SourceKind::ManhwaWeb.validate_id("a/b").is_err());
+        assert!(SourceKind::MangaTaro.validate_id("").is_err());
     }
 
     #[test]

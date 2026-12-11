@@ -14,7 +14,7 @@ use base64::Engine;
 use scraper::{Html, Selector};
 
 use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
-use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
+use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
 use super::title_match::find_exact;
 use crate::retry::{retry_with_hint, RetryPolicy};
 use crate::scraper_engine::is_safe_external_url;
@@ -37,6 +37,7 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
                 attempt.error("too many redirects")
@@ -92,7 +93,7 @@ async fn get_text(url: &str) -> Result<String> {
                 return Err(E::Retry(anyhow!("Manga-Oni HTTP {status}")));
             }
             if !status.is_success() {
-                return Err(E::Fatal(anyhow!("Manga-Oni HTTP {status}")));
+                return Err(E::Fatal(status_error(status, format!("Manga-Oni HTTP {status}"))));
             }
             read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
                 BodyError::Read(_) => E::Retry(anyhow!("failed reading Manga-Oni response: {e}")),
@@ -120,6 +121,11 @@ fn valid_part(s: &str) -> bool {
 fn split_series_id(id: &str) -> Option<(&str, &str)> {
     id.split_once('/')
         .filter(|(k, s)| SERIES_KINDS.contains(k) && valid_part(s))
+}
+
+/// Whether `id` is a series id this adapter would accept.
+pub(crate) fn validate_series_id(id: &str) -> anyhow::Result<()> {
+    split_series_id(id).map(|_| ()).ok_or_else(|| anyhow!("invalid Manga-Oni id: {id:?}"))
 }
 
 /// Series id `<type>/<slug>` from `https://manga-oni.com/<type>/<slug>/`.
@@ -263,6 +269,15 @@ impl MangaSource for MangaOni {
             }
         }
         Ok(None)
+    }
+
+    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
+        let url = format!("{SITE}/buscar?q={}", urlencoding::encode(query.trim()));
+        Ok(parse_search(&get_text(&url).await?)
+            .into_iter()
+            .map(|(id, title)| SourceManga { source_manga_id: id, title })
+            .take(MAX_CANDIDATES)
+            .collect())
     }
 
     async fn chapters(

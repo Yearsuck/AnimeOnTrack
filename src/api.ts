@@ -532,7 +532,26 @@ export interface MangaSourceState {
   found: boolean;
   blocked: boolean;
   failed: boolean;
+  /** Asked for this title at least once (a match or a miss). */
+  searched: boolean;
+  /** Has chapters in one of the reader's languages; when not, it is never asked. */
+  serves: boolean;
+  /** The entry was picked by the user. */
+  manual: boolean;
 }
+
+export interface MangaSourceCandidate {
+  id: string;
+  title: string;
+}
+
+/** Search one source with a typed query: the entries to pick the title from. */
+export const mangaSourceSearch = (source: string, query: string) =>
+  invoke<MangaSourceCandidate[]>("manga_source_search", { source, query });
+
+/** Take a candidate as that source's entry for the title; chapters come with the next refresh. */
+export const mangaSetSourceMatch = (mangaId: number, source: string, sourceMangaId: string) =>
+  invoke<void>("manga_set_source_match", { mangaId, source, sourceMangaId });
 
 export const mangaSources = (mangaId: number) =>
   invoke<MangaSourceState[]>("manga_sources", { mangaId });

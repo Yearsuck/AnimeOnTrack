@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::http::{is_worth_retrying, read_capped, MAX_BODY_BYTES};
-use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
+use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
 use super::title_match::find_exact;
 use crate::retry::{retry_with_hint, RetryPolicy};
 use crate::scraper_engine::is_safe_external_url;
@@ -34,6 +34,7 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
                 attempt.error("too many redirects")
@@ -117,7 +118,7 @@ fn ensure_success(reply: Reply, context: &str) -> Result<String> {
     if reply.status.is_success() {
         Ok(reply.body)
     } else {
-        Err(anyhow!("MangaTaro HTTP {} ({context})", reply.status))
+        Err(status_error(reply.status, format!("MangaTaro HTTP {} ({context})", reply.status)))
     }
 }
 
@@ -152,7 +153,7 @@ async fn fetch_chapter_page(manga_id: &str, offset: usize) -> Result<String> {
     ensure_success(reply, "chapters")
 }
 
-fn validate_id(id: &str) -> Result<()> {
+pub(crate) fn validate_id(id: &str) -> Result<()> {
     if !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()) {
         Ok(())
     } else {
@@ -318,6 +319,14 @@ impl MangaSource for MangaTaroSource {
             }
         }
         Ok(None)
+    }
+
+    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
+        let url = format!("{SITE_BASE}/auth/search");
+        let payload = serde_json::json!({ "query": query.trim() });
+        let reply = send(|| HTTP_CLIENT.post(&url).json(&payload), "search").await?;
+        let body = ensure_success(reply, "search")?;
+        Ok(parse_search(&body)?.into_iter().map(|(manga, _)| manga).take(MAX_CANDIDATES).collect())
     }
 
     async fn chapters(&self, source_manga_id: &str, languages: &[String]) -> Result<Vec<SourceChapter>> {

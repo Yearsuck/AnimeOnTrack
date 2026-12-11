@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
-use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
+use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
 use super::title_match::find_exact;
 use crate::retry::{retry_with_hint, RetryPolicy};
 use crate::scraper_engine::is_safe_external_url;
@@ -38,6 +38,7 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
                 attempt.error("too many redirects")
@@ -93,7 +94,7 @@ async fn get_text(url: &str) -> Result<String> {
                 return Err(E::Retry(anyhow!("ManhwaWeb HTTP {status}")));
             }
             if !status.is_success() {
-                return Err(E::Fatal(anyhow!("ManhwaWeb HTTP {status}")));
+                return Err(E::Fatal(status_error(status, format!("ManhwaWeb HTTP {status}"))));
             }
             read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
                 BodyError::Read(_) => E::Retry(anyhow!("failed reading ManhwaWeb response: {e}")),
@@ -117,6 +118,11 @@ fn valid_id(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
 }
 
+/// Whether `id` is a series id this adapter would accept.
+pub(crate) fn validate_series_id(id: &str) -> Result<()> {
+    if valid_id(id) { Ok(()) } else { bail!("invalid ManhwaWeb id: {id:?}") }
+}
+
 #[derive(Debug, Deserialize)]
 struct Library {
     #[serde(default)]
@@ -130,6 +136,24 @@ struct LibraryItem {
     the_real_name: Option<String>,
     #[serde(default)]
     name_esp: Option<String>,
+}
+
+/// Every search hit, under its real name or else its Spanish one.
+fn parse_candidates(json: &str) -> Result<Vec<SourceManga>> {
+    let lib: Library = serde_json::from_str(json).map_err(|e| anyhow!("bad ManhwaWeb search: {e}"))?;
+    Ok(lib
+        .data
+        .into_iter()
+        .filter(|item| valid_id(&item.real_id))
+        .filter_map(|item| {
+            let title = [item.the_real_name, item.name_esp]
+                .into_iter()
+                .flatten()
+                .map(|t| t.trim().to_string())
+                .find(|t| !t.is_empty())?;
+            Some(SourceManga { source_manga_id: item.real_id, title })
+        })
+        .collect())
 }
 
 /// Search hits whose real name or Spanish name equals an AniList title.
@@ -268,6 +292,13 @@ impl MangaSource for ManhwaWeb {
         Ok(None)
     }
 
+    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
+        let url = format!("{API_BASE}/manhwa/library?buscar={}&page=0", urlencoding::encode(query.trim()));
+        let mut found = parse_candidates(&get_text(&url).await?)?;
+        found.truncate(MAX_CANDIDATES);
+        Ok(found)
+    }
+
     async fn chapters(
         &self,
         source_manga_id: &str,
@@ -295,6 +326,18 @@ impl MangaSource for ManhwaWeb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidates_use_the_real_name_else_the_spanish_one_and_skip_bad_ids() {
+        let json = r#"{"data":[
+            {"real_id":"a-1","the_real_name":" Real ","name_esp":"Esp"},
+            {"real_id":"b-2","the_real_name":null,"name_esp":"Solo esp"},
+            {"real_id":"../x","the_real_name":"Bad"},
+            {"real_id":"c-3"}]}"#;
+        let found = parse_candidates(json).unwrap();
+        let pairs: Vec<(&str, &str)> = found.iter().map(|m| (m.source_manga_id.as_str(), m.title.as_str())).collect();
+        assert_eq!(pairs, [("a-1", "Real"), ("b-2", "Solo esp")]);
+    }
 
     const SEARCH: &str = r#"{"data":[{"_id":"x","_imagen":"https://img1mw.xyz/c.webp","_numero_cap":3,"the_real_name":"Kagurabachi Gaiden","name_esp":"Kagurabachi Gaiden","real_id":"kagurabachi-gaiden_1"},{"_id":"kagurabachi_1708925356257","_imagen":"https://img1mw.xyz/c.webp","_numero_cap":142,"_tipo":"manga","the_real_name":"Kagurabachi","name_esp":"Kagurabachi","real_id":"kagurabachi_1708925356257"}],"next":false}"#;
 
