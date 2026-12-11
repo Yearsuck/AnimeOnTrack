@@ -39,6 +39,19 @@ Verdict: valid / changed / done.
 | Status chips | done (foundation) | `.md-status`/`.md-chip` are shared with anime `WatchStateChips`; moved to `styles/status-chips.css`, same class names |
 | `related-nav.css`, `ScoreNote`, `ScoreStatsCard` | done | already shared |
 
+## Progress
+- Foundation: merged (#286).
+- Track B, detail: merged (#287).
+- Track C, pending + stats: merged (#288).
+- Track A, library + catalog: in progress (`feature/parity-library`).
+- Cleanup: not started.
+
+Lesson from B and C: their first versions had unscoped rules (`.pending-block .pending-eps`,
+`.detail-main .md-status`) that also restyled anime screens. Every rule in a `parity-*.css` sheet must sit under
+the view's manga-only root class (`.manga-detail-page`, `.manga-pending-page`, `.manga-stats-page`), and each
+track is measured against the anime baseline before merge (B and C were measured together with the rail fix,
+merged uncommitted in the QA worktree, and the results went into each PR before it merged).
+
 ## Structure: foundation, 3 parallel tracks, cleanup
 
 **Foundation (this PR, merged first)** owns every shared file so tracks never edit them:

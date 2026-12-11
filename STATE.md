@@ -38,8 +38,19 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   «Ponerme al día» cortado en móvil, menús sin scroll, safe-area en fondos modales; manga alineado con anime en hover,
   chips, controles, animaciones y anillos de foco. Medido antes/después por CDP en una instancia aislada (1440x900 y
   390x844). Sin verificar: manga, lector e indicador con datos reales (medidos sobre réplicas) y un Android real.
-- Plan aprobado sin empezar: `docs/superpowers/plans/2026-12-11-ui-anime-manga-parity.md` (pantallas de manga sobre
-  los componentes de anime). Ya puede empezar: lo de abajo está todo en `develop` (avisado a esa sesión).
+- Paridad anime/manga, plan `docs/superpowers/plans/2026-12-11-ui-anime-manga-parity.md` (decisiones del autor:
+  «Por empezar» para el estado planificado en anime y manga, barras de progreso verdes). En `develop`: base #286
+  (tarjeta común `MangaPosterCard`, píldora «Cap N»/«Vol N», arreglo de portadas que no cambiaban), ficha de manga con
+  la estructura de la de anime #287, Pendientes y Estadísticas de manga con la de anime #288. #287, #288 y #289 se
+  midieron juntas antes del merge en una instancia aislada con mangas de prueba: anime quedó idéntico a la línea base.
+  En curso: pista A (biblioteca y catálogo de manga, `feature/parity-library`, sin medir aún) y después la limpieza del
+  CSS de manga muerto. Sin verificar: el encabezado del anillo y el espaciado del mapa de calor en Estadísticas de
+  manga (#288) y un Android real; las claves `manga.back`, `manga.home.title`, `manga.home.rest` y `manga.pendingLine`
+  quedan sin uso hasta la limpieza.
+- #289 (en `develop`): la fila de relacionados de la hoja de anime y las filas del catálogo de manga ya no muestran una
+  barra de scroll vacía (las del catálogo de anime ya la ocultaban); por decisión del autor la rueda normal desplaza la
+  página y las filas se mueven con el dedo, el trackpad, Mayús+rueda o rueda lateral. Sin verificar: una pantalla
+  táctil real.
 - #280 títulos relacionados dentro de la app: la hoja de anime salta de un relacionado a otro con historial (botón,
   Escape o «atrás» del sistema); en manga, un manga relacionado abre su ficha y un anime la hoja.
 - #282 estados de anime (Viendo, Planificado, Completado, En pausa, Dropeado) para todo el grupo entre sitios: solo
