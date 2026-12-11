@@ -1,3 +1,4 @@
+use crate::lock_util::LockRecover;
 use super::*;
 use crate::download_sources::{
     candidates, mytsumi_direct_media, parse_animeyt_container_url, parse_animeflv_servers, parse_jkanime_servers, parse_monoschinos_servers, parse_mytsumi_tabs,
@@ -30,7 +31,7 @@ struct HostGate {
 impl HostGate {
     fn semaphore_for(&self, host: &str) -> Arc<tokio::sync::Semaphore> {
         let key = host.to_ascii_lowercase();
-        let mut map = self.hosts.lock().unwrap();
+        let mut map = self.hosts.lock_or_recover();
         map.entry(key)
             .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(1)))
             .clone()
@@ -155,7 +156,7 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<(), String> {
     }
 
     let cancel = Arc::new(AtomicBool::new(false));
-    ACTIVE.lock().unwrap().insert(episode_id, cancel.clone());
+    ACTIVE.lock_or_recover().insert(episode_id, cancel.clone());
     emit(app, episode_id, "downloading", None, None);
 
     let app = app.clone();
@@ -255,7 +256,7 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<(), String> {
 struct ActiveEntry(i64, Arc<AtomicBool>);
 impl Drop for ActiveEntry {
     fn drop(&mut self) {
-        let mut active = ACTIVE.lock().unwrap();
+        let mut active = ACTIVE.lock_or_recover();
         if active.get(&self.0).is_some_and(|f| Arc::ptr_eq(f, &self.1)) {
             active.remove(&self.0);
         }
@@ -264,13 +265,13 @@ impl Drop for ActiveEntry {
 
 /// Episode ids with a download task running right now.
 pub(crate) fn active_episode_ids() -> std::collections::HashSet<i64> {
-    ACTIVE.lock().unwrap().keys().copied().collect()
+    ACTIVE.lock_or_recover().keys().copied().collect()
 }
 
 /// Ask the running downloads of these episodes to stop; each task removes its
 /// own `.part` file. Never call while holding `state.db`.
 pub(crate) fn cancel_active(episode_ids: &[i64]) {
-    let active = ACTIVE.lock().unwrap();
+    let active = ACTIVE.lock_or_recover();
     for id in episode_ids {
         if let Some(flag) = active.get(id) {
             flag.store(true, Ordering::SeqCst);
@@ -429,7 +430,7 @@ pub async fn delete_series_downloads(
             // The running task removes its `.part` file and clears the row;
             // a stale flag-less row (e.g. after a crash) is cleared here.
             // Release ACTIVE before taking state.db: never hold both at once.
-            let flag = ACTIVE.lock().unwrap().get(&ep.id).cloned();
+            let flag = ACTIVE.lock_or_recover().get(&ep.id).cloned();
             match flag {
                 Some(flag) => flag.store(true, Ordering::SeqCst),
                 None => {
@@ -1594,7 +1595,7 @@ pub async fn cancel_download(
     state: State<'_, AppState>,
     episode_id: i64,
 ) -> Result<(), String> {
-    let flag = ACTIVE.lock().unwrap().get(&episode_id).cloned();
+    let flag = ACTIVE.lock_or_recover().get(&episode_id).cloned();
     match flag {
         // The running task notices the flag, removes its `.part` file and
         // clears the row itself.
@@ -1618,7 +1619,7 @@ pub async fn delete_download(
 ) -> Result<(), String> {
     // A download still running for this episode must stop first, otherwise it
     // would finish later and bring the file back; its task cleans up after itself.
-    if let Some(flag) = ACTIVE.lock().unwrap().get(&episode_id) {
+    if let Some(flag) = ACTIVE.lock_or_recover().get(&episode_id) {
         flag.store(true, Ordering::SeqCst);
         return Ok(());
     }

@@ -111,7 +111,7 @@ pub fn snapshot_bytes(db: &std::sync::Mutex<Db>, dir: &std::path::Path) -> Resul
     let tmp = dir.join(format!("animeontrack.snapshot.{}.{seq}.sqlite", std::process::id()));
     let _guard = TempFileGuard(tmp.clone());
     {
-        let db = db.lock().unwrap();
+        let db = crate::lock_util::lock_or_err(db)?;
         db.snapshot_to(tmp.to_str().ok_or("bad path")?).map_err(|e| format!("snapshot: {e}"))?;
     }
     let bytes = std::fs::read(&tmp).map_err(|e| format!("read snapshot: {e}"))?;
