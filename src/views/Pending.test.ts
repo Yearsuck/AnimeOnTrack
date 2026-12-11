@@ -11,6 +11,7 @@ vi.mock("react", async (importOriginal) => ({
     const i = hooks.stateIndex++;
     return [i in hooks.state ? hooks.state[i] : initial, () => {}];
   },
+  useRef: (initial: unknown) => ({ current: initial }),
   useCallback: (fn: unknown, deps: unknown[]) => {
     const i = hooks.cbIndex++;
     const prev = hooks.callbacks[i];
@@ -79,5 +80,12 @@ describe("Pending grouped payload", () => {
     expect(out).toContain("pending.newPlural:10");
     expect(out).toContain("pending.showMore:2");
     expect(out.filter((s) => s === "common.watch")).toHaveLength(9);
+  });
+
+  it("offers catch-up only for series with two or more pending episodes", () => {
+    hooks.state = [[group(2, "Solo", ["1"]), group(1, "Many", ["1", "2", "3"])], true];
+    const out = texts(render(0));
+    hooks.state = [];
+    expect(out.filter((s) => s === "pending.catchUp")).toHaveLength(1);
   });
 });

@@ -3195,8 +3195,12 @@ select.settings-select {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.pending-more {
+.pending-more,
+.pending-catchup {
   align-self: flex-start;
+}
+.pending-catchup {
+  min-height: 44px;
 }
 @media (max-width: 560px) {
   .pending-block {

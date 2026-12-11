@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { episodeSources, getActiveSite, listPending, playDownload, setSeenCascade } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { episodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
@@ -8,6 +8,8 @@ import { Menu } from "../components/Menu";
 import { CheckMark } from "../components/CheckMark";
 import { watchTarget } from "../lib/watchTarget";
 import { collapseAway } from "../lib/collapseAway";
+import { catchUp, undoCatchUp } from "../lib/catchUp";
+import { UndoToast, type ToastContent } from "../components/UndoToast";
 
 // A series' cover_url on the Pendientes list can be a remote URL still waiting
 // for its first cover-cache download — the app's CSP blocks such URLs silently,
@@ -68,6 +70,9 @@ export function Pending({
       .then((site) => setActiveSiteId(site.id))
       .catch(() => setActiveSiteId(null));
   }, []);
+  const catchingUp = useRef(new Set<number>());
+  const [toast, setToast] = useState<ToastContent | null>(null);
+  const toastId = useRef(0);
   const [failedSources, setFailedSources] = useState<Set<number>>(new Set());
 
   function toggleExpanded(seriesId: number) {
@@ -175,6 +180,61 @@ export function Pending({
         next.delete(episode.id);
         return next;
       });
+    }
+  }
+
+  // Marks every pending episode of a series seen in one go; Undo restores the
+  // previous highest-seen episode.
+  async function catchUpSeries(series: Series, eps: Episode[]) {
+    if (eps.length < 2 || catchingUp.current.has(series.id)) return;
+    catchingUp.current.add(series.id);
+    try {
+      await catchUp(eps, setSeenCascade);
+      await load();
+      onChanged();
+      setToast({
+        id: ++toastId.current,
+        message: t("pending.caughtUp", { title: series.title, count: eps.length }),
+        actionLabel: t("pending.undo"),
+        onAction: () => {
+          undoCatchUp(eps, setSeenCascade, listEpisodes)
+            .then((done) => {
+              if (!done) {
+                setToast({
+                  id: ++toastId.current,
+                  message: t("pending.undoUnavailable", { title: series.title }),
+                  actionLabel: t("pending.dismiss"),
+                  onAction: () => {},
+                });
+              }
+            })
+            .catch((e) => console.error("catch-up undo failed:", e))
+            .finally(() => {
+              void load();
+              onChanged();
+            });
+        },
+      });
+    } catch (e) {
+      console.error("catchUp failed:", e);
+      setToast({
+        id: ++toastId.current,
+        message: t("pending.catchUpFailed", { title: series.title }),
+        actionLabel: t("reader.retry"),
+        onAction: () => {
+          // The pending list moved on since `eps` was read: retry on a fresh read.
+          listPending(sort)
+            .then((fresh) => {
+              const g = fresh.find((x) => x.series.id === series.id);
+              if (g) void catchUpSeries(series, g.episodes);
+              else void load();
+            })
+            .catch((err) => console.error("catchUp retry failed:", err));
+        },
+      });
+      await load();
+    } finally {
+      catchingUp.current.delete(series.id);
     }
   }
 
@@ -352,6 +412,16 @@ export function Pending({
                   );
                 })}
                 </div>
+                {eps.length >= 2 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm pending-catchup"
+                    aria-label={t("pending.catchUpLabel", { title: series.title, count: eps.length })}
+                    onClick={() => void catchUpSeries(series, eps)}
+                  >
+                    {t("pending.catchUp")}
+                  </button>
+                )}
                 {canFold && (
                   <button
                     type="button"
@@ -369,6 +439,7 @@ export function Pending({
           );
         })
       )}
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
 }
