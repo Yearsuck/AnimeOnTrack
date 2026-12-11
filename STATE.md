@@ -33,7 +33,14 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- Nada aún: `develop` = v0.32.0 + el plan #267.
+- 2026-12-11 auditoría de UI (#281, en `develop`): spotlight vacío con menos de 4 series, chips de póster solapados,
+  píldora del indicador de escaneo sin hover y por encima del lector, títulos de Pendientes de manga sin límite,
+  «Ponerme al día» cortado en móvil, menús sin scroll, safe-area en fondos modales; manga alineado con anime en hover,
+  chips, controles, animaciones y anillos de foco. Medido antes/después por CDP en una instancia aislada (1440x900 y
+  390x844). Sin verificar: manga, lector e indicador con datos reales (medidos sobre réplicas) y un Android real.
+- Plan aprobado sin empezar: `docs/superpowers/plans/2026-12-11-ui-anime-manga-parity.md` (pantallas de manga sobre
+  los componentes de anime). Espera a que `feature/user-score` esté en `develop`.
+- También en `develop`: el plan #267, #280 (títulos relacionados dentro de la app) y #282 (estados de seguimiento).
 - En curso, plan `docs/superpowers/plans/2026-12-11-watch-states-and-scores.md` (aprobado: nota 0-10 en número; las
   series Completadas siguen buscando temporadas nuevas): pista A (estados, temporadas nuevas, sync) en
   `feature/watch-states`, pista B (nota y comentario, estadísticas, Descubrir) en `feature/user-score`, que sale de A.
