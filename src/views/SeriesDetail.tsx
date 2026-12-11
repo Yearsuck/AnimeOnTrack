@@ -34,6 +34,7 @@ import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInf
 import { CheckMark } from "../components/CheckMark";
 import { TrailerBox } from "../components/TrailerBox";
 import { RelatedRow, SeriesAbout } from "./SeriesInfo";
+import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
   RELEASING: "seriesDetail.status.RELEASING",
@@ -73,6 +74,8 @@ export function SeriesDetail({
   // episode links and the "is it airing" signal (see `listEpisodes` below).
   const [catalogInfo, setCatalogInfo] = useState<CatalogAnime | null>(null);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
+  // A related title without a row of the user's opens in the app's sheet, not on AniList.
+  const relatedSheet = useAnimeSheet({ onOpenSeries });
   const [siteInfo, setSiteInfo] = useState<SeriesSiteInfo | null>(null);
   const [extras, setExtras] = useState<AnimeExtras | null>(null);
   // The title the user asked to retry: another title must not skip the throttle.
@@ -626,7 +629,14 @@ export function SeriesDetail({
 
       {extras?.trailer && <TrailerBox trailer={extras.trailer} title={series.title} />}
 
-      <RelatedRow items={extras?.relations ?? []} onOpenSeries={onOpenSeries} />
+      <RelatedRow
+        items={extras?.relations ?? []}
+        onOpenSeries={onOpenSeries}
+        onOpenRelated={(item) => {
+          void relatedToSheet(item).then((a) => relatedSheet.open(a));
+        }}
+      />
+      {relatedSheet.element}
 
       {summary.downloadable > 0 && (
         <section className="dl-panel">

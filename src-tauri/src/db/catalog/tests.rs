@@ -3658,3 +3658,17 @@ fn catalog_search_matches_the_plain_predicate() {
     }
     assert!(non_empty > 500, "fixture too sparse: {non_empty}");
 }
+
+#[test]
+fn catalog_anime_by_id_returns_the_row_with_genres_or_none() {
+    let db = Db::open(":memory:").unwrap();
+    db.upsert_catalog_anime(&catalog_anime_with_popularity(42, "Sequel Show", &["Action", "Drama"], Some(100)), 0)
+        .unwrap();
+    let got = db.catalog_anime_by_id(42).unwrap().expect("row 42 is in the catalog");
+    assert_eq!(got.id, 42);
+    assert_eq!(got.title, "Sequel Show");
+    let mut genres = got.genres.clone();
+    genres.sort();
+    assert_eq!(genres, vec!["Action".to_string(), "Drama".to_string()]);
+    assert!(db.catalog_anime_by_id(43).unwrap().is_none(), "an id the catalog lacks is None, not an error");
+}

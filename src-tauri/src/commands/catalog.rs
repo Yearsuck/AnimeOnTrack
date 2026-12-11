@@ -43,6 +43,15 @@ pub async fn get_catalog_info_for_series(
     Ok(state.with_db(|db| Ok(db.catalog_info_for_series(series_id)?))?)
 }
 
+/// A title of the local catalog by AniList id (a related title opened in the app).
+#[tauri::command]
+pub async fn get_catalog_anime(
+    state: State<'_, AppState>,
+    anilist_id: i64,
+) -> Result<Option<crate::anilist::CatalogAnime>, String> {
+    Ok(state.with_db(|db| Ok(db.catalog_anime_by_id(anilist_id)?))?)
+}
+
 #[derive(Serialize)]
 pub struct SeriesSiteInfo {
     /// Display name of the site this row was scraped from.

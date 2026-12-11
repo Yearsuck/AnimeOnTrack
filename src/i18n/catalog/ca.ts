@@ -346,6 +346,7 @@ export const ca: Messages = {
   "discover.exhausted": "No s'han trobat més animes ara mateix, torna-ho a provar més tard.",
   "discover.openPageTitle": "Mostra la informació de l'anime",
   "animeSheet.close": "Tanca",
+  "animeSheet.back": "Torna a l'anterior",
   "animeSheet.trailer": "Tràiler",
   "animeSheet.playTrailer": "Reprodueix el tràiler",
   "animeSheet.trailerFrame": "Tràiler de {title}",

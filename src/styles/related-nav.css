@@ -1,0 +1,71 @@
+/* In-app navigation between related titles: the anime sheet's back button (mirrors
+   .sheet-close in animesheet.css, on the left) and the manga detail's related rows. */
+.sheet-back {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-round);
+  background: var(--overlay-strong);
+  color: var(--text);
+  font-size: var(--fs-lg);
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.sheet-back:hover {
+  background: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+.sheet-back:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (max-width: 600px) {
+  .sheet-back {
+    top: max(var(--sp-2), env(safe-area-inset-top, 0px));
+    left: max(var(--sp-2), env(safe-area-inset-left, 0px));
+    width: 44px;
+    height: 44px;
+    z-index: 10;
+  }
+}
+
+.related-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.related-link:hover {
+  background: var(--surface-3);
+}
+
+.related-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.related-link-arrow {
+  flex: none;
+  color: var(--muted);
+}

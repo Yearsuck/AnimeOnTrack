@@ -350,6 +350,7 @@ export const es = {
   "discover.exhausted": "No se han encontrado más animes por ahora, prueba más tarde.",
   "discover.openPageTitle": "Ver información del anime",
   "animeSheet.close": "Cerrar",
+  "animeSheet.back": "Volver a la anterior",
   "animeSheet.trailer": "Tráiler",
   "animeSheet.playTrailer": "Reproducir tráiler",
   "animeSheet.trailerFrame": "Tráiler de {title}",

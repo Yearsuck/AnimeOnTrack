@@ -143,6 +143,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Wide Cinematic Banners**: The Airing Spotlight carousel fetches high-definition landscape banners directly from AniList's GraphQL API.
 * **Graceful Cover Fallback**: Automatic fallback to high-resolution portrait posters whenever an official banner is unavailable.
 * **In-App Anime Trailers**: Watch official YouTube trailers embedded directly in the Airing series detail view and catalog info sheets (`TrailerBox.tsx`).
+* **Browse related titles in the app**: prequels, sequels and spin-offs open in the app's own sheet instead of AniList's page, and you can keep jumping from one to the next and step back (back button, Escape or system back). A manga's related manga opens its page, and its related anime opens the anime sheet.
 
 ### ⚡ Intelligent Airing Detection
 * **Sub-2-Second Quiet Scans**: Release schedule heuristics skip titles that cannot have updated yet, cutting refresh cycles from ~510s down to ~1.5s.
