@@ -77,6 +77,7 @@ export function PosterCard({
   title,
   coverUrl,
   format,
+  formatText,
   genres,
   meta,
   selected = false,
@@ -90,12 +91,16 @@ export function PosterCard({
   title: string;
   coverUrl: string | null | undefined;
   format?: string | null;
-  genres: string[];
+  /** Pre-translated format label (manga kinds); wins over `format`. */
+  formatText?: string;
+  /** Omit for no genres line (manga library cards carry none). */
+  genres?: string[];
   meta: string;
   selected?: boolean;
   /** Clicking toggles selection (adds the pressed state for assistive tech). */
   selectable?: boolean;
-  onActivate: () => void;
+  /** Receives the `.poster` element (cover-grow animation origin). */
+  onActivate: (poster?: HTMLElement | null) => void;
   corner?: ReactNode;
   action?: ReactNode;
   /** A short label pinned to the poster's bottom-left (countdown, score). */
@@ -107,11 +112,15 @@ export function PosterCard({
   const [failed, markFailed] = useCoverFailure(coverUrl ?? null);
   const showFallback = !src || failed;
 
+  function activate(card: HTMLElement) {
+    onActivate(card.querySelector<HTMLElement>(".poster"));
+  }
+
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onActivate();
+      activate(e.currentTarget);
     }
   }
 
@@ -121,12 +130,12 @@ export function PosterCard({
       role="button"
       tabIndex={0}
       aria-pressed={selectable ? selected : undefined}
-      onClick={onActivate}
+      onClick={(e) => activate(e.currentTarget)}
       onKeyDown={onKeyDown}
       title={title}
     >
       <div className="poster">
-        {format && <span className="chip">{formatLabel(t, format)}</span>}
+        {(formatText || format) && <span className="chip">{formatText ?? formatLabel(t, format)}</span>}
         {corner}
         {showFallback ? (
           <div className="poster-fallback" aria-hidden="true">
@@ -149,7 +158,7 @@ export function PosterCard({
       </div>
       <div className="card-body">
         <div className="card-title">{title}</div>
-        <div className="muted card-sub">{genres.slice(0, 3).join(", ") || "—"}</div>
+        {genres && <div className="muted card-sub">{genres.slice(0, 3).join(", ") || "—"}</div>}
         {meta && <div className="muted card-sub">{meta}</div>}
         {footer}
       </div>
