@@ -128,7 +128,13 @@
   overflow-x: auto;
   padding-bottom: var(--sp-2);
   scroll-snap-type: x proximity;
-  scrollbar-width: thin;
+  /* No bar: rows move by touch, trackpad, Shift+wheel or tilt wheel (author's
+     choice: the plain wheel always scrolls the page). */
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.mcat-rail::-webkit-scrollbar {
+  display: none;
 }
 .mcat-rail > .mcat-card {
   flex: none;
