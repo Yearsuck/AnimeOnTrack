@@ -1,6 +1,6 @@
 # Anime watch states, personal score and note (plan, 2026-12-11)
 
-Status: proposed overnight, waiting for the author's approval. Nothing is implemented.
+Status: approved by the author on 2026-12-11 (score 0-10; Completed shows keep being checked for new seasons). Not implemented yet.
 
 ## Why
 
@@ -13,8 +13,14 @@ loses it. Every tracker (AniList, MAL, Mihon) also has a personal score and a no
 **States** (same set and labels as manga, so both read alike): Watching, Planned, Completed, Paused, Dropped.
 - New column `series.watch_status TEXT` (NULL = derived: followed = Watching, "Ya lo vi" = Completed, backlog `want` =
   Planned). Existing rows need no data migration: the value is derived at read time until the user picks one.
-- Only Watching shows are scraped by the refresh and appear in Pending (the manga rule). Paused and Dropped keep their
-  library row and progress. Completed stops the refresh too.
+- Only Watching shows appear in Pending (the manga rule). Paused and Dropped keep their library row and progress and are
+  not scraped by the refresh.
+- Completed shows are still checked for a new season (author's decision): the refresh keeps scraping them, and
+  - an episode above the highest one seen (sites that keep every season under one slug) puts the show back to Watching,
+    so it shows in Pending, and notifies "New season of X";
+  - a releasing sequel in the catalog (`Db::releasing_sequel_id` on the show's AniList id) that the user does not follow
+    yet shows a "New season airing" chip in the library and the detail page, linking to the sequel, and notifies once
+    per sequel (remembered in `settings`, no new table).
 - The state is per franchise/AniList id, not per site row, so it follows the show across sites (the per-site scoping
   bug pattern: write it cross-site).
 - Library gets the state tabs the manga library has; series detail gets the state chips.
@@ -22,7 +28,7 @@ loses it. Every tracker (AniList, MAL, Mihon) also has a personal score and a no
 
 **Score and note**, anime and manga:
 - `series.user_score REAL` and `series.user_note TEXT`; `manga.user_score REAL` and `manga.user_note TEXT`.
-- Score 0-10 in half steps (shown as stars or a number, the author picks); note up to ~2 000 characters.
+- Score 0-10 in half steps, shown as a number ("8.5"; author's decision); empty = no score. Note up to 2 000 characters.
 - Shown in the detail pages; library sortable by score; statistics get "your average score" and a score distribution.
 - Discover can weight its taste profile by the user's own scores (today it uses AniList's).
 
@@ -40,7 +46,15 @@ loses it. Every tracker (AniList, MAL, Mihon) also has a personal score and a no
 
 Importing scores from AniList or MAL (possible later with the export/import work).
 
-## Open questions for the author
+## Decisions
 
-- Stars or a 0-10 number for the score?
-- Should Completed shows still be checked for a new season? (Proposal: no; the airing list already shows new seasons.)
+- Score: a 0-10 number in half steps, not stars.
+- Completed shows keep being checked for new seasons (see States).
+
+## Tracks
+
+1. Main session: migration of the five columns.
+2. Track A (states): state rules in refresh, Pending, notifications and library; commands; new-season check for
+   Completed; sync of `status`, `score` and `note`; state chips and library tabs.
+3. Track B (score and note): commands for anime and manga, score control and note box in both detail pages, library sort
+   by score, statistics panels, Discover weighting. Merged after A, rebased on it.
