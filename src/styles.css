@@ -2736,6 +2736,13 @@ body:has(.update-banner) .scan-widget {
   gap: var(--sp-3);
   overflow-x: auto;
   scroll-snap-type: x proximity;
+  /* No bar: rows move by touch, trackpad, Shift+wheel or tilt wheel (author's
+     choice: the plain wheel always scrolls the page). */
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.related-row::-webkit-scrollbar {
+  display: none;
 }
 .related-card {
   flex: 0 0 112px;
