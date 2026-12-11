@@ -421,7 +421,7 @@ mod tests {
         let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
         let s = crate::models::Series {
             id: 0, slug: "test".into(), title: "Test".into(),
-            url: "https://site/tv/test/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+            url: "https://site/tv/test/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
 
@@ -456,7 +456,7 @@ mod tests {
         let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
         let s = crate::models::Series {
             id: 0, slug: "test-cascade".into(), title: "Test Cascade".into(),
-            url: "https://site/tv/test-cascade/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+            url: "https://site/tv/test-cascade/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
 
@@ -504,7 +504,7 @@ mod tests {
         let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
         let sid = db.upsert_series(src, &crate::models::Series {
             id: 0, slug: "test-dir-clean".into(), title: "Test Dir Clean".into(),
-            url: "https://site/tv/test-dir-clean/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+            url: "https://site/tv/test-dir-clean/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         }).unwrap();
 
         let (ep_id, _) = db.insert_episode(&crate::models::Episode {
@@ -534,7 +534,7 @@ mod tests {
         let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
         let sid = db.upsert_series(src, &crate::models::Series {
             id: 0, slug: "test-dir-keep".into(), title: "Test Dir Keep".into(),
-            url: "https://site/tv/test-dir-keep/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+            url: "https://site/tv/test-dir-keep/".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         }).unwrap();
 
         let (ep1, _) = db.insert_episode(&crate::models::Episode {
@@ -630,13 +630,13 @@ mod tests {
 
         let s_a = crate::models::Series {
             id: 0, slug: "frieren-yt".into(), title: "Sousou no Frieren".into(),
-            url: "https://animeyt.cc/tv/frieren/".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            url: "https://animeyt.cc/tv/frieren/".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid_a = db.upsert_series(src_a, &s_a).unwrap();
 
         let s_b = crate::models::Series {
             id: 0, slug: "frieren-tio".into(), title: "Sousou no Frieren".into(),
-            url: "https://tioanime.com/anime/frieren".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            url: "https://tioanime.com/anime/frieren".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid_b = db.upsert_series(src_b, &s_b).unwrap();
 

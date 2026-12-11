@@ -85,6 +85,10 @@ The target sites sit behind Cloudflare. Plain HTTP requests (curl, reqwest) get 
 
 **Confirmed cause of the 0.5.20 refresh freeze (2026-10-02, found with `cdb` on a hung sandbox):** `Db::stale_status_ids` correlated on `series.anilist_id` once per catalog row with no index (22k x 6k, twice = ~220 s) while holding the `state.db` mutex, and the UI's synchronous commands wait on that mutex on the main thread. `idx_series_anilist_id` fixes it and a test pins the plan and the time at real size. Rule: nothing may hold `state.db` for more than a moment, so index every column a per-row subquery touches and test heavy queries at real data size; probe with a DB-backed sync command (`pending_count`), not one that skips the mutex.
 
+### Estimated next-episode dates
+
+`series.next_episode_estimated` (`Series.next_episode_estimated`, scan-owned like `next_episode_at`) is 1 when the adapter extrapolated the date (animeytx: aired slot + 1 week). `list_airing_with_rolled` keeps it unless an AniList date replaces the scraped one, and ORs it with the rolled-AniList case into the single per-series flag the UI shows as "≈". Any new adapter that guesses a date must set it.
+
 ### Site adapters (pluggable, 6 implementations)
 
 **`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Six sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland**. Each site has its **own library** — switching the active site in Settings shows that site's followed series/progress without touching the others (`sources.site_id`). animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.

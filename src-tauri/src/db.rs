@@ -221,6 +221,9 @@ impl Db {
         // actually fetched — gates the `FINISHED_RECHECK` interval in
         // `refresh()` so a completed series isn't re-fetched every refresh.
         ensure_column(&self.conn, "series", "next_episode_at", "INTEGER")?;
+        // 1 when `next_episode_at` was extrapolated by the app (e.g. animeytx: last aired + 1 week)
+        // rather than published by the site; the UI marks such dates as estimates.
+        ensure_column(&self.conn, "series", "next_episode_estimated", "INTEGER NOT NULL DEFAULT 0")?;
         ensure_column(&self.conn, "series", "site_episode_count", "INTEGER")?;
         ensure_column(&self.conn, "series", "last_checked_at", "TEXT")?;
         // last_listed_at: unix timestamp of the last scan whose airing listing
@@ -801,7 +804,7 @@ mod tests {
         let other = db.upsert_source("TioAnime", "https://tioanime.com", "tioanime").unwrap();
         let mk = |slug: &str, url: &str| crate::models::Series {
             id: 0, slug: slug.into(), title: slug.into(), url: url.into(),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &mk("baki", "https://wwv.animeytx.net/tv/baki/")).unwrap();
         let tid = db.upsert_series(other, &mk("baki-t", "https://tioanime.com/anime/baki")).unwrap();
@@ -904,7 +907,7 @@ https://other.example")
             // the anilist_id column (added by this migration) is unset.
             let s = crate::models::Series {
                 id: 0, slug: "anilist-777".into(), title: "Legacy".into(),
-                url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+                url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
             };
             db.upsert_series(src, &s).unwrap();
         }
@@ -1205,7 +1208,7 @@ https://other.example")
         let other = db.upsert_source("TioAnime", "https://tioanime.com", "tioanime").unwrap();
         let mk = |slug: &str, url: &str| crate::models::Series {
             id: 0, slug: slug.into(), title: slug.into(), url: url.into(),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &mk("dungeon-meshi", "https://www4.animeflv.net/anime/dungeon-meshi")).unwrap();
         let tid = db.upsert_series(other, &mk("dungeon-meshi-t", "https://tioanime.com/anime/dungeon-meshi")).unwrap();

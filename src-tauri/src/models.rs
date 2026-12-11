@@ -22,6 +22,11 @@ pub struct Series {
     /// the badge is missing or non-numeric (e.g. `"??"`).
     #[serde(default)]
     pub site_episode_count: Option<i64>,
+    /// `next_episode_at` was extrapolated by the app (e.g. animeytx: last aired
+    /// slot + one week) instead of published by the site. Scan-owned like
+    /// `next_episode_at`; an AniList date replaces it and clears the flag.
+    #[serde(default)]
+    pub next_episode_estimated: bool,
 }
 
 /// One airing series plus its parsed first-episode date, for the "Esta
@@ -408,7 +413,7 @@ mod tests {
             url: "https://wwv.animeytx.net/tv/baki-dou/".into(),
             cover_url: Some("https://x/img.jpg".into()),
             is_airing: true,
-            followed: false, next_episode_at: None, site_episode_count: None,
+            followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let j = serde_json::to_string(&s).unwrap();
         let back: Series = serde_json::from_str(&j).unwrap();
@@ -427,7 +432,7 @@ mod tests {
                 is_airing: true,
                 followed: false,
                 next_episode_at: None,
-                site_episode_count: None,
+                site_episode_count: None, next_episode_estimated: false,
             },
             first_episode_at: Some(1_780_000_000),
             banner_url: Some("https://s4.anilist.co/banner.jpg".into()),

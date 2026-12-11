@@ -432,7 +432,7 @@ fn seen_cascade_handles_non_integer_episode_numbers() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
 
@@ -465,7 +465,7 @@ fn set_seen_cascade_stamps_and_clears_seen_at() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     let mk = |n: &str, url: &str| crate::models::Episode {
@@ -506,7 +506,7 @@ fn set_seen_cascade_preserves_seen_at_of_episodes_already_seen() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     let (e1, _) = db
@@ -556,7 +556,7 @@ fn set_seen_stamps_and_clears_seen_at() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     let (e1, _) = db
@@ -591,7 +591,7 @@ fn library_next_episode_agrees_with_series_detail_ordering() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     // upsert_series never sets `followed` (scan path must not un-follow);
@@ -632,7 +632,7 @@ fn library_next_episode_none_when_fully_seen() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -658,7 +658,7 @@ fn library_next_episode_none_and_no_panic_with_zero_episodes() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -676,7 +676,7 @@ fn insert_episode_dedups_and_marks_seen() {
     let src = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -706,7 +706,7 @@ fn existing_episode_numbers_and_refresh_meta() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.insert_episode(&crate::models::Episode {
@@ -813,7 +813,7 @@ fn mark_all_episodes_seen_marks_every_episode_via_cascade() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
 
@@ -837,7 +837,7 @@ fn mark_all_episodes_seen_is_a_no_op_on_a_series_with_no_episodes() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.mark_all_episodes_seen(sid).unwrap(); // must not error on zero episodes
@@ -850,7 +850,7 @@ fn known_series_urls_reflects_any_decided_row() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "https://site/tv/x/".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "https://site/tv/x/".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_backlog_status(sid, Some("discarded")).unwrap();
@@ -921,7 +921,7 @@ fn set_seen_cascade_canonical_syncs_across_canonical_group() {
         is_airing: true,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("show-a", "Shared Show")).unwrap();
@@ -1001,7 +1001,7 @@ fn set_seen_cascade_canonical_tensei_fixture() {
 
     let mk = |slug: &str, title: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("tensei-a", "Tensei")).unwrap();
@@ -1071,7 +1071,7 @@ fn interrupted_downloads_are_reset_but_finished_ones_are_kept() {
     let src = db.upsert_source("T", "https://tioanime.com", "tioanime").unwrap();
     let series = crate::models::Series {
         id: 0, slug: "s".into(), title: "S".into(), url: "https://tioanime.com/anime/s".into(),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &series).unwrap();
     let mk = |n: &str| crate::models::Episode {
@@ -1105,7 +1105,7 @@ fn sibling_episodes_unlinked_two_sources_reciprocal() {
         is_airing: true,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("show-a", "Shared Show")).unwrap();
@@ -1177,7 +1177,7 @@ fn sibling_episodes_cumulative_offset_tensei_fixture() {
 
     let mk = |slug: &str, title: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("tensei-a", "Tensei")).unwrap();
@@ -1228,7 +1228,7 @@ fn sibling_episodes_no_matching_episode_returns_empty() {
 
     let mk = |slug: &str, title: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("show-a", "Unfinished Show")).unwrap();
@@ -1270,7 +1270,7 @@ fn sibling_episodes_bridged_different_titles_rejected() {
 
     let mk = |slug: &str, title: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     // row_a is unlinked (None) but its title matches the catalog row ("Bridged Title")
@@ -1311,7 +1311,7 @@ fn sibling_episodes_same_anilist_id_different_titles_are_siblings() {
 
     let mk = |slug: &str, title: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("show-a", "Attack on Titan")).unwrap();
@@ -1349,7 +1349,7 @@ fn sibling_episodes_in_matches_sibling_episodes() {
 
     let mk = |slug: &str, title: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("show-a", "Same Title")).unwrap();
@@ -1383,7 +1383,7 @@ fn siblings_to_scrape_steel_ball_run_shape_finds_empty_siblings() {
 
     let mk = |slug: &str, title: &str, url: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: url.into(),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     // Three rows: same title and same anilist_id 190327
@@ -1434,7 +1434,7 @@ fn siblings_to_scrape_omits_sibling_that_already_has_episode() {
 
     let mk = |slug: &str, title: &str, url: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: url.into(),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("show-a", "Same Show", "https://tioanime.com/anime/show-a")).unwrap();
@@ -1488,7 +1488,7 @@ fn siblings_to_scrape_rejects_different_title_and_unmatched_anilist() {
 
     let mk = |slug: &str, title: &str, url: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: url.into(),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     // row_a is unlinked (anilist_id is NULL) but title matches catalog row
@@ -1529,7 +1529,7 @@ fn siblings_to_scrape_no_canonical_number_returns_empty() {
 
     let mk = |slug: &str, title: &str, url: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: url.into(),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("tensei-a", "Tensei", "https://animeyt.cc/tv/tensei")).unwrap();
@@ -1559,7 +1559,7 @@ fn siblings_to_scrape_in_matches_siblings_to_scrape() {
 
     let mk = |slug: &str, title: &str, url: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: url.into(),
-        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("show-a", "Same Title", "https://animeyt.cc/tv/show-a")).unwrap();
@@ -1612,7 +1612,7 @@ fn download_search_context_resolves_titles_and_group_and_cumulative_none() {
         is_airing: true,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     let row_a = db.upsert_series(src_a, &mk("jojo-a", "JoJo AnimeYT")).unwrap();
@@ -1684,7 +1684,7 @@ fn series_downloaded_paths_and_canonical_paths() {
         is_airing: false,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
 
     let (ep1, _) = db.insert_episode(&crate::models::Episode {

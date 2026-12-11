@@ -138,6 +138,7 @@ impl SiteAdapter for GogoanimeAdapter {
                 followed: false,
                 next_episode_at,
                 site_episode_count,
+                next_episode_estimated: false,
             });
         }
         Ok(out)

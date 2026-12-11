@@ -139,6 +139,7 @@ impl SiteAdapter for AniwavesAdapter {
                 followed: false,
                 next_episode_at: None,
                 site_episode_count,
+                next_episode_estimated: false,
             });
         }
         Ok(out)
