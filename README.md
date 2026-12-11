@@ -135,7 +135,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and episode downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
 * **Six download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, and MonosChinos, through Mp4upload, YourUpload, Mediafire, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
-* **Quarantine before a file is kept**: every download is a `.part` until it is a real video container (MP4, MPEG-TS or Matroska; the extension comes from the bytes, never the URL) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
+* **Quarantine before a file is kept**: every download is a `.part` until it is a real, well-formed video container (MP4, MPEG-TS or Matroska, checked end to end, with no Windows executable hidden inside; the extension comes from the bytes, never the URL; HLS segments are checked one by one) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
 * **Auto-Delete on Seen**: the local file is removed once the episode is marked watched.
 
 ### 🖼️ AniList Spotlight & Landscape Banners
@@ -346,7 +346,7 @@ AnimeOnTrack/
 │   │   ├── diff.rs          # Number-keyed episode diffing to prevent duplicates across mirror changes
 │   │   ├── download_sources.rs # Pure parsers: server lists and file hosts -> a downloadable link
 │   │   ├── downloader.rs    # Streams a file or an HLS stream to disk (.part -> checks -> rename)
-│   │   ├── download_safety.rs # Content sniffing, Defender scan, Mark of the Web, no-execute folder
+│   │   ├── download_safety.rs # Content sniffing, structure validation, Defender scan, Mark of the Web, no-execute folder
 │   │   ├── extras_guard.rs  # Concurrency guard and failure backoff for on-demand AniList metadata
 │   │   ├── hls.rs           # HLS playlist parsing and the GogoAnime player chain
 │   │   ├── html_cache.rs    # Short-TTL in-memory cache for rendered HTML pages
