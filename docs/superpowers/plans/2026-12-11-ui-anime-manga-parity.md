@@ -43,8 +43,13 @@ Verdict: valid / changed / done.
 - Foundation: merged (#286).
 - Track B, detail: merged (#287).
 - Track C, pending + stats: merged (#288).
-- Track A, library + catalog: in progress (`feature/parity-library`).
-- Cleanup: not started.
+- Track A, library + catalog: merged (#291).
+- Cleanup: merged (#292). Plan complete.
+
+Left on purpose: the manga search narrows when the filter bar holds more controls, the manga empty state keeps its
+"Ir al catálogo" button, and about 40 i18n keys with no literal reference were not touched (some use template keys). Open, unverified: in #291's
+check two anime shelves of the mobile Catálogo stayed on skeletons (it also happens loading anime alone, probably the
+QA instance's AniList budget; it did not recur in the last check of #292, though that PR's description does not record it).
 
 Lesson from B and C: their first versions had unscoped rules (`.pending-block .pending-eps`,
 `.detail-main .md-status`) that also restyled anime screens. Every rule in a `parity-*.css` sheet must sit under
