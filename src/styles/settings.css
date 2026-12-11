@@ -246,6 +246,12 @@
   gap: var(--sp-2);
 }
 
-.settings-export-btn {
-  min-height: 44px;
+.settings-msg {
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .settings-export-btn {
+    min-height: 44px;
+  }
 }

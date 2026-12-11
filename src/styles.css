@@ -164,6 +164,9 @@
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -485,6 +488,7 @@ a:focus-visible {
 .poster .chip.chip-score {
   top: auto;
   bottom: 8px;
+  max-width: none;
   color: var(--text);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
@@ -601,7 +605,7 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  /* transition: see the .chip-toggle block with the press feedback below. */
 }
 @media (hover: hover) and (pointer: fine) {
   .chip-toggle:hover {
@@ -645,6 +649,7 @@ textarea.input {
   min-height: 32px;
 }
 .page-title {
+  overflow-wrap: anywhere;
   font-size: var(--fs-xl);
   font-weight: var(--fw-bold);
   line-height: var(--lh-tight);
@@ -849,6 +854,12 @@ textarea.input {
   font-weight: var(--fw-bold);
   color: var(--accent);
   backdrop-filter: blur(4px);
+  /* Two chips share the top edge: the left one (Siguiendo) gets 55% so it fits
+     a 150px card whole, the countdown gets the rest; 8px stays between them. */
+  max-width: calc(55% - 12px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Next-episode countdown ("en 2 h" / "hace 5 h") — same chip treatment as
    SIGUIENDO but anchored to the opposite corner so both can coexist, and in
@@ -856,6 +867,7 @@ textarea.input {
 .poster .chip.chip-countdown {
   left: auto;
   right: 8px;
+  max-width: calc(45% - 12px);
   color: var(--text);
   font-weight: var(--fw-semibold);
 }
@@ -1235,6 +1247,9 @@ html:not([data-platform="mobile"]) .topbar .tab {
   position: fixed;
   z-index: var(--z-menu);
   min-width: 180px;
+  max-width: min(320px, calc(100vw - 2 * var(--sp-4)));
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
   padding: var(--sp-1);
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -1366,7 +1381,8 @@ button.ep-title:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
   flex-wrap: wrap;
 }
 .dl-badge {
@@ -1438,6 +1454,7 @@ button.ep-title:focus-visible {
   margin: 0;
 }
 .dl-panel-msg {
+  overflow-wrap: anywhere;
   width: 100%;
   font-size: var(--fs-sm);
   color: var(--text);
@@ -1463,6 +1480,7 @@ button.ep-title:focus-visible {
   transition: transform var(--dur-fast) var(--ease);
 }
 .dl-error {
+  overflow-wrap: anywhere;
   color: var(--danger);
   font-size: var(--fs-xs);
   margin-top: 2px;
@@ -1574,7 +1592,9 @@ button.ep-title:focus-visible {
   position: fixed;
   right: var(--sp-4);
   bottom: var(--scan-widget-bottom);
-  z-index: var(--z-menu);
+  /* Above the page, topbar and bottom nav (<=100); below the shortcuts
+     dialog and anime sheet (110), tutorial (120) and reader (130). */
+  z-index: 105;
   width: var(--scan-ring-size);
   height: var(--scan-ring-size);
   pointer-events: none;
@@ -1660,6 +1680,9 @@ body:has(.update-banner) .scan-widget {
   background: var(--surface);
   color: var(--accent);
   box-shadow: var(--shadow-md);
+  /* The widget itself is click-through; only the ring takes hover so the
+     pill can reveal without the invisible pill blocking what is beneath. */
+  pointer-events: auto;
 }
 .scan-widget[data-state="error"] .scan-widget-ring {
   color: var(--danger);
@@ -2136,7 +2159,7 @@ body:has(.update-banner) .scan-widget {
   height: 100%;
   width: 100%;
   transform-origin: left center;
-  transition: transform var(--dur-slow) cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform var(--dur-slow) var(--ease-out);
 }
 .bar-val {
   font-size: var(--fs-sm);
@@ -2235,6 +2258,7 @@ body:has(.update-banner) .scan-widget {
   font-size: var(--fs-base);
 }
 .notice p {
+  overflow-wrap: anywhere;
   margin: 0;
   flex: 1;
   min-width: 200px;
@@ -2510,6 +2534,7 @@ body:has(.update-banner) .scan-widget {
   min-width: 0;
 }
 .detail-title {
+  overflow-wrap: anywhere;
   margin-bottom: var(--sp-1);
 }
 .detail-alt-title {
@@ -3283,7 +3308,8 @@ select.settings-select {
 }
 .spotlight-track {
   display: flex;
-  width: 400%;
+  /* --slides is set inline from the slide count (AiringSpotlight.tsx). */
+  width: calc(var(--slides, 4) * 100%);
   height: 100%;
   transition: transform var(--dur-slow) var(--ease-out);
 }
@@ -3293,7 +3319,7 @@ select.settings-select {
   }
 }
 .spotlight-slide {
-  flex: 0 0 25%;
+  flex: 0 0 calc(100% / var(--slides, 4));
   position: relative;
   height: 100%;
 }
@@ -3392,6 +3418,11 @@ select.settings-select {
   margin: 0;
   color: var(--text);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .spotlight-btn {
   min-height: 40px;
@@ -3720,12 +3751,17 @@ select.settings-select {
 .shortcuts-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  /* A modal like the anime sheet: above the scan widget (105). */
+  z-index: 110;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--overlay-strong);
-  padding: var(--sp-4);
+  /* viewport-fit=cover: keep the dialog clear of notches and gesture bars. */
+  padding-top: max(var(--sp-4), env(safe-area-inset-top, 0px));
+  padding-right: max(var(--sp-4), env(safe-area-inset-right, 0px));
+  padding-bottom: max(var(--sp-4), env(safe-area-inset-bottom, 0px));
+  padding-left: max(var(--sp-4), env(safe-area-inset-left, 0px));
 }
 
 .shortcuts-dialog {

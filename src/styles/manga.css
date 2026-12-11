@@ -80,10 +80,25 @@
   min-width: 0;
 }
 
+.manga-row-text {
+  overflow-wrap: anywhere;
+}
+
+/* Same 2-line clamp as the anime pending titles (.card-title). */
+.manga-row-text strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* Desktop sizes match the anime .btn (32px); 44px comes back for touch below. */
 .manga-read,
 .manga-read-toggle {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 32px;
+  min-height: 32px;
 }
 
 .manga-grid {
@@ -106,6 +121,9 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  line-height: 1.3;
+  /* 2 lines at 1.3 x --fs-sm (12px) = 31.2px, so card bottoms line up. */
+  min-height: calc(2 * 1.3em);
 }
 
 .manga-search {
@@ -339,13 +357,15 @@ button.manga-description.open {
 }
 
 .manga-card .manga-cover {
-  transition: transform 300ms var(--manga-ease);
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease);
 }
 
 .manga-card .manga-cover img {
   transition:
     opacity var(--dur-slow) var(--ease-out),
-    transform 300ms var(--manga-ease);
+    transform var(--dur-slow) var(--ease-out);
 }
 
 @media (hover: hover) {
@@ -353,18 +373,15 @@ button.manga-description.open {
     transform: none;
   }
 
+  /* Shadow-only hover, like the anime .lib-card: the cover does not move. */
   .manga-card:hover .manga-cover {
-    transform: translateY(-4px);
-  }
-
-  .manga-card:hover .manga-cover img {
-    transform: scale(1.03);
+    box-shadow: var(--shadow-md), 0 0 0 1px var(--accent-dim);
   }
 }
 
 .manga-card:active .manga-cover {
   transform: scale(0.97);
-  transition-duration: 100ms;
+  transition-duration: var(--dur-xfast);
 }
 
 .manga-card:focus-visible,
@@ -380,10 +397,10 @@ button.manga-description:focus-visible,
   border-radius: var(--radius-sm);
 }
 
-/* Entrance: opacity + a short rise, 30ms apart, the tail capped by --i. */
-.manga-enter {
-  animation: manga-in 300ms var(--manga-ease) both;
-  animation-delay: calc(var(--i, 0) * 30ms);
+/* Entrance: opacity + a short rise, 20ms apart, the tail capped by --i. */
+.view-stack[data-fresh] .manga-enter:nth-child(-n + 12) {
+  animation: manga-in var(--dur) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 20ms);
 }
 
 @keyframes manga-in {
@@ -408,10 +425,10 @@ button.manga-description:focus-visible,
 }
 
 .manga-plus {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 32px;
+  min-height: 32px;
   font-weight: var(--fw-bold);
-  transition: transform 100ms var(--manga-ease);
+  transition: transform var(--dur-xfast) var(--ease-out);
 }
 
 .manga-plus:active,
@@ -433,7 +450,7 @@ button.manga-description:focus-visible,
   border-radius: var(--radius-round);
   background: var(--accent-solid);
   transform-origin: left center;
-  transition: transform 700ms var(--manga-spring);
+  transition: transform var(--dur-slow) var(--ease-spring);
 }
 
 .manga-progress-label {
@@ -499,8 +516,8 @@ button.manga-description:focus-visible,
   font-size: var(--fs-sm);
   pointer-events: auto;
   transition:
-    opacity 200ms var(--manga-ease),
-    transform 200ms var(--manga-ease);
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
 }
 
 @starting-style {
@@ -557,7 +574,7 @@ button.manga-description:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   .manga-cover.loading::before,
-  .manga-enter {
+  .view-stack[data-fresh] .manga-enter:nth-child(-n + 12) {
     animation: none;
   }
 
@@ -572,7 +589,6 @@ button.manga-description:focus-visible,
   .manga-plus:active,
   .manga-read:active,
   .manga-card:hover .manga-cover,
-  .manga-card:hover .manga-cover img,
   .manga-card:active .manga-cover {
     transform: none;
   }
