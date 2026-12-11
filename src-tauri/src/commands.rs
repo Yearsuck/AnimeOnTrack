@@ -73,6 +73,8 @@ mod manga_novels;
 pub use manga_novels::*;
 mod manga_stats;
 pub use manga_stats::*;
+mod scores;
+pub use scores::*;
 mod manga_catalog;
 pub use manga_catalog::*;
 mod manga_sources;

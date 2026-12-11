@@ -125,6 +125,11 @@ pub struct LibraryItem {
     /// AniList id of a RELEASING/HIATUS sequel of a Completed show that the user does not follow.
     #[serde(default)]
     pub new_season_anilist_id: Option<i64>,
+    /// The user's own score (0-10, half steps) and note, from the show's canonical group.
+    #[serde(default)]
+    pub user_score: Option<f64>,
+    #[serde(default)]
+    pub user_note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

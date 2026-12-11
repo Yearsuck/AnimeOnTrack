@@ -11,6 +11,7 @@ import {
   getStatsGraph,
   backfillGenres,
   listLibrary,
+  animeScoreStats,
 } from "../api";
 import { useT } from "../i18n";
 import { BusyLabel } from "../components/BusyLabel";
@@ -19,6 +20,7 @@ import type { TypeStat, WatchSummary, WatchInsights, PopularityBias, SeriesGraph
 import { StatsGraph } from "./StatsGraph";
 import { StatsRings } from "./StatsRings";
 import { StatsInsights } from "./StatsInsights";
+import { ScoreStatsCard } from "../components/ScoreStatsCard";
 import "../styles/stats.css";
 
 type StatsView = "resumen" | "grafo" | "generos";
@@ -232,6 +234,7 @@ export function Stats({
             {summary && insights && (
               <StatsInsights insights={insights} summary={summary} popularityBias={popularityBias} />
             )}
+            <ScoreStatsCard title={t("score.stats.titleAnime")} fetchStats={animeScoreStats} reloadKey={active} />
           </div>
 
           <div className={view === "grafo" ? "tab-panel" : "tab-panel hidden"}>

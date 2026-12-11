@@ -95,6 +95,9 @@ export interface LibraryItem {
   watch_status?: string | null;
   /** AniList id of a releasing sequel of this Completed show the user does not follow. */
   new_season_anilist_id?: number | null;
+  /** The user's own score (0-10, half steps) and note. */
+  user_score?: number | null;
+  user_note?: string | null;
 }
 
 export interface GenreStat {
