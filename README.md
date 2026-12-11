@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0320">What's New in v0.32.0</a></li>
+    <li><a href="#whats-new-in-v0330">What's New in v0.33.0</a></li>
+    <li><a href="#previous-release-v0320">Previous release: v0.32.0</a></li>
     <li><a href="#previous-release-v0310">Previous release: v0.31.0</a></li>
     <li><a href="#previous-release-v0300">Previous release: v0.30.0</a></li>
     <li><a href="#previous-release-v0291">Previous release: v0.29.1</a></li>
@@ -392,7 +393,23 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.32.0
+## What's New in v0.33.0
+
+* **Watch states for anime**: mark a show as Watching, Not started, Completed, Paused or Dropped. The state applies to the same show on every site. Only Watching fills Pending, and paused, dropped and not-started shows are not scraped. A Completed show keeps looking for a new season (the next episode after the last one you saw, or a sequel that is airing) and tells you once.
+* **Your score and a note**: rate any anime or manga from 0 to 10 and keep a personal comment. Libraries sort by your score, Statistics show your average and the distribution, and Discover weights genres by what you rated.
+* **Related titles open in the app**: from an anime sheet you hop from one related title to the next with history (button, Escape or the system back), and a related manga opens its page.
+* **Manga looks like anime**: the manga library, catalogue, pending list, statistics and title page now share the anime layout, cards, filter bar, progress bars (green) and detail page. Manga cards show the chapter you are on ("Cap 12", or "Vol 2" for a novel).
+* **Label**: the not-started state reads "Por empezar" everywhere.
+* **Fixes**: the airing banner no longer goes blank with fewer than four featured series, poster chips no longer overlap, the scan indicator shows its details on hover and no longer sits over the reader, "Catch up" is no longer cut off on phones, long menus scroll, popups respect the phone notch, and the related-titles row and the manga catalogue rows no longer show an empty scrollbar (use touch, a trackpad or Shift+wheel to move them).
+* **Sync**: the sync file moved to schema 2 (it carries state, score and note). An older app refuses the new file until it is updated, so update every device together.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0320"></a>
+
+## Previous release: v0.32.0
 
 * **Catch up in Pending**: one button marks everything you are behind on as seen, with undo.
 * **Estimated dates are marked**: a next-episode date the app guessed (animeytx adds one week to the last one) shows "≈".
