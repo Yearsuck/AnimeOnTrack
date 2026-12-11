@@ -39,11 +39,17 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   chips, controles, animaciones y anillos de foco. Medido antes/después por CDP en una instancia aislada (1440x900 y
   390x844). Sin verificar: manga, lector e indicador con datos reales (medidos sobre réplicas) y un Android real.
 - Plan aprobado sin empezar: `docs/superpowers/plans/2026-12-11-ui-anime-manga-parity.md` (pantallas de manga sobre
-  los componentes de anime). Espera a que `feature/user-score` esté en `develop`.
-- También en `develop`: el plan #267, #280 (títulos relacionados dentro de la app) y #282 (estados de seguimiento).
-- En curso, plan `docs/superpowers/plans/2026-12-11-watch-states-and-scores.md` (aprobado: nota 0-10 en número; las
-  series Completadas siguen buscando temporadas nuevas): pista A (estados, temporadas nuevas, sync) en
-  `feature/watch-states`, pista B (nota y comentario, estadísticas, Descubrir) en `feature/user-score`, que sale de A.
+  los componentes de anime). Ya puede empezar: lo de abajo está todo en `develop` (avisado a esa sesión).
+- #280 títulos relacionados dentro de la app: la hoja de anime salta de un relacionado a otro con historial (botón,
+  Escape o «atrás» del sistema); en manga, un manga relacionado abre su ficha y un anime la hoja.
+- #282 estados de anime (Viendo, Planificado, Completado, En pausa, Dropeado) para todo el grupo entre sitios: solo
+  Viendo llena Pendientes; En pausa, Dropeado y Planificado no se raspan. Las Completadas siguen buscando temporada
+  nueva (episodio entero justo tras el último visto, o secuela en emisión por las relaciones del catálogo, con chip y un
+  aviso por secuela). Sync con esquema 2: una app anterior rechaza el documento nuevo hasta actualizarse.
+- #284 nota 0-10 y comentario personal en anime y manga, orden por nota en las bibliotecas, media y distribución en
+  Estadísticas, y Descubrir pondera los géneros por tu nota (un anime dropeado pesa en negativo si no tiene nota).
+- Sin verificar de #280/#282/#284: «atrás» físico de Android, un aviso real de temporada nueva de punta a punta, sync
+  entre dos dispositivos con el esquema 2, `ScoreNote` sin test de componente (no hay entorno DOM en vitest).
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
 - Decisión del autor pendiente: el nombre nuevo.
 - Aniwaves: las series seguidas antes del cambio de dominio se reenlazan solas si el título coincide; si no, hay que
