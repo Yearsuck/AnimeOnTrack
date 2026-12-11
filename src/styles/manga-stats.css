@@ -1,11 +1,4 @@
-/* Manga statistics: KPI cards, per-day heatmap, caught-up ring, bars, top list. */
-.mstats {
-  padding-top: var(--sp-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  padding-inline: var(--sp-4);
-}
+/* Manga statistics: per-day heatmap, caught-up ring, top list. */
 .mstats-range {
   align-self: flex-start;
 }
@@ -17,65 +10,10 @@
     min-height: 44px;
   }
 }
-.mstats-range .seg-btn:focus-visible,
-.mstats button:focus-visible,
-.mstats a:focus-visible {
+.mstats-range .seg-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   box-shadow: var(--focus-ring);
-}
-
-.mstats-kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-4);
-}
-.mstats-kpi,
-.mstats-panel,
-.mstats-empty {
-  padding: var(--sp-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.mstats-kpi {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-.mstats-kpi b {
-  font-size: var(--fs-3xl);
-  line-height: var(--lh-tight);
-  font-weight: var(--fw-bold);
-}
-.mstats-skeleton {
-  min-height: 96px;
-  background: var(--surface-2);
-}
-.mstats-empty p {
-  margin: var(--sp-1) 0 0;
-}
-
-.mstats-two {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--sp-4);
-}
-.mstats-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-.mstats-panel h2 {
-  margin: 0;
-  font-size: var(--fs-lg);
-}
-.mstats-panel .mstats-sub {
-  margin-top: var(--sp-3);
-}
-.mstats-panel p {
-  margin: 0;
 }
 
 /* ---------- Heatmap: one column per week, Monday first ---------- */
@@ -166,14 +104,6 @@
   white-space: nowrap;
 }
 
-@media (max-width: 900px) {
-  .mstats-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .mstats-two {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 640px) {
   .mstats-range {
     align-self: stretch;
@@ -187,9 +117,4 @@
   .mstats-ring-fill {
     transition: none;
   }
-}
-
-/* Light novels are counted apart from manga chapters. */
-.mstats-novels {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
