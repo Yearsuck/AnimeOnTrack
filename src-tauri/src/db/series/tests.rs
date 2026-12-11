@@ -22,6 +22,22 @@ fn upsert_series_writes_and_updates_scan_owned_airing_metadata() {
     assert_eq!(got.site_episode_count, Some(3));
 }
 
+#[test]
+fn upsert_series_stores_and_clears_the_estimated_flag() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    let t = chrono::Utc::now().timestamp() + 86400;
+    let mut s = mk_airing("x", "X", Some(t));
+    s.next_episode_estimated = true;
+    let sid = db.upsert_series(src, &s).unwrap();
+    let got = db.list_airing(src).unwrap().into_iter().find(|r| r.id == sid).unwrap();
+    assert!(got.next_episode_estimated);
+    s.next_episode_estimated = false;
+    db.upsert_series(src, &s).unwrap();
+    let got = db.list_airing(src).unwrap().into_iter().find(|r| r.id == sid).unwrap();
+    assert!(!got.next_episode_estimated);
+}
+
 /// A fetched cover (`data:` URI) must survive the next airing-listing
 /// upsert. `refresh()` upserts every listing card before it reads
 /// `list_followed`, so clobbering the stored `data:` URI with the
@@ -324,7 +340,7 @@ fn delete_orphan_synthetic_series_only_removes_untouched_placeholders() {
     let synthetic = |slug: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: "Placeholder".into(),
         url: "https://anilist.co/anime/21".into(), cover_url: None,
-        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     // An untouched placeholder from a failed import: deleted.
@@ -596,7 +612,7 @@ fn series_genres_insert_is_idempotent_and_lists_sorted() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
 
@@ -614,7 +630,7 @@ fn backlog_status_and_kind_round_trip() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
 
@@ -636,14 +652,14 @@ fn list_backlog_filters_by_status() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let want = crate::models::Series {
         id: 0, slug: "want".into(), title: "Want".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_want = db.upsert_series(src, &want).unwrap();
     db.set_backlog_status(sid_want, Some("want")).unwrap();
 
     let discarded = crate::models::Series {
         id: 0, slug: "disc".into(), title: "Disc".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_disc = db.upsert_series(src, &discarded).unwrap();
     db.set_backlog_status(sid_disc, Some("discarded")).unwrap();
@@ -664,14 +680,14 @@ fn list_watched_externally_filters_by_flag() {
 
     let watched = crate::models::Series {
         id: 0, slug: "watched".into(), title: "Watched".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_watched = db.upsert_series(src, &watched).unwrap();
     db.set_watched_externally(sid_watched, true).unwrap();
 
     let other = crate::models::Series {
         id: 0, slug: "other".into(), title: "Other".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_other = db.upsert_series(src, &other).unwrap();
     db.set_backlog_status(sid_other, Some("want")).unwrap();
@@ -694,7 +710,7 @@ fn list_backlog_still_lists_a_decision_made_under_another_site() {
     let want = crate::models::Series {
         id: 0, slug: "anilist-1".into(), title: "Decided On A".into(),
         url: "https://anilist.co/anime/1".into(), cover_url: None, is_airing: false,
-        followed: false, next_episode_at: None, site_episode_count: None,
+        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_want = db.upsert_series(a, &want).unwrap();
     db.set_backlog_status(sid_want, Some("want")).unwrap();
@@ -702,7 +718,7 @@ fn list_backlog_still_lists_a_decision_made_under_another_site() {
     let discarded = crate::models::Series {
         id: 0, slug: "anilist-2".into(), title: "Discarded On A".into(),
         url: "https://anilist.co/anime/2".into(), cover_url: None, is_airing: false,
-        followed: false, next_episode_at: None, site_episode_count: None,
+        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_disc = db.upsert_series(a, &discarded).unwrap();
     db.set_backlog_status(sid_disc, Some("discarded")).unwrap();
@@ -727,7 +743,7 @@ fn list_watched_externally_still_lists_a_decision_made_under_another_site() {
     let watched = crate::models::Series {
         id: 0, slug: "anilist-9".into(), title: "Seen On A".into(),
         url: "https://anilist.co/anime/9".into(), cover_url: None, is_airing: false,
-        followed: false, next_episode_at: None, site_episode_count: None,
+        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(a, &watched).unwrap();
     db.set_watched_externally(sid, true).unwrap();
@@ -749,7 +765,7 @@ fn list_backlog_collapses_cross_site_duplicates_preferring_the_active_site() {
     let make = |slug: &str, url: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: "Overlord IV".into(), url: url.into(),
         cover_url: None, is_airing: false, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_a = db.upsert_series(a, &make("overlord-iv", "https://a.example/overlord-iv")).unwrap();
     db.set_anilist_id(sid_a, 4242).unwrap();
@@ -773,7 +789,7 @@ fn series_exists_is_true_until_the_row_is_deleted() {
             &crate::models::Series {
                 id: 0, slug: "s".into(), title: "S".into(), url: "u".into(),
                 cover_url: None, is_airing: false, followed: false,
-                next_episode_at: None, site_episode_count: None,
+                next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
             },
         )
         .unwrap();
@@ -795,7 +811,7 @@ fn series_still_is_detects_rowid_reuse_after_delete_and_reinsert() {
             &crate::models::Series {
                 id: 0, slug: "anilist-1".into(), title: "A".into(), url: "https://anilist.co/anime/1".into(),
                 cover_url: None, is_airing: false, followed: false,
-                next_episode_at: None, site_episode_count: None,
+                next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
             },
         )
         .unwrap();
@@ -813,7 +829,7 @@ fn series_still_is_detects_rowid_reuse_after_delete_and_reinsert() {
             &crate::models::Series {
                 id: 0, slug: "anilist-2".into(), title: "B".into(), url: "https://anilist.co/anime/2".into(),
                 cover_url: None, is_airing: false, followed: false,
-                next_episode_at: None, site_episode_count: None,
+                next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
             },
         )
         .unwrap();
@@ -831,7 +847,7 @@ fn series_still_is_detects_rowid_reuse_after_delete_and_reinsert() {
             &crate::models::Series {
                 id: 0, slug: "show-c".into(), title: "C".into(), url: "https://site/show-c".into(),
                 cover_url: None, is_airing: false, followed: false,
-                next_episode_at: None, site_episode_count: None,
+                next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
             },
         )
         .unwrap();
@@ -851,7 +867,7 @@ fn series_still_is_detects_rowid_reuse_after_delete_and_reinsert() {
             &crate::models::Series {
                 id: 0, slug: "show-d".into(), title: "D".into(), url: "https://site/show-d".into(),
                 cover_url: None, is_airing: false, followed: false,
-                next_episode_at: None, site_episode_count: None,
+                next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
             },
         )
         .unwrap();
@@ -868,7 +884,7 @@ fn list_library_includes_watched_externally_rows_with_no_episodes() {
     // Followed series with episodes — the existing, already-working path.
     let followed = crate::models::Series {
         id: 0, slug: "followed".into(), title: "Followed".into(),
-        url: "u1".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_followed = db.upsert_series(src, &followed).unwrap();
     db.set_followed(sid_followed, true).unwrap();
@@ -880,7 +896,7 @@ fn list_library_includes_watched_externally_rows_with_no_episodes() {
     // "Ya lo vi" catalog row: watched_externally=1, followed=0, no episodes.
     let watched = crate::models::Series {
         id: 0, slug: "watched".into(), title: "Watched".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_watched = db.upsert_series(src, &watched).unwrap();
     db.set_watched_externally(sid_watched, true).unwrap();
@@ -905,7 +921,7 @@ fn list_library_returns_kind_and_genres_via_one_bulk_query() {
 
     let s1 = crate::models::Series {
         id: 0, slug: "s1".into(), title: "S1".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid1 = db.upsert_series(src, &s1).unwrap();
     db.set_followed(sid1, true).unwrap();
@@ -916,7 +932,7 @@ fn list_library_returns_kind_and_genres_via_one_bulk_query() {
     // with kind=None and an empty genres vec, not an error or a missing row.
     let s2 = crate::models::Series {
         id: 0, slug: "s2".into(), title: "S2".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid2 = db.upsert_series(src, &s2).unwrap();
     db.set_followed(sid2, true).unwrap();
@@ -949,7 +965,7 @@ fn list_library_genres_are_real_genres_not_tags_or_raw_site_labels() {
     db.upsert_catalog_anime(&anime, 0).unwrap();
     let linked = crate::models::Series {
         id: 0, slug: "linked".into(), title: "Linked".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_linked = db.upsert_series(src, &linked).unwrap();
     db.set_followed(sid_linked, true).unwrap();
@@ -957,7 +973,7 @@ fn list_library_genres_are_real_genres_not_tags_or_raw_site_labels() {
 
     let unlinked = crate::models::Series {
         id: 0, slug: "unlinked".into(), title: "Unlinked".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_unlinked = db.upsert_series(src, &unlinked).unwrap();
     db.set_followed(sid_unlinked, true).unwrap();
@@ -986,7 +1002,7 @@ fn list_library_returns_studio_only_for_linked_series() {
     db.upsert_catalog_anime(&linked_anime, 0).unwrap();
     let linked = crate::models::Series {
         id: 0, slug: "linked".into(), title: "Linked".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_linked = db.upsert_series(src, &linked).unwrap();
     db.set_followed(sid_linked, true).unwrap();
@@ -996,7 +1012,7 @@ fn list_library_returns_studio_only_for_linked_series() {
     // not an error or a stray value from another row.
     let unlinked = crate::models::Series {
         id: 0, slug: "unlinked".into(), title: "Unlinked".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_unlinked = db.upsert_series(src, &unlinked).unwrap();
     db.set_followed(sid_unlinked, true).unwrap();
@@ -1021,7 +1037,7 @@ fn list_library_returns_catalog_episodes_and_status_for_linked_series() {
 
     let linked = crate::models::Series {
         id: 0, slug: "linked-show".into(), title: "Linked Show".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_linked = db.upsert_series(src, &linked).unwrap();
     db.set_followed(sid_linked, true).unwrap();
@@ -1029,7 +1045,7 @@ fn list_library_returns_catalog_episodes_and_status_for_linked_series() {
 
     let unlinked = crate::models::Series {
         id: 0, slug: "unlinked-show".into(), title: "Unlinked Show".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_unlinked = db.upsert_series(src, &unlinked).unwrap();
     db.set_followed(sid_unlinked, true).unwrap();
@@ -1078,7 +1094,7 @@ fn delete_series_cascades_episodes_and_genres() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.insert_series_genres(sid, &["Seinen".to_string()]).unwrap();
@@ -1100,7 +1116,7 @@ fn get_series_for_link_reads_link_relevant_fields() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "anilist-42".into(), title: "X".into(),
-        url: "https://anilist.co/anime/42".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "https://anilist.co/anime/42".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_anilist_id(sid, 42).unwrap();
@@ -1155,12 +1171,12 @@ fn find_series_id_by_slug_excludes_given_id_and_scopes_by_source() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let real = crate::models::Series {
         id: 0, slug: "baki-dou".into(), title: "Baki-dou".into(),
-        url: "u1".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let real_id = db.upsert_series(src, &real).unwrap();
     let synthetic = crate::models::Series {
         id: 0, slug: "anilist-7".into(), title: "Baki-dou".into(),
-        url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let synthetic_id = db.upsert_series(src, &synthetic).unwrap();
 
@@ -1179,13 +1195,13 @@ fn merge_series_into_transfers_flags_and_deletes_synthetic() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let existing = crate::models::Series {
         id: 0, slug: "baki-dou".into(), title: "Baki-dou".into(),
-        url: "https://site/tv/baki-dou/".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "https://site/tv/baki-dou/".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let existing_id = db.upsert_series(src, &existing).unwrap();
 
     let synthetic = crate::models::Series {
         id: 0, slug: "anilist-7".into(), title: "Baki-dou".into(),
-        url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let synthetic_id = db.upsert_series(src, &synthetic).unwrap();
     db.set_anilist_id(synthetic_id, 7).unwrap();
@@ -1210,14 +1226,14 @@ fn merge_series_into_keeps_existing_backlog_status_when_it_already_has_one() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let existing = crate::models::Series {
         id: 0, slug: "baki-dou".into(), title: "Baki-dou".into(),
-        url: "https://site/tv/baki-dou/".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "https://site/tv/baki-dou/".into(), cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let existing_id = db.upsert_series(src, &existing).unwrap();
     db.set_backlog_status(existing_id, Some("discarded")).unwrap();
 
     let synthetic = crate::models::Series {
         id: 0, slug: "anilist-7".into(), title: "Baki-dou".into(),
-        url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let synthetic_id = db.upsert_series(src, &synthetic).unwrap();
     db.set_backlog_status(synthetic_id, Some("want")).unwrap();
@@ -1241,7 +1257,7 @@ fn undo_of_a_seen_decision_that_got_merged_reverts_the_survivors_flag() {
     let existing = crate::models::Series {
         id: 0, slug: "baki-dou".into(), title: "Baki-dou".into(),
         url: "https://site/tv/baki-dou/".into(), cover_url: None, is_airing: true,
-        followed: true, next_episode_at: None, site_episode_count: None,
+        followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let existing_id = db.upsert_series(src, &existing).unwrap();
     // A real series the user already follows and has NOT marked watched.
@@ -1253,7 +1269,7 @@ fn undo_of_a_seen_decision_that_got_merged_reverts_the_survivors_flag() {
     let synthetic = crate::models::Series {
         id: 0, slug: "anilist-7".into(), title: "Baki-dou".into(),
         url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false,
-        followed: false, next_episode_at: None, site_episode_count: None,
+        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let synthetic_id = db.upsert_series(src, &synthetic).unwrap();
     db.set_anilist_id(synthetic_id, 7).unwrap();
@@ -1283,7 +1299,7 @@ fn undo_of_a_merged_decision_never_clears_a_flag_the_survivor_already_had() {
     let existing = crate::models::Series {
         id: 0, slug: "baki-dou".into(), title: "Baki-dou".into(),
         url: "https://site/tv/baki-dou/".into(), cover_url: None, is_airing: true,
-        followed: false, next_episode_at: None, site_episode_count: None,
+        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let existing_id = db.upsert_series(src, &existing).unwrap();
     db.set_watched_externally(existing_id, true).unwrap();
@@ -1292,7 +1308,7 @@ fn undo_of_a_merged_decision_never_clears_a_flag_the_survivor_already_had() {
     let synthetic = crate::models::Series {
         id: 0, slug: "anilist-7".into(), title: "Baki-dou".into(),
         url: "https://anilist.co/anime/7".into(), cover_url: None, is_airing: false,
-        followed: false, next_episode_at: None, site_episode_count: None,
+        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let synthetic_id = db.upsert_series(src, &synthetic).unwrap();
     db.set_watched_externally(synthetic_id, true).unwrap();
@@ -1313,7 +1329,7 @@ fn undo_swipe_decision_deletes_a_still_live_row_and_reports_nothing_for_an_unkno
     let s = crate::models::Series {
         id: 0, slug: "anilist-9".into(), title: "Solo Card".into(),
         url: "https://anilist.co/anime/9".into(), cover_url: None, is_airing: false,
-        followed: false, next_episode_at: None, site_episode_count: None,
+        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_watched_externally(sid, true).unwrap();
@@ -1332,7 +1348,7 @@ fn relink_series_updates_slug_url_cover_and_kind_in_place() {
     let synthetic = crate::models::Series {
         id: 0, slug: "anilist-7".into(), title: "Baki-dou".into(),
         url: "https://anilist.co/anime/7".into(), cover_url: Some("https://anilist-cdn/7.jpg".into()),
-        is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &synthetic).unwrap();
     db.set_anilist_id(sid, 7).unwrap();
@@ -1357,7 +1373,7 @@ fn replace_series_genres_drops_old_genres_instead_of_accumulating() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.insert_series_genres(sid, &["Action".to_string(), "Isekai".to_string()]).unwrap();
@@ -1374,7 +1390,7 @@ fn a_linked_series_does_not_need_site_genre_backfill() {
     db.upsert_catalog_anime(&crate::db::test_support::catalog_anime(100, "X", &["Action"]), 0).unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_anilist_id(sid, 100).unwrap();
@@ -1390,7 +1406,7 @@ fn series_needs_genre_backfill_reflects_series_genres_rows() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "x".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
 
@@ -1414,7 +1430,7 @@ fn engaged_series_titles_covers_followed_want_discarded_and_watched_externally()
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     let sid_followed = db.upsert_series(src, &make("followed-show", "Followed Show")).unwrap();
@@ -1450,7 +1466,7 @@ fn engaged_series_titles_covers_engagement_on_any_site_not_just_one() {
         id: 0, slug: slug.into(), title: title.into(),
         url: format!("https://example.com/tv/{slug}"),
         cover_url: None, is_airing: false, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     // Followed on site B only — must still show up globally, so the
@@ -1474,7 +1490,7 @@ fn followed_series_without_episodes_finds_only_never_fetched_followed_rows() {
         id: 0, slug: slug.into(), title: title.into(),
         url: format!("https://example.com/tv/{slug}"),
         cover_url: None, is_airing: true, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     // Followed, never fetched — the carry-over-onto-a-new-site shape.
@@ -1510,7 +1526,7 @@ fn get_series_for_history_includes_the_rows_url() {
     let s = crate::models::Series {
         id: 0, slug: "anilist-7".into(), title: "T".into(),
         url: "https://anilist.co/anime/7/t".into(), cover_url: None,
-        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     let row = db.get_series_for_history(sid).unwrap().unwrap();
@@ -1523,7 +1539,7 @@ fn anilist_id_and_watched_externally_round_trip() {
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let s = crate::models::Series {
         id: 0, slug: "anilist-42".into(), title: "X".into(),
-        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
 
@@ -1546,7 +1562,7 @@ fn upsert_series_never_clobbers_a_cached_file_cover_with_a_remote_url() {
     let mk = |cover: &str| crate::models::Series {
         id: 0, slug: "s".into(), title: "S".into(), url: "https://x/s".into(),
         cover_url: Some(cover.into()), is_airing: true, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let id = db.upsert_series(src, &mk("https://cdn/x.jpg")).unwrap();
     db.update_series_cover(id, "file:C:/covers/abc.jpg").unwrap();
@@ -1564,7 +1580,7 @@ fn heal_missing_cached_covers_clears_only_dead_file_paths() {
     let mk = |slug: &str, cover: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: slug.into(), url: format!("https://x/{slug}"),
         cover_url: Some(cover.into()), is_airing: true, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let live_file = std::env::temp_dir().join("aot-heal-test-cover.jpg");
     std::fs::write(&live_file, b"x").unwrap();
@@ -1606,7 +1622,7 @@ fn airing_series_needing_cover_fetch_filters_cached_and_data_covers() {
         is_airing: true,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     // Needs fetch: remote un-cached cover
@@ -1647,7 +1663,7 @@ fn airing_series_needing_cover_fetch_spans_all_sites() {
         is_airing,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     // Both of these should be returned — one per site.
@@ -1688,7 +1704,7 @@ fn clear_placeholder_covers_clears_edge_and_leaves_real_and_null() {
     let mk = |slug: &str, cover: Option<&str>| crate::models::Series {
         id: 0, slug: slug.into(), title: slug.into(), url: format!("https://x/{slug}"),
         cover_url: cover.map(|c| c.to_string()), is_airing: true, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
 
     // Edge placeholder
@@ -1728,7 +1744,7 @@ fn series_in(db: &Db, src: i64, slug: &str, title: &str, cover: Option<&str>) ->
     db.upsert_series(src, &crate::models::Series {
         id: 0, slug: slug.into(), title: title.into(), url: format!("https://x/{slug}"),
         cover_url: cover.map(str::to_string), is_airing: true, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap()
 }
 
@@ -1988,7 +2004,7 @@ fn list_library_prefers_catalog_title_and_cover_for_linked_series() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -2015,7 +2031,7 @@ fn list_library_keeps_site_title_and_cover_for_unlinked_series() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -2043,7 +2059,7 @@ fn list_library_sorts_by_catalog_title_case_insensitively() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid1 = db.upsert_series(src, &s1).unwrap();
     db.set_followed(sid1, true).unwrap();
@@ -2060,7 +2076,7 @@ fn list_library_sorts_by_catalog_title_case_insensitively() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid2 = db.upsert_series(src, &s2).unwrap();
     db.set_followed(sid2, true).unwrap();
@@ -2087,7 +2103,7 @@ fn followed_linked_series_ids_returns_only_followed_linked_series_of_source() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     // On Source A:
@@ -2147,7 +2163,7 @@ fn list_library_linked_series_with_null_catalog_cover_falls_back_to_site_cover()
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -2177,7 +2193,7 @@ fn list_library_collapses_two_members_with_same_anilist_id_into_one_item() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     let sid_a = db.upsert_series(a, &make("arc-1", "Arc One")).unwrap();
@@ -2208,7 +2224,7 @@ fn set_series_source_moves_stub_and_preserves_fields_and_errors_on_collision() {
         is_airing: false,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src_a, &s).unwrap();
     db.set_anilist_id(sid, 999).unwrap();
@@ -2241,7 +2257,7 @@ fn set_series_source_moves_stub_and_preserves_fields_and_errors_on_collision() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid2 = db.upsert_series(src_a, &s2).unwrap();
 
@@ -2255,7 +2271,7 @@ fn set_series_source_moves_stub_and_preserves_fields_and_errors_on_collision() {
         is_airing: false,
         followed: false,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let _sid3 = db.upsert_series(src_b, &s3).unwrap();
 
@@ -2267,7 +2283,7 @@ fn set_series_source_moves_stub_and_preserves_fields_and_errors_on_collision() {
     // the real slug is written in the same statement.
     let mk = |slug: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: slug.into(), url: format!("u-{slug}"),
-        cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let moving = db.upsert_series(src_a, &mk("anilist-77")).unwrap();
     let _left_behind = db.upsert_series(src_b, &mk("anilist-77")).unwrap();
@@ -2280,7 +2296,7 @@ fn followed_listings_used_for_scraping_skip_unlinked_catalog_rows() {
     let src = db.upsert_source("AnimeYT", "https://a.example", "animeytx").unwrap();
     let mk = |slug: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: slug.into(), url: format!("https://a.example/{slug}"),
-        cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let synthetic = db.upsert_series(src, &mk("anilist-77")).unwrap();
     let real = db.upsert_series(src, &mk("some-show")).unwrap();
@@ -2296,7 +2312,7 @@ fn repair_fixture(db: &Db) -> (i64, i64) {
     let src = db.upsert_source("AnimeYT", "https://animeyt.cc", "animeytx").unwrap();
     let mk = |slug: &str, url: &str| crate::models::Series {
         id: 0, slug: slug.into(), title: slug.into(), url: url.into(),
-        cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None,
+        cover_url: None, is_airing: true, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let synthetic = db.upsert_series(src, &mk("anilist-77", "https://anilist.co/anime/77")).unwrap();
     db.set_anilist_id(synthetic, 77).unwrap();
@@ -2367,7 +2383,7 @@ fn listing_row(slug: &str) -> crate::models::Series {
     crate::models::Series {
         id: 0, slug: slug.into(), title: slug.into(), url: format!("https://x/{slug}"),
         cover_url: None, is_airing: true, followed: false,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }
 }
 

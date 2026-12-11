@@ -351,6 +351,13 @@ export const getSeriesBanner = (seriesId: number) =>
   invoke<string | null>("get_series_banner", { seriesId });
 
 export const exportDiagnostics = () => invoke<string>("export_diagnostics");
+export type LibraryExportFormat = "json" | "csv";
+export interface LibraryExportResult {
+  path: string;
+  counts: { anime: number; manga: number };
+}
+export const exportLibrary = (format: LibraryExportFormat) =>
+  invoke<LibraryExportResult>("export_library", { format });
 export const revealInFolder = (path: string) =>
   invoke<void>("reveal_in_folder", { path });
 
@@ -532,7 +539,26 @@ export interface MangaSourceState {
   found: boolean;
   blocked: boolean;
   failed: boolean;
+  /** Asked for this title at least once (a match or a miss). */
+  searched: boolean;
+  /** Has chapters in one of the reader's languages; when not, it is never asked. */
+  serves: boolean;
+  /** The entry was picked by the user. */
+  manual: boolean;
 }
+
+export interface MangaSourceCandidate {
+  id: string;
+  title: string;
+}
+
+/** Search one source with a typed query: the entries to pick the title from. */
+export const mangaSourceSearch = (source: string, query: string) =>
+  invoke<MangaSourceCandidate[]>("manga_source_search", { source, query });
+
+/** Take a candidate as that source's entry for the title; chapters come with the next refresh. */
+export const mangaSetSourceMatch = (mangaId: number, source: string, sourceMangaId: string) =>
+  invoke<void>("manga_set_source_match", { mangaId, source, sourceMangaId });
 
 export const mangaSources = (mangaId: number) =>
   invoke<MangaSourceState[]>("manga_sources", { mangaId });
@@ -557,6 +583,9 @@ export interface MangaStatTop {
 
 export interface MangaStats {
   chapters_read: number;
+  /** Light novels, apart from `chapters_read`. */
+  novel_volumes_read: number;
+  novel_chapters_read: number;
   series_in_progress: number;
   library_size: number;
   unread_total: number;
@@ -572,6 +601,39 @@ export interface MangaStats {
 /** `days` null = everything (the per-day series then spans 182 days). */
 export const mangaStats = (days: number | null = null) =>
   invoke<MangaStats>("manga_stats", { days });
+
+export type NovelUnit = "volume" | "chapter";
+
+export interface NovelProgress {
+  manga_id: number;
+  read: number;
+  unit: NovelUnit;
+  /** True when the user picked the unit; false when it comes from the AniList totals. */
+  unit_chosen: boolean;
+  volumes: number | null;
+  chapters: number | null;
+  /** AniList total for `unit`, when it has one. */
+  total: number | null;
+}
+
+export interface NovelItem {
+  manga: Manga;
+  progress: NovelProgress;
+}
+
+/** Every followed light novel with its progress. */
+export const mangaNovels = () => invoke<NovelItem[]>("manga_novels");
+
+export const mangaNovelProgress = (mangaId: number) =>
+  invoke<NovelProgress | null>("manga_novel_progress", { mangaId });
+
+/** Sets the counter (+1, undo or a typed number); the answer is the new state. */
+export const mangaNovelSetRead = (mangaId: number, value: number) =>
+  invoke<NovelProgress>("manga_novel_set_read", { mangaId, value });
+
+/** `null` goes back to the unit derived from the AniList totals. */
+export const mangaNovelSetUnit = (mangaId: number, unit: NovelUnit | null) =>
+  invoke<NovelProgress>("manga_novel_set_unit", { mangaId, unit });
 
 export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 

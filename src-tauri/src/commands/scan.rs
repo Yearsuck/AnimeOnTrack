@@ -1,3 +1,4 @@
+use crate::lock_util::LockRecover;
 use super::*;
 use crate::error::AppError;
 
@@ -343,7 +344,7 @@ async fn scan_airing_via_mirrors(
         // status is the only signal that actually catches a real finish.
         db.sync_status_from_catalog()?;
 
-        *state.source_id.lock().unwrap() = Some(src);
+        *state.source_id.lock_or_recover() = Some(src);
         Ok(db.list_airing(src)?)
     })?;
 
@@ -1431,7 +1432,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         }
     }
 
@@ -1534,7 +1535,7 @@ mod tests {
             is_airing: false,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         db.upsert_series(src, &s).unwrap()
     }

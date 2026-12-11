@@ -1,3 +1,4 @@
+use crate::lock_util::LockRecover;
 use super::*;
 use serde::Serialize;
 
@@ -166,8 +167,8 @@ pub async fn set_active_site(state: State<'_, AppState>, site_id: String) -> Res
         .with_db(|db| {
             let (result, existing_source) =
                 switch_site_core(db, &site_id).map_err(crate::error::AppError::Other)?;
-            *state.source_id.lock().unwrap() = existing_source;
-            *state.active_site_id.lock().unwrap() = site_id;
+            *state.source_id.lock_or_recover() = existing_source;
+            *state.active_site_id.lock_or_recover() = site_id;
             Ok(result)
         })
         .map_err(String::from)
@@ -260,7 +261,7 @@ mod tests {
         let src_a = db.upsert_source("AnimeYT", "https://wwv.animeytx.net", "animeytx").unwrap();
         let s = crate::models::Series {
             id: 0, slug: "a".into(), title: "A".into(), url: "u".into(), cover_url: None,
-            is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src_a, &s).unwrap();
         db.set_followed(sid, true).unwrap();

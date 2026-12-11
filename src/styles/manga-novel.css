@@ -1,0 +1,61 @@
+/* ---------- Manga: light-novel progress counter ---------- */
+.novel-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) 0;
+}
+
+.novel-text {
+  font-size: var(--fs-lg);
+}
+
+.novel-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.novel-plus {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.novel-input {
+  box-sizing: border-box;
+  width: 6ch;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.novel-input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.novel-panel .seg-btn {
+  min-height: 44px;
+}
+
+.novel-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.novel-done .btn {
+  min-height: 44px;
+}

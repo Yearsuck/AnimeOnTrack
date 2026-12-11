@@ -968,7 +968,7 @@ mod tests {
                 &crate::models::Series {
                     id: 0, slug: "anilist-154587".into(), title: "Frieren".into(),
                     url: "https://anilist.co/anime/154587".into(), cover_url: None,
-                    is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+                    is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
                 },
             )
             .unwrap();
@@ -1880,7 +1880,7 @@ mod tests {
 
         let mk = |slug: &str, title: &str| crate::models::Series {
             id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
 
         let row_a = db.upsert_series(src_a, &mk("tensei-a", "Tensei")).unwrap();
@@ -1965,7 +1965,7 @@ mod tests {
 
         let mk = |slug: &str, title: &str| crate::models::Series {
             id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
 
         let row_a = db.upsert_series(src_a, &mk("frieren-a", "Sousou no Frieren")).unwrap();
@@ -1997,7 +1997,7 @@ mod tests {
 
         let row_b = db.upsert_series(src_b, &crate::models::Series {
             id: 0, slug: "tensei-b".into(), title: "Tensei".into(), url: "https://tioanime.com/ver/tensei".into(),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         }).unwrap();
         db.set_anilist_id(row_b, 185756).unwrap();
 
@@ -2032,7 +2032,7 @@ mod tests {
 
         let mk = |slug: &str, title: &str| crate::models::Series {
             id: 0, slug: slug.into(), title: title.into(), url: format!("https://site/{slug}"),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
 
         // Row A: "Black Clover" slug `black-clover` (S1) with episode 170 seen

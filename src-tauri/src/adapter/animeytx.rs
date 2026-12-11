@@ -83,7 +83,9 @@ fn new_airing(doc: &Html) -> Vec<Series> {
         let ts = card.value().attr("data-aniyt-ts").and_then(|v| v.parse::<i64>().ok());
         let upcoming = card.value().attr("data-aniyt-upcoming") == Some("1");
         // The slot of an already-aired episode repeats a week later.
+        // The site only shows when the last episode aired, so the next date is extrapolated: estimated.
         let next_episode_at = ts.map(|t| if upcoming { t } else { t + WEEK_SECS });
+        let next_episode_estimated = ts.is_some() && !upcoming;
         // `site_episode_count` is the NEXT episode number to air (what the
         // DooPlay `.sb` badge held; `should_fetch_series` refetches once it is
         // more than one past what we stored): the slot's own episode if it is
@@ -94,9 +96,17 @@ fn new_airing(doc: &Html) -> Vec<Series> {
             .filter(|n| *n > 0);
         if let Some(prev) = out.iter_mut().find(|s| s.slug == slug) {
             // Same series twice in a week: keep the soonest next episode.
-            prev.next_episode_at = match (prev.next_episode_at, next_episode_at) {
+            let (a, b) = (prev.next_episode_at, next_episode_at);
+            prev.next_episode_at = match (a, b) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
+            };
+            prev.next_episode_estimated = match (a, b) {
+                (Some(x), Some(y)) if x == y => prev.next_episode_estimated && next_episode_estimated,
+                (Some(x), Some(y)) if x < y => prev.next_episode_estimated,
+                (Some(_), Some(_)) => next_episode_estimated,
+                (None, Some(_)) => next_episode_estimated,
+                _ => prev.next_episode_estimated,
             };
             continue;
         }
@@ -110,6 +120,7 @@ fn new_airing(doc: &Html) -> Vec<Series> {
             followed: false,
             next_episode_at,
             site_episode_count,
+            next_episode_estimated,
         });
     }
     out
@@ -266,6 +277,7 @@ impl SiteAdapter for AnimeytxAdapter {
                 followed: false,
                 next_episode_at,
                 site_episode_count,
+                next_episode_estimated: false,
             });
         }
         Ok(out)
@@ -662,7 +674,27 @@ mod tests {
         // Slot already aired (EP 3, upcoming=0): next one is a week later.
         assert_eq!(sato.next_episode_at, Some(1791892800 + 7 * 86400));
         assert_eq!(sato.site_episode_count, Some(4), "next episode to air");
+        assert!(sato.next_episode_estimated, "last aired + 1 week is an extrapolation");
+        let upcoming = out.iter().filter(|s| !s.next_episode_estimated).count();
+        assert!(upcoming > 0, "slots that have not aired yet carry the site's own date");
         assert!(out.iter().all(|s| s.is_airing && !s.title.is_empty()));
+    }
+
+    #[test]
+    fn new_theme_flags_only_extrapolated_dates() {
+        let card = |slug: &str, ts: i64, upcoming: u8| {
+            format!(
+                r#"<a class="aniyt-schedule-card" href="https://animeyt.cc/tv/{slug}/" data-aniyt-ts="{ts}" data-aniyt-upcoming="{upcoming}"><strong>{slug}</strong><span class="aniyt-schedule-card-meta"><b>EP 3</b></span></a>"#
+            )
+        };
+        let html = format!("<div>{}{}{}</div>", card("aired", 1000, 0), card("coming", 2000, 1), card("both", 5000, 1) + &card("both", 100, 0));
+        let out = AnimeytxAdapter.parse_airing(&html).unwrap();
+        let get = |s: &str| out.iter().find(|x| x.slug == s).unwrap();
+        assert!(get("aired").next_episode_estimated);
+        assert!(!get("coming").next_episode_estimated);
+        // Same series twice: the kept (soonest) date decides the flag.
+        assert_eq!(get("both").next_episode_at, Some(5000));
+        assert!(!get("both").next_episode_estimated);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "aot-scaffold"
-version = "0.31.0"
+version = "0.32.0"
 description = "Tracks currently-airing anime across multiple streaming sites and tells you when new episodes drop."
 authors = ["Yearsuck"]
 license = "GPL-3.0-or-later"
@@ -16,12 +16,12 @@ name = "aot_scaffold_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
-tauri-plugin-opener = "2"
-tauri-plugin-notification = "~2.4.0"
+tauri = { version = "2.13", features = ["protocol-asset"] }
+tauri-plugin-opener = "~2.7.3"
+tauri-plugin-notification = "~2.8.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -55,8 +55,8 @@ ring = "0.17"
 
 # Desktop-only plugins: the updater and process-restart plugins do not exist on mobile.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "~2.10.1"
-tauri-plugin-process = "~2.3.1"
+tauri-plugin-updater = "~2.14.1"
+tauri-plugin-process = "~2.4.0"
 
 # Android-only: the scraper's backend there (an off-screen android.webkit.WebView driven
 # from Kotlin), since Android cannot open hidden windows. Local plugin crate.
@@ -66,8 +66,8 @@ tauri-plugin-webfetch = { path = "plugins/webfetch" }
 # Windows-only: drive WebView2 ExecuteScript host-side to extract rendered HTML
 # from external (Cloudflare-protected) pages without exposing app IPC to them.
 [target.'cfg(windows)'.dependencies]
-webview2-com = "0.38"
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 
 # Our own code at opt-level 1: the matching/stats loops ran 5-10x slower than the

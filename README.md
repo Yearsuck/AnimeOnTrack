@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0310">What's New in v0.31.0</a></li>
+    <li><a href="#whats-new-in-v0320">What's New in v0.32.0</a></li>
+    <li><a href="#previous-release-v0310">Previous release: v0.31.0</a></li>
     <li><a href="#previous-release-v0300">Previous release: v0.30.0</a></li>
     <li><a href="#previous-release-v0291">Previous release: v0.29.1</a></li>
     <li><a href="#previous-release-v0290">Previous release: v0.29.0</a></li>
@@ -127,15 +128,15 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 ## Key Features
 
 ### 📖 Manga: follow and read in the app
-Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru and MangaTaro (English), Manga-Oni and ManhwaWeb (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. In Pending, **+1** marks the next chapter read and offers an Undo for a few seconds. Chapters that are only published on an official site open there. The **Where to read** tab of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed) or link it again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a different title may not be found. Each chapter shows its source, and its scanlation group when the source names one.
+Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru and MangaTaro (English), Manga-Oni and ManhwaWeb (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. In Pending, **+1** marks the next chapter read and offers an Undo for a few seconds. Chapters that are only published on an official site open there. The **Where to read** tab of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a different title may not be found. Each chapter shows its source, and its scanlation group when the source names one.
 
-Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and filters by format, genre and new chapters. The manga Catalog shows a featured title, rails (trending, popular, manhwa, manhua, new releases, light novels), genre browsing and AniList search. The manga Statistics view shows chapters read, series in progress, unread and caught-up figures, chapters per day with streaks, and your most read genres, formats and titles. Light novels can be tracked by reading state only; they cannot be read in the app.
+Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and filters by format, genre and new chapters. The manga Catalog shows a featured title, rails (trending, popular, manhwa, manhua, new releases, light novels), genre browsing and AniList search. The manga Statistics view shows chapters read, series in progress, unread and caught-up figures, chapters per day with streaks, and your most read genres, formats and titles. Light novels cannot be read in the app but have a progress counter: "Volume 7 of 23" (or "Chapter 120 of 300" for web novels), a +1 button with Undo, a number you can type and a switch between volumes and chapters. Reaching the total offers to mark the title Completed, novels you are reading appear in Pending, and Statistics count novel volumes and chapters apart from manga chapters.
 
 ### 💾 Offline Episode Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and episode downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
 * **Six download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, and MonosChinos, through Mp4upload, YourUpload, Mediafire, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
-* **Quarantine before a file is kept**: every download is a `.part` until it is a real video container (MP4, MPEG-TS or Matroska; the extension comes from the bytes, never the URL) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
+* **Quarantine before a file is kept**: every download is a `.part` until it is a real, well-formed video container (MP4, MPEG-TS or Matroska, checked end to end, with no Windows executable hidden inside; the extension comes from the bytes, never the URL; HLS segments are checked one by one) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
 * **Auto-Delete on Seen**: the local file is removed once the episode is marked watched.
 
 ### 🖼️ AniList Spotlight & Landscape Banners
@@ -346,7 +347,7 @@ AnimeOnTrack/
 │   │   ├── diff.rs          # Number-keyed episode diffing to prevent duplicates across mirror changes
 │   │   ├── download_sources.rs # Pure parsers: server lists and file hosts -> a downloadable link
 │   │   ├── downloader.rs    # Streams a file or an HLS stream to disk (.part -> checks -> rename)
-│   │   ├── download_safety.rs # Content sniffing, Defender scan, Mark of the Web, no-execute folder
+│   │   ├── download_safety.rs # Content sniffing, structure validation, Defender scan, Mark of the Web, no-execute folder
 │   │   ├── extras_guard.rs  # Concurrency guard and failure backoff for on-demand AniList metadata
 │   │   ├── hls.rs           # HLS playlist parsing and the GogoAnime player chain
 │   │   ├── html_cache.rs    # Short-TTL in-memory cache for rendered HTML pages
@@ -378,10 +379,27 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.31.0
+## What's New in v0.32.0
+
+* **Catch up in Pending**: one button marks everything you are behind on as seen, with undo.
+* **Estimated dates are marked**: a next-episode date the app guessed (animeytx adds one week to the last one) shows "≈".
+* **Novels have a counter**: volumes, or chapters for web novels, with +1, undo and typing the number. Statistics count them apart from manga chapters.
+* **Manga sources say why**: each source shows "not searched yet", "not for your languages" or "not found", a match that disappeared is searched again, and you can pick the right title by hand when the automatic match is wrong.
+* **Export your library** to JSON or CSV from Settings (anime and manga, every site). The CSV opens in Excel with accents and Japanese titles intact.
+* **Safer downloads**: a downloaded video is checked from start to end before it is kept.
+* **Fewer crashes**: a screen that fails shows a small card with Reload and leaves the rest of the app working, and an internal error no longer takes the app down.
+* **Tauri 2.13**: fixes the crash report Windows logged when you shut down with the app open.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0310"></a>
+
+## Previous release: v0.31.0
 
 * **A redesigned manga side**: Pending, Library, Catalogue, Statistics and the title page were rebuilt. Titles have a reading state (reading, planned, completed, paused, dropped), genres and format, and the library filters by all of them.
-* **Manhwa, manhua and light novels** from AniList, with their own catalogue rails. Novels are tracked by state only: they have no chapters to read in the app.
+* **Manhwa, manhua and light novels** from AniList, with their own catalogue rails. Novels have no chapters to read in the app: you track them with a volume or chapter counter.
 * **Chapters from five sources**: besides MangaDex, Atsumaru and MangaTaro (English) and Manga-Oni and ManhwaWeb (Spanish), merged by chapter number. Each chapter shows where it comes from, and a wrong match can be unlinked per title. A site that is down no longer stops the others.
 * **Reading statistics** count only the chapters you marked, not the earlier ones filled in for you.
 * **The Anime / Manga switch moved to the top bar**, next to Refresh, instead of a row above every screen. The top bar also fits a narrow desktop window.
@@ -490,6 +508,7 @@ AnimeOnTrack/
 ## Previous release: v0.26.0
 
 * **Sync between your devices**: Settings → Data & backup → "Sync between devices" keeps followed shows, watched episodes, "Ya lo vi" and your want/discarded lists in step across PC and Android, through a shared folder (OneDrive, Syncthing, Google Drive for desktop…) or, on desktop, your Google Drive. Changes from each device are merged field by field; an old or out-of-date copy of the sync file never undoes newer progress, and a show you removed on one device is not brought back. Settings, downloads and credentials stay on each device. Nothing is uploaded when nothing changed.
+* **Export my library**: Settings → Data & backup → "Export my library" writes your anime and manga from every site (followed, "Ya lo vi", want/discarded, highest episode or chapter read, novel progress, last activity) to your Downloads folder (or the app's `exports` folder when Downloads is not writable) as JSON or CSV. The CSV opens in Excel with accents intact.
 * **Android: scans keep going with the screen off**: a scan runs as a foreground service with a "Buscando episodios nuevos…" notification, so Android no longer pauses it when the screen turns off. The first scan asks once for permission to show that notification.
 * **Android: episodes open in your browser**: the in-app window covered the whole screen with the site's ads, had no close button and ignored the back key; the system browser has its own back navigation.
 * **Android: Google Drive secrets are kept in the Android Keystore**.
@@ -564,6 +583,7 @@ AnimeOnTrack/
 
 * **Open-source ad blocker**: the viewer windows now run Brave's `adblock` engine with bundled EasyList, EasyList Spanish, EasyPrivacy and uBlock filter lists, so pop-ups, pop-unders and tracker frames from the streaming sites are cancelled before they load. The site, its video hosts and AniList are always allowed. It can be switched off in Settings (Player), and the lists are a snapshot with refresh steps in `src-tauri/filters/README.md`.
 * **No more black screen on AniList**: the clean player no longer runs on anilist.co, where its generic selectors hid the whole page behind a black layer. Viewer windows also cancel navigations to known ad hosts.
+* **Extrapolated animeyt dates are flagged**: animeyt.cc only shows when the last episode aired, so the app used to present "last slot + 1 week" as a published date. The scan now stores that date as an estimate, the airing grid shows it with "≈" and the "estimated date" tooltip, and an AniList date replaces it.
 * **Consistent next-episode date**: the series screen now rolls an expired AniList date forward by a week, the same rule the airing grid uses, and an exact ani.zip date wins over that estimate.
 * **Sturdier statistics tests**: the day-bucket tests no longer depend on the time of day or on daylight-saving changes.
 * **README**: all ten sites, the missing feature sections and highlights of v0.11 to v0.21.

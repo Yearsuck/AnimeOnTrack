@@ -1,3 +1,4 @@
+use crate::lock_util::LockRecover;
 use crate::adapter::{self, SiteAdapter};
 use crate::backup as backup_lib;
 use crate::dates::parse_spanish_date;
@@ -60,12 +61,16 @@ pub use download::*;
 mod diagnostics;
 pub use diagnostics::*;
 
+mod library_export;
+pub use library_export::*;
 mod storage;
 pub use storage::*;
 
 mod manga;
 pub use manga::*;
 
+mod manga_novels;
+pub use manga_novels::*;
 mod manga_stats;
 pub use manga_stats::*;
 mod manga_catalog;
@@ -265,19 +270,18 @@ fn push_history(history: &mut VecDeque<i64>, sid: i64) {
 /// doesn't recognize (can't happen through normal use — `set_active_site`
 /// only ever writes a slug from `all_sites()`).
 fn get_active_adapter(state: &State<AppState>) -> Result<Box<dyn SiteAdapter>, String> {
-    let site_id = state.active_site_id.lock().unwrap().clone();
+    let site_id = state.active_site_id.lock_or_recover().clone();
     adapter::adapter_for(&site_id).ok_or_else(|| format!("sitio desconocido: {site_id}"))
 }
 
 fn get_active_site_id(state: &State<AppState>) -> String {
-    state.active_site_id.lock().unwrap().clone()
+    state.active_site_id.lock_or_recover().clone()
 }
 
 fn get_source_id(state: &State<AppState>) -> Result<i64, String> {
     state
         .source_id
-        .lock()
-        .unwrap()
+        .lock_or_recover()
         .ok_or_else(|| "no source configured; run scan_airing first".to_string())
 }
 
@@ -339,9 +343,11 @@ pub fn site_for_mirror<S: AsRef<str>>(mirror: &str, site_mirrors: &[(S, Vec<Stri
 }
 
 fn site_for_mirror_or_active(state: &AppState, mirror: &str) -> String {
-    let active = state.active_site_id.lock().unwrap().clone();
+    let active = state.active_site_id.lock_or_recover().clone();
     let all_mirrors: Vec<(&'static str, Vec<String>)> = {
-        let db = state.db.lock().unwrap();
+        // Read-only (mirror settings), so a poisoned DB lock is recovered here rather than
+        // failing the lookup: the one exception to lock_util's rule for the DB mutex.
+        let db = state.db.lock_or_recover();
         crate::adapter::all_sites()
             .iter()
             .map(|s| {
@@ -363,7 +369,7 @@ fn site_for_mirror_or_active(state: &AppState, mirror: &str) -> String {
 fn remember_working_mirror(app: &AppHandle, mirror: &str) {
     let state = app.state::<AppState>();
     let site_id = site_for_mirror_or_active(&state, mirror);
-    state.sticky_mirror.lock().unwrap().insert(site_id, mirror.to_string());
+    state.sticky_mirror.lock_or_recover().insert(site_id, mirror.to_string());
 }
 
 /// Try `path` (e.g. "/anime-en-emision/" or "/tv/some-series/") against each
@@ -425,7 +431,7 @@ async fn scrape_via_mirrors_with_script<T>(
             .first()
             .map(|m| site_for_mirror_or_active(&state, m))
             .unwrap_or_else(|| get_active_site_id(&state));
-        let remembered = state.sticky_mirror.lock().unwrap().get(&site_id).cloned();
+        let remembered = state.sticky_mirror.lock_or_recover().get(&site_id).cloned();
         remembered
     };
     let ordered = match &sticky {
@@ -439,7 +445,7 @@ async fn scrape_via_mirrors_with_script<T>(
         if use_cache {
             let cached = {
                 let state = app.state::<AppState>();
-                let mut cache = state.html_cache.lock().unwrap();
+                let mut cache = state.html_cache.lock_or_recover();
                 cache.get(&url, std::time::Instant::now())
             };
             if let Some(html) = cached {
@@ -460,7 +466,7 @@ async fn scrape_via_mirrors_with_script<T>(
                 match parse(&scraped) {
                     Ok(items) if !items.is_empty() => {
                         let state = app.state::<AppState>();
-                        let mut cache = state.html_cache.lock().unwrap();
+                        let mut cache = state.html_cache.lock_or_recover();
                         cache.put(&url, scraped.html.clone(), std::time::Instant::now());
                         remember_working_mirror(app, mirror);
                         return Ok((scraped, items, mirror.clone()));
@@ -515,7 +521,7 @@ pub(crate) fn backup_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> 
 pub async fn restore_latest(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let dir = backup_dir(&app)?;
     let (client, refresh, file_id) = {
-        let db = state.db.lock().unwrap();
+        let db = crate::lock_util::lock_or_err(&state.db)?;
         let client = backup_lib::configured_client(&db)
             .ok_or("Google credentials not configured")?;
         let refresh =

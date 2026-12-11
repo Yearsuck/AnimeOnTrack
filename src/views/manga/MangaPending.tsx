@@ -8,6 +8,7 @@ import { mangaFormat } from "../../lib/mangaFormat";
 import { splitPending } from "../../lib/mangaHome";
 import { readFraction } from "../../lib/mangaProgress";
 import { MangaCover, MangaRowsSkeleton } from "./MangaCover";
+import { NovelPendingList } from "./NovelProgress";
 import "../../styles/manga-home.css";
 
 /** Entrance staggers are capped so a long list never waits on its tail (8 x 30ms). */
@@ -30,6 +31,8 @@ export function MangaPendingList({
   const [items, setItems] = useState<PendingManga[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // null until the novel list has answered: emptiness is not decided before.
+  const [novelCount, setNovelCount] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
   const busy = useRef(new Set<number>());
@@ -119,7 +122,7 @@ export function MangaPendingList({
   return (
     <>
       {!items.length ? (
-        <div className="empty">
+        novelCount === null || novelCount > 0 ? null : <div className="empty">
           <p>{t("manga.nothingPending")}</p>
           <button type="button" className="btn btn-primary" onClick={onSearch}>
             {t("manga.find")}
@@ -225,6 +228,7 @@ export function MangaPendingList({
           )}
         </>
       )}
+      <NovelPendingList version={version} onOpen={onOpen} onCount={setNovelCount} />
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </>
   );

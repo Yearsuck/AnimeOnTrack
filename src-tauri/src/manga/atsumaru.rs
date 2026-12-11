@@ -16,7 +16,7 @@ use anyhow::{anyhow, Result};
 use serde::Deserialize;
 
 use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
-use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
+use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
 use super::title_match::find_exact;
 use crate::retry::{retry_with_hint, RetryPolicy};
 use crate::scraper_engine::is_safe_external_url;
@@ -32,6 +32,7 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
                 attempt.error("too many redirects")
@@ -92,7 +93,7 @@ async fn get_text(url: &str, context: &str) -> Result<String> {
                 return Err(FetchError::Retry(format!("Atsumaru HTTP {status} ({context})")));
             }
             if !status.is_success() {
-                return Err(FetchError::Fatal(anyhow!("Atsumaru HTTP {status} ({context})")));
+                return Err(FetchError::Fatal(status_error(status, format!("Atsumaru HTTP {status} ({context})"))));
             }
             read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
                 BodyError::Read(_) => FetchError::Retry(format!("failed reading Atsumaru response ({context}): {e}")),
@@ -109,7 +110,7 @@ async fn get_text(url: &str, context: &str) -> Result<String> {
     })
 }
 
-fn validate_id(id: &str) -> Result<()> {
+pub(crate) fn validate_id(id: &str) -> Result<()> {
     if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         Ok(())
     } else {
@@ -327,6 +328,11 @@ impl MangaSource for AtsumaruSource {
             }
         }
         Ok(None)
+    }
+
+    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
+        let body = get_text(&search_url(query.trim()), "search").await?;
+        Ok(parse_search(&body)?.into_iter().map(|(manga, _)| manga).take(MAX_CANDIDATES).collect())
     }
 
     async fn chapters(&self, source_manga_id: &str, languages: &[String]) -> Result<Vec<SourceChapter>> {

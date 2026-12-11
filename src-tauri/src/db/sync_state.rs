@@ -341,7 +341,7 @@ impl Db {
                         is_airing: false,
                         followed: false,
                         next_episode_at: None,
-                        site_episode_count: None,
+                        site_episode_count: None, next_episode_estimated: false,
                     };
                     let sid = self.upsert_series(source_id, &series)?;
                     self.set_anilist_id(sid, id)?;
@@ -521,7 +521,7 @@ mod tests {
             is_airing: true,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 10).unwrap();
@@ -550,7 +550,7 @@ mod tests {
             is_airing: false,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 20).unwrap();
@@ -577,7 +577,7 @@ mod tests {
             is_airing: false,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 30).unwrap();
@@ -677,7 +677,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 100).unwrap();
@@ -785,7 +785,7 @@ mod tests {
             is_airing: true,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 50).unwrap();
@@ -860,7 +860,7 @@ mod tests {
             is_airing: true,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 60).unwrap();
@@ -895,7 +895,7 @@ mod tests {
             is_airing: true,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 70).unwrap();
@@ -925,7 +925,7 @@ mod tests {
             is_airing: true,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 95).unwrap();
@@ -966,7 +966,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 80).unwrap();
@@ -1013,7 +1013,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &s).unwrap();
         db.set_anilist_id(sid, 90).unwrap();
@@ -1057,7 +1057,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid1 = db.upsert_series(src1, &s1).unwrap();
         db.set_anilist_id(sid1, 200).unwrap();
@@ -1071,7 +1071,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         };
         let sid2 = db.upsert_series(src2, &s2).unwrap();
         db.set_anilist_id(sid2, 200).unwrap();

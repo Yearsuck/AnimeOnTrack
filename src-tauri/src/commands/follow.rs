@@ -519,7 +519,7 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
                 is_airing: false,
                 followed: false,
                 next_episode_at: None,
-                site_episode_count: None,
+                site_episode_count: None, next_episode_estimated: false,
             };
             let sid = db.upsert_series(src, &series)?;
             db.set_anilist_id(sid, anilist_id)?;
@@ -947,7 +947,7 @@ mod tests {
     fn insert_test_series(db: &Db, src: i64, slug: &str) -> i64 {
         let s = crate::models::Series {
             id: 0, slug: slug.into(), title: slug.into(), url: format!("u-{slug}"),
-            cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         db.upsert_series(src, &s).unwrap()
     }
@@ -1264,7 +1264,7 @@ mod tests {
             is_airing: true,
             followed: false,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         }
     }
 

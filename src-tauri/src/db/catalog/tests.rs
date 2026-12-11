@@ -388,7 +388,7 @@ fn random_catalog_anime_in_genre_excludes_already_decided_titles() {
     let series = crate::models::Series {
         id: 0, slug: "anilist-1".into(), title: "Decided".into(),
         url: "https://anilist.co/anime/1".into(), cover_url: None,
-        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &series).unwrap();
     db.set_anilist_id(sid, 1).unwrap();
@@ -408,7 +408,7 @@ fn random_catalog_anime_in_genre_returns_none_when_all_decided() {
     let series = crate::models::Series {
         id: 0, slug: "anilist-1".into(), title: "OnlyOne".into(),
         url: "https://anilist.co/anime/1".into(), cover_url: None,
-        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &series).unwrap();
     db.set_anilist_id(sid, 1).unwrap();
@@ -569,7 +569,7 @@ fn random_catalog_anime_in_genre_excludes_engaged_normalized_title() {
         is_airing: false,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &followed).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -601,7 +601,7 @@ fn random_catalog_anime_in_genre_returns_none_when_only_candidate_is_engaged_by_
         is_airing: false,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &followed).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -734,7 +734,7 @@ fn random_catalog_anime_in_genre_recommended_false_still_excludes_engaged_titles
         is_airing: false,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
     let sid = db.upsert_series(src, &followed).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -773,7 +773,7 @@ fn link_series_to_catalog_links_an_exact_case_insensitive_title_match() {
         id: 0, slug: "black-torch".into(), title: "Black Torch".into(),
         url: "https://gogoanime.example/series/black-torch".into(),
         cover_url: None, is_airing: true, followed: true,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.set_followed(sid, true).unwrap();
 
@@ -809,7 +809,7 @@ fn link_series_to_catalog_prefers_the_matching_season_over_season_one() {
         id: 0, slug: "seihantai-2".into(), title: "Seihantai na Kimi to Boku Temporada 2".into(),
         url: "https://tioanime.example/series/seihantai-2".into(),
         cover_url: None, is_airing: true, followed: true,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.set_followed(sid, true).unwrap();
 
@@ -838,7 +838,7 @@ fn link_series_to_catalog_falls_back_to_the_franchise_base_for_an_arc_with_no_en
         id: 0, slug: "one-piece-elbaph".into(), title: "One Piece: Arco de Elbaph".into(),
         url: "https://tioanime.example/series/one-piece-elbaph".into(),
         cover_url: None, is_airing: true, followed: true,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.set_followed(sid, true).unwrap();
 
@@ -854,7 +854,7 @@ fn series_with(db: &Db, src: i64, slug: &str, title: &str) -> i64 {
         id: 0, slug: slug.into(), title: title.into(),
         url: format!("https://example/series/{slug}"),
         cover_url: None, is_airing: true, followed: true,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.set_followed(sid, true).unwrap();
     sid
@@ -1160,7 +1160,7 @@ fn link_series_to_catalog_leaves_a_title_with_no_catalog_match_unlinked() {
         id: 0, slug: "totally-obscure".into(), title: "Totally Obscure Show Nobody Synced".into(),
         url: "https://gogoanime.example/series/totally-obscure".into(),
         cover_url: None, is_airing: true, followed: true,
-        next_episode_at: None, site_episode_count: None,
+        next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.set_followed(sid, true).unwrap();
 
@@ -1771,7 +1771,7 @@ fn link_series_to_catalog_links_squashed_spacing_and_punctuation_variants() {
                     is_airing: true,
                     followed: true,
                     next_episode_at: None,
-                    site_episode_count: None,
+                    site_episode_count: None, next_episode_estimated: false,
                 },
             )
             .unwrap();
@@ -1814,7 +1814,7 @@ fn link_series_to_catalog_short_title_stays_unlinked() {
                 is_airing: true,
                 followed: true,
                 next_episode_at: None,
-                site_episode_count: None,
+                site_episode_count: None, next_episode_estimated: false,
             },
         )
         .unwrap();
@@ -2056,7 +2056,7 @@ fn link_series_to_catalog_matches_synonyms() {
             is_airing: true,
             followed: true,
             next_episode_at: None,
-            site_episode_count: None,
+            site_episode_count: None, next_episode_estimated: false,
         },
     ).unwrap();
     db.set_followed(sid, true).unwrap();
@@ -2159,24 +2159,24 @@ fn unlinked_for_search_tests() {
 
     // s1: linked -> not offered
     let sid1 = db.upsert_series(src, &crate::models::Series {
-        id: 0, slug: "s1".into(), title: "Linked Title".into(), url: "u1".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        id: 0, slug: "s1".into(), title: "Linked Title".into(), url: "u1".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.set_anilist_id(sid1, 123).unwrap();
 
     // s2: unlinked, no miss
     let sid2 = db.upsert_series(src, &crate::models::Series {
-        id: 0, slug: "s2".into(), title: "Title 2".into(), url: "u2".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        id: 0, slug: "s2".into(), title: "Title 2".into(), url: "u2".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
 
     // s3: unlinked, missed 15 days ago -> offered
     let _sid3 = db.upsert_series(src, &crate::models::Series {
-        id: 0, slug: "s3".into(), title: "Title 3".into(), url: "u3".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        id: 0, slug: "s3".into(), title: "Title 3".into(), url: "u3".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.record_search_miss(&crate::matching::normalize_title("Title 3"), now - 15 * 24 * 3600).unwrap();
 
     // s4: unlinked, missed 13 days ago -> not offered
     let _sid4 = db.upsert_series(src, &crate::models::Series {
-        id: 0, slug: "s4".into(), title: "Title 4".into(), url: "u4".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+        id: 0, slug: "s4".into(), title: "Title 4".into(), url: "u4".into(), cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.record_search_miss(&crate::matching::normalize_title("Title 4"), now - 13 * 24 * 3600).unwrap();
 
@@ -3355,7 +3355,7 @@ fn test_stale_status_ids_orders_aired_date_before_future_date_followed() {
         is_airing: true,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     }).unwrap();
     db.set_anilist_id(sid, 102).unwrap();
     db.set_followed(sid, true).unwrap();

@@ -6,6 +6,7 @@ import { AppearanceSection } from "./settings/AppearanceSection";
 import { PlayerSettingsCard } from "./settings/PlayerSettingsCard";
 import { SourcesSection } from "./settings/SourcesSection";
 import { LibraryImportCard } from "./settings/LibraryImportCard";
+import { LibraryExportCard } from "./settings/LibraryExportCard";
 import { BackupCard } from "./settings/BackupCard";
 import { SyncCard } from "./settings/SyncCard";
 import { StorageCard } from "./settings/StorageCard";
@@ -153,6 +154,7 @@ export function Settings({
               <>
                 {isMobile && <MobileDataSettingsCard />}
                 <LibraryImportCard />
+                <LibraryExportCard />
                 <BackupCard />
                 <SyncCard />
                 <StorageCard />

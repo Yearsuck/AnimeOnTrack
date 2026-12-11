@@ -642,7 +642,7 @@ fn get_genre_affinity_weighs_followed_want_discarded_correctly() {
 
     let followed = crate::models::Series {
         id: 0, slug: "f".into(), title: "F".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_f = db.upsert_series(src, &followed).unwrap();
     db.set_followed(sid_f, true).unwrap();
@@ -650,7 +650,7 @@ fn get_genre_affinity_weighs_followed_want_discarded_correctly() {
 
     let want = crate::models::Series {
         id: 0, slug: "w".into(), title: "W".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_w = db.upsert_series(src, &want).unwrap();
     db.set_backlog_status(sid_w, Some("want")).unwrap();
@@ -658,7 +658,7 @@ fn get_genre_affinity_weighs_followed_want_discarded_correctly() {
 
     let discarded = crate::models::Series {
         id: 0, slug: "d".into(), title: "D".into(),
-        url: "u3".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u3".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_d = db.upsert_series(src, &discarded).unwrap();
     db.set_backlog_status(sid_d, Some("discarded")).unwrap();
@@ -709,7 +709,7 @@ fn get_stats_graph_data_returns_genres_kind_and_cover_for_followed_series() {
     let full = crate::models::Series {
         id: 0, slug: "full".into(), title: "Full".into(),
         url: "u1".into(), cover_url: Some("data:image/png;base64,x".into()),
-        is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_full = db.upsert_series(src, &full).unwrap();
     db.set_followed(sid_full, true).unwrap();
@@ -718,7 +718,7 @@ fn get_stats_graph_data_returns_genres_kind_and_cover_for_followed_series() {
 
     let bare = crate::models::Series {
         id: 0, slug: "bare".into(), title: "Bare".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_bare = db.upsert_series(src, &bare).unwrap();
     db.set_followed(sid_bare, true).unwrap();
@@ -726,7 +726,7 @@ fn get_stats_graph_data_returns_genres_kind_and_cover_for_followed_series() {
     // not followed => excluded
     let other = crate::models::Series {
         id: 0, slug: "other".into(), title: "Other".into(),
-        url: "u3".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u3".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     db.upsert_series(src, &other).unwrap();
 
@@ -752,7 +752,7 @@ fn get_genre_affinity_folds_spanish_and_english_genre_into_one_canonical_key() {
     // A followed series tagged with the site's Spanish genre "Acción".
     let followed = crate::models::Series {
         id: 0, slug: "f".into(), title: "F".into(),
-        url: "u1".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None,
+        url: "u1".into(), cover_url: None, is_airing: false, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_f = db.upsert_series(src, &followed).unwrap();
     db.set_followed(sid_f, true).unwrap();
@@ -761,7 +761,7 @@ fn get_genre_affinity_folds_spanish_and_english_genre_into_one_canonical_key() {
     // A 'want' series tagged with the catalog's English genre "Action".
     let want = crate::models::Series {
         id: 0, slug: "w".into(), title: "W".into(),
-        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+        url: "u2".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
     let sid_w = db.upsert_series(src, &want).unwrap();
     db.set_backlog_status(sid_w, Some("want")).unwrap();
@@ -3023,7 +3023,7 @@ fn twin_site_rows_deduplicate_seen_activity_across_all_four_metrics() {
         is_airing: true,
         followed: true,
         next_episode_at: None,
-        site_episode_count: None,
+        site_episode_count: None, next_episode_estimated: false,
     };
 
     // Two site rows for the same show (same title)

@@ -71,6 +71,7 @@ impl std::fmt::Display for DlError {
 /// localhost or the LAN.
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .connect_timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 5 {
@@ -580,7 +581,12 @@ pub async fn fetch_hls_to_part(
                         return Err(DlError::Net(format!("unexpected segment index {idx}")));
                     }
                     while let Some(seg_bytes) = reorder.pop_next() {
-                        let payload = unwrap_image_segment(&seg_bytes);
+                        // Every segment must be real video (MPEG-TS, a few stray bytes and a cut last
+                        // packet tolerated, or fragmented MP4); one bad segment poisons the file.
+                        let Some(payload) = crate::download_safety::segment_payload(unwrap_image_segment(&seg_bytes)) else {
+                            abort_and_drain(&mut join_set, &task_cancel).await;
+                            return Err(DlError::Rejected("a stream segment is not valid video (unrecognised content)".into()));
+                        };
                         if would_exceed(written, payload.len(), MAX_DOWNLOAD_BYTES) {
                             abort_and_drain(&mut join_set, &task_cancel).await;
                             return Err(DlError::TooLarge);
@@ -759,9 +765,16 @@ mod tests {
 
     /// A body that passes the content check: an MP4 box header plus filler.
     fn mp4_body(len: usize) -> Vec<u8> {
-        let mut v = vec![0, 0, 0, 0x18];
-        v.extend_from_slice(b"ftypisom");
-        v.resize(len.max(12), 7);
+        let mut v = vec![0, 0, 0, 0x10];
+        v.extend_from_slice(b"ftypisom    ");
+        v.extend_from_slice(&[0, 0, 0, 0x10]);
+        v.extend_from_slice(b"moov");
+        v.extend_from_slice(&[0; 8]);
+        // mdat box of size 0 runs to the end of the file.
+        v.extend_from_slice(&[0, 0, 0, 0]);
+        v.extend_from_slice(b"mdat");
+        let fill = len.saturating_sub(v.len());
+        v.resize(v.len() + fill, 7);
         v
     }
 

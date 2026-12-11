@@ -12,6 +12,8 @@ export interface Series {
   /** The site's own episode-count badge; null when non-numeric ("??"). */
   site_episode_count: number | null;
   score?: number | null;
+  /** `next_episode_at` was extrapolated (animeytx: last aired slot + 1 week, or an expired
+   *  AniList date rolled forward); the UI prefixes it with "≈". An AniList date clears it. */
   next_episode_estimated?: boolean;
   format?: string | null;
   start_date?: number | null;

@@ -8,6 +8,7 @@ mod clean_player;
 mod commands;
 mod dates;
 mod extras_guard;
+mod lock_util;
 mod db;
 mod diff;
 mod domain_breaker;
@@ -20,6 +21,7 @@ mod genres;
 mod hls;
 mod html_cache;
 mod manga;
+mod library_export;
 mod matching;
 mod metered_data;
 mod models;
@@ -28,6 +30,7 @@ mod read_memo;
 mod recommend;
 mod retry;
 mod refresh_plan;
+mod safe_dns;
 mod scraper_engine;
 mod swipe;
 mod sync;
@@ -376,6 +379,7 @@ pub fn run() {
             commands::get_downloads_size,
             commands::clear_all_downloads,
             commands::export_diagnostics,
+            commands::export_library,
             commands::reveal_in_folder,
             commands::scan_download_orphans,
             commands::delete_download_orphans,
@@ -406,9 +410,15 @@ pub fn run() {
             commands::manga_chapter_page,
             commands::manga_sources,
             commands::manga_set_source,
+            commands::manga_source_search,
+            commands::manga_set_source_match,
             commands::manga_get_languages,
             commands::manga_set_languages,
             commands::manga_stats,
+            commands::manga_novels,
+            commands::manga_novel_progress,
+            commands::manga_novel_set_read,
+            commands::manga_novel_set_unit,
         ])
         .run(context)
         .expect("error while running tauri application");

@@ -3195,8 +3195,12 @@ select.settings-select {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.pending-more {
+.pending-more,
+.pending-catchup {
   align-self: flex-start;
+}
+.pending-catchup {
+  min-height: 44px;
 }
 @media (max-width: 560px) {
   .pending-block {
@@ -4361,4 +4365,38 @@ html[data-vt] .detail-cover {
   color: var(--danger);
   font-size: var(--fs-sm);
   margin: 0 0 var(--sp-4) 0;
+}
+
+/* Render-crash card shown in place of a screen (components/ErrorBoundary). */
+.error-card {
+  margin: var(--sp-6) auto;
+  max-width: 420px;
+  padding: var(--sp-5);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  text-align: center;
+}
+.error-card-title {
+  font-size: var(--fs-lg);
+  margin: 0 0 var(--sp-2);
+}
+.error-card-body {
+  color: var(--muted);
+  margin: 0 0 var(--sp-4);
+}
+.error-card-actions {
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: center;
+}
+/* Same footprint as the reader (position:fixed), so its crash card is not a stray block. */
+.error-card-fixed {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
 }

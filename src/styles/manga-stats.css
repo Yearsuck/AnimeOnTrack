@@ -176,3 +176,8 @@
     transition: none;
   }
 }
+
+/* Light novels are counted apart from manga chapters. */
+.mstats-novels {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

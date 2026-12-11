@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   mangaGetLanguages,
   mangaLibrary,
+  mangaNovels,
   mangaSetLanguages,
   mangaSetStatus,
   type MangaLibraryItem,
+  type NovelProgress,
 } from "../../api";
 import { Menu } from "../../components/Menu";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
@@ -30,6 +32,7 @@ import {
   type MangaStatus,
   type MangaTab,
 } from "../../lib/mangaLibrary";
+import { novelLibraryText } from "../../lib/mangaNovel";
 import { readFraction } from "../../lib/mangaProgress";
 import { MangaCover, MangaGridSkeleton } from "./MangaCover";
 import "../../styles/manga-library.css";
@@ -69,6 +72,7 @@ export function MangaLibraryView({
 }) {
   const t = useT();
   const [items, setItems] = useState<MangaLibraryItem[] | null>(null);
+  const [novels, setNovels] = useState<Map<number, NovelProgress>>(new Map());
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [languages, setLanguages] = useState("es,en");
@@ -109,6 +113,11 @@ export function MangaLibraryView({
   }, []);
   useEffect(() => {
     void load();
+    // Light novels count volumes or chapters read, not a chapter list.
+    mangaNovels().then(
+      (list) => setNovels(new Map(list.map((n) => [n.manga.id, n.progress]))),
+      (err) => console.error("novel progress failed", err)
+    );
   }, [load, version, attempt]);
   useEffect(() => {
     mangaGetLanguages().then(setLanguages, () => {});
@@ -324,6 +333,7 @@ export function MangaLibraryView({
           {visible.map((item, i) => {
             const { manga } = item;
             const current = statusOf(item);
+            const novel = novels.get(manga.id);
             return (
               <div key={manga.id} className="mlib-card manga-enter" style={stagger(i)}>
                 <button
@@ -344,13 +354,13 @@ export function MangaLibraryView({
                     <span className="mlib-bar-track" aria-hidden="true">
                       <span
                         className="mlib-bar-fill"
-                        style={{ transform: `scaleX(${readFraction(item.read_count, item.total)})` }}
+                        style={{ transform: `scaleX(${novel ? readFraction(novel.read, novel.total ?? 0) : readFraction(item.read_count, item.total)})` }}
                       />
                     </span>
                   </span>
                   <span className="mlib-title">{manga.title}</span>
                   <span className="manga-meta">
-                    {readOutOfTotal(item)}
+                    {novel ? novelLibraryText(t, novel) : readOutOfTotal(item)}
                   </span>
                 </button>
                 <div className="mlib-menu">

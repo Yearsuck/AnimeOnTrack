@@ -404,14 +404,14 @@ fn perform_resolver_db_step(
         |r| r.get(0),
     ).optional()?;
 
-    let (is_airing, next_episode_at, site_episode_count) = if let Some(id) = existing_id {
+    let (is_airing, next_episode_at, site_episode_count, next_episode_estimated) = if let Some(id) = existing_id {
         db.conn.query_row(
-            "SELECT is_airing, next_episode_at, site_episode_count FROM series WHERE id=?1",
+            "SELECT is_airing, next_episode_at, site_episode_count, next_episode_estimated FROM series WHERE id=?1",
             [id],
-            |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?)),
+            |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, i64>(3)? != 0)),
         )?
     } else {
-        (step.is_releasing, None, None)
+        (step.is_releasing, None, None, false)
     };
 
     let series = Series {
@@ -424,6 +424,7 @@ fn perform_resolver_db_step(
         followed: true, // we force followed since it's canonical
         next_episode_at,
         site_episode_count,
+        next_episode_estimated,
     };
 
     // The fallback re-upserts a row the site's airing listing did not necessarily show; keep
@@ -679,7 +680,7 @@ mod tests {
             is_airing: true, // Will test that this is NOT overwritten by is_releasing = false
             followed: false,
             next_episode_at: Some(12345), // Should not be clobbered
-            site_episode_count: Some(10), // Should not be clobbered
+            site_episode_count: Some(10), next_episode_estimated: false, // Should not be clobbered
         };
         db.upsert_series(src_id, &existing).unwrap();
 

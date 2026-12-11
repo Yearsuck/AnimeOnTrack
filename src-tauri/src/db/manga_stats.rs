@@ -36,6 +36,9 @@ pub struct TitleCount {
 #[derive(Debug, Serialize)]
 pub struct MangaStats {
     pub chapters_read: i64,
+    /// Light novels, kept apart from `chapters_read`: volumes and chapters read in the period.
+    pub novel_volumes_read: i64,
+    pub novel_chapters_read: i64,
     pub series_in_progress: i64,
     pub library_size: i64,
     pub unread_total: i64,
@@ -217,8 +220,11 @@ impl Db {
         };
 
         let pairs = |v: Vec<(String, i64)>| v.into_iter().map(|(name, count)| NameCount { name, count }).collect();
+        let (novel_volumes_read, novel_chapters_read) = self.novel_read_between(start, today)?;
         Ok(MangaStats {
             chapters_read,
+            novel_volumes_read,
+            novel_chapters_read,
             series_in_progress: in_progress,
             library_size,
             unread_total,

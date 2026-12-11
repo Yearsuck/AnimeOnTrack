@@ -221,6 +221,9 @@ impl Db {
         // actually fetched — gates the `FINISHED_RECHECK` interval in
         // `refresh()` so a completed series isn't re-fetched every refresh.
         ensure_column(&self.conn, "series", "next_episode_at", "INTEGER")?;
+        // 1 when `next_episode_at` was extrapolated by the app (e.g. animeytx: last aired + 1 week)
+        // rather than published by the site; the UI marks such dates as estimates.
+        ensure_column(&self.conn, "series", "next_episode_estimated", "INTEGER NOT NULL DEFAULT 0")?;
         ensure_column(&self.conn, "series", "site_episode_count", "INTEGER")?;
         ensure_column(&self.conn, "series", "last_checked_at", "TEXT")?;
         // last_listed_at: unix timestamp of the last scan whose airing listing
@@ -644,6 +647,23 @@ impl Db {
         // Chapter sources besides MangaDex: which entry each title is there (see
         // db/manga_sources.rs). `search_titles` is the JSON list of AniList titles and synonyms.
         ensure_column(&self.conn, "manga", "search_titles", "TEXT")?;
+        // Light novels have no chapter source: progress is a counter in volumes or chapters.
+        // `novel_unit` is 'volume' | 'chapter', NULL = chosen from the AniList totals;
+        // `novel_volumes` / `novel_chapters` are those totals (NULL when AniList has none).
+        ensure_column(&self.conn, "manga", "novel_read", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(&self.conn, "manga", "novel_unit", "TEXT")?;
+        ensure_column(&self.conn, "manga", "novel_volumes", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "novel_chapters", "INTEGER")?;
+        // One row per change of the counter (`delta` can be negative for an undo or a lower
+        // number typed), so statistics can count what was read per day.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS manga_novel_log (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                at TEXT NOT NULL DEFAULT (datetime('now')),
+                delta INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_manga_novel_log ON manga_novel_log(manga_id, at);",
+        )?;
         self.conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS manga_source_links (
                 manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
@@ -655,6 +675,9 @@ impl Db {
                 PRIMARY KEY (manga_id, source)
             );",
         )?;
+        // 1 when the user picked this source's entry by hand: the automatic rules (forget on
+        // 404, the one-shot check) never override it.
+        ensure_column(&self.conn, "manga_source_links", "manual", "INTEGER NOT NULL DEFAULT 0")?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
@@ -762,10 +785,12 @@ impl Db {
     }
 }
 
+mod export;
 mod sources;
 mod settings;
 mod episodes;
 pub(crate) mod manga;
+pub(crate) mod manga_novels;
 mod manga_sources;
 pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;
@@ -801,7 +826,7 @@ mod tests {
         let other = db.upsert_source("TioAnime", "https://tioanime.com", "tioanime").unwrap();
         let mk = |slug: &str, url: &str| crate::models::Series {
             id: 0, slug: slug.into(), title: slug.into(), url: url.into(),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &mk("baki", "https://wwv.animeytx.net/tv/baki/")).unwrap();
         let tid = db.upsert_series(other, &mk("baki-t", "https://tioanime.com/anime/baki")).unwrap();
@@ -904,7 +929,7 @@ https://other.example")
             // the anilist_id column (added by this migration) is unset.
             let s = crate::models::Series {
                 id: 0, slug: "anilist-777".into(), title: "Legacy".into(),
-                url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None,
+                url: "u".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
             };
             db.upsert_series(src, &s).unwrap();
         }
@@ -1205,7 +1230,7 @@ https://other.example")
         let other = db.upsert_source("TioAnime", "https://tioanime.com", "tioanime").unwrap();
         let mk = |slug: &str, url: &str| crate::models::Series {
             id: 0, slug: slug.into(), title: slug.into(), url: url.into(),
-            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+            cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         let sid = db.upsert_series(src, &mk("dungeon-meshi", "https://www4.animeflv.net/anime/dungeon-meshi")).unwrap();
         let tid = db.upsert_series(other, &mk("dungeon-meshi-t", "https://tioanime.com/anime/dungeon-meshi")).unwrap();
