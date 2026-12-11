@@ -2,20 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mangaPending, mangaSetRead, type Manga, type PendingManga } from "../../api";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
+import { ProgressTrack } from "../../components/ProgressTrack";
 import { collapseAway } from "../../lib/collapseAway";
 import { rememberCover } from "../../lib/coverOrigin";
 import { mangaFormat } from "../../lib/mangaFormat";
-import { splitPending } from "../../lib/mangaHome";
-import { readFraction } from "../../lib/mangaProgress";
-import { MangaCover, MangaRowsSkeleton } from "./MangaCover";
+import { MangaCover } from "./MangaCover";
 import { NovelPendingList } from "./NovelProgress";
 import "../../styles/manga-home.css";
+import "../../styles/parity-pending.css";
 
-/** Entrance staggers are capped so a long list never waits on its tail (8 x 30ms). */
-const stagger = (i: number) => ({ "--i": Math.min(i, 8) }) as React.CSSProperties;
 const coverOf = (el: HTMLElement) => el.querySelector(".manga-cover");
 
-/** Followed manga with unread chapters: big cards first, then a compact list. */
+/** Followed manga with unread chapters: one block per title, same shell as the anime Pendientes. */
 export function MangaPendingList({
   version,
   onOpen,
@@ -106,9 +104,36 @@ export function MangaPendingList({
     });
   }
 
-  if (!items) return <MangaRowsSkeleton label={t("common.loading")} />;
+  const shell = (body: React.ReactNode) => (
+    <div className="page manga-pending-page">
+      <div className="page-head">
+        <h2 className="page-title">{t("nav.pending")}</h2>
+        <span className="muted pending-head-count">{items?.length ? t("manga.home.count", { count: items.length }) : ""}</span>
+        <div className="spacer" />
+      </div>
+      {body}
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+
+  if (!items) {
+    return shell(
+      <div role="status" aria-label={t("common.loading")} aria-busy="true">
+        {[0, 1, 2].map((i) => (
+          <div className="series-block pending-block" key={i} aria-hidden="true">
+            <div className="skeleton pending-skeleton-thumb" />
+            <div className="pending-skeleton-body">
+              <div className="skeleton skeleton-title" />
+              <div className="skeleton skeleton-text" />
+              <div className="skeleton skeleton-text" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
   if (failed && !items.length) {
-    return (
+    return shell(
       <div className="empty" role="alert">
         <p>{t("manga.loadFailed")}</p>
         <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
@@ -118,8 +143,7 @@ export function MangaPendingList({
     );
   }
 
-  const { hero, rest } = splitPending(items);
-  return (
+  return shell(
     <>
       {!items.length ? (
         novelCount === null || novelCount > 0 ? null : <div className="empty">
@@ -129,107 +153,75 @@ export function MangaPendingList({
           </button>
         </div>
       ) : (
-        <>
-          <div className="mh-section">
-            <h2>{t("manga.home.title")}</h2>
-            <span className="manga-meta">{t("manga.home.count", { count: items.length })}</span>
-          </div>
-          <ul className="mh-hero">
-            {hero.map((item, i) => {
-              const { manga, next_number, unread, read_count, total } = item;
-              const hasBar = total > 0;
-              return (
-                <li key={manga.id} className="mh-card manga-enter" style={stagger(i)}>
-                  <button
-                    type="button"
-                    className="mh-cover"
-                    aria-label={manga.title}
-                    onClick={(e) => {
-                      rememberCover(coverOf(e.currentTarget));
-                      onOpen(manga.anilist_id);
-                    }}
-                  >
-                    <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
-                  </button>
-                  <div className="mh-info">
-                    <h3>{manga.title}</h3>
-                    {hasBar && (
-                      <div className="mh-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={read_count} aria-label={t("manga.home.readProgress", { read: read_count, total })}>
-                        <span style={{ transform: `scaleX(${readFraction(read_count, total)})` }} />
+        items.map((item) => {
+          const { manga, next_number, unread, read_count, total } = item;
+          const hasBar = total > 0;
+          const format = mangaFormat(manga.country, manga.format);
+          const open = (el: HTMLElement) => {
+            rememberCover(coverOf(el.closest<HTMLElement>(".pending-block") ?? el));
+            onOpen(manga.anilist_id);
+          };
+          const meta = [
+            format ? t(`manga.format.${format}`) : "",
+            hasBar ? t("manga.home.readProgress", { read: read_count, total }) : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <div key={manga.id} className="series-block pending-block">
+              {/* Mouse shortcut only; the title button is the keyboard path. */}
+              <div className="pending-thumb clickable" aria-hidden="true" onClick={(e) => open(e.currentTarget)}>
+                <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
+              </div>
+              <div className="pending-main">
+                <button type="button" className="pending-head" onClick={(e) => open(e.currentTarget)}>
+                  <span className="pending-title">{manga.title}</span>
+                  <span className="pending-count">{t("manga.home.newCount", { count: unread })}</span>
+                </button>
+                {meta && <span className="muted text-sm pending-meta">{meta}</span>}
+                {hasBar && (
+                  <ProgressTrack
+                    className="pending-progress"
+                    label={t("manga.home.readProgress", { read: read_count, total })}
+                    value={read_count}
+                    max={total}
+                  />
+                )}
+                <div className="pending-eps">
+                  <div className="ep-item">
+                    <div className="ep-item-content">
+                      <div className="ep-row">
+                        <span className="ep-label">{t("manga.chPill", { number: next_number })}</span>
+                        <div className="ep-actions">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            aria-label={t("manga.plusOne", { number: next_number })}
+                            onClick={(e) => advance(item, e.currentTarget.closest<HTMLElement>(".pending-block"))}
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            aria-label={t("manga.home.readNext", { number: next_number })}
+                            onClick={() => onRead(manga, next_number)}
+                          >
+                            {t("manga.read")}
+                          </button>
+                        </div>
                       </div>
-                    )}
-                    <span className="manga-meta">
-                      {hasBar && `${t("manga.home.readProgress", { read: read_count, total })} · `}
-                      <b className="mh-new">{t("manga.home.newCount", { count: unread })}</b>
-                    </span>
-                    <div className="mh-actions">
-                      <button type="button" className="btn btn-primary manga-read" onClick={() => onRead(manga, next_number)}>
-                        {t("manga.home.readNext", { number: next_number })}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn manga-plus"
-                        aria-label={t("manga.plusOne", { number: next_number })}
-                        onClick={(e) => advance(item, e.currentTarget.closest("li"))}
-                      >
-                        +1
-                      </button>
                     </div>
                   </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {!!rest.length && (
-            <>
-              <div className="mh-section">
-                <h2>{t("manga.home.rest")}</h2>
+                </div>
               </div>
-              <ul className="manga-rows">
-                {rest.map((item, i) => {
-                  const { manga, next_number, unread } = item;
-                  const format = mangaFormat(manga.country, manga.format);
-                  return (
-                    <li key={manga.id} className="manga-enter" style={stagger(i)}>
-                      <button
-                        type="button"
-                        className="manga-row"
-                        onClick={(e) => {
-                          rememberCover(coverOf(e.currentTarget));
-                          onOpen(manga.anilist_id);
-                        }}
-                      >
-                        <MangaCover url={manga.cover_url} title={manga.title} format={manga.format} />
-                        <span className="manga-row-text">
-                          <strong>{manga.title}</strong>
-                          <span className="manga-meta">
-                            {format ? `${t(`manga.format.${format}`)} · ` : ""}
-                            {t("manga.pendingLine", { number: next_number, count: unread })}
-                          </span>
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn manga-plus"
-                        aria-label={t("manga.plusOne", { number: next_number })}
-                        onClick={(e) => advance(item, e.currentTarget.closest("li"))}
-                      >
-                        +1
-                      </button>
-                      <button type="button" className="btn btn-primary manga-read" onClick={() => onRead(manga, next_number)}>
-                        {t("manga.read")}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </>
+            </div>
+          );
+        })
       )}
-      <NovelPendingList version={version} onOpen={onOpen} onCount={setNovelCount} />
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
+      <div className="pending-novels">
+        <NovelPendingList version={version} onOpen={onOpen} onCount={setNovelCount} />
+      </div>
     </>
   );
 }

@@ -1,0 +1,76 @@
+/* Manga Pendientes + stats on the anime shell. Only what the shared anime classes
+   (.page, .series-block.pending-block, .stats-hero ...) do not already cover. */
+
+/* The cover fills the anime thumb slot (width comes from .pending-thumb, also on phones). */
+.manga-pending-page .pending-thumb .manga-cover {
+  width: 100%;
+}
+.manga-pending-page .pending-thumb .manga-cover img {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* One next-chapter tile per title: the anime tile grid would stretch it across the row. */
+.manga-pending-page .pending-block .pending-eps {
+  grid-template-columns: minmax(0, 360px);
+}
+.manga-pending-page .pending-block .pending-meta {
+  overflow-wrap: anywhere;
+}
+.manga-pending-page .pending-block .pending-progress {
+  max-width: 360px;
+}
+
+@media (max-width: 480px) {
+  .manga-pending-page .pending-block .pending-eps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .manga-pending-page .pending-block .pending-meta,
+  .manga-pending-page .pending-block .pending-progress {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}
+
+/* Novel rows (rendered by NovelPendingList with the manga row classes) take the block look. */
+.manga-pending-page .pending-novels .mh-section {
+  margin: var(--sp-6) 0 var(--sp-3);
+}
+.manga-pending-page .pending-novels .mh-section h2 {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+.manga-pending-page .pending-novels .manga-rows {
+  gap: var(--sp-4);
+}
+.manga-pending-page .pending-novels .manga-rows li {
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+}
+
+/* Stats: the anime blocks hold the manga panels; the ring panel keeps its row layout. */
+.manga-stats-page .mstats-ringpanel {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-5);
+}
+.manga-stats-page .stats-block .mstats-sub {
+  margin-top: var(--sp-6);
+}
+/* Manga only (anime Estadísticas has its own four-figure ledger). */
+.manga-stats-page .mstats-ledger .ledger-figs {
+  grid-template-columns: repeat(2, minmax(0, 240px));
+}
+.manga-stats-page .stats-note {
+  margin: 0 0 var(--sp-8);
+}
+.manga-stats-page .stats-row {
+  margin-bottom: var(--sp-8);
+}
+.manga-stats-page .stats-row .stats-block p {
+  margin: var(--sp-3) 0 0;
+}
+.manga-stats-page .stats-row .stats-block .mstats-legend {
+  margin-top: var(--sp-2);
+}
