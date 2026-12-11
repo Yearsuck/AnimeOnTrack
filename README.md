@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0320">What's New in v0.32.0</a></li>
+    <li><a href="#whats-new-in-v0330">What's New in v0.33.0</a></li>
+    <li><a href="#previous-release-v0320">Previous release: v0.32.0</a></li>
     <li><a href="#previous-release-v0310">Previous release: v0.31.0</a></li>
     <li><a href="#previous-release-v0300">Previous release: v0.30.0</a></li>
     <li><a href="#previous-release-v0291">Previous release: v0.29.1</a></li>
@@ -143,6 +144,12 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Wide Cinematic Banners**: The Airing Spotlight carousel fetches high-definition landscape banners directly from AniList's GraphQL API.
 * **Graceful Cover Fallback**: Automatic fallback to high-resolution portrait posters whenever an official banner is unavailable.
 * **In-App Anime Trailers**: Watch official YouTube trailers embedded directly in the Airing series detail view and catalog info sheets (`TrailerBox.tsx`).
+* **Browse related titles in the app**: prequels, sequels and spin-offs open in the app's own sheet instead of AniList's page, and you can keep jumping from one to the next and step back (back button, Escape or system back). A manga's related manga opens its page, and its related anime opens the anime sheet.
+
+### 🏷️ Watch States for Anime
+* **Five states**: every followed show is Watching, Planned, Completed, On hold or Dropped, chosen with chips on the series page or from the card menu in the Library, which has a tab per state. The state applies to the show on every site.
+* **Only Watching shows count**: On hold, Dropped, Planned and Completed shows leave Pending and send no notifications; On hold, Dropped and Planned shows are not checked for new episodes either, but keep their library row and progress. Unfollowing clears the state.
+* **Completed shows keep watching for a new season**: if a Completed show you had started gets an episode past the last one you saw, it goes back to Watching with a "New season of ..." notification. When AniList lists an airing sequel you do not follow, the Library card and the series page show a "New season airing" chip that opens it, and you are told once per sequel.
 
 ### ⚡ Intelligent Airing Detection
 * **Sub-2-Second Quiet Scans**: Release schedule heuristics skip titles that cannot have updated yet, cutting refresh cycles from ~510s down to ~1.5s.
@@ -160,6 +167,13 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Precision Filtering**: Filter by release date ranges (including future upcoming releases), score floor, formats (TV, Movie, OVA, ONA), and genres, backed by a ~5-step undo history.
 * **Watchlist Manager**: The Want / Discarded / Seen lists open as a grid or dense list with score, year, format, status and genre filters, sorting, quick groups and bulk actions.
 
+### Your own score and note
+
+Every anime and manga detail page has a score from 0 to 10 in half steps (shown as a number, such as 8.5) and a private
+note of up to 2,000 characters; both save by themselves. Both libraries can be sorted by score (unscored last), the
+statistics show your average score and how your scores are spread, and Discover weighs the genres of shows you scored
+by your own score instead of treating every followed show alike. Scores stay on your device.
+
 ### 📊 Watch Insights & Interactive 3D Force Graph
 * **Comprehensive Stats**: View total hours watched, completion percentages, activity timelines, and genre distributions.
 * **Franchise Rollups**: Multi-season epics (e.g., *One Piece*, *Boruto*) consolidate into single franchises instead of fragmented arcs.
@@ -172,7 +186,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
 ### 🔁 Device Sync
-* **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
+* **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
 * **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 
@@ -379,7 +393,23 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.32.0
+## What's New in v0.33.0
+
+* **Watch states for anime**: mark a show as Watching, Not started, Completed, Paused or Dropped. The state applies to the same show on every site. Only Watching fills Pending, and paused, dropped and not-started shows are not scraped. A Completed show keeps looking for a new season (the next episode after the last one you saw, or a sequel that is airing) and tells you once.
+* **Your score and a note**: rate any anime or manga from 0 to 10 and keep a personal comment. Libraries sort by your score, Statistics show your average and the distribution, and Discover weights genres by what you rated.
+* **Related titles open in the app**: from an anime sheet you hop from one related title to the next with history (button, Escape or the system back), and a related manga opens its page.
+* **Manga looks like anime**: the manga library, catalogue, pending list, statistics and title page now share the anime layout, cards, filter bar, progress bars (green) and detail page. Manga cards show the chapter you are on ("Cap 12", or "Vol 2" for a novel).
+* **Label**: the not-started state reads "Por empezar" everywhere.
+* **Fixes**: the airing banner no longer goes blank with fewer than four featured series, poster chips no longer overlap, the scan indicator shows its details on hover and no longer sits over the reader, "Catch up" is no longer cut off on phones, long menus scroll, popups respect the phone notch, and the related-titles row and the manga catalogue rows no longer show an empty scrollbar (use touch, a trackpad or Shift+wheel to move them).
+* **Sync**: the sync file moved to schema 2 (it carries state, score and note). An older app refuses the new file until it is updated, so update every device together.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0320"></a>
+
+## Previous release: v0.32.0
 
 * **Catch up in Pending**: one button marks everything you are behind on as seen, with undo.
 * **Estimated dates are marked**: a next-episode date the app guessed (animeytx adds one week to the last one) shows "≈".

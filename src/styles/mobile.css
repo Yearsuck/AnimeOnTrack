@@ -844,7 +844,8 @@ html[data-platform="mobile"] .scan-widget {
     text-align: left;
   }
   .pending-eps,
-  .pending-more {
+  .pending-more,
+  .pending-catchup {
     grid-column: 1 / -1;
   }
   .pending-eps {

@@ -114,6 +114,40 @@ pub async fn set_followed(
     Ok(())
 }
 
+/// The user's watch state of a show, as the detail page shows it.
+#[derive(serde::Serialize)]
+pub struct WatchState {
+    /// Effective state (explicit, else derived from follow / "Ya lo vi" / backlog), `None` = untracked.
+    pub status: Option<String>,
+    /// AniList id of a releasing sequel of this Completed show the user does not follow yet.
+    pub new_season_anilist_id: Option<i64>,
+}
+
+/// Set the watch state of the whole canonical group (every site), or clear it (`None` = derived).
+/// Anything but Planned follows the show; unfollowing clears the state.
+#[tauri::command]
+pub async fn set_watch_status(
+    state: State<'_, AppState>,
+    series_id: i64,
+    status: Option<String>,
+) -> Result<(), String> {
+    state.with_db(|db| {
+        db.set_watch_status_canonical(series_id, status.as_deref())?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_watch_state(state: State<'_, AppState>, series_id: i64) -> Result<WatchState, String> {
+    Ok(state.with_db(|db| {
+        Ok(WatchState {
+            status: db.effective_watch_status(series_id)?,
+            new_season_anilist_id: db.new_season_for_series(series_id)?,
+        })
+    })?)
+}
+
 /// Move a discarded row back to 'want'. If it never had its detail page
 /// fetched (the common case — discard never fetches), fetch it now so the
 /// row has genres before it shows up as a normal "want" backlog item; if it

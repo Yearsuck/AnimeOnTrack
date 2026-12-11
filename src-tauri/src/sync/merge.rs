@@ -65,7 +65,7 @@ pub struct MergeInput<'a> {
 pub struct MergeOutput {
     /// The document to upload.
     pub doc: SyncDoc,
-    /// Changes for the local DB, sorted by key then field (followed, watched, backlog, watermark).
+    /// Changes for the local DB, sorted by key then field (followed, watched, backlog, watermark, status, score, note).
     pub apply: Vec<ApplyOp>,
     /// Fields this device changed since its last sync (published now).
     pub local_changes: usize,
@@ -101,6 +101,31 @@ const BACKLOG_RULES: FieldRules<Option<String>> = FieldRules {
     same: |a, b| a == b,
     local_wins: |l, r| backlog_precedence(l) > backlog_precedence(r),
     engaged: |v| v.is_some(),
+};
+
+/// Status, score and note: no precedence between values. In a real conflict the
+/// local change is the one being published now, so it carries the newest stamp
+/// and wins; otherwise the newest stamp (Lamport order) wins as for any field.
+const STATUS_RULES: FieldRules<Option<String>> = FieldRules {
+    same: |a, b| a == b,
+    local_wins: |_, _| true,
+    engaged: |v| v.is_some(),
+};
+
+const SCORE_RULES: FieldRules<Option<f64>> = FieldRules {
+    same: |a, b| match (a, b) {
+        (Some(x), Some(y)) => (x - y).abs() <= 1e-9,
+        (None, None) => true,
+        _ => false,
+    },
+    local_wins: |_, _| true,
+    engaged: |v| v.is_some(),
+};
+
+const NOTE_RULES: FieldRules<Option<String>> = FieldRules {
+    same: |a, b| a == b,
+    local_wins: |_, _| true,
+    engaged: |v| v.as_deref().is_some_and(|n| !n.is_empty()),
 };
 
 const WATERMARK_RULES: FieldRules<f64> = FieldRules {
@@ -269,6 +294,39 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             input.now,
         );
         take(m.local_won, m.apply.map(FieldChange::Watermark));
+        let st = merge_field(
+            &STATUS_RULES,
+            local.map(|s| &s.status),
+            &observed.status,
+            merged.and_then(|m| m.status.as_ref()),
+            remote.and_then(|r| r.status.as_ref()),
+            key_in_base,
+            input.device,
+            input.now,
+        );
+        take(st.local_won, st.apply.map(FieldChange::Status));
+        let sc = merge_field(
+            &SCORE_RULES,
+            local.map(|s| &s.score),
+            &observed.score,
+            merged.and_then(|m| m.score.as_ref()),
+            remote.and_then(|r| r.score.as_ref()),
+            key_in_base,
+            input.device,
+            input.now,
+        );
+        take(sc.local_won, sc.apply.map(FieldChange::Score));
+        let nt = merge_field(
+            &NOTE_RULES,
+            local.map(|s| &s.note),
+            &observed.note,
+            merged.and_then(|m| m.note.as_ref()),
+            remote.and_then(|r| r.note.as_ref()),
+            key_in_base,
+            input.device,
+            input.now,
+        );
+        take(nt.local_won, nt.apply.map(FieldChange::Note));
 
         let record = ShowRecord {
             anilist_id,
@@ -277,6 +335,9 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             watched: w.out,
             backlog: b.out,
             watermark: m.out,
+            status: st.out,
+            score: sc.out,
+            note: nt.out,
         };
         if !record.is_empty() {
             shows.insert(key.to_string(), record);
@@ -316,6 +377,7 @@ mod tests {
             watched,
             backlog: backlog.map(String::from),
             watermark,
+            ..Default::default()
         }
     }
 
@@ -335,6 +397,7 @@ mod tests {
                 watched: false,
                 backlog: None,
                 watermark: 3.0,
+                ..Default::default()
             },
         );
         let base = BTreeMap::new();
@@ -1310,5 +1373,78 @@ mod tests {
         assert_eq!(out.local_changes, 0);
         assert_eq!(out.remote_changes, 0);
         assert!(out.apply.is_empty(), "Must not resurrect locally deleted series");
+    }
+
+    fn merge_one(local: ShowState, base: Option<BaseEntry>, remote: SyncDoc, now: i64) -> MergeOutput {
+        let mut l = BTreeMap::new();
+        l.insert("al:1".to_string(), local);
+        let mut b = BTreeMap::new();
+        if let Some(e) = base {
+            b.insert("al:1".to_string(), e);
+        }
+        merge(&MergeInput { local: &l, base: &b, remote: &remote, device: "pc", now })
+    }
+
+    #[test]
+    fn local_status_score_note_are_published() {
+        let local = ShowState {
+            anilist_id: Some(1),
+            title: "One".into(),
+            followed: true,
+            status: Some("paused".into()),
+            score: Some(8.5),
+            note: Some("slow start".into()),
+            ..Default::default()
+        };
+        let out = merge_one(local, None, SyncDoc::default(), 100);
+        let rec = &out.doc.shows["al:1"];
+        assert_eq!(rec.status.as_ref().unwrap().v, Some("paused".to_string()));
+        assert_eq!(rec.score.as_ref().unwrap().v, Some(8.5));
+        assert_eq!(rec.note.as_ref().unwrap().v, Some("slow start".to_string()));
+    }
+
+    #[test]
+    fn newer_remote_status_is_applied_and_old_remote_is_not() {
+        let local = ShowState { anilist_id: Some(1), title: "One".into(), followed: true, ..Default::default() };
+        let mut remote = SyncDoc::default();
+        remote.shows.insert(
+            "al:1".into(),
+            ShowRecord {
+                anilist_id: Some(1),
+                title: "One".into(),
+                status: stamp(Some("dropped".to_string()), 50, "phone"),
+                score: stamp(Some(3.0), 50, "phone"),
+                ..Default::default()
+            },
+        );
+        let out = merge_one(local, None, remote, 100);
+        assert!(out.apply.iter().any(|o| o.change == FieldChange::Status(Some("dropped".into()))));
+        assert!(out.apply.iter().any(|o| o.change == FieldChange::Score(Some(3.0))));
+    }
+
+    #[test]
+    fn local_status_change_beats_older_remote_stamp_in_a_conflict() {
+        let observed = ShowState { anilist_id: Some(1), title: "One".into(), followed: true, ..Default::default() };
+        let merged = ShowRecord { anilist_id: Some(1), status: stamp(None, 10, "base"), ..Default::default() };
+        let local = ShowState { status: Some("paused".into()), ..observed.clone() };
+        let mut remote = SyncDoc::default();
+        remote.shows.insert(
+            "al:1".into(),
+            ShowRecord { anilist_id: Some(1), status: stamp(Some("dropped".to_string()), 20, "phone"), ..Default::default() },
+        );
+        let out = merge_one(local, Some(base_entry(merged, observed)), remote, 30);
+        let st = out.doc.shows["al:1"].status.as_ref().unwrap();
+        assert_eq!(st.v, Some("paused".to_string()));
+        assert!(st.at > 20);
+        assert!(!out.apply.iter().any(|o| matches!(o.change, FieldChange::Status(_))));
+    }
+
+    #[test]
+    fn clearing_the_state_locally_is_a_stamped_null() {
+        let observed = ShowState { anilist_id: Some(1), title: "One".into(), followed: true, status: Some("paused".into()), ..Default::default() };
+        let merged = ShowRecord { anilist_id: Some(1), status: stamp(Some("paused".to_string()), 10, "pc"), ..Default::default() };
+        let local = ShowState { status: None, ..observed.clone() };
+        let out = merge_one(local, Some(base_entry(merged.clone(), observed)), SyncDoc { shows: [("al:1".to_string(), merged)].into(), ..Default::default() }, 30);
+        assert_eq!(out.doc.shows["al:1"].status.as_ref().unwrap().v, None);
     }
 }

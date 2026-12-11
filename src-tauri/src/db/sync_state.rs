@@ -47,6 +47,8 @@ fn is_engaged(change: &FieldChange) -> bool {
         FieldChange::Watched(true) => true,
         FieldChange::Backlog(Some(_)) => true,
         FieldChange::Watermark(w) => *w > 0.0,
+        FieldChange::Status(Some(_)) | FieldChange::Score(Some(_)) => true,
+        FieldChange::Note(Some(n)) => !n.is_empty(),
         _ => false,
     }
 }
@@ -88,6 +90,7 @@ impl Db {
                         watched,
                         backlog,
                         watermark,
+                        ..Default::default()
                     },
                 );
             }
@@ -142,6 +145,7 @@ impl Db {
                             watched: false,
                             backlog: Some("discarded".to_string()),
                             watermark: 0.0,
+                            ..Default::default()
                         },
                     );
                 }
@@ -229,11 +233,54 @@ impl Db {
                     watched,
                     backlog: final_backlog,
                     watermark,
+                    ..Default::default()
                 },
             );
         }
 
+        self.fill_user_fields(&mut map, &group_keys)?;
         Ok(map)
+    }
+
+    /// Fill `status`, `score` and `note` of every projected show from its member rows (the
+    /// first row, by id, that has a value), and add a state for shows that carry only
+    /// those fields (a Planned or scored show the library projection leaves out).
+    fn fill_user_fields(&self, map: &mut BTreeMap<String, ShowState>, group_keys: &HashMap<i64, String>) -> Result<()> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, anilist_id, title, watch_status, user_score, user_note FROM series
+             WHERE watch_status IS NOT NULL OR user_score IS NOT NULL OR user_note IS NOT NULL
+             ORDER BY id ASC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<f64>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (id, anilist_id, title, status, score, note) in rows {
+            let key = group_keys.get(&id).cloned().unwrap_or_else(|| canon_key(anilist_id, &title));
+            let entry = map.entry(key.clone()).or_insert_with(|| ShowState {
+                anilist_id: anilist_id.or_else(|| key.strip_prefix("al:").and_then(|s| s.parse().ok())),
+                title,
+                ..Default::default()
+            });
+            if entry.status.is_none() {
+                entry.status = status;
+            }
+            if entry.score.is_none() {
+                entry.score = score;
+            }
+            if entry.note.is_none() {
+                entry.note = note;
+            }
+        }
+        Ok(())
     }
 
     /// Load the remembered sync base from SQLite. Invalid JSON rows are skipped with an eprintln.
@@ -401,6 +448,36 @@ impl Db {
                             changed = true;
                         }
                         self.set_backlog_status(sid, v.as_deref())?;
+                    }
+                }
+                FieldChange::Status(v) => {
+                    for &sid in &members {
+                        let cur: Option<Option<String>> =
+                            tx.query_row("SELECT watch_status FROM series WHERE id=?1", [sid], |r| r.get(0)).ok();
+                        if cur != Some(v.clone()) {
+                            changed = true;
+                        }
+                        tx.execute("UPDATE series SET watch_status=?1 WHERE id=?2", (v, sid))?;
+                    }
+                }
+                FieldChange::Score(v) => {
+                    for &sid in &members {
+                        let cur: Option<Option<f64>> =
+                            tx.query_row("SELECT user_score FROM series WHERE id=?1", [sid], |r| r.get(0)).ok();
+                        if cur != Some(*v) {
+                            changed = true;
+                        }
+                        tx.execute("UPDATE series SET user_score=?1 WHERE id=?2", (v, sid))?;
+                    }
+                }
+                FieldChange::Note(v) => {
+                    for &sid in &members {
+                        let cur: Option<Option<String>> =
+                            tx.query_row("SELECT user_note FROM series WHERE id=?1", [sid], |r| r.get(0)).ok();
+                        if cur != Some(v.clone()) {
+                            changed = true;
+                        }
+                        tx.execute("UPDATE series SET user_note=?1 WHERE id=?2", (v, sid))?;
                     }
                 }
                 FieldChange::Watermark(w) => {
@@ -1091,5 +1168,48 @@ mod tests {
         let f2: i64 = db.conn.query_row("SELECT followed FROM series WHERE id=?1", [sid2], |r| r.get(0)).unwrap();
         assert_eq!(f1, 1, "First member of group must be followed");
         assert_eq!(f2, 1, "Second member of group must also be followed");
+    }
+
+    #[test]
+    fn status_score_note_project_and_apply_across_the_group() {
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("A", "https://a", "animeytx").unwrap();
+        let b = db.upsert_source("B", "https://b", "tioanime").unwrap();
+        let mk = |slug: &str| Series {
+            id: 0, slug: slug.into(), title: "Show 90".into(), url: format!("https://x/{slug}"),
+            cover_url: None, is_airing: true, followed: false, next_episode_at: None,
+            site_episode_count: None, next_episode_estimated: false,
+        };
+        let ra = db.upsert_series(a, &mk("s90")).unwrap();
+        let rb = db.upsert_series(b, &mk("s90")).unwrap();
+        db.set_anilist_id(ra, 90).unwrap();
+        db.set_anilist_id(rb, 90).unwrap();
+        db.conn
+            .execute("UPDATE series SET watch_status='planned', user_score=7.5, user_note='n' WHERE id=?1", [ra])
+            .unwrap();
+        // A Planned, scored show is not in the library projection but still travels.
+        let proj = db.sync_projection(&BTreeSet::new()).unwrap();
+        let st = &proj["al:90"];
+        assert_eq!(st.status.as_deref(), Some("planned"));
+        assert_eq!(st.score, Some(7.5));
+        assert_eq!(st.note.as_deref(), Some("n"));
+
+        let op = |change| ApplyOp { key: "al:90".into(), anilist_id: Some(90), title: "Show 90".into(), change };
+        let ops = vec![
+            op(FieldChange::Status(Some("dropped".into()))),
+            op(FieldChange::Score(None)),
+            op(FieldChange::Note(Some("other".into()))),
+        ];
+        let report = db.apply_sync_ops(a, &ops, 1000).unwrap();
+        assert_eq!(report.applied, 3);
+        for id in [ra, rb] {
+            let (s, sc, n): (Option<String>, Option<f64>, Option<String>) = db
+                .conn
+                .query_row("SELECT watch_status, user_score, user_note FROM series WHERE id=?1", [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .unwrap();
+            assert_eq!((s.as_deref(), sc, n.as_deref()), (Some("dropped"), None, Some("other")));
+        }
     }
 }

@@ -22,7 +22,6 @@ import {
   MANGA_TABS,
   NO_FILTERS,
   parseStored,
-  readOutOfTotal,
   statusOf,
   tabCounts,
   visibleGenres,
@@ -32,10 +31,11 @@ import {
   type MangaStatus,
   type MangaTab,
 } from "../../lib/mangaLibrary";
-import { novelLibraryText } from "../../lib/mangaNovel";
-import { readFraction } from "../../lib/mangaProgress";
-import { MangaCover, MangaGridSkeleton } from "./MangaCover";
-import "../../styles/manga-library.css";
+import { MangaPosterCard } from "./MangaPosterCard";
+// The anime shelf, card badge and skeleton rules live in catalog.css, which only the
+// lazily loaded anime Catalog imports: load it here so a cold start into manga is styled.
+import "../../styles/catalog.css";
+import "../../styles/parity-library.css";
 
 const TAB_KEY = "aot.manga.library.tab";
 const SORT_KEY = "aot.manga.library.sort";
@@ -57,7 +57,6 @@ function writeStored(key: string, value: string) {
   }
 }
 
-const stagger = (i: number) => ({ "--i": Math.min(i, 8) }) as React.CSSProperties;
 
 export function MangaLibraryView({
   version,
@@ -183,187 +182,203 @@ export function MangaLibraryView({
     setFilters(NO_FILTERS);
   }
 
-  if (!items) return <MangaGridSkeleton label={t("common.loading")} count={12} />;
+  const shell = (body: React.ReactNode, count?: number) => (
+    <div className="page manga-library-page">
+      <div className="page-head">
+        <h2 className="page-title">{t("nav.library")}</h2>
+        <div className="spacer" />
+        {count !== undefined && <span className="muted">{t("common.seriesCount", { count })}</span>}
+      </div>
+      {body}
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
+    </div>
+  );
+
+  if (!items) {
+    return shell(
+      <div className="grid" role="status" aria-label={t("common.loading")} aria-busy="true">
+        {Array.from({ length: 12 }, (_, i) => (
+          <div className="skeleton skeleton-poster" key={i} aria-hidden="true" />
+        ))}
+      </div>
+    );
+  }
   if (failed && !items.length) {
-    return (
+    return shell(
       <div className="empty" role="alert">
         <p>{t("manga.loadFailed")}</p>
-        <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
-          {t("reader.retry")}
-        </button>
-      </div>
+        <div className="empty-actions">
+          <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
+            {t("reader.retry")}
+          </button>
+        </div>
+      </div>,
+      0
     );
   }
   if (!items.length) {
-    return (
+    return shell(
       <div className="empty">
         <p>{t("manga.noneFollowed")}</p>
-        <button type="button" className="btn btn-primary" onClick={onSearch}>
-          {t("mlib.goCatalog")}
-        </button>
-      </div>
+        <div className="empty-actions">
+          <button type="button" className="btn btn-primary" onClick={onSearch}>
+            {t("mlib.goCatalog")}
+          </button>
+        </div>
+      </div>,
+      0
     );
   }
 
-  // Re-keyed on every view change so the new set fades in with the entrance stagger.
+  // Re-keyed on every view change so the new set fades in.
   const gridKey = `${tab}|${sort}|${filters.query}|${filters.format}|${filters.genre}|${filters.onlyNew}`;
 
-  return (
-    <div className="mlib">
-      <div className="mlib-bar">
-        <input
-          type="search"
-          className="input mlib-search"
-          data-shortcut-search
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("manga.searchPlaceholder")}
-          aria-label={t("manga.searchPlaceholder")}
-        />
-        <select
-          className="input filter-select mlib-select"
-          aria-label={t("mlib.sortLabel")}
-          value={sort}
-          onChange={(e) => setSort(e.target.value as MangaSort)}
-        >
-          {MANGA_SORTS.map((k) => (
-            <option key={k} value={k}>
-              {t(`mlib.sort.${k}`)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input filter-select mlib-select"
-          aria-label={t("mlib.formatLabel")}
-          value={filters.format}
-          onChange={(e) => setFilter({ format: e.target.value as MangaFormat | "all" })}
-        >
-          <option value="all">{t("mlib.formatAll")}</option>
-          {FORMATS.map((f) => (
-            <option key={f} value={f}>
-              {t(`manga.format.${f}`)}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className={`chip-toggle mlib-new${filters.onlyNew ? " active" : ""}`}
-          aria-pressed={filters.onlyNew}
-          onClick={() => setFilter({ onlyNew: !filters.onlyNew })}
-        >
-          {t("mlib.onlyNew")}
-        </button>
-        <div className="seg mlib-langs" role="group" aria-label={t("manga.languages")}>
-          {LANGUAGE_CHOICES.map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={`seg-btn${languages === value ? " active" : ""}`}
-              aria-pressed={languages === value}
-              title={t("manga.languages")}
-              onClick={() => chooseLanguages(value)}
-            >
-              {value.toUpperCase().replace(",", " + ")}
-            </button>
-          ))}
-        </div>
-        {active && (
-          <button type="button" className="btn btn-ghost" onClick={clearFilters}>
-            {t("mlib.clearFilters")}
+  return shell(
+    <>
+      <div className="filter-bar lib-filters">
+        <div className="filter-row">
+          <div className="search">
+            <span className="icon" aria-hidden="true">
+              ⌕
+            </span>
+            <label htmlFor="manga-library-search" className="sr-only">
+              {t("manga.searchPlaceholder")}
+            </label>
+            <input
+              id="manga-library-search"
+              type="search"
+              className="input"
+              data-shortcut-search
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("manga.searchPlaceholder")}
+            />
+          </div>
+          <div className="seg lib-tabs" role="group" aria-label={t("mlib.tabsLabel")}>
+            {MANGA_TABS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                className={`seg-btn${tab === k ? " active" : ""}`}
+                aria-pressed={tab === k}
+                onClick={() => setTab(k)}
+              >
+                {t(k === "all" ? "mlib.tab.all" : `manga.status.${k}`)}
+                <span className="seg-count">{counts[k]}</span>
+              </button>
+            ))}
+          </div>
+          <select
+            className="input filter-select"
+            aria-label={t("mlib.sortLabel")}
+            value={sort}
+            onChange={(e) => setSort(e.target.value as MangaSort)}
+          >
+            {MANGA_SORTS.map((k) => (
+              <option key={k} value={k}>
+                {t(`mlib.sort.${k}`)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input filter-select"
+            aria-label={t("mlib.formatLabel")}
+            value={filters.format}
+            onChange={(e) => setFilter({ format: e.target.value as MangaFormat | "all" })}
+          >
+            <option value="all">{t("mlib.formatAll")}</option>
+            {FORMATS.map((f) => (
+              <option key={f} value={f}>
+                {t(`manga.format.${f}`)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className={`chip-toggle${filters.onlyNew ? " active" : ""}`}
+            aria-pressed={filters.onlyNew}
+            onClick={() => setFilter({ onlyNew: !filters.onlyNew })}
+          >
+            {t("mlib.onlyNew")}
           </button>
+          <div className="seg" role="group" aria-label={t("manga.languages")}>
+            {LANGUAGE_CHOICES.map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`seg-btn${languages === value ? " active" : ""}`}
+                aria-pressed={languages === value}
+                title={t("manga.languages")}
+                onClick={() => chooseLanguages(value)}
+              >
+                {value.toUpperCase().replace(",", " + ")}
+              </button>
+            ))}
+          </div>
+          {active && (
+            <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+              {t("mlib.clearFilters")}
+            </button>
+          )}
+        </div>
+
+        {genres.length > 0 && (
+          <div className="chip-row" role="group" aria-label={t("mlib.genreLabel")}>
+            {shownGenres.map((g) => (
+              <button
+                key={g}
+                type="button"
+                className={`chip-toggle${filters.genre === g ? " active" : ""}`}
+                aria-pressed={filters.genre === g}
+                onClick={() => setFilter({ genre: filters.genre === g ? "all" : g })}
+              >
+                {g}
+              </button>
+            ))}
+            {genres.length > shownGenres.length && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowAllGenres(true)}>
+                {t("library.showMoreGenres", { count: genres.length - shownGenres.length })}
+              </button>
+            )}
+            {showAllGenres && genres.length > 12 && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowAllGenres(false)}>
+                {t("library.showLessGenres")}
+              </button>
+            )}
+          </div>
         )}
       </div>
-
-      <div className="seg mlib-tabs" role="group" aria-label={t("mlib.tabsLabel")}>
-        {MANGA_TABS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            className={`seg-btn${tab === k ? " active" : ""}`}
-            aria-pressed={tab === k}
-            onClick={() => setTab(k)}
-          >
-            {t(k === "all" ? "mlib.tab.all" : `manga.status.${k}`)}
-            <span className="seg-count">{counts[k]}</span>
-          </button>
-        ))}
-      </div>
-
-      {genres.length > 0 && (
-        <div className="chip-row mlib-genres" role="group" aria-label={t("mlib.genreLabel")}>
-          {shownGenres.map((g) => (
-            <button
-              key={g}
-              type="button"
-              className={`chip-toggle${filters.genre === g ? " active" : ""}`}
-              aria-pressed={filters.genre === g}
-              onClick={() => setFilter({ genre: filters.genre === g ? "all" : g })}
-            >
-              {g}
-            </button>
-          ))}
-          {genres.length > shownGenres.length && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowAllGenres(true)}>
-              {t("library.showMoreGenres", { count: genres.length - shownGenres.length })}
-            </button>
-          )}
-          {showAllGenres && genres.length > 12 && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowAllGenres(false)}>
-              {t("library.showLessGenres")}
-            </button>
-          )}
-        </div>
-      )}
 
       {visible.length === 0 ? (
         <div className="empty">
           <p>{active ? t("manga.noResults") : t("mlib.emptyTab")}</p>
-          {active ? (
-            <button type="button" className="btn btn-primary" onClick={clearFilters}>
-              {t("mlib.clearFilters")}
-            </button>
-          ) : (
-            <button type="button" className="btn btn-primary" onClick={onSearch}>
-              {t("mlib.goCatalog")}
-            </button>
-          )}
+          <div className="empty-actions">
+            {active ? (
+              <button type="button" className="btn btn-primary" onClick={clearFilters}>
+                {t("mlib.clearFilters")}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={onSearch}>
+                {t("mlib.goCatalog")}
+              </button>
+            )}
+          </div>
         </div>
       ) : (
-        <div className="manga-grid mlib-grid" key={gridKey}>
-          {visible.map((item, i) => {
+        <div className="grid" key={gridKey}>
+          {visible.map((item) => {
             const { manga } = item;
             const current = statusOf(item);
-            const novel = novels.get(manga.id);
             return (
-              <div key={manga.id} className="mlib-card manga-enter" style={stagger(i)}>
-                <button
-                  type="button"
-                  className="mlib-open"
-                  onClick={(e) => {
-                    rememberCover(e.currentTarget.querySelector(".manga-cover"));
-                    onOpen(manga.anilist_id);
-                  }}
-                >
-                  <span className="mlib-cover">
-                    <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
-                    {item.unread > 0 && (
-                      <span className="mlib-badge" aria-label={t("mlib.unreadAria", { count: item.unread })}>
-                        {item.unread}
-                      </span>
-                    )}
-                    <span className="mlib-bar-track" aria-hidden="true">
-                      <span
-                        className="mlib-bar-fill"
-                        style={{ transform: `scaleX(${novel ? readFraction(novel.read, novel.total ?? 0) : readFraction(item.read_count, item.total)})` }}
-                      />
-                    </span>
-                  </span>
-                  <span className="mlib-title">{manga.title}</span>
-                  <span className="manga-meta">
-                    {novel ? novelLibraryText(t, novel) : readOutOfTotal(item)}
-                  </span>
-                </button>
-                <div className="mlib-menu">
+              <MangaPosterCard
+                key={manga.id}
+                item={item}
+                novel={novels.get(manga.id)}
+                onOpen={(poster) => {
+                  rememberCover(poster);
+                  onOpen(manga.anilist_id);
+                }}
+                menu={
                   <Menu
                     label={t("mlib.statusMenu", { title: manga.title })}
                     items={MANGA_STATUSES.filter((s) => s !== current).map((s) => ({
@@ -371,13 +386,13 @@ export function MangaLibraryView({
                       onSelect: () => changeStatus(item, s),
                     }))}
                   />
-                </div>
-              </div>
+                }
+              />
             );
           })}
         </div>
       )}
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
-    </div>
+    </>,
+    visible.length
   );
 }

@@ -57,6 +57,18 @@ export const listAiringSeason = () => invoke<AiringItem[]>("list_airing_season")
 export const setFollowed = (seriesId: number, followed: boolean) =>
   invoke<void>("set_followed", { seriesId, followed });
 
+/** Watch state of an anime: effective (explicit or derived) plus the "new season airing" sequel id. */
+export interface WatchState {
+  status: string | null;
+  new_season_anilist_id: number | null;
+}
+
+/** Sets the state on every site's row of the show; null goes back to derived. */
+export const setWatchStatus = (seriesId: number, status: string | null) =>
+  invoke<void>("set_watch_status", { seriesId, status });
+
+export const getWatchState = (seriesId: number) => invoke<WatchState>("get_watch_state", { seriesId });
+
 // force=true ignores the skip rules and re-fetches every followed series
 // (Settings' "Forzar recomprobación completa" escape hatch).
 export const refresh = (force = false) => invoke<number>("refresh", { force });
@@ -274,6 +286,8 @@ export const refreshCatalogStatus = () =>
 
 export const getCatalogInfoForSeries = (seriesId: number) =>
   invoke<CatalogAnime | null>("get_catalog_info_for_series", { seriesId });
+export const getCatalogAnime = (anilistId: number) =>
+  invoke<CatalogAnime | null>("get_catalog_anime", { anilistId });
 
 export const getSeriesSiteInfo = (seriesId: number) =>
   invoke<SeriesSiteInfo>("get_series_site_info", { seriesId });
@@ -447,6 +461,8 @@ export interface Manga {
   reading_status: string;
   genres: string[];
   format?: string | null;
+  user_score?: number | null;
+  user_note?: string | null;
 }
 
 export interface Chapter {
@@ -639,3 +655,32 @@ export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 
 export const mangaSetLanguages = (languages: string) =>
   invoke<void>("manga_set_languages", { languages });
+
+// ---- Own score and note (anime and manga) ----
+
+export interface UserReview {
+  user_score: number | null;
+  user_note: string | null;
+}
+
+export interface ScoreStats {
+  count: number;
+  average: number | null;
+  /** Titles per whole point, index 0..=10. */
+  distribution: number[];
+}
+
+export const setSeriesScore = (seriesId: number, score: number | null) =>
+  invoke<void>("set_series_score", { seriesId, score });
+export const setSeriesNote = (seriesId: number, note: string | null) =>
+  invoke<void>("set_series_note", { seriesId, note });
+export const getSeriesReview = (seriesId: number) =>
+  invoke<UserReview>("get_series_review", { seriesId });
+export const setMangaScore = (mangaId: number, score: number | null) =>
+  invoke<void>("set_manga_score", { mangaId, score });
+export const setMangaNote = (mangaId: number, note: string | null) =>
+  invoke<void>("set_manga_note", { mangaId, note });
+export const getMangaReview = (mangaId: number) =>
+  invoke<UserReview>("get_manga_review", { mangaId });
+export const animeScoreStats = () => invoke<ScoreStats>("anime_score_stats");
+export const mangaScoreStats = () => invoke<ScoreStats>("manga_score_stats");

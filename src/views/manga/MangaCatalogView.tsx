@@ -1,52 +1,126 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { mangaBrowse, mangaFollow, mangaGenres, mangaListFollowed, mangaSearch, type CatalogManga } from "../../api";
+import { PosterCard } from "../../components/PosterCard";
 import { useT } from "../../i18n";
 import { BackLevel, useBackLayer } from "../../lib/backStack";
 import { rememberCover } from "../../lib/coverOrigin";
 import { RAILS, hasMorePages, mergePage, scoreLabel, type RailId } from "../../lib/mangaDiscover";
 import { mangaFormat } from "../../lib/mangaFormat";
-import { MangaCover, MangaGridSkeleton } from "./MangaCover";
+import { MangaCover } from "./MangaCover";
+// The anime shelf, card badge and skeleton rules live in catalog.css, which only the
+// lazily loaded anime Catalog imports: load it here so a cold start into manga is styled.
+import "../../styles/catalog.css";
 import "../../styles/manga-catalog.css";
-
-const coverOf = (el: HTMLElement) => el.querySelector(".manga-cover");
-const stagger = (i: number) => ({ "--i": Math.min(i, 8) }) as React.CSSProperties;
+import "../../styles/parity-library.css";
 
 type RailState = { items: CatalogManga[]; status: "idle" | "loading" | "ok" | "error" };
 type Mode = { kind: "browse" } | { kind: "grid"; rail: RailId | "genre"; genre: string | null };
 
-/** Cover card shared by rails and grids. */
+/** Poster card shared by shelves and grids (the anime catalog card, translated format). */
 function CatalogCard({ manga, onOpen }: { manga: CatalogManga; onOpen: (id: number) => void }) {
   const t = useT();
   const score = scoreLabel(manga.average_score);
+  const kind = mangaFormat(manga.country, manga.format);
+  const meta = [score ? `★ ${score}` : "", manga.chapters ? t("mangaCat.chapters", { count: manga.chapters }) : ""]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <button
-      type="button"
-      className="manga-card mcat-card"
-      onClick={(e) => {
-        rememberCover(coverOf(e.currentTarget));
+    <PosterCard
+      title={manga.title}
+      coverUrl={manga.cover_url}
+      formatText={kind ? t(`manga.format.${kind}`) : undefined}
+      meta={meta}
+      onActivate={(poster) => {
+        rememberCover(poster);
         onOpen(manga.id);
       }}
-    >
-      <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
-      <span className="mcat-title">{manga.title}</span>
-      <span className="manga-meta mcat-sub">
-        {score && <span className="mcat-score">★ {score}</span>}
-        {manga.chapters ? <span>{t("mangaCat.chapters", { count: manga.chapters })}</span> : null}
-      </span>
-    </button>
+    />
   );
 }
 
-function RailSkeleton({ label }: { label: string }) {
+/** Loading placeholder for a paged grid or search results. */
+function GridSkeleton({ label, count = 8 }: { label: string; count?: number }) {
   return (
-    <div className="mcat-rail" role="status" aria-label={label} aria-busy="true">
-      {Array.from({ length: 7 }, (_, i) => (
-        <div key={i} className="manga-card-skeleton mcat-card" aria-hidden="true">
-          <div className="manga-cover loading" />
-          <span className="manga-skeleton-line" />
-        </div>
+    <div className="grid" role="status" aria-label={label} aria-busy="true">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="skeleton skeleton-poster" aria-hidden="true" />
       ))}
     </div>
+  );
+}
+
+/** One titled shelf: head with "see all" and arrows, then a horizontally scrolling track (anime CatalogShelf structure). */
+function Shelf({
+  title,
+  loading,
+  onSeeAll,
+  children,
+}: {
+  title: string;
+  loading?: boolean;
+  /** Omitted while there is nothing to see. */
+  onSeeAll?: () => void;
+  children?: ReactNode;
+}) {
+  const t = useT();
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: true, end: false });
+  const updateEdges = useCallback(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    setEdges({ start: el.scrollLeft <= 1, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 });
+  }, []);
+  useEffect(updateEdges, [children, loading, updateEdges]);
+  function scrollPage(dir: 1 | -1) {
+    const el = trackRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
+  }
+  return (
+    <section className="cat-shelf" aria-label={t("mangaCat.railAria", { rail: title })}>
+      <div className="cat-shelf-head">
+        <h2 className="cat-shelf-title">{title}</h2>
+        <div className="spacer" />
+        {onSeeAll && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onSeeAll}>
+            {t("mangaCat.seeAll")}
+          </button>
+        )}
+        <div className="cat-shelf-arrows">
+          <button
+            type="button"
+            className="cat-shelf-arrow"
+            onClick={() => scrollPage(-1)}
+            disabled={loading || edges.start}
+            aria-label={t("catalog.scrollPrev")}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="cat-shelf-arrow"
+            onClick={() => scrollPage(1)}
+            disabled={loading || edges.end}
+            aria-label={t("catalog.scrollNext")}
+          >
+            ›
+          </button>
+        </div>
+      </div>
+      {loading ? (
+        <div className="cat-shelf-track" role="status" aria-label={t("common.loading")} aria-busy="true">
+          {Array.from({ length: 7 }, (_, i) => (
+            <div key={i} className="cat-shelf-skeleton" aria-hidden="true" />
+          ))}
+        </div>
+      ) : (
+        children && (
+          <div ref={trackRef} className="cat-shelf-track" onScroll={updateEdges}>
+            {children}
+          </div>
+        )
+      )}
+    </section>
   );
 }
 
@@ -187,15 +261,13 @@ function RailGrid({
   return (
     <>
       {!!items.length && (
-        <div className="manga-grid">
-          {items.map((manga, i) => (
-            <div key={manga.id} className="manga-enter" style={stagger(i % 24)}>
-              <CatalogCard manga={manga} onOpen={onOpen} />
-            </div>
+        <div className="grid">
+          {items.map((manga) => (
+            <CatalogCard key={manga.id} manga={manga} onOpen={onOpen} />
           ))}
         </div>
       )}
-      {busy && !items.length && <MangaGridSkeleton label={t("common.loading")} />}
+      {busy && !items.length && <GridSkeleton label={t("common.loading")} />}
       {failed && (
         <RailError rail={genre ?? t(`mangaCat.rail.${rail === "genre" ? "popular" : rail}`)} onRetry={() => load(Math.max(1, page + 1))} />
       )}
@@ -253,7 +325,7 @@ function SearchResults({ query, onQuery, onOpen }: { query: string; onQuery: (q:
           </button>
         </div>
       )}
-      {busy && !results && <MangaGridSkeleton label={t("common.loading")} count={6} />}
+      {busy && !results && <GridSkeleton label={t("common.loading")} count={6} />}
       {busy && results && (
         <p className="manga-meta" role="status">
           {t("common.loading")}
@@ -267,11 +339,9 @@ function SearchResults({ query, onQuery, onOpen }: { query: string; onQuery: (q:
           </button>
         </div>
       )}
-      <div className="manga-grid">
-        {results?.map((manga, i) => (
-          <div key={manga.id} className="manga-enter" style={stagger(i)}>
-            <CatalogCard manga={manga} onOpen={onOpen} />
-          </div>
+      <div className="grid">
+        {results?.map((manga) => (
+          <CatalogCard key={manga.id} manga={manga} onOpen={onOpen} />
         ))}
       </div>
     </>
@@ -348,107 +418,122 @@ export function MangaCatalogView({
   // Back leaves the grid; the detail screen's overlay layer stays above this one.
   useBackLayer(mode.kind === "grid" && !searching, () => setMode({ kind: "browse" }), BackLevel.tab);
 
-  return (
-    <div className="mcat">
-      <input
-        type="search"
-        className="manga-search"
-        data-shortcut-search
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-        placeholder={t("manga.searchPlaceholder")}
-        aria-label={t("manga.searchPlaceholder")}
-      />
-      {searching ? (
-        <SearchResults query={query} onQuery={onQuery} onOpen={onOpen} />
+  const body = searching ? (
+    <SearchResults query={query} onQuery={onQuery} onOpen={onOpen} />
+  ) : (
+    <>
+      <div className="chip-row" role="group" aria-label={t("mangaCat.genresAria")}>
+        <button
+          type="button"
+          className={`chip-toggle${mode.kind === "browse" ? " active" : ""}`}
+          aria-pressed={mode.kind === "browse"}
+          onClick={() => setMode({ kind: "browse" })}
+        >
+          {t("mangaCat.all")}
+        </button>
+        {genres.map((genre) => (
+          <button
+            key={genre}
+            type="button"
+            className={`chip-toggle${activeGenre === genre ? " active" : ""}`}
+            aria-pressed={activeGenre === genre}
+            onClick={() => setMode({ kind: "grid", rail: "genre", genre })}
+          >
+            {genre}
+          </button>
+        ))}
+      </div>
+
+      {mode.kind === "grid" ? (
+        <section className="cat-shelf" aria-labelledby="mcat-grid-title">
+          <div className="cat-shelf-head">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMode({ kind: "browse" })}>
+              {t("mangaCat.back")}
+            </button>
+            <h2 id="mcat-grid-title" className="cat-shelf-title">
+              {mode.rail === "genre"
+                ? t("mangaCat.genreTitle", { genre: mode.genre ?? "" })
+                : t(`mangaCat.rail.${mode.rail}`)}
+            </h2>
+          </div>
+          <RailGrid key={`${mode.rail}:${mode.genre}`} rail={mode.rail} genre={mode.genre} onOpen={onOpen} />
+        </section>
       ) : (
         <>
-          <div className="mcat-chips" role="group" aria-label={t("mangaCat.genresAria")}>
-            <button
-              type="button"
-              className={`mcat-chip${mode.kind === "browse" ? " active" : ""}`}
-              aria-pressed={mode.kind === "browse"}
-              onClick={() => setMode({ kind: "browse" })}
-            >
-              {t("mangaCat.all")}
-            </button>
-            {genres.map((genre) => (
-              <button
-                key={genre}
-                type="button"
-                className={`mcat-chip${activeGenre === genre ? " active" : ""}`}
-                aria-pressed={activeGenre === genre}
-                onClick={() => setMode({ kind: "grid", rail: "genre", genre })}
-              >
-                {genre}
-              </button>
-            ))}
-          </div>
-
-          {mode.kind === "grid" ? (
-            <section className="mcat-section">
-              <div className="mcat-head">
-                <button type="button" className="btn" onClick={() => setMode({ kind: "browse" })}>
-                  {t("mangaCat.back")}
-                </button>
-                <h2>
-                  {mode.rail === "genre"
-                    ? t("mangaCat.genreTitle", { genre: mode.genre ?? "" })
-                    : t(`mangaCat.rail.${mode.rail}`)}
-                </h2>
-              </div>
-              <RailGrid key={`${mode.rail}:${mode.genre}`} rail={mode.rail} genre={mode.genre} onOpen={onOpen} />
-            </section>
-          ) : (
-            <>
-              {featured && (
-                <Featured
-                  key={featured.id}
-                  manga={featured}
-                  followed={followedIds ? followedIds.has(featured.id) : null}
-                  onOpen={onOpen}
-                  onChanged={onChanged}
-                />
-              )}
-              {RAILS.map((rail) => {
-                const state = rails[rail];
-                const name = t(`mangaCat.rail.${rail}`);
-                return (
-                  <section key={rail} className="mcat-section" aria-label={t("mangaCat.railAria", { rail: name })}>
-                    <div className="mcat-head">
-                      <h2>{name}</h2>
-                      {state.status === "ok" && !!state.items.length && (
-                        <button
-                          type="button"
-                          className="mcat-seeall"
-                          onClick={() => setMode({ kind: "grid", rail, genre: null })}
-                        >
-                          {t("mangaCat.seeAll")}
-                        </button>
-                      )}
-                    </div>
-                    {state.status === "error" ? (
-                      <RailError rail={name} onRetry={() => void loadRail(rail)} />
-                    ) : state.status === "ok" ? (
-                      state.items.length ? (
-                        <div className="mcat-rail">
-                          {state.items.map((manga) => (
-                            <CatalogCard key={manga.id} manga={manga} onOpen={onOpen} />
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="manga-meta">{t("mangaCat.empty")}</p>
-                      )
-                    ) : (
-                      <RailSkeleton label={t("common.loading")} />
-                    )}
-                  </section>
-                );
-              })}
-            </>
+          {featured && (
+            <Featured
+              key={featured.id}
+              manga={featured}
+              followed={followedIds ? followedIds.has(featured.id) : null}
+              onOpen={onOpen}
+              onChanged={onChanged}
+            />
           )}
+          {RAILS.map((rail) => {
+            const state = rails[rail];
+            const name = t(`mangaCat.rail.${rail}`);
+            if (state.status === "error") {
+              return (
+                <section key={rail} className="cat-shelf" aria-label={t("mangaCat.railAria", { rail: name })}>
+                  <div className="cat-shelf-head">
+                    <h2 className="cat-shelf-title">{name}</h2>
+                  </div>
+                  <RailError rail={name} onRetry={() => void loadRail(rail)} />
+                </section>
+              );
+            }
+            if (state.status === "ok" && !state.items.length) {
+              return (
+                <section key={rail} className="cat-shelf" aria-label={t("mangaCat.railAria", { rail: name })}>
+                  <div className="cat-shelf-head">
+                    <h2 className="cat-shelf-title">{name}</h2>
+                  </div>
+                  <p className="manga-meta">{t("mangaCat.empty")}</p>
+                </section>
+              );
+            }
+            return (
+              <Shelf
+                key={rail}
+                title={name}
+                loading={state.status !== "ok"}
+                onSeeAll={state.status === "ok" ? () => setMode({ kind: "grid", rail, genre: null }) : undefined}
+              >
+                {state.items.map((manga) => (
+                  <CatalogCard key={manga.id} manga={manga} onOpen={onOpen} />
+                ))}
+              </Shelf>
+            );
+          })}
         </>
       )}
+    </>
+  );
+
+  return (
+    <div className="page manga-catalog-page">
+      <div className="page-head">
+        <h2 className="page-title">{t("nav.catalog")}</h2>
+        <div className="spacer" />
+        <div className="search">
+          <span className="icon" aria-hidden="true">
+            ⌕
+          </span>
+          <label htmlFor="manga-catalog-search" className="sr-only">
+            {t("manga.searchPlaceholder")}
+          </label>
+          <input
+            id="manga-catalog-search"
+            type="search"
+            className="input"
+            data-shortcut-search
+            value={query}
+            onChange={(e) => onQuery(e.target.value)}
+            placeholder={t("manga.searchPlaceholder")}
+          />
+        </div>
+      </div>
+      <div className="mcat-body">{body}</div>
     </div>
   );
 }

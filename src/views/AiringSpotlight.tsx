@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, type CSSProperties } from "react";
 import { useT } from "../i18n";
 import { resolveCoverUrl } from "../lib/posterFallback";
 import { getSeriesBanner } from "../api";
@@ -111,7 +111,10 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
     >
       <div
         className="spotlight-track"
-        style={{ transform: `translateX(-${currentIndex * (100 / featuredItems.length)}%)` }}
+        style={{
+          "--slides": featuredItems.length,
+          transform: `translateX(-${currentIndex * (100 / featuredItems.length)}%)`,
+        } as CSSProperties}
       >
         {featuredItems.map((item) => {
           // Priority 1: Wide horizontal banner from AniList

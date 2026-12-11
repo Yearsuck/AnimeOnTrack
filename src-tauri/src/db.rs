@@ -678,6 +678,16 @@ impl Db {
         // 1 when the user picked this source's entry by hand: the automatic rules (forget on
         // 404, the one-shot check) never override it.
         ensure_column(&self.conn, "manga_source_links", "manual", "INTEGER NOT NULL DEFAULT 0")?;
+        // The user's own state, score and note (plan 2026-12-11-watch-states-and-scores).
+        // `series.watch_status` is 'watching' | 'planned' | 'completed' | 'paused' | 'dropped',
+        // NULL = derived at read time (followed = watching, "Ya lo vi" = completed, backlog = planned);
+        // it is written for every row of the show's group, never only the active site's.
+        // `user_score` is 0-10 in half steps, NULL = no score; `user_note` is free text (<= 2000 chars).
+        ensure_column(&self.conn, "series", "watch_status", "TEXT")?;
+        ensure_column(&self.conn, "series", "user_score", "REAL")?;
+        ensure_column(&self.conn, "series", "user_note", "TEXT")?;
+        ensure_column(&self.conn, "manga", "user_score", "REAL")?;
+        ensure_column(&self.conn, "manga", "user_note", "TEXT")?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
@@ -799,6 +809,8 @@ pub(crate) mod extras;
 pub(crate) mod stats;
 mod airing;
 mod series;
+pub(crate) mod watch_state;
+pub(crate) mod scores;
 pub(crate) mod library;
 pub(crate) mod episode_align;
 pub mod sync_state;
@@ -846,6 +858,42 @@ https://other.example")
         // idempotent
         db.migrate_animeytx_domain().unwrap();
         assert_eq!(db.get_series_url(sid).unwrap().as_deref(), Some("https://animeyt.cc/tv/baki/"));
+    }
+
+    #[test]
+    fn open_adds_watch_state_score_and_note_columns_empty() {
+        let dir = std::env::temp_dir().join(format!("aot-watch-cols-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("db.sqlite");
+        let path = path.to_str().unwrap();
+        let _ = std::fs::remove_file(path);
+        {
+            let db = Db::open(path).unwrap();
+            let src = db.upsert_source("AnimeYT", "https://animeyt.cc", "animeytx").unwrap();
+            db.upsert_series(src, &crate::models::Series {
+                id: 0, slug: "x".into(), title: "X".into(), url: "https://animeyt.cc/tv/x/".into(),
+                cover_url: None, is_airing: true, followed: true, next_episode_at: None, site_episode_count: None,
+                next_episode_estimated: false,
+            }).unwrap();
+        }
+        // Opening an existing database again must be a no-op for the new columns.
+        let db = Db::open(path).unwrap();
+        let (status, score, note): (Option<String>, Option<f64>, Option<String>) = db
+            .conn
+            .query_row("SELECT watch_status, user_score, user_note FROM series", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        assert_eq!((status, score, note), (None, None, None), "existing rows stay derived, unscored");
+        let manga_cols: i64 = db
+            .conn
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('manga') WHERE name IN ('user_score','user_note')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(manga_cols, 2);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

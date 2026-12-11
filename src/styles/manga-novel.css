@@ -17,11 +17,6 @@
   gap: var(--sp-3);
 }
 
-.novel-plus {
-  min-width: 44px;
-  min-height: 44px;
-}
-
 .novel-input {
   box-sizing: border-box;
   width: 6ch;

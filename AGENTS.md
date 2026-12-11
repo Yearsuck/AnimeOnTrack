@@ -89,6 +89,12 @@ The target sites sit behind Cloudflare. Plain HTTP requests (curl, reqwest) get 
 
 **Confirmed cause of the 0.5.20 refresh freeze (2026-10-02, found with `cdb` on a hung sandbox):** `Db::stale_status_ids` correlated on `series.anilist_id` once per catalog row with no index (22k x 6k, twice = ~220 s) while holding the `state.db` mutex, and the UI's synchronous commands wait on that mutex on the main thread. `idx_series_anilist_id` fixes it and a test pins the plan and the time at real size. Rule: nothing may hold `state.db` for more than a moment, so index every column a per-row subquery touches and test heavy queries at real data size; probe with a DB-backed sync command (`pending_count`), not one that skips the mutex.
 
+### Watch states (anime)
+
+`series.watch_status` (`watching|planned|completed|paused|dropped`, NULL = derived) is the user's state of a show; `db/watch_state.rs` holds every rule. Effective state: the explicit value, else (same AniList id twin first) followed -> watching, `watched_externally` -> completed, backlog `want` -> planned (`EFFECTIVE_STATUS_SQL` / `effective_status`). It is always written to the whole canonical group (`set_watch_status_canonical`; never `WHERE source_id = active`), and any state but Planned follows the show; `set_followed_canonical(false)` clears it. Rules: `refresh` scrapes `list_refreshable` (effective watching or completed; paused/dropped/planned skipped); `merged_pending_episodes_at` only lists groups that are effectively watching (so Pending, its count and the per-series lists agree); the refresh return value (the notification count) only adds shows that are watching after `after_new_episodes`. A completed show with a seen episode that receives an episode above both its highest seen one and its previous highest becomes watching again and emits the `new-season` event; `completed_new_seasons` (via `releasing_sequel_id`, indexed lookups only) finds an unfollowed RELEASING/HIATUS sequel of a completed show, exposed as `new_season_anilist_id` on `LibraryItem` and `get_watch_state`, and `take_new_season_announcements` emits it once per sequel (`new_season_notified:<id>` in `settings`). `LibraryItem.watch_status` is the explicit value only: the Library keeps classifying from progress when it is null (`statusOf` in `Library.tsx`).
+
+Sync: `ShowRecord`/`ShowState` carry stamped `status`, `score` and `note` (schema 2; schema-1 documents still parse). Conflicts resolve to the local change (it is the newest stamp being published); `sync_projection` fills them from `series` (`fill_user_fields`, which also adds Planned/scored shows the library table leaves out) and `apply_sync_ops` writes them to every member row.
+
 ### Estimated next-episode dates
 
 `series.next_episode_estimated` (`Series.next_episode_estimated`, scan-owned like `next_episode_at`) is 1 when the adapter extrapolated the date (animeytx: aired slot + 1 week). `list_airing_with_rolled` keeps it unless an AniList date replaces the scraped one, and ORs it with the rolled-AniList case into the single per-series flag the UI shows as "≈". Any new adapter that guesses a date must set it.
@@ -139,6 +145,20 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from five site
 ### Library export
 
 `commands/library_export.rs` (`export_library(format)`: `json` | `mal` | `csv`) writes to the Downloads dir (fallback `<app_data>/exports`); there is no dialog plugin. `db/export.rs` reads `series` + `manga` **across all sites** (grouped by `canonical_group_keys`, highest seen episode is the raw max, not the aligned watermark) and `library_export.rs` is the pure formatter (XML escaping, CSV quoting + formula guard). No MAL id is stored (no `idMal` column), so every `mal_id` is `None` and the MAL file is empty until one is added; titles without one are counted in `omitted`. Novels add `novel_read`, `novel_unit`, `novel_volumes`, `novel_chapters` to the JSON (only titles that are novels or have progress) and use `novel_read` as the CSV progress. The UI hides the MyAnimeList button until MAL ids are stored (schema change).
+
+### Own score and note
+
+`series.user_score REAL` (0-10 in half steps, NULL = none) and `user_note TEXT` (<= 2000 characters, counted as chars,
+empty = NULL), the same two on `manga`. `db/scores.rs` validates (`validate_score`, `normalize_note`) and writes; the
+commands are in `commands/scores.rs` (`set_series_score`/`set_series_note`/`set_manga_score`/`set_manga_note`, the
+`get_*_review` readers and `anime_score_stats`/`manga_score_stats`), each with a 1:1 wrapper in `api.ts`. Anime writes
+**every row of the canonical group** (`canonical_series_ids`), never just the active site's row; reads take any non-null
+value of the group, and `list_library` carries `user_score`/`user_note` per group. Stats count one score per canonical
+show. The detail pages use `components/ScoreNote.tsx` (debounced save plus save on blur, keyed by title id), statistics
+use `components/ScoreStatsCard.tsx`, the library sort is `lib/userScore.ts` `byScore` (unscored last). Taste: a followed
+show's weight in `get_genre_affinity_across_sites` and `get_taste_signals_across_sites` is `scores::taste_weight`
+(flat +2 unscored, else -1.5 at score 0 to +3 at score 10); the per-site deck affinity and AniList's `average_score`
+quality term are untouched. Writes bump `total_changes()`, so `read_memo.rs` drops its cached answers.
 
 ### Read memo
 

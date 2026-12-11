@@ -1,0 +1,99 @@
+/* Own score and note (components/ScoreNote.tsx). Tokens only. */
+.score-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+.score-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.score-label {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* Scoped under .score-note: the global .input / .btn rules load later and would win a tie. */
+.score-note .score-input {
+  width: 6em;
+  min-height: 36px;
+}
+
+.score-out-of {
+  color: var(--muted);
+}
+
+.score-note .score-note-box {
+  min-height: 72px;
+  padding: var(--sp-2) var(--sp-3);
+  resize: vertical;
+  font: inherit;
+}
+
+.score-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.score-status,
+.score-counter {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.score-status.is-error,
+.score-counter.is-error {
+  color: var(--danger);
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .score-note .score-input,
+  .score-note .score-clear {
+    min-height: 44px;
+  }
+
+  .score-note .score-clear {
+    min-width: 44px;
+  }
+}
+
+/* Statistics: average and a bar per whole point. */
+.score-stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.score-stats-avg {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.score-bars {
+  display: grid;
+  grid-template-columns: 2em 1fr 3em;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.score-bar-track {
+  height: 8px;
+  background: var(--border);
+  border-radius: var(--radius-round);
+  overflow: hidden;
+}
+
+.score-bar-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform-origin: left;
+  background: var(--accent);
+}

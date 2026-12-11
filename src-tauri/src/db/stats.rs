@@ -952,6 +952,19 @@ impl Db {
         Ok(scores)
     }
 
+    /// Ids of the series whose effective watch state is 'dropped'. Read once per taste query and
+    /// looked up per row: evaluating the effective state inside the genre/tag/studio joins ran its
+    /// correlated subquery once per joined row (~80k genre rows on a real library).
+    fn dropped_series_ids(&self) -> Result<HashSet<i64>> {
+        let sql = format!(
+            "SELECT s.id FROM series s WHERE {} = 'dropped'",
+            super::watch_state::EFFECTIVE_STATUS_SQL
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let ids = stmt.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
+        Ok(ids)
+    }
+
     /// The same taste weighting as `get_genre_affinity` (+2 followed, +1
     /// "want", -1.5 discarded, folded onto AniList's canonical genre names),
     /// but computed over the **whole library** instead of one `source_id`, and
@@ -968,9 +981,10 @@ impl Db {
     /// the ones present on two). Every other stats figure in this file is
     /// site-agnostic; this one now is too.
     pub fn get_genre_affinity_across_sites(&self) -> Result<HashMap<String, f64>> {
+        let dropped_ids = self.dropped_series_ids()?;
         let mut stmt = self.conn.prepare(
             "SELECT s.anilist_id, s.title, (s.followed=1 OR s.watched_externally=1),
-                    s.backlog_status, sg.genre
+                    s.backlog_status, sg.genre, s.user_score, s.id
              FROM series_effective_genres sg
              JOIN series s ON s.id = sg.series_id",
         )?;
@@ -979,6 +993,8 @@ impl Db {
             followed: bool,
             backlog_status: Option<String>,
             genre: String,
+            score: Option<f64>,
+            dropped: bool,
         }
         let rows: Vec<GenreRow> = stmt
             .query_map([], |r| {
@@ -989,6 +1005,8 @@ impl Db {
                     followed: r.get::<_, i64>(2)? != 0,
                     backlog_status: r.get(3)?,
                     genre: r.get(4)?,
+                    score: r.get(5)?,
+                    dropped: dropped_ids.contains(&r.get::<_, i64>(6)?),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1003,11 +1021,15 @@ impl Db {
             want: bool,
             discarded: bool,
             genres: HashSet<String>,
+            score: Option<f64>,
+            dropped: bool,
         }
         let mut shows: HashMap<String, CanonicalShow> = HashMap::new();
         for row in rows {
             let entry = shows.entry(row.canon_key).or_default();
             entry.followed |= row.followed;
+            entry.score = entry.score.or(row.score);
+            entry.dropped |= row.dropped;
             match row.backlog_status.as_deref() {
                 Some("want") => entry.want = true,
                 Some("discarded") => entry.discarded = true,
@@ -1022,8 +1044,11 @@ impl Db {
 
         let mut scores: HashMap<String, f64> = HashMap::new();
         for show in shows.values() {
-            let delta = if show.followed {
-                2.0
+            let delta = if show.dropped {
+                // Dropped counts as its own score, else as the worst score.
+                super::scores::taste_weight(Some(show.score.unwrap_or(0.0)))
+            } else if show.followed {
+                super::scores::taste_weight(show.score)
             } else if show.want {
                 1.0
             } else if show.discarded {
@@ -1052,10 +1077,11 @@ impl Db {
     /// positive raw value; entries with raw score <= 0 are dropped. If no positive signals
     /// exist, returns empty maps (cold start).
     pub fn get_taste_signals_across_sites(&self) -> Result<crate::recommend::TasteSignals> {
+        let dropped_ids = self.dropped_series_ids()?;
         let mut tag_stmt = self.conn.prepare(
             // Deliberately ignores "Ya lo vi" for now (not yet aligned with the genre/type
             // affinity, which scores "Ya lo vi" like a follow).
-            "SELECT s.anilist_id, s.title, s.followed, s.backlog_status, act.tag
+            "SELECT s.anilist_id, s.title, s.followed, s.backlog_status, act.tag, s.user_score, s.id
              FROM series s
              JOIN anilist_catalog_tags act ON act.anilist_id = s.anilist_id
              WHERE s.anilist_id IS NOT NULL AND act.rank >= 50",
@@ -1065,6 +1091,8 @@ impl Db {
             followed: bool,
             backlog_status: Option<String>,
             tag: String,
+            score: Option<f64>,
+            dropped: bool,
         }
         let tag_rows: Vec<TagRow> = tag_stmt
             .query_map([], |r| {
@@ -1075,6 +1103,8 @@ impl Db {
                     followed: r.get::<_, i64>(2)? != 0,
                     backlog_status: r.get(3)?,
                     tag: r.get(4)?,
+                    score: r.get(5)?,
+                    dropped: dropped_ids.contains(&r.get::<_, i64>(6)?),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1085,11 +1115,15 @@ impl Db {
             want: bool,
             discarded: bool,
             tags: HashSet<String>,
+            score: Option<f64>,
+            dropped: bool,
         }
         let mut tag_shows: HashMap<String, CanonicalTagShow> = HashMap::new();
         for row in tag_rows {
             let entry = tag_shows.entry(row.canon_key).or_default();
             entry.followed |= row.followed;
+            entry.score = entry.score.or(row.score);
+            entry.dropped |= row.dropped;
             match row.backlog_status.as_deref() {
                 Some("want") => entry.want = true,
                 Some("discarded") => entry.discarded = true,
@@ -1100,8 +1134,11 @@ impl Db {
 
         let mut raw_tags: HashMap<String, f64> = HashMap::new();
         for show in tag_shows.values() {
-            let delta = if show.followed {
-                2.0
+            let delta = if show.dropped {
+                // Dropped counts as its own score, else as the worst score.
+                super::scores::taste_weight(Some(show.score.unwrap_or(0.0)))
+            } else if show.followed {
+                super::scores::taste_weight(show.score)
             } else if show.want {
                 1.0
             } else if show.discarded {
@@ -1116,7 +1153,7 @@ impl Db {
 
         let mut studio_stmt = self.conn.prepare(
             // Deliberately ignores "Ya lo vi" for now, like the tag query above.
-            "SELECT s.anilist_id, s.title, s.followed, s.backlog_status, c.studio
+            "SELECT s.anilist_id, s.title, s.followed, s.backlog_status, c.studio, s.user_score, s.id
              FROM series s
              JOIN anilist_catalog c ON c.id = s.anilist_id
              WHERE s.anilist_id IS NOT NULL AND c.studio IS NOT NULL AND c.studio != ''",
@@ -1126,6 +1163,8 @@ impl Db {
             followed: bool,
             backlog_status: Option<String>,
             studio: String,
+            score: Option<f64>,
+            dropped: bool,
         }
         let studio_rows: Vec<StudioRow> = studio_stmt
             .query_map([], |r| {
@@ -1136,6 +1175,8 @@ impl Db {
                     followed: r.get::<_, i64>(2)? != 0,
                     backlog_status: r.get(3)?,
                     studio: r.get(4)?,
+                    score: r.get(5)?,
+                    dropped: dropped_ids.contains(&r.get::<_, i64>(6)?),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1146,11 +1187,15 @@ impl Db {
             want: bool,
             discarded: bool,
             studios: HashSet<String>,
+            score: Option<f64>,
+            dropped: bool,
         }
         let mut studio_shows: HashMap<String, CanonicalStudioShow> = HashMap::new();
         for row in studio_rows {
             let entry = studio_shows.entry(row.canon_key).or_default();
             entry.followed |= row.followed;
+            entry.score = entry.score.or(row.score);
+            entry.dropped |= row.dropped;
             match row.backlog_status.as_deref() {
                 Some("want") => entry.want = true,
                 Some("discarded") => entry.discarded = true,
@@ -1164,8 +1209,11 @@ impl Db {
 
         let mut raw_studios: HashMap<String, f64> = HashMap::new();
         for show in studio_shows.values() {
-            let delta = if show.followed {
-                2.0
+            let delta = if show.dropped {
+                // Dropped counts as its own score, else as the worst score.
+                super::scores::taste_weight(Some(show.score.unwrap_or(0.0)))
+            } else if show.followed {
+                super::scores::taste_weight(show.score)
             } else if show.want {
                 1.0
             } else if show.discarded {

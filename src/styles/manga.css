@@ -26,8 +26,7 @@
   object-fit: cover;
 }
 
-.manga-rows,
-.manga-chapter-list {
+.manga-rows {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -36,8 +35,7 @@
   list-style: none;
 }
 
-.manga-rows li,
-.manga-chapter-list li {
+.manga-rows li {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -46,9 +44,7 @@
   background: var(--surface);
 }
 
-.manga-row,
-.manga-chapter,
-.manga-card {
+.manga-row {
   border: 0;
   background: none;
   color: inherit;
@@ -71,92 +67,32 @@
   flex: none;
 }
 
-.manga-row-text,
-.manga-chapter,
-.manga-head-text {
+.manga-row-text {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
   min-width: 0;
 }
 
-.manga-read,
-.manga-read-toggle {
-  min-width: 44px;
-  min-height: 44px;
+.manga-row-text {
+  overflow-wrap: anywhere;
 }
 
-.manga-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: var(--sp-3);
-}
-
-.manga-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: 0;
-  font-size: var(--fs-sm);
-  transition: transform var(--dur) var(--ease-out);
-}
-
-.manga-card > span {
+/* Same 2-line clamp as the anime pending titles (.card-title). */
+.manga-row-text strong {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
-.manga-search {
-  width: 100%;
-  max-width: 480px;
-  min-height: 44px;
-  margin-bottom: var(--sp-4);
-}
-
-.manga-detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  max-width: 720px;
-  margin: 0 auto;
-}
-
-.manga-back {
-  align-self: flex-start;
-  min-height: 44px;
-}
-
-.manga-head {
-  display: flex;
-  gap: var(--sp-4);
-}
-
-.manga-head .manga-cover {
-  width: 120px;
-  flex: none;
-}
-
-.manga-head h1 {
-  margin: 0;
-  font-size: var(--fs-xl);
-}
-
-.manga-actions,
 .manga-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-}
-
-.manga-actions .btn {
-  min-height: 44px;
-}
-
-.manga-main-action {
-  flex: 1;
 }
 
 .manga-last-read {
@@ -178,23 +114,6 @@
   white-space: pre-line;
 }
 
-.manga-chapter {
-  flex: 1;
-  min-height: 44px;
-  padding: 0;
-}
-
-.manga-chapter-list li.read {
-  opacity: 0.6;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .manga-card {
-    transition: none;
-  }
-}
-
-.manga-search,
 .manga-last-read input {
   padding: 0 var(--sp-3);
   border: 1px solid var(--border-strong);
@@ -204,25 +123,15 @@
   font: inherit;
 }
 
-.manga-rows,
-.manga-grid {
+.manga-rows {
   margin-inline: var(--sp-4);
   padding-bottom: var(--sp-4);
-}
-
-.manga-search {
-  width: calc(100% - 2 * var(--sp-4));
-  margin-inline: var(--sp-4);
 }
 
 .view-panel > .manga-meta,
 .view-panel > .manga-error {
   display: block;
   margin-inline: var(--sp-4);
-}
-
-.manga-detail {
-  padding: var(--sp-4);
 }
 
 button.manga-description {
@@ -253,7 +162,7 @@ button.manga-description.open {
   flex: none;
 }
 
-/* ---------- Polish: cards, covers, skeletons, toast ---------- */
+/* ---------- Polish: covers, toast ---------- */
 
 .manga-cover {
   position: relative;
@@ -298,79 +207,11 @@ button.manga-description.open {
   pointer-events: none;
 }
 
-.manga-row .manga-tag,
-.manga-head .manga-tag {
+.manga-row .manga-tag {
   display: none;
 }
 
-.manga-card-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.manga-skeleton-line {
-  display: block;
-  height: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  opacity: 0.6;
-}
-
-.manga-skeleton-line.short {
-  width: 55%;
-}
-
-.manga-rows .manga-row-text .manga-skeleton-line {
-  width: 70%;
-}
-
-.manga-rows .manga-row-text .manga-skeleton-line.short {
-  width: 40%;
-}
-
-/* Cards */
-.manga-grid {
-  padding-top: var(--sp-1);
-}
-
-.manga-card {
-  min-width: 0;
-}
-
-.manga-card .manga-cover {
-  transition: transform 300ms var(--manga-ease);
-}
-
-.manga-card .manga-cover img {
-  transition:
-    opacity var(--dur-slow) var(--ease-out),
-    transform 300ms var(--manga-ease);
-}
-
-@media (hover: hover) {
-  .manga-card:hover {
-    transform: none;
-  }
-
-  .manga-card:hover .manga-cover {
-    transform: translateY(-4px);
-  }
-
-  .manga-card:hover .manga-cover img {
-    transform: scale(1.03);
-  }
-}
-
-.manga-card:active .manga-cover {
-  transform: scale(0.97);
-  transition-duration: 100ms;
-}
-
-.manga-card:focus-visible,
 .manga-row:focus-visible,
-.manga-chapter:focus-visible,
-.manga-read-toggle:focus-visible,
 .manga-plus:focus-visible,
 button.manga-description:focus-visible,
 .toast-action:focus-visible {
@@ -380,96 +221,16 @@ button.manga-description:focus-visible,
   border-radius: var(--radius-sm);
 }
 
-/* Entrance: opacity + a short rise, 30ms apart, the tail capped by --i. */
-.manga-enter {
-  animation: manga-in 300ms var(--manga-ease) both;
-  animation-delay: calc(var(--i, 0) * 30ms);
-}
-
-@keyframes manga-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
 /* Pending rows */
-.manga-badge {
-  flex: none;
-  min-width: 22px;
-  padding: 0 6px;
-  border-radius: var(--radius-round);
-  background: var(--surface-3);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-bold);
-  line-height: 22px;
-  text-align: center;
-}
-
 .manga-plus {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 32px;
+  min-height: 32px;
   font-weight: var(--fw-bold);
-  transition: transform 100ms var(--manga-ease);
+  transition: transform var(--dur-xfast) var(--ease-out);
 }
 
-.manga-plus:active,
-.manga-read:active {
+.manga-plus:active {
   transform: scale(0.97);
-}
-
-/* Detail: progress and ticks */
-.manga-progress {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.manga-progress-fill {
-  display: block;
-  order: 1;
-  height: 6px;
-  border-radius: var(--radius-round);
-  background: var(--accent-solid);
-  transform-origin: left center;
-  transition: transform 700ms var(--manga-spring);
-}
-
-.manga-progress-label {
-  order: 3;
-}
-
-.manga-tick {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 2px solid var(--muted-2);
-  border-radius: var(--radius-round);
-  color: transparent;
-  transition:
-    background var(--dur) var(--ease-out),
-    border-color var(--dur) var(--ease-out),
-    color var(--dur) var(--ease-out);
-}
-
-.manga-tick.on {
-  background: var(--success);
-  border-color: var(--success);
-  color: var(--on-success);
-}
-
-.manga-tick.on .check-mark path {
-  stroke-dashoffset: 0;
-  transition-delay: 70ms;
-}
-
-.manga-read-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* Toast */
@@ -499,8 +260,8 @@ button.manga-description:focus-visible,
   font-size: var(--fs-sm);
   pointer-events: auto;
   transition:
-    opacity 200ms var(--manga-ease),
-    transform 200ms var(--manga-ease);
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
 }
 
 @starting-style {
@@ -534,17 +295,8 @@ button.manga-description:focus-visible,
 
 @media (max-width: 600px), (pointer: coarse) {
   /* Fingers need 44px. */
-  .manga-back,
-  .manga-chapter-list .manga-read-toggle,
-  .manga-rows .manga-plus,
-  .manga-rows .manga-read,
-  .manga-detail .btn-sm,
-  .manga-detail > .btn {
+  .manga-rows .manga-plus {
     min-height: 44px;
-  }
-
-  .manga-chapter-list .manga-read-toggle {
-    min-width: 44px;
   }
 }
 
@@ -556,33 +308,16 @@ button.manga-description:focus-visible,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .manga-cover.loading::before,
-  .manga-enter {
+  .manga-cover.loading::before {
     animation: none;
   }
 
-  .manga-card .manga-cover,
-  .manga-card .manga-cover img,
-  .manga-progress-fill,
   .manga-plus,
   .toast {
     transition: none;
   }
 
-  .manga-plus:active,
-  .manga-read:active,
-  .manga-card:hover .manga-cover,
-  .manga-card:hover .manga-cover img,
-  .manga-card:active .manga-cover {
+  .manga-plus:active {
     transform: none;
-  }
-
-  .manga-tick .check-mark path {
-    stroke-dashoffset: 0;
-    opacity: 0;
-  }
-
-  .manga-tick.on .check-mark path {
-    opacity: 1;
   }
 }

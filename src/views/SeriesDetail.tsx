@@ -10,6 +10,7 @@ import {
   getCatalogInfoForSeries,
   getNextAir,
   getPlayerSettings,
+  getSeriesReview,
   getSeriesSiteInfo,
   linkCatalogSeries,
   listEpisodes,
@@ -18,13 +19,17 @@ import {
   reclassifySeries,
   setPlayerSettings,
   setSeenCascade,
+  setSeriesNote,
+  setSeriesScore,
 } from "../api";
+import { ScoreNote } from "../components/ScoreNote";
 import { showDesktopOnlySettings } from "../lib/platform";
 
 import { useT, type MessageKey } from "../i18n";
 import { countdown, formatAired } from "../lib/airCountdown";
 import { aniListTarget, seasonOf, sitePageUrl } from "../lib/anilistLinks";
 import { isUnlinkedCatalogRow } from "../lib/catalogLink";
+import { WatchStateChips } from "../components/WatchStateChips";
 import { summarizeDownloads } from "../lib/downloadSummary";
 import { epNum } from "../lib/episodeNumber";
 import { launchEpisode } from "../lib/launchEpisode";
@@ -34,6 +39,7 @@ import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInf
 import { CheckMark } from "../components/CheckMark";
 import { TrailerBox } from "../components/TrailerBox";
 import { RelatedRow, SeriesAbout } from "./SeriesInfo";
+import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
   RELEASING: "seriesDetail.status.RELEASING",
@@ -73,6 +79,8 @@ export function SeriesDetail({
   // episode links and the "is it airing" signal (see `listEpisodes` below).
   const [catalogInfo, setCatalogInfo] = useState<CatalogAnime | null>(null);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
+  // A related title without a row of the user's opens in the app's sheet, not on AniList.
+  const relatedSheet = useAnimeSheet({ onOpenSeries });
   const [siteInfo, setSiteInfo] = useState<SeriesSiteInfo | null>(null);
   const [extras, setExtras] = useState<AnimeExtras | null>(null);
   // The title the user asked to retry: another title must not skip the throttle.
@@ -536,6 +544,7 @@ export function SeriesDetail({
                 </a>
               )}
             </div>
+            <WatchStateChips seriesId={series.id} onChanged={onChanged} />
             {catalogInfo ? (
               facts.length > 0 && (
                 <dl className="detail-facts">
@@ -578,6 +587,13 @@ export function SeriesDetail({
                 <span style={{ transform: `scaleX(${pct / 100})` }} />
               </div>
             </div>
+            <ScoreNote
+              key={series.id}
+              load={() => getSeriesReview(series.id)}
+              saveScore={(score) => setSeriesScore(series.id, score)}
+              saveNote={(note) => setSeriesNote(series.id, note)}
+              onSaved={onChanged}
+            />
             <div className="detail-actions">
               {episodes.length > 0 && (
                 <button className="btn" onClick={jumpToCurrent}>
@@ -626,7 +642,14 @@ export function SeriesDetail({
 
       {extras?.trailer && <TrailerBox trailer={extras.trailer} title={series.title} />}
 
-      <RelatedRow items={extras?.relations ?? []} onOpenSeries={onOpenSeries} />
+      <RelatedRow
+        items={extras?.relations ?? []}
+        onOpenSeries={onOpenSeries}
+        onOpenRelated={(item) => {
+          void relatedToSheet(item).then((a) => relatedSheet.open(a));
+        }}
+      />
+      {relatedSheet.element}
 
       {summary.downloadable > 0 && (
         <section className="dl-panel">

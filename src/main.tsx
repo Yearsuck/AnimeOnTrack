@@ -13,6 +13,7 @@ import { isMobile } from "./lib/platform";
 // one request covering every weight the UI uses.
 import "./styles/fonts.css";
 import "./styles.css";
+import "./styles/status-chips.css";
 import "./styles/mobile.css";
 
 if (isMobile) {

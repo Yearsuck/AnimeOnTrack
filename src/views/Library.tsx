@@ -1,24 +1,27 @@
 import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
-import { listLibrary, reclassifySeries } from "../api";
+import { listLibrary, reclassifySeries, setWatchStatus } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import { createFilterCache } from "../lib/createFilterCache";
 import { resolveCoverUrl } from "../lib/posterFallback";
 import { formatProgress } from "../lib/airCountdown";
 import { Menu } from "../components/Menu";
+import { parseWatchStatus, watchStatusKey, WATCH_STATUSES, type WatchStatus } from "../lib/watchStatus";
 import { PosterCard } from "../components/PosterCard";
 import { Reveal } from "../components/Reveal";
 import type { LibraryItem, Series } from "../types";
+import { sheetForAnilistId, useAnimeSheet } from "./AnimeSheet";
+import { byScore } from "../lib/userScore";
 
-type Status = "completed" | "watching" | "plan";
+type Status = "completed" | "watching" | "plan" | "paused" | "dropped";
 // Airing / finished filter (lives under "Más filtros"; applies to every tab).
 type AiringFilter = "all" | "airing" | "finished";
 // The single primary navigation: one tab per derived status, plus "all".
 type StatusFilter = "all" | Status;
-type SortKey = "recent" | "title" | "progress" | "pending";
-const SORT_KEYS: SortKey[] = ["recent", "title", "progress", "pending"];
-const STATUS_KEYS: StatusFilter[] = ["watching", "plan", "completed", "all"];
-const STATUS_ORDER: Record<Status, number> = { watching: 0, plan: 1, completed: 2 };
+type SortKey = "recent" | "title" | "progress" | "pending" | "score";
+const SORT_KEYS: SortKey[] = ["recent", "title", "progress", "pending", "score"];
+const STATUS_KEYS: StatusFilter[] = ["watching", "plan", "completed", "paused", "dropped", "all"];
+const STATUS_ORDER: Record<Status, number> = { watching: 0, plan: 1, completed: 2, paused: 3, dropped: 4 };
 const TAB_STORAGE_KEY = "aot.library.tab";
 const SORT_STORAGE_KEY = "aot.library.sort";
 
@@ -89,6 +92,9 @@ export function effectiveTotal(it: LibraryItem): number {
 }
 
 export function statusOf(it: LibraryItem): Status {
+  // The user's own choice wins over everything derived below.
+  const explicit = parseWatchStatus(it.watch_status);
+  if (explicit) return explicit === "planned" ? "plan" : explicit;
   if (it.watched_externally) return "completed";
   const allScrapedSeen = it.total_episodes > 0 && it.seen_episodes >= it.total_episodes;
   const catalogSeen = it.catalog_episodes != null ? it.seen_episodes >= it.catalog_episodes : true;
@@ -135,6 +141,8 @@ function comparatorFor(sort: SortKey): (a: LibraryItem, b: LibraryItem) => numbe
       return byTitle;
     case "progress":
       return (a, b) => progressRatio(b) - progressRatio(a) || byRecentWatched(a, b);
+    case "score":
+      return byScore((it: LibraryItem) => it.user_score, byRecentWatched);
     case "pending":
       return (a, b) => pendingCount(b) - pendingCount(a) || byRecentWatched(a, b);
     default:
@@ -149,9 +157,12 @@ const LibraryCard = memo(function LibraryCard({
   selectMode,
   selected,
   onToggleSelect,
+  onOpenNewSeason,
 }: {
   item: LibraryItem;
   onOpenSeries: (s: Series) => void;
+  /** Open the airing sequel (AniList id) in the app's anime sheet. */
+  onOpenNewSeason: (anilistId: number) => void;
   onChanged: () => void;
   selectMode: boolean;
   selected: boolean;
@@ -174,7 +185,17 @@ const LibraryCard = memo(function LibraryCard({
   // Menu: "watching" cards, plus watched-externally cards ("Ya lo vi" from the
   // catalog), which are a manual mark and so always need an undo path.
   // "Plan" and derived-completed cards have nothing to reclassify from.
-  const showMenu = statusOf(item) === "watching" || item.watched_externally;
+  const showMenu = true;
+  const current = statusOf(item);
+  const currentWatch: WatchStatus = current === "plan" ? "planned" : current;
+  async function changeState(next: WatchStatus) {
+    await setWatchStatus(item.series.id, next);
+    onChanged();
+  }
+  const stateItems = WATCH_STATUSES.filter((s) => s !== currentWatch).map((s) => ({
+    label: t("watch.moveTo", { status: t(watchStatusKey(s)) }),
+    onSelect: () => changeState(s),
+  }));
   const next = item.next_episode;
   const noEpisodes = item.watched_externally && item.total_episodes === 0;
   const pct = noEpisodes
@@ -208,18 +229,33 @@ const LibraryCard = memo(function LibraryCard({
       corner={
         <>
           {next && <span className="chip lib-ep-pill">{t("library.epPill", { number: next.number })}</span>}
+          {item.new_season_anilist_id != null && !selectMode && (
+            <button
+              type="button"
+              className="chip lib-ep-pill"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (item.new_season_anilist_id != null) onOpenNewSeason(item.new_season_anilist_id);
+              }}
+            >
+              {t("watch.newSeasonAiring")}
+            </button>
+          )}
           {showMenu && !selectMode && (
             <div className="card-menu-wrap">
               <Menu
                 label={t("library.cardMenuAria")}
-                items={
-                  item.watched_externally
+                items={[
+                  ...stateItems,
+                  ...(item.watched_externally
                     ? [{ label: t("library.markNotWatched"), onSelect: unfollow, danger: true }]
-                    : [
-                        { label: t("library.unfollow"), onSelect: unfollow, danger: true },
-                        { label: t("library.moveToWant"), onSelect: moveToWant },
-                      ]
-                }
+                    : current === "watching" || item.series.followed
+                      ? [
+                          { label: t("library.unfollow"), onSelect: unfollow, danger: true },
+                          { label: t("library.moveToWant"), onSelect: moveToWant },
+                        ]
+                      : []),
+                ]}
               />
             </div>
           )}
@@ -280,6 +316,16 @@ export function Library({
 }) {
   const t = useT();
   const [items, setItems] = useState<LibraryItem[]>([]);
+  // The "new season airing" chip opens the sequel in the app's sheet, not on AniList.
+  const newSeasonSheet = useAnimeSheet();
+  const openSheet = newSeasonSheet.open;
+  const openNewSeason = useCallback(
+    (id: number) => {
+      const fallback = { id, title: t("watch.newSeasonAiring"), cover_url: "", url: `https://anilist.co/anime/${id}` };
+      void sheetForAnilistId(id, fallback).then((a) => openSheet(a));
+    },
+    [openSheet, t]
+  );
   // False until the first listLibrary settles: skeleton cards hold the grid's
   // space instead of flashing the empty state.
   const [loaded, setLoaded] = useState(false);
@@ -493,7 +539,7 @@ export function Library({
   // Tab counts follow the other filters, so a tab never promises rows the
   // grid will not show.
   const counts = useMemo(() => {
-    const c = { watching: 0, plan: 0, completed: 0, all: scoped.length };
+    const c = { watching: 0, plan: 0, completed: 0, paused: 0, dropped: 0, all: scoped.length };
     for (const it of scoped) c[statusOf(it)] += 1;
     return c;
   }, [scoped]);
@@ -634,7 +680,9 @@ export function Library({
                         ? t("library.watching")
                         : f === "plan"
                           ? t("library.tabPlan")
-                          : t("library.completed")}
+                          : f === "completed"
+                            ? t("library.completed")
+                            : t(watchStatusKey(f))}
                     <span className="seg-count">{counts[f]}</span>
                   </button>
                 ))}
@@ -668,7 +716,9 @@ export function Library({
                           ? "library.sortTitle"
                           : k === "progress"
                             ? "library.sortProgress"
-                            : "library.sortPending"
+                            : k === "score"
+                              ? "library.sortScore"
+                              : "library.sortPending"
                     )}
                   </option>
                 ))}
@@ -867,6 +917,7 @@ export function Library({
                     selectMode={selectMode}
                     selected={selected.has(it.series.id)}
                     onToggleSelect={toggleSelect}
+                    onOpenNewSeason={openNewSeason}
                   />
                 ))}
               </div>
@@ -874,6 +925,7 @@ export function Library({
           )}
         </>
       )}
+      {newSeasonSheet.element}
     </div>
   );
 }

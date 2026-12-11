@@ -1,22 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
-import { mangaStats, type MangaStats } from "../../api";
+import { mangaScoreStats, mangaStats, type MangaStats } from "../../api";
+import { ScoreStatsCard } from "../../components/ScoreStatsCard";
 import { useLang, useT } from "../../i18n";
 import { useFormatNumber } from "../../lib/formatNumber";
 import { STATS_RANGES, heatCells, rangeDays, type StatsRange } from "../../lib/mangaDiscover";
 import { BarChart } from "../StatsRings";
 import "../../styles/manga-stats.css";
+import "../../styles/parity-pending.css";
 
 const RING_SIZE = 120;
 const RING_STROKE = 12;
 const RING_R = (RING_SIZE - RING_STROKE) / 2;
 const RING_C = 2 * Math.PI * RING_R;
 
-function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function HeroFig({ label, value, sub, lead }: { label: string; value: string; sub?: string; lead?: boolean }) {
   return (
-    <div className="mstats-kpi">
-      <span className="manga-meta">{label}</span>
-      <b>{value}</b>
-      {sub && <span className="manga-meta">{sub}</span>}
+    <div className={lead ? "hero-fig hero-fig-lead" : "hero-fig"}>
+      <span className="hero-fig-label">{label}</span>
+      <b className="hero-fig-value">{value}</b>
+      {sub && <span className="hero-fig-note">{sub}</span>}
+    </div>
+  );
+}
+
+function LedgerFig({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="ledger-fig">
+      <dt className="ledger-fig-label">{label}</dt>
+      <dd className="ledger-fig-value">{value}</dd>
     </div>
   );
 }
@@ -42,7 +53,7 @@ function Heatmap({ days }: { days: MangaStats["per_day"] }) {
           )
         )}
       </div>
-      <div className="mstats-legend manga-meta" aria-hidden="true">
+      <div className="mstats-legend muted" aria-hidden="true">
         <span>{t("mangaStats.less")}</span>
         {[0, 1, 2, 3, 4].map((l) => (
           <i key={l} className="mstats-cell" data-level={l} />
@@ -90,23 +101,27 @@ export function MangaStatsView({ version }: { version?: number }) {
   const noReads = !!data && data.chapters_read === 0;
 
   return (
-    <div className="mstats">
-      <div className="seg mstats-range" role="group" aria-label={t("mangaStats.rangeAria")}>
-        {STATS_RANGES.map((r) => (
-          <button
-            key={r}
-            type="button"
-            className={`seg-btn${range === r ? " active" : ""}`}
-            aria-pressed={range === r}
-            onClick={() => {
-              if (r === range) return;
-              setData(null);
-              setRange(r);
-            }}
-          >
-            {t(`mangaStats.range.${r}`)}
-          </button>
-        ))}
+    <div className="page stats-page manga-stats-page">
+      <div className="page-head">
+        <h2 className="page-title">{t("nav.stats")}</h2>
+        <div className="spacer" />
+        <div className="seg mstats-range" role="group" aria-label={t("mangaStats.rangeAria")}>
+          {STATS_RANGES.map((r) => (
+            <button
+              key={r}
+              type="button"
+              className={`seg-btn${range === r ? " active" : ""}`}
+              aria-pressed={range === r}
+              onClick={() => {
+                if (r === range) return;
+                setData(null);
+                setRange(r);
+              }}
+            >
+              {t(`mangaStats.range.${r}`)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {failed && (
@@ -118,57 +133,63 @@ export function MangaStatsView({ version }: { version?: number }) {
         </div>
       )}
       {!data && !failed && (
-        <div className="mstats-kpis" role="status" aria-label={t("common.loading")} aria-busy="true">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="mstats-kpi mstats-skeleton" aria-hidden="true" />
-          ))}
+        <div className="stats-hero stats-hero-skeleton" role="status" aria-label={t("common.loading")} aria-busy="true">
+          <div className="hero-figs">
+            {[0, 1, 2, 3].map((i) => (
+              <div className={i === 0 ? "hero-fig hero-fig-lead" : "hero-fig"} key={i} aria-hidden="true">
+                <div className="skeleton skeleton-hero-label" />
+                <div className="skeleton skeleton-hero-val" />
+                <div className="skeleton skeleton-hero-sub" />
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {data && (
-        <>
-          <div className="mstats-kpis">
-            <Kpi label={t("mangaStats.kpiRead")} value={n(data.chapters_read)} />
-            <Kpi
-              label={t("mangaStats.kpiInProgress")}
-              value={n(data.series_in_progress)}
-              sub={t("mangaStats.kpiInProgressSub", { total: n(data.library_size) })}
-            />
-            <Kpi
-              label={t("mangaStats.kpiUnread")}
-              value={n(data.unread_total)}
-              sub={t("mangaStats.kpiUnreadSub")}
-            />
-            <Kpi label={t("mangaStats.kpiCaughtUp")} value={`${pct} %`} />
+        <div className="stats-insights">
+          <div className="stats-hero">
+            <div className="hero-figs">
+              <HeroFig lead label={t("mangaStats.kpiRead")} value={n(data.chapters_read)} />
+              <HeroFig
+                label={t("mangaStats.kpiInProgress")}
+                value={n(data.series_in_progress)}
+                sub={t("mangaStats.kpiInProgressSub", { total: n(data.library_size) })}
+              />
+              <HeroFig label={t("mangaStats.kpiUnread")} value={n(data.unread_total)} sub={t("mangaStats.kpiUnreadSub")} />
+              <HeroFig label={t("mangaStats.kpiCaughtUp")} value={`${pct} %`} />
+            </div>
           </div>
 
           {data.novel_volumes_read + data.novel_chapters_read > 0 && (
-            <div className="mstats-kpis mstats-novels">
-              {data.novel_volumes_read > 0 && <Kpi label={t("mangaStats.novelVolumes")} value={n(data.novel_volumes_read)} />}
-              {data.novel_chapters_read > 0 && <Kpi label={t("mangaStats.novelChapters")} value={n(data.novel_chapters_read)} />}
-            </div>
+            <section className="stats-ledger mstats-ledger">
+              <dl className="ledger-figs">
+                {data.novel_volumes_read > 0 && <LedgerFig label={t("mangaStats.novelVolumes")} value={n(data.novel_volumes_read)} />}
+                {data.novel_chapters_read > 0 && <LedgerFig label={t("mangaStats.novelChapters")} value={n(data.novel_chapters_read)} />}
+              </dl>
+            </section>
           )}
 
           {noReads && range === "all" && (
-            <div className="mstats-empty" role="note">
+            <div className="empty stats-note" role="note">
               <strong>{t("mangaStats.emptyTitle")}</strong>
-              <p className="manga-meta">{t("mangaStats.emptyBody")}</p>
+              <p className="muted">{t("mangaStats.emptyBody")}</p>
             </div>
           )}
 
-          <div className="mstats-two">
-            <section className="mstats-panel">
-              <h2>{t("mangaStats.perDay")}</h2>
+          <div className="stats-pair stats-row">
+            <section className="stats-block">
+              <h3 className="stats-block-title">{t("mangaStats.perDay")}</h3>
               {noReads ? (
-                <p className="manga-meta">{t("mangaStats.noneInRange")}</p>
+                <p className="muted">{t("mangaStats.noneInRange")}</p>
               ) : (
                 <Heatmap days={data.per_day} />
               )}
-              <p className="manga-meta">
+              <p className="muted">
                 {t("mangaStats.streak", { current: data.streak_current, best: data.streak_best })}
               </p>
             </section>
-            <section className="mstats-panel mstats-ringpanel">
+            <section className="stats-block mstats-ringpanel">
               <svg
                 className="mstats-ring"
                 viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
@@ -193,39 +214,41 @@ export function MangaStatsView({ version }: { version?: number }) {
                 </text>
               </svg>
               <div>
-                <h2>{t("mangaStats.kpiCaughtUp")}</h2>
-                <p className="manga-meta">
+                <h3 className="stats-block-title">{t("mangaStats.kpiCaughtUp")}</h3>
+                <p className="muted">
                   {t("mangaStats.caughtUpHelp", { pct, unread: n(data.unread_total) })}
                 </p>
               </div>
             </section>
           </div>
 
-          <div className="mstats-two">
-            <section className="mstats-panel">
-              <h2>{t("mangaStats.genres")}</h2>
-              {data.genres.length ? <BarChart data={data.genres} /> : <p className="manga-meta">{t("mangaStats.noneInRange")}</p>}
+          <div className="stats-pair stats-row">
+            <section className="stats-block">
+              <h3 className="stats-block-title">{t("mangaStats.genres")}</h3>
+              {data.genres.length ? <BarChart data={data.genres} /> : <p className="muted">{t("mangaStats.noneInRange")}</p>}
             </section>
-            <section className="mstats-panel">
-              <h2>{t("mangaStats.formats")}</h2>
-              {formats.length ? <BarChart data={formats} /> : <p className="manga-meta">{t("mangaStats.noneInRange")}</p>}
-              <h2 className="mstats-sub">{t("mangaStats.top")}</h2>
+            <section className="stats-block">
+              <h3 className="stats-block-title">{t("mangaStats.formats")}</h3>
+              {formats.length ? <BarChart data={formats} /> : <p className="muted">{t("mangaStats.noneInRange")}</p>}
+              <h3 className="stats-block-title mstats-sub">{t("mangaStats.top")}</h3>
               {data.top.length ? (
                 <ol className="mstats-top">
                   {data.top.map((item) => (
                     <li key={item.title}>
                       <span>{item.title}</span>
-                      <span className="manga-meta">{t("mangaStats.topCount", { count: n(item.count) })}</span>
+                      <span className="muted">{t("mangaStats.topCount", { count: n(item.count) })}</span>
                     </li>
                   ))}
                 </ol>
               ) : (
-                <p className="manga-meta">{t("mangaStats.noneInRange")}</p>
+                <p className="muted">{t("mangaStats.noneInRange")}</p>
               )}
             </section>
           </div>
-        </>
+        </div>
       )}
+
+      <ScoreStatsCard title={t("score.stats.titleManga")} fetchStats={mangaScoreStats} reloadKey={version} />
     </div>
   );
 }

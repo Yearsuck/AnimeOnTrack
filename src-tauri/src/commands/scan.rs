@@ -884,6 +884,8 @@ async fn fetch_single_cover_with_fallback(
 /// reasoning. `force: true` (the "Forzar recomprobación completa" Settings
 /// action) ignores every skip rule — the user's escape hatch, and the
 /// A/B-verification path for the skip logic itself.
+/// Returns how many new episodes belong to shows the user is watching (Paused, Dropped, Planned
+/// and not-flipped Completed shows add nothing): it feeds the notification and the force-refresh message.
 #[tauri::command]
 pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) -> Result<i64, String> {
     let _keep_alive = crate::scraper_engine::keep_alive::scan_keep_alive(&app);
@@ -930,7 +932,8 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         db.sync_seen_progress_across_sites()?;
         db.sync_status_from_catalog()?;
         Ok((
-            db.list_followed(src)?,
+            // Watching and Completed only: Paused, Dropped and Planned shows are not scraped.
+            db.list_refreshable(src)?,
             db.max_episode_numbers_for_source(src)?,
             db.last_checked_ages_for_source(src)?,
             db.fetch_failure_ages_for_source(src)?,
@@ -1006,6 +1009,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     );
 
     let mut total_new = 0i64;
+    let mut new_season_titles: Vec<String> = Vec::new();
     let mut series_fetched = 0usize;
     for chunk in to_fetch.chunks(REFRESH_CONCURRENCY) {
         for s in chunk {
@@ -1080,7 +1084,19 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
                 // `apply_episode_diff`'s doc comment for why this is one
                 // transaction instead of a loop of individually committed
                 // statements.
-                total_new += db.apply_episode_diff(s.id, new_url, &eps)?;
+                let before_max = db.max_episode_number_of(s.id)?;
+                let inserted = db.apply_episode_diff(s.id, new_url, &eps)?;
+                if inserted > 0 {
+                    // Only a Watching show notifies; a Completed one that got an episode past
+                    // its highest seen goes back to Watching ("New season of X").
+                    let effect = db.after_new_episodes(s.id, before_max)?;
+                    if effect.notify {
+                        total_new += inserted;
+                    }
+                    if effect.new_season {
+                        new_season_titles.push(s.title.clone());
+                    }
+                }
                 if let Some(text) = &synopsis {
                     let _ = db.set_series_synopsis(s.id, text);
                 }
@@ -1374,6 +1390,13 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         }
     }
 
+    if let Err(e) = check_new_seasons(&app, &state).await {
+        eprintln!("[refresh] new-season check failed: {e}");
+    }
+    for title in new_season_titles {
+        let _ = app.emit("new-season", title);
+    }
+
     spawn_after_refresh(&app, force);
 
     emit_refresh_progress(&app, 0, 0, "Completado", true);
@@ -1385,6 +1408,36 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     crate::commands::fallback::spawn_episode_fallback(app.clone());
 
     Ok(total_new)
+}
+
+/// Looks for releasing sequels of Completed shows (relations walk only, never the title scan),
+/// caches the result for the library and detail page, and announces each sequel once. The first
+/// run only records what already exists. More than `NEW_SEASON_SUMMARY_OVER` fresh sequels
+/// become one summary event. Every step takes its own short `state.db` lock.
+async fn check_new_seasons(app: &AppHandle, state: &State<'_, AppState>) -> Result<(), AppError> {
+    use crate::db::watch_state::NEW_SEASON_SUMMARY_OVER;
+    let candidates = state.with_db(|db| Ok(db.completed_new_season_candidates()?))?;
+    let mut map = std::collections::BTreeMap::new();
+    let mut titles = std::collections::HashMap::new();
+    for c in candidates {
+        if let Some(seq) = state.with_db(|db| Ok(db.unfollowed_releasing_sequel(c.anilist_id)?))? {
+            map.insert(c.anilist_id, seq);
+            titles.insert(c.anilist_id, c.title);
+        }
+    }
+    state.with_db(|db| Ok(db.save_new_season_map(&map)?))?;
+    let fresh = state.with_db(|db| Ok(db.unannounced_new_seasons(&map)?))?;
+    if fresh.len() > NEW_SEASON_SUMMARY_OVER {
+        let _ = app.emit("new-seasons", fresh.len());
+    } else {
+        for (al, _) in &fresh {
+            let _ = app.emit("new-season", titles.get(al).cloned().unwrap_or_default());
+        }
+    }
+    // Emitted first, recorded after: a crash in between repeats a notification, never loses one.
+    let seqs: Vec<i64> = fresh.iter().map(|(_, seq)| *seq).collect();
+    state.with_db(|db| Ok(db.mark_new_seasons_notified(&seqs)?))?;
+    Ok(())
 }
 
 /// Detached work that follows every refresh, failed or not.

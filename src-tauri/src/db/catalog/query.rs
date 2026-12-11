@@ -590,13 +590,23 @@ impl Db {
     /// match at all).
     pub fn catalog_info_for_series(&self, series_id: i64) -> Result<Option<crate::anilist::CatalogAnime>> {
         let Some(id) = self.catalog_id_for_series(series_id)? else { return Ok(None) };
-        let mut stmt = self.conn.prepare(
+        self.catalog_anime_by_id(id)
+    }
+
+    /// One catalog title with its genres and tags, by AniList id; `None` when the local
+    /// catalog does not hold it (not synced yet, or not an anime). Lets a related title
+    /// open in the app's own sheet instead of AniList's page.
+    pub fn catalog_anime_by_id(&self, anilist_id: i64) -> Result<Option<crate::anilist::CatalogAnime>> {
+        use rusqlite::OptionalExtension;
+        let mut stmt = self.conn.prepare_cached(
             "SELECT id, title, title_romaji, title_english, cover_url, banner_url, format, episodes, average_score, popularity, url, status, duration, studio, start_date, next_airing_at, next_episode
              FROM anilist_catalog WHERE id=?1",
         )?;
-        let mut anime = stmt.query_row([id], Self::row_to_catalog_anime)?;
-        anime.genres = self.list_catalog_genres(id)?;
-        anime.tags = self.list_catalog_tags(id)?;
+        let Some(mut anime) = stmt.query_row([anilist_id], Self::row_to_catalog_anime).optional()? else {
+            return Ok(None);
+        };
+        anime.genres = self.list_catalog_genres(anilist_id)?;
+        anime.tags = self.list_catalog_tags(anilist_id)?;
         Ok(Some(anime))
     }
 

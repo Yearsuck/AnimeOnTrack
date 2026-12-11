@@ -182,17 +182,29 @@ const RELATION_KEYS: Record<string, MessageKey> = {
   CHARACTER: "seriesDetail.relation.CHARACTER",
 };
 
-function RelatedCard({ item, onOpenSeries }: { item: RelatedAnime; onOpenSeries?: (s: Series) => void }) {
+function RelatedCard({
+  item,
+  onOpenSeries,
+  onOpenRelated,
+}: {
+  item: RelatedAnime;
+  onOpenSeries?: (s: Series) => void;
+  onOpenRelated?: (item: RelatedAnime) => void;
+}) {
   const t = useT();
   const cover = resolveCoverUrl(item.cover_url);
   const [failed, setFailed] = useState<string | null>(null);
   const relation = t(RELATION_KEYS[item.relation_type] ?? "seriesDetail.relation.OTHER");
-  const inApp = item.series != null && onOpenSeries != null;
+  const inApp = (item.series != null && onOpenSeries != null) || onOpenRelated != null;
   const meta = [item.format, item.year].filter((v) => v != null && v !== "").join(" ");
 
   function open() {
     if (item.series && onOpenSeries) {
       onOpenSeries(item.series);
+      return;
+    }
+    if (onOpenRelated) {
+      onOpenRelated(item);
       return;
     }
     openEpisode(item.url).catch((err) => console.error("openEpisode failed for", item.url, err));
@@ -231,9 +243,13 @@ function RelatedCard({ item, onOpenSeries }: { item: RelatedAnime; onOpenSeries?
 export function RelatedRow({
   items,
   onOpenSeries,
+  onOpenRelated,
 }: {
   items: RelatedAnime[];
+  /** A title the user has a row for opens that row. */
   onOpenSeries?: (s: Series) => void;
+  /** Any other title opens in the app (the anime sheet) instead of AniList's page. */
+  onOpenRelated?: (item: RelatedAnime) => void;
 }) {
   const t = useT();
   if (items.length === 0) return null;
@@ -244,7 +260,7 @@ export function RelatedRow({
       </h3>
       <ul className="related-row">
         {items.map((item) => (
-          <RelatedCard key={item.anilist_id} item={item} onOpenSeries={onOpenSeries} />
+          <RelatedCard key={item.anilist_id} item={item} onOpenSeries={onOpenSeries} onOpenRelated={onOpenRelated} />
         ))}
       </ul>
     </section>
