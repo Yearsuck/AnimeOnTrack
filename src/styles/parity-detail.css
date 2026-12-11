@@ -1,0 +1,79 @@
+/* Manga detail on the anime detail building blocks (.detail-*, .series-block,
+   .ep-row, .check). Only what those classes do not already cover lives here. */
+
+/* The shared cover component, sized like the anime .detail-cover. */
+.manga-detail-page .detail-hero-grid > .manga-cover {
+  width: 132px;
+  aspect-ratio: 132 / 188; /* .detail-cover is 132x188 (96x136 on phones) */
+}
+.manga-detail-page .detail-hero-grid .manga-tag {
+  display: none;
+}
+@media (max-width: 600px) {
+  .manga-detail-page .detail-hero-grid > .manga-cover {
+    width: 96px;
+  }
+}
+/* mobile.css narrows the hero column to 96px on the mobile platform at any
+   width (anime shrinks .detail-cover with it). */
+html[data-platform="mobile"] .manga-detail-page .detail-hero-grid > .manga-cover {
+  width: 96px;
+}
+
+/* Stacked blocks no longer sit in a flex column with a gap. */
+.manga-detail-page > .manga-error {
+  margin: 0 0 var(--sp-3);
+}
+.manga-detail-page > .md-tabs {
+  margin-bottom: var(--sp-4);
+}
+.manga-detail-page .detail-main .md-status {
+  margin-top: var(--sp-2);
+}
+.manga-detail-page .detail-main .md-score {
+  color: var(--accent);
+}
+.manga-detail-page .detail-main .manga-last-read {
+  min-width: 160px;
+}
+.manga-detail-page .detail-about .manga-description {
+  max-width: 68ch;
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  color: var(--text);
+}
+
+/* Chapter row: the whole title + meta block opens the reader. */
+.manga-detail-page .ep-title.chapter-open {
+  display: block;
+  width: 100%;
+}
+.manga-detail-page .chapter-open-name,
+.manga-detail-page .chapter-open .ep-date {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Novel counter: anime control sizes (32px); 44px for touch below. */
+.manga-detail-page .novel-panel .novel-controls .novel-input,
+.manga-detail-page .novel-panel .novel-controls .seg-btn,
+.manga-detail-page .novel-panel .novel-done .btn {
+  min-height: 32px;
+}
+.manga-detail-page .novel-panel .novel-controls .novel-input {
+  min-width: 32px;
+}
+@media (max-width: 600px), (pointer: coarse) {
+  .manga-detail-page .novel-panel .novel-controls .novel-input,
+  .manga-detail-page .novel-panel .novel-controls .seg-btn,
+  .manga-detail-page .novel-panel .novel-controls .btn-primary,
+  .manga-detail-page .novel-panel .novel-done .btn,
+  .manga-detail-page .btn-sm,
+  .manga-detail-page > .btn {
+    min-height: 44px;
+  }
+  .manga-detail-page .novel-panel .novel-controls .btn-primary {
+    min-width: 44px;
+  }
+}
