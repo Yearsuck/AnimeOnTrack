@@ -54,6 +54,7 @@ export function CoverImage({
   return (
     <span className={`poster-cover${loadedSrc === src ? " loaded" : ""}`}>
       <img
+        key={src}
         ref={imageRef}
         src={src}
         alt={alt}
