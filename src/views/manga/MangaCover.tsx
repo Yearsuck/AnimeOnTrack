@@ -53,36 +53,3 @@ export function MangaCover({
     </div>
   );
 }
-
-/** Placeholder card while a grid loads. */
-export function MangaGridSkeleton({ label, count = 8 }: { label: string; count?: number }) {
-  return (
-    <div className="manga-grid" role="status" aria-label={label} aria-busy="true">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="manga-card-skeleton" aria-hidden="true">
-          <div className="manga-cover loading" />
-          <span className="manga-skeleton-line" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Placeholder rows while the pending list loads. */
-export function MangaRowsSkeleton({ label, count = 4 }: { label: string; count?: number }) {
-  return (
-    <ul className="manga-rows" role="status" aria-label={label} aria-busy="true">
-      {Array.from({ length: count }, (_, i) => (
-        <li key={i} aria-hidden="true">
-          <div className="manga-row">
-            <div className="manga-cover loading" />
-            <span className="manga-row-text">
-              <span className="manga-skeleton-line" />
-              <span className="manga-skeleton-line short" />
-            </span>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
