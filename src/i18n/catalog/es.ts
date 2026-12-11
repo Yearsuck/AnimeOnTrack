@@ -22,6 +22,11 @@ export const es = {
 
   // Common / shared across multiple views.
   "common.loading": "Cargando…",
+  "common.close": "Cerrar",
+  "error.title": "Esta pantalla ha fallado",
+  "error.body": "Algo se rompió al dibujar esta pantalla. El resto de la app sigue funcionando.",
+  "error.reload": "Recargar",
+  "error.copy": "Copiar detalles",
   "common.refresh": "↻ Actualizar",
   "common.refreshing": "Actualizando…",
   "common.cancel": "Cancelar",

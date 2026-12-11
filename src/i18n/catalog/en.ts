@@ -16,6 +16,11 @@ export const en: Messages = {
   "nav.settingsShort": "Settings",
 
   "common.loading": "Loading…",
+  "common.close": "Close",
+  "error.title": "This screen failed",
+  "error.body": "Something broke while drawing this screen. The rest of the app still works.",
+  "error.reload": "Reload",
+  "error.copy": "Copy details",
   "common.refresh": "↻ Refresh",
   "common.refreshing": "Refreshing…",
   "common.cancel": "Cancel",

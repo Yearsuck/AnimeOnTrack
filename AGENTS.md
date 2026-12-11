@@ -152,6 +152,8 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from five site
 
 The logo is `src-tauri/app-icon.png` (AOT monogram, red on white, rounded); the full icon set is regenerated from it via `npx tauri icon`. The Windows exe embeds the icon at **compile time** via `build.rs` (`tauri_build`) — changing `icons/icon.ico` may need a forced relink (`touch src-tauri/build.rs`) and a Windows icon-cache refresh for the new icon to show on the taskbar/desktop.
 
+Every screen panel in `App.tsx` sits inside `components/ErrorBoundary.tsx`: a render crash shows a small card (Reload remounts the view, Copy details) and leaves the top bar and tabs alive. `main.tsx` installs `lib/errorReport.ts` global `error`/`unhandledrejection` handlers; there is no frontend-to-file-log command, so they only `console.error`.
+
 Scan/refresh progress is pushed from Rust via Tauri events (`refresh-progress` for per-series X/Y progress, `scrape-stage` for sub-steps; `catalog-sync-progress`, `catalog-backfill-progress`), consumed by the relevant views — no polling from the frontend. `App.tsx` guards its startup effect with a `useRef` flag against React StrictMode's dev-only double-invoke, and keeps Stats mounted (hidden via CSS) once visited to preserve the 3D graph's three.js/d3-force state. `refresh` returns an error when the listing scan fails and no series page loads (offline or site down), after starting the manga check; the progress widget shows it without needing hover.
 
 <!-- ai-hub:delegation:start -->
