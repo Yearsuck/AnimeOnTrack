@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0310">What's New in v0.31.0</a></li>
+    <li><a href="#whats-new-in-v0320">What's New in v0.32.0</a></li>
+    <li><a href="#previous-release-v0310">Previous release: v0.31.0</a></li>
     <li><a href="#previous-release-v0300">Previous release: v0.30.0</a></li>
     <li><a href="#previous-release-v0291">Previous release: v0.29.1</a></li>
     <li><a href="#previous-release-v0290">Previous release: v0.29.0</a></li>
@@ -378,7 +379,24 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.31.0
+## What's New in v0.32.0
+
+* **Catch up in Pending**: one button marks everything you are behind on as seen, with undo.
+* **Estimated dates are marked**: a next-episode date the app guessed (animeytx adds one week to the last one) shows "≈".
+* **Novels have a counter**: volumes, or chapters for web novels, with +1, undo and typing the number. Statistics count them apart from manga chapters.
+* **Manga sources say why**: each source shows "not searched yet", "not for your languages" or "not found", a match that disappeared is searched again, and you can pick the right title by hand when the automatic match is wrong.
+* **Export your library** to JSON or CSV from Settings (anime and manga, every site). The CSV opens in Excel with accents and Japanese titles intact.
+* **Safer downloads**: a downloaded video is checked from start to end before it is kept.
+* **Fewer crashes**: a screen that fails shows a small card with Reload and leaves the rest of the app working, and an internal error no longer takes the app down.
+* **Tauri 2.13**: fixes the crash report Windows logged when you shut down with the app open.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0310"></a>
+
+## Previous release: v0.31.0
 
 * **A redesigned manga side**: Pending, Library, Catalogue, Statistics and the title page were rebuilt. Titles have a reading state (reading, planned, completed, paused, dropped), genres and format, and the library filters by all of them.
 * **Manhwa, manhua and light novels** from AniList, with their own catalogue rails. Novels have no chapters to read in the app: you track them with a volume or chapter counter.
