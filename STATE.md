@@ -43,10 +43,14 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   (tarjeta común `MangaPosterCard`, píldora «Cap N»/«Vol N», arreglo de portadas que no cambiaban), ficha de manga con
   la estructura de la de anime #287, Pendientes y Estadísticas de manga con la de anime #288. #287, #288 y #289 se
   midieron juntas antes del merge en una instancia aislada con mangas de prueba: anime quedó idéntico a la línea base.
-  En curso: pista A (biblioteca y catálogo de manga, `feature/parity-library`, sin medir aún) y después la limpieza del
-  CSS de manga muerto. Sin verificar: el encabezado del anillo y el espaciado del mapa de calor en Estadísticas de
-  manga (#288) y un Android real; las claves `manga.back`, `manga.home.title`, `manga.home.rest` y `manga.pendingLine`
-  quedan sin uso hasta la limpieza.
+  También en `develop`: biblioteca y catálogo de manga con la estructura de anime (#291) y la limpieza del CSS, helpers
+  y claves de manga que quedaron sin uso (#292, sin cambios visibles: 0 de 185 grupos de anime y las pantallas de manga
+  iguales a las pasadas anteriores, salvo la cabecera de los estantes del catálogo que corrigió #291). El plan está
+  completo. Diferencias menores que se dejaron: el
+  buscador de manga se estrecha cuando la barra lleva más controles y su estado vacío conserva el botón «Ir al catálogo».
+  En #291 el Catálogo anime móvil dejó dos estantes en esqueleto (también ocurre al cargar solo anime; probable límite de
+  AniList de la instancia de prueba, sin verificar; no reapareció en la última comprobación de #292, aunque su descripción no lo recoge). Sin verificar: el encabezado del anillo y el espaciado del mapa de calor en Estadísticas de manga (#288), un Android
+  real, y unas 40 claves de i18n sin referencia literal que no se tocaron.
 - #289 (en `develop`): la fila de relacionados de la hoja de anime y las filas del catálogo de manga ya no muestran una
   barra de scroll vacía (las del catálogo de anime ya la ocultaban); por decisión del autor la rueda normal desplaza la
   página y las filas se mueven con el dedo, el trackpad, Mayús+rueda o rueda lateral. Sin verificar: una pantalla
