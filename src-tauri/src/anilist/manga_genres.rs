@@ -12,12 +12,15 @@ pub struct MangaTags {
     pub format: Option<String>,
     /// English, romaji, synonyms and native, without repeats.
     pub titles: Vec<String>,
+    /// Volume and chapter totals; light novels count their progress in them.
+    pub volumes: Option<i64>,
+    pub chapters: Option<i64>,
 }
 
 /// Genres, format and titles for a manga; `None` when AniList has no such title.
 pub async fn fetch_manga_tags(id: i64) -> Result<Option<MangaTags>> {
     let body = serde_json::json!({
-        "query": "query ($id: Int) { Media(id: $id, type: MANGA) { genres format title { romaji english native } synonyms } }",
+        "query": "query ($id: Int) { Media(id: $id, type: MANGA) { genres format volumes chapters title { romaji english native } synonyms } }",
         "variables": { "id": id },
     });
     match post_graphql_as(body, &format!("manga genres {id}"), Priority::Background).await {
@@ -35,7 +38,8 @@ fn parse_tags(data: &serde_json::Value) -> Option<MangaTags> {
         .map(|g| g.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     let format = media.get("format").and_then(|f| f.as_str()).map(str::to_string);
-    Some(MangaTags { genres, format, titles: parse_titles(media) })
+    let count = |key: &str| media.get(key).and_then(|v| v.as_i64());
+    Some(MangaTags { genres, format, titles: parse_titles(media), volumes: count("volumes"), chapters: count("chapters") })
 }
 
 /// The adapters only search with the first titles, so the likeliest ones go first.
@@ -68,6 +72,13 @@ mod tests {
         assert_eq!(tags.format.as_deref(), Some("NOVEL"));
         assert_eq!(parse_tags(&serde_json::json!({ "Media": null })), None);
         assert_eq!(parse_tags(&serde_json::json!({ "Media": { "genres": null } })), Some(MangaTags::default()));
+    }
+
+    #[test]
+    fn volume_and_chapter_totals_are_read_when_present() {
+        let data = serde_json::json!({ "Media": { "format": "NOVEL", "volumes": 23, "chapters": null } });
+        let tags = parse_tags(&data).unwrap();
+        assert_eq!((tags.volumes, tags.chapters), (Some(23), None));
     }
 
     #[test]

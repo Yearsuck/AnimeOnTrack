@@ -786,6 +786,7 @@ mod sources;
 mod settings;
 mod episodes;
 pub(crate) mod manga;
+pub(crate) mod manga_novels;
 mod manga_sources;
 pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;
