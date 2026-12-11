@@ -221,6 +221,9 @@ impl Db {
         // actually fetched — gates the `FINISHED_RECHECK` interval in
         // `refresh()` so a completed series isn't re-fetched every refresh.
         ensure_column(&self.conn, "series", "next_episode_at", "INTEGER")?;
+        // 1 when `next_episode_at` was extrapolated by the app (e.g. animeytx: last aired + 1 week)
+        // rather than published by the site; the UI marks such dates as estimates.
+        ensure_column(&self.conn, "series", "next_episode_estimated", "INTEGER NOT NULL DEFAULT 0")?;
         ensure_column(&self.conn, "series", "site_episode_count", "INTEGER")?;
         ensure_column(&self.conn, "series", "last_checked_at", "TEXT")?;
         // last_listed_at: unix timestamp of the last scan whose airing listing
