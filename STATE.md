@@ -1,10 +1,28 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-11 (v0.32.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-12 (v0.33.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
-- Última versión: **v0.32.0** (2026-12-11): «Ponerme al día» en Pendientes, fechas estimadas con «≈», contador de
+- Última versión: **v0.33.0** (2026-12-12): estados de anime (Viendo, Por empezar, Completado, En pausa, Dropeado) para todo el
+  grupo entre sitios, solo Viendo llena Pendientes y las Completadas siguen buscando temporada nueva (#282); nota 0-10 y
+  comentario personal en anime y manga con orden por nota, estadísticas y pesos en Descubrir (#284); títulos relacionados
+  que se abren dentro de la app con historial (#280); pantallas de manga (biblioteca, catálogo, Pendientes, Estadísticas
+  y ficha) con la estructura de anime, barras de progreso verdes y píldora «Cap N»/«Vol N» (#286-#288, #291; #292 quitó
+  el CSS, helpers y claves de manga sin uso, sin cambios visibles); la auditoría de UI (#281: banner con menos de 4
+  series, chips solapados, indicador de escaneo sin hover y sobre el lector, «Ponerme al día» cortado en móvil, menús
+  sin scroll, safe-area en fondos modales) y las filas del catálogo sin barra de scroll vacía (#289). Plan de paridad:
+  `docs/superpowers/plans/2026-12-11-ui-anime-manga-parity.md`, completo. **El sync pasa al esquema 2: una app anterior rechaza el documento nuevo
+  hasta actualizarse, hay que actualizar todos los dispositivos.** 14 archivos en la release (la tarea del APK de
+  Android se salta sin secretos). Sin verificar: «atrás» físico de Android en los relacionados, un aviso real de
+  temporada nueva de punta a punta, sync entre dos dispositivos reales con el esquema 2, `ScoreNote` sin test de
+  componente (no hay entorno DOM en vitest), el encabezado del anillo y el espaciado del mapa de calor en Estadísticas de
+  manga, una pantalla táctil real, el lector y el indicador de escaneo con datos reales (#281 los midió sobre réplicas), un
+  Android real, y unas 40 claves de i18n sin referencia literal que no se tocaron. En #291 el Catálogo anime móvil dejó
+  dos estantes en esqueleto en una pasada (también ocurre al cargar solo anime; probable límite de AniList de la
+  instancia de prueba; no reapareció en la última comprobación de #292, aunque su descripción no lo recoge). Diferencias
+  menores que se dejaron: el buscador de manga se estrecha con más controles y su estado vacío conserva «Ir al catálogo».
+- Anterior: **v0.32.0** (2026-12-11): «Ponerme al día» en Pendientes, fechas estimadas con «≈», contador de
   novelas, estado por fuente de manga y elección manual del título, exportar la biblioteca (JSON/CSV), descargas
   comprobadas enteras, fallos de pantalla contenidos, locks envenenados recuperados y Tauri 2.13 (#268-#278). 14 archivos
   en la release. Sin verificar: el pánico de cierre de sesión con un cierre real, la actualización automática desde
@@ -33,38 +51,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- 2026-12-11 auditoría de UI (#281, en `develop`): spotlight vacío con menos de 4 series, chips de póster solapados,
-  píldora del indicador de escaneo sin hover y por encima del lector, títulos de Pendientes de manga sin límite,
-  «Ponerme al día» cortado en móvil, menús sin scroll, safe-area en fondos modales; manga alineado con anime en hover,
-  chips, controles, animaciones y anillos de foco. Medido antes/después por CDP en una instancia aislada (1440x900 y
-  390x844). Sin verificar: manga, lector e indicador con datos reales (medidos sobre réplicas) y un Android real.
-- Paridad anime/manga, plan `docs/superpowers/plans/2026-12-11-ui-anime-manga-parity.md` (decisiones del autor:
-  «Por empezar» para el estado planificado en anime y manga, barras de progreso verdes). En `develop`: base #286
-  (tarjeta común `MangaPosterCard`, píldora «Cap N»/«Vol N», arreglo de portadas que no cambiaban), ficha de manga con
-  la estructura de la de anime #287, Pendientes y Estadísticas de manga con la de anime #288. #287, #288 y #289 se
-  midieron juntas antes del merge en una instancia aislada con mangas de prueba: anime quedó idéntico a la línea base.
-  También en `develop`: biblioteca y catálogo de manga con la estructura de anime (#291) y la limpieza del CSS, helpers
-  y claves de manga que quedaron sin uso (#292, sin cambios visibles: 0 de 185 grupos de anime y las pantallas de manga
-  iguales a las pasadas anteriores, salvo la cabecera de los estantes del catálogo que corrigió #291). El plan está
-  completo. Diferencias menores que se dejaron: el
-  buscador de manga se estrecha cuando la barra lleva más controles y su estado vacío conserva el botón «Ir al catálogo».
-  En #291 el Catálogo anime móvil dejó dos estantes en esqueleto (también ocurre al cargar solo anime; probable límite de
-  AniList de la instancia de prueba, sin verificar; no reapareció en la última comprobación de #292, aunque su descripción no lo recoge). Sin verificar: el encabezado del anillo y el espaciado del mapa de calor en Estadísticas de manga (#288), un Android
-  real, y unas 40 claves de i18n sin referencia literal que no se tocaron.
-- #289 (en `develop`): la fila de relacionados de la hoja de anime y las filas del catálogo de manga ya no muestran una
-  barra de scroll vacía (las del catálogo de anime ya la ocultaban); por decisión del autor la rueda normal desplaza la
-  página y las filas se mueven con el dedo, el trackpad, Mayús+rueda o rueda lateral. Sin verificar: una pantalla
-  táctil real.
-- #280 títulos relacionados dentro de la app: la hoja de anime salta de un relacionado a otro con historial (botón,
-  Escape o «atrás» del sistema); en manga, un manga relacionado abre su ficha y un anime la hoja.
-- #282 estados de anime (Viendo, Planificado, Completado, En pausa, Dropeado) para todo el grupo entre sitios: solo
-  Viendo llena Pendientes; En pausa, Dropeado y Planificado no se raspan. Las Completadas siguen buscando temporada
-  nueva (episodio entero justo tras el último visto, o secuela en emisión por las relaciones del catálogo, con chip y un
-  aviso por secuela). Sync con esquema 2: una app anterior rechaza el documento nuevo hasta actualizarse.
-- #284 nota 0-10 y comentario personal en anime y manga, orden por nota en las bibliotecas, media y distribución en
-  Estadísticas, y Descubrir pondera los géneros por tu nota (un anime dropeado pesa en negativo si no tiene nota).
-- Sin verificar de #280/#282/#284: «atrás» físico de Android, un aviso real de temporada nueva de punta a punta, sync
-  entre dos dispositivos con el esquema 2, `ScoreNote` sin test de componente (no hay entorno DOM en vitest).
+- Nada aún: `develop` = v0.33.0 (la etiqueta está en `main`).
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
 - Decisión del autor pendiente: el nombre nuevo.
 - Aniwaves: las series seguidas antes del cambio de dominio se reenlazan solas si el título coincide; si no, hay que
