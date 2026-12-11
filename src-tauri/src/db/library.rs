@@ -348,6 +348,17 @@ impl Db {
     /// When the own entry has no relation rows at all (old rows), falls back
     /// to title prefix matching ("X" -> "X Season 3") with `start_date > own`.
     pub(crate) fn releasing_sequel_id(&self, titles: &[String], own_id: i64) -> Result<Option<i64>> {
+        self.releasing_sequel_search(titles, own_id, true)
+    }
+
+    /// `releasing_sequel_id` limited to the SEQUEL relations walk: a handful of primary-key
+    /// lookups, never the title-LIKE scan of the whole catalog. `None` when the entry has no
+    /// relation rows. Safe to call per show in a loop.
+    pub(crate) fn releasing_sequel_via_relations(&self, own_id: i64) -> Result<Option<i64>> {
+        self.releasing_sequel_search(&[], own_id, false)
+    }
+
+    fn releasing_sequel_search(&self, titles: &[String], own_id: i64, title_fallback: bool) -> Result<Option<i64>> {
         let own_start_date: Option<i64> = self
             .conn
             .query_row(
@@ -429,6 +440,9 @@ impl Db {
             }
 
             return Ok(best.map(|(_, id)| id));
+        }
+        if !title_fallback {
+            return Ok(None);
         }
 
         let mut stmt = self.conn.prepare(

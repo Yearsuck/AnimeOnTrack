@@ -929,6 +929,12 @@ export const ca: Messages = {
   // notifications
   "notify.title": "AnimeOnTrack",
   "notify.body": "{count} {count|episodi nou|episodis nous}",
+  "watch.status.label": "Estat de visionat",
+  "watch.status.watching": "Veient",
+  "watch.moveTo": "Mou a: {status}",
+  "watch.newSeasonAiring": "Nova temporada en emissió",
+  "notify.newSeason": "Nova temporada de {title}",
+  "notify.newSeasons": "{count} {count|nova temporada en emissió|noves temporades en emissió}",
   "settings.notifyLabel": "Notificacions",
   "settings.notifyOn": "Activades",
   "settings.notifyOff": "Desactivades",

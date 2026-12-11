@@ -57,6 +57,18 @@ export const listAiringSeason = () => invoke<AiringItem[]>("list_airing_season")
 export const setFollowed = (seriesId: number, followed: boolean) =>
   invoke<void>("set_followed", { seriesId, followed });
 
+/** Watch state of an anime: effective (explicit or derived) plus the "new season airing" sequel id. */
+export interface WatchState {
+  status: string | null;
+  new_season_anilist_id: number | null;
+}
+
+/** Sets the state on every site's row of the show; null goes back to derived. */
+export const setWatchStatus = (seriesId: number, status: string | null) =>
+  invoke<void>("set_watch_status", { seriesId, status });
+
+export const getWatchState = (seriesId: number) => invoke<WatchState>("get_watch_state", { seriesId });
+
 // force=true ignores the skip rules and re-fetches every followed series
 // (Settings' "Forzar recomprobación completa" escape hatch).
 export const refresh = (force = false) => invoke<number>("refresh", { force });

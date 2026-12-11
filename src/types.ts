@@ -90,6 +90,11 @@ export interface LibraryItem {
   studio: string | null;
   catalog_episodes?: number | null;
   catalog_status?: string | null;
+  /** The user's explicit watch state (watching/planned/completed/paused/dropped);
+   *  null/absent = derived, the library then classifies from progress. */
+  watch_status?: string | null;
+  /** AniList id of a releasing sequel of this Completed show the user does not follow. */
+  new_season_anilist_id?: number | null;
 }
 
 export interface GenreStat {

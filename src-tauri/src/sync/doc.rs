@@ -2,7 +2,7 @@
 //! decisions, keyed by the site-agnostic canonical key of the `library` table
 //! (`al:<anilist id>`, else `t:<normalized title>`), so row ids that differ per
 //! device never cross the wire. Only user decisions travel: follow, "Ya lo vi"
-//! (`watched_externally`), the backlog tag and the seen watermark. No secrets,
+//! (`watched_externally`), the backlog tag, the seen watermark and the watch state, score and note. No secrets,
 //! no paths, no scraped or catalog data.
 //!
 //! Every field is a [`Stamp`]: the value plus when and on which device it was
@@ -19,7 +19,7 @@ pub const SYNC_FILE_NAME: &str = "animeontrack-sync.json";
 /// Highest schema this build understands. A document with a newer `schema` is
 /// refused (never merged, never overwritten): an older build would silently drop
 /// the fields it does not know when it writes the merged document back.
-pub const SYNC_SCHEMA_VERSION: u32 = 1;
+pub const SYNC_SCHEMA_VERSION: u32 = 2;
 
 /// A value plus when (unix seconds) and on which device it was last changed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,12 +47,28 @@ pub struct ShowRecord {
     /// Highest canonical episode number seen (`library.seen_watermark`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Stamp<f64>>,
+    /// `series.watch_status` ('watching' | 'planned' | 'completed' | 'paused' | 'dropped'),
+    /// `None` inside the stamp = back to derived. Schema 2; older documents lack it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Stamp<Option<String>>>,
+    /// `series.user_score` (0-10, half steps), `None` inside the stamp = no score. Schema 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<Stamp<Option<f64>>>,
+    /// `series.user_note`, `None` inside the stamp = no note. Schema 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Stamp<Option<String>>>,
 }
 
 impl ShowRecord {
     /// True when no field carries a stamp (such a record is not written out).
     pub fn is_empty(&self) -> bool {
-        self.followed.is_none() && self.watched.is_none() && self.backlog.is_none() && self.watermark.is_none()
+        self.followed.is_none()
+            && self.watched.is_none()
+            && self.backlog.is_none()
+            && self.watermark.is_none()
+            && self.status.is_none()
+            && self.score.is_none()
+            && self.note.is_none()
     }
 }
 
@@ -91,6 +107,13 @@ pub struct ShowState {
     pub backlog: Option<String>,
     #[serde(default)]
     pub watermark: f64,
+    /// Explicit watch state (`series.watch_status`), `None` = derived.
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub score: Option<f64>,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// What this device remembers about one key from its last successful sync:
@@ -120,6 +143,9 @@ pub enum FieldChange {
     Watched(bool),
     Backlog(Option<String>),
     Watermark(f64),
+    Status(Option<String>),
+    Score(Option<f64>),
+    Note(Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -204,9 +230,36 @@ mod tests {
     }
 
     #[test]
+    fn schema_1_document_without_the_new_fields_still_parses() {
+        let bytes = br#"{"schema":1,"updated_at":3,"updated_by":"pc","shows":{"al:1":{"anilist_id":1,"title":"One","followed":{"v":true,"at":2,"dev":"pc"}}}}"#;
+        let doc = parse_doc(bytes).unwrap();
+        let rec = &doc.shows["al:1"];
+        assert_eq!(rec.followed, stamp(true, 2));
+        assert!(rec.status.is_none() && rec.score.is_none() && rec.note.is_none());
+    }
+
+    #[test]
+    fn status_score_note_round_trip_including_cleared_values() {
+        let mut doc = SyncDoc::default();
+        doc.shows.insert(
+            "al:1".into(),
+            ShowRecord {
+                anilist_id: Some(1),
+                status: stamp(Some("paused".to_string()), 4),
+                score: stamp(Some(8.5), 5),
+                note: stamp(None, 6),
+                ..Default::default()
+            },
+        );
+        let back = parse_doc(&to_bytes(&doc)).unwrap();
+        assert_eq!(back.shows["al:1"], doc.shows["al:1"]);
+        assert_eq!(back.shows["al:1"].note, stamp(None, 6));
+    }
+
+    #[test]
     fn newer_schema_is_refused_not_reported_corrupt() {
-        let bytes = br#"{"schema":2,"shows":{},"future_field":[1,2]}"#;
-        assert_eq!(parse_doc(bytes), Err(SyncError::UnsupportedSchema(2)));
+        let bytes = br#"{"schema":3,"shows":{},"future_field":[1,2]}"#;
+        assert_eq!(parse_doc(bytes), Err(SyncError::UnsupportedSchema(3)));
     }
 
     #[test]

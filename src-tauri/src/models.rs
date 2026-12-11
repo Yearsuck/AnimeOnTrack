@@ -118,6 +118,13 @@ pub struct LibraryItem {
     /// unlinked.
     #[serde(default)]
     pub catalog_status: Option<String>,
+    /// The user's explicit watch state (`series.watch_status`) for the show, `None` when it is
+    /// derived (the library then classifies it from progress as before).
+    #[serde(default)]
+    pub watch_status: Option<String>,
+    /// AniList id of a RELEASING/HIATUS sequel of a Completed show that the user does not follow.
+    #[serde(default)]
+    pub new_season_anilist_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -430,7 +430,7 @@ impl Db {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.source_id, s.anilist_id, s.title, c.title AS catalog_title,
                     s.watched_externally, s.followed, so.site_id, s.slug,
-                    c.status, c.episodes, c.next_episode, c.next_airing_at
+                    c.status, c.episodes, c.next_episode, c.next_airing_at, s.watch_status
              FROM series s
              LEFT JOIN sources so ON so.id = s.source_id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id",
@@ -448,6 +448,7 @@ impl Db {
             catalog_episodes: Option<i64>,
             catalog_next_episode: Option<i64>,
             catalog_next_airing_at: Option<i64>,
+            watch_status: Option<String>,
         }
         let rows = stmt
             .query_map([], |r| {
@@ -464,6 +465,7 @@ impl Db {
                     catalog_episodes: r.get(10)?,
                     catalog_next_episode: r.get(11)?,
                     catalog_next_airing_at: r.get(12)?,
+                    watch_status: r.get(13)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -499,10 +501,17 @@ impl Db {
             groups.entry(key).or_default().push(r);
         }
 
+        // Only an effectively Watching show is pending: paused, dropped, planned and completed
+        // shows keep their library row and progress but leave the queue.
+        let pending_eligible = |g: &Vec<Row>| {
+            g.iter().any(|r| r.followed)
+                && g.iter().find_map(|r| r.watch_status.as_deref()).is_none_or(|s| s == "watching")
+        };
+
         let mut candidate_ids = Vec::new();
         let mut align_anilist_ids: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
         for group in groups.values() {
-            if group.iter().any(|r| r.followed) {
+            if pending_eligible(group) {
                 let catalog_status = group.iter().find_map(|r| r.catalog_status.as_deref());
                 let is_finished_or_cancelled = matches!(catalog_status, Some("FINISHED" | "CANCELLED"));
                 if is_finished_or_cancelled && group.iter().any(|r| r.watched_externally) {
@@ -560,7 +569,7 @@ impl Db {
         let mut show_results = Vec::new();
 
         for (_group_key, group) in groups {
-            if !group.iter().any(|r| r.followed) {
+            if !pending_eligible(&group) {
                 continue;
             }
             let catalog_status = group.iter().find_map(|r| r.catalog_status.as_deref());

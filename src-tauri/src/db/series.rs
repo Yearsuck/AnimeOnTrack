@@ -592,7 +592,9 @@ impl Db {
         // that column's doc comment in db.rs. An explicit re-follow clears
         // it: the user changed their mind, so carry-over/auto-import are
         // welcome to treat this row normally again.
-        let declined_sql = if followed { "NULL" } else { "datetime('now')" };
+        // Unfollowing also clears the watch state: no state without a follow, except Planned,
+        // which the user can set on a show they do not follow (it dies with the unfollow too).
+        let declined_sql = if followed { "NULL" } else { "datetime('now'), watch_status=NULL" };
         if let Some(aid) = anilist_id {
             // Fast path: everything sharing the AniList id is the same show.
             let n = self.conn.execute(
@@ -1156,11 +1158,12 @@ impl Db {
                     MAX(e.seen_at) AS last_watched_at,
                     c.studio AS studio,
                     c.episodes AS catalog_episodes,
-                    c.status AS catalog_status
+                    c.status AS catalog_status,
+                    s.watch_status AS watch_status
              FROM series s
              LEFT JOIN episodes e ON e.series_id = s.id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
-             WHERE s.followed=1 OR s.watched_externally=1
+             WHERE s.followed=1 OR s.watched_externally=1 OR s.watch_status IS NOT NULL
              GROUP BY s.id",
         )?;
         struct Member {
@@ -1176,6 +1179,7 @@ impl Db {
             studio: Option<String>,
             catalog_episodes: Option<i64>,
             catalog_status: Option<String>,
+            watch_status: Option<String>,
         }
         let members = stmt
             .query_map([], |r| {
@@ -1192,6 +1196,7 @@ impl Db {
                     studio: r.get::<_, Option<String>>("studio")?,
                     catalog_episodes: r.get::<_, Option<i64>>("catalog_episodes")?,
                     catalog_status: r.get::<_, Option<String>>("catalog_status")?,
+                    watch_status: r.get::<_, Option<String>>("watch_status")?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1219,6 +1224,9 @@ impl Db {
             last_watched_at: Option<String>,
             catalog_episodes: Option<i64>,
             catalog_status: Option<String>,
+            watch_status: Option<String>,
+            group_anilist_id: Option<i64>,
+            group_followed: bool,
         }
         let mut reps: Vec<Rep> = Vec::new();
         for key in &order {
@@ -1226,6 +1234,9 @@ impl Db {
             let total_episodes = group.iter().map(|m| m.total).max().unwrap_or(0);
             let seen_episodes = group.iter().map(|m| m.seen).max().unwrap_or(0);
             let watched_externally = group.iter().any(|m| m.watched_externally);
+            let watch_status = group.iter().find_map(|m| m.watch_status.clone());
+            let group_anilist_id = group.iter().find_map(|m| m.anilist_id);
+            let group_followed = group.iter().any(|m| m.series.followed);
             let last_added = group.iter().filter_map(|m| m.last_added.clone()).max();
             let last_watched_at = group.iter().filter_map(|m| m.last_watched_at.clone()).max();
             // Both fields from the SAME catalog row, so a title-grouped show
@@ -1254,8 +1265,15 @@ impl Db {
                 last_watched_at,
                 catalog_episodes,
                 catalog_status,
+                watch_status,
+                group_anilist_id,
+                group_followed,
             });
         }
+
+        // Completed shows with an unfollowed releasing sequel (one pass, indexed lookups).
+        // Read from the map the last refresh cached; nothing is computed here.
+        let new_seasons = self.load_new_season_map()?;
 
         // Bulk-fetch genres for the representative rows only (one statement, not
         // an N+1 per-series query — see the library-filters design doc). Real
@@ -1270,6 +1288,13 @@ impl Db {
         for r in reps {
             let next_episode = self.next_unseen_episode(r.member.series.id)?;
             let genres = genres_by_series.remove(&r.member.series.id).unwrap_or_default();
+            let new_season = r
+                .group_anilist_id
+                .filter(|_| match r.watch_status.as_deref() {
+                    Some(s) => s == "completed",
+                    None => !r.group_followed && r.watched_externally,
+                })
+                .and_then(|al| new_seasons.get(&al).copied());
             out.push(crate::models::LibraryItem {
                 series: r.member.series,
                 total_episodes: r.total_episodes,
@@ -1283,6 +1308,8 @@ impl Db {
                 studio: r.member.studio,
                 catalog_episodes: r.catalog_episodes,
                 catalog_status: r.catalog_status,
+                watch_status: r.watch_status,
+                new_season_anilist_id: new_season,
             });
         }
         out.sort_by_key(|item| item.series.title.to_lowercase());
