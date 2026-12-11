@@ -1,0 +1,33 @@
+/* Manga Biblioteca + Catálogo on the anime shell. Only what the shared anime classes
+   (.page, .filter-bar.lib-filters, .grid, .cat-shelf ...) do not already cover.
+   Every rule hangs off a manga-only root class. */
+
+.manga-library-page .lib-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.manga-library-page .lib-tabs .seg-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.manga-catalog-page .mcat-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+.manga-catalog-page .page-head .search {
+  max-width: 340px;
+}
+/* Phones: eighteen genres would fill the screen, so they scroll in one row. */
+@media (max-width: 600px) {
+  .manga-catalog-page .mcat-body > .chip-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .manga-catalog-page .mcat-body > .chip-row .chip-toggle {
+    flex: none;
+  }
+}
