@@ -61,6 +61,8 @@ pub use download::*;
 mod diagnostics;
 pub use diagnostics::*;
 
+mod library_export;
+pub use library_export::*;
 mod storage;
 pub use storage::*;
 

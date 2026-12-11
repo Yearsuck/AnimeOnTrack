@@ -36,6 +36,42 @@ fn is_unique_violation(e: &anyhow::Error) -> bool {
     }
 }
 
+/// (id, anilist_id, title, catalog title) of a series.
+pub(crate) type SeriesKeyRow = (i64, Option<i64>, String, Option<String>);
+
+/// Pure grouping behind `Db::canonical_group_keys`, so callers can run it without the DB lock.
+pub(crate) fn canonical_keys_from_rows(
+    rows: Vec<SeriesKeyRow>,
+) -> std::collections::HashMap<i64, String> {
+    let mut tkey_to_anilist: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for (_, anilist_id, title, catalog_title) in &rows {
+        if let Some(al_id) = *anilist_id {
+            let tkey_local = format!("t:{}", crate::matching::normalize_title(title));
+            tkey_to_anilist.entry(tkey_local).and_modify(|id| *id = (*id).min(al_id)).or_insert(al_id);
+            if let Some(cat_title) = catalog_title {
+                let tkey_cat = format!("t:{}", crate::matching::normalize_title(cat_title));
+                tkey_to_anilist.entry(tkey_cat).and_modify(|id| *id = (*id).min(al_id)).or_insert(al_id);
+            }
+        }
+    }
+    let mut out = std::collections::HashMap::with_capacity(rows.len());
+    for (id, anilist_id, title, _) in rows {
+        let key = match anilist_id {
+            Some(al) => format!("al:{al}"),
+            None => {
+                let tkey = format!("t:{}", crate::matching::normalize_title(&title));
+                match tkey_to_anilist.get(&tkey).copied() {
+                    Some(al_id) => format!("al:{al_id}"),
+                    None => tkey,
+                }
+            }
+        };
+        out.insert(id, key);
+    }
+    out
+}
+
+
 /// Extract a comparable numeric value from an episode-number string, e.g.
 /// "12" -> 12.0, "12.5" -> 12.5 (OVA/special numbering), "1x05" -> season 1
 /// episode 5 packed as 100005.0 (season-prefixed numbering seen on
@@ -397,64 +433,21 @@ impl Db {
     ///
     /// Executes a single pass over `series` LEFT JOIN `anilist_catalog` (no per-row queries).
     pub fn canonical_group_keys(&self) -> Result<std::collections::HashMap<i64, String>> {
+        Ok(canonical_keys_from_rows(self.series_key_rows()?))
+    }
+
+    /// (id, anilist_id, title, catalog title) of every series, the input of the grouping.
+    pub(crate) fn series_key_rows(&self) -> Result<Vec<SeriesKeyRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.anilist_id, s.title, c.title AS catalog_title
              FROM series s
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
              ORDER BY s.id ASC",
         )?;
-        struct Row {
-            id: i64,
-            anilist_id: Option<i64>,
-            title: String,
-            catalog_title: Option<String>,
-        }
         let rows = stmt
-            .query_map([], |r| {
-                Ok(Row {
-                    id: r.get(0)?,
-                    anilist_id: r.get(1)?,
-                    title: r.get(2)?,
-                    catalog_title: r.get(3)?,
-                })
-            })?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-
-        let mut tkey_to_anilist: std::collections::HashMap<String, i64> =
-            std::collections::HashMap::new();
-        for r in &rows {
-            if let Some(al_id) = r.anilist_id {
-                let tkey_local = format!("t:{}", crate::matching::normalize_title(&r.title));
-                tkey_to_anilist
-                    .entry(tkey_local)
-                    .and_modify(|id| *id = (*id).min(al_id))
-                    .or_insert(al_id);
-                if let Some(cat_title) = &r.catalog_title {
-                    let tkey_cat = format!("t:{}", crate::matching::normalize_title(cat_title));
-                    tkey_to_anilist
-                        .entry(tkey_cat)
-                        .and_modify(|id| *id = (*id).min(al_id))
-                        .or_insert(al_id);
-                }
-            }
-        }
-
-        let mut out = std::collections::HashMap::with_capacity(rows.len());
-        for r in rows {
-            let key = match r.anilist_id {
-                Some(id) => format!("al:{id}"),
-                None => {
-                    let tkey = format!("t:{}", crate::matching::normalize_title(&r.title));
-                    if let Some(al_id) = tkey_to_anilist.get(&tkey).copied() {
-                        format!("al:{al_id}")
-                    } else {
-                        tkey
-                    }
-                }
-            };
-            out.insert(r.id, key);
-        }
-        Ok(out)
+        Ok(rows)
     }
 
     /// Returns the series IDs for every row in the same canonical group as `series_id`.

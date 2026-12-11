@@ -785,6 +785,7 @@ impl Db {
     }
 }
 
+mod export;
 mod sources;
 mod settings;
 mod episodes;

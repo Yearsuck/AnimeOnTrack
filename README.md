@@ -490,6 +490,7 @@ AnimeOnTrack/
 ## Previous release: v0.26.0
 
 * **Sync between your devices**: Settings → Data & backup → "Sync between devices" keeps followed shows, watched episodes, "Ya lo vi" and your want/discarded lists in step across PC and Android, through a shared folder (OneDrive, Syncthing, Google Drive for desktop…) or, on desktop, your Google Drive. Changes from each device are merged field by field; an old or out-of-date copy of the sync file never undoes newer progress, and a show you removed on one device is not brought back. Settings, downloads and credentials stay on each device. Nothing is uploaded when nothing changed.
+* **Export my library**: Settings → Data & backup → "Export my library" writes your anime and manga from every site (followed, "Ya lo vi", want/discarded, highest episode or chapter read, novel progress, last activity) to your Downloads folder (or the app's `exports` folder when Downloads is not writable) as JSON or CSV. The CSV opens in Excel with accents intact.
 * **Android: scans keep going with the screen off**: a scan runs as a foreground service with a "Buscando episodios nuevos…" notification, so Android no longer pauses it when the screen turns off. The first scan asks once for permission to show that notification.
 * **Android: episodes open in your browser**: the in-app window covered the whole screen with the site's ads, had no close button and ignored the back key; the system browser has its own back navigation.
 * **Android: Google Drive secrets are kept in the Android Keystore**.

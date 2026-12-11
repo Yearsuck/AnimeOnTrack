@@ -900,6 +900,12 @@ export const en: Messages = {
   "settings.diagnosticsExporting": "Exporting…",
   "settings.diagnosticsSaved": "Report saved to: {path}",
   "settings.diagnosticsReveal": "Show in folder",
+  "settings.exportHeading": "Export my library",
+  "settings.exportDesc": "Saves your library from every site (anime and manga) as JSON or CSV, in Downloads or the app exports folder.",
+  "settings.exportJson": "JSON",
+  "settings.exportCsv": "CSV",
+  "settings.exporting": "Exporting...",
+  "settings.exportDone": "Exported {anime} anime and {manga} manga to: {path}",
 
   // continue watching
   "continue.discover": "Discover anime",

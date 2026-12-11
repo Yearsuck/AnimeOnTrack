@@ -351,6 +351,13 @@ export const getSeriesBanner = (seriesId: number) =>
   invoke<string | null>("get_series_banner", { seriesId });
 
 export const exportDiagnostics = () => invoke<string>("export_diagnostics");
+export type LibraryExportFormat = "json" | "csv";
+export interface LibraryExportResult {
+  path: string;
+  counts: { anime: number; manga: number };
+}
+export const exportLibrary = (format: LibraryExportFormat) =>
+  invoke<LibraryExportResult>("export_library", { format });
 export const revealInFolder = (path: string) =>
   invoke<void>("reveal_in_folder", { path });
 
