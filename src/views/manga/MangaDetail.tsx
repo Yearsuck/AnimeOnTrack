@@ -4,6 +4,9 @@ import {
   mangaDetail,
   mangaFollow,
   mangaGetLanguages,
+  getMangaReview,
+  setMangaNote,
+  setMangaScore,
   mangaListFollowed,
   mangaRefresh,
   mangaSetRead,
@@ -25,6 +28,7 @@ import { parseDescription } from "../../lib/anilistDescription";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
 import { sourceLabel } from "../../lib/mangaSources";
 import { CheckMark } from "../../components/CheckMark";
+import { ScoreNote } from "../../components/ScoreNote";
 import { takeCoverOrigin } from "../../lib/coverOrigin";
 import { flipDelta, flipTransform } from "../../lib/flip";
 import { MANGA_STATUSES, normalizeStatus, tabIndex } from "../../lib/mangaHome";
@@ -432,6 +436,15 @@ export function MangaDetail({
             <p className="manga-meta">
               {t("manga.detail.status")}: {detail.manga.status}
             </p>
+          )}
+          {manga && (
+            <ScoreNote
+              key={manga.id}
+              load={() => getMangaReview(manga.id)}
+              saveScore={(score) => setMangaScore(manga.id, score)}
+              saveNote={(note) => setMangaNote(manga.id, note)}
+              onSaved={onChanged}
+            />
           )}
         </section>
       )}

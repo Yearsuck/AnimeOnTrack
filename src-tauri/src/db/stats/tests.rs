@@ -4323,3 +4323,45 @@ fn get_dusty_watchlist_skips_a_finished_season_beside_a_never_started_one() {
     assert!(db.get_dusty_watchlist().unwrap().is_empty());
 
 }
+
+#[test]
+fn own_score_shifts_the_taste_profile() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let loved = db.upsert_series(a, &mk_airing("loved", "Loved Show", None)).unwrap();
+    let hated = db.upsert_series(a, &mk_airing("hated", "Hated Show", None)).unwrap();
+    let plain = db.upsert_series(a, &mk_airing("plain", "Plain Show", None)).unwrap();
+    for (id, genre) in [(loved, "Mecha"), (hated, "Drama"), (plain, "Sports")] {
+        db.set_followed(id, true).unwrap();
+        db.insert_series_genres(id, &[genre.to_string()]).unwrap();
+    }
+    let before = db.get_genre_affinity_across_sites().unwrap();
+    assert_eq!((before["Mecha"], before["Drama"], before["Sports"]), (2.0, 2.0, 2.0));
+    db.set_series_score(loved, Some(10.0)).unwrap();
+    db.set_series_score(hated, Some(2.0)).unwrap();
+    let after = db.get_genre_affinity_across_sites().unwrap();
+    assert!(after["Mecha"] > 2.0, "a high own score raises the genre: {after:?}");
+    assert!(after["Drama"] < 0.5, "a low own score lowers the genre: {after:?}");
+    assert_eq!(after["Sports"], 2.0, "an unscored show keeps the flat +2");
+}
+
+#[test]
+fn a_dropped_show_weighs_as_its_score_or_as_zero() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let dropped = db.upsert_series(a, &mk_airing("dropped", "Dropped Show", None)).unwrap();
+    let dropped_scored = db.upsert_series(a, &mk_airing("ds", "Dropped Scored", None)).unwrap();
+    let paused = db.upsert_series(a, &mk_airing("paused", "Paused Show", None)).unwrap();
+    for (id, genre) in [(dropped, "Mecha"), (dropped_scored, "Drama"), (paused, "Sports")] {
+        db.set_followed(id, true).unwrap();
+        db.insert_series_genres(id, &[genre.to_string()]).unwrap();
+    }
+    db.set_watch_status_canonical(dropped, Some("dropped")).unwrap();
+    db.set_watch_status_canonical(dropped_scored, Some("dropped")).unwrap();
+    db.set_watch_status_canonical(paused, Some("paused")).unwrap();
+    db.set_series_score(dropped_scored, Some(8.0)).unwrap();
+    let w = db.get_genre_affinity_across_sites().unwrap();
+    assert_eq!(w["Mecha"], -1.5, "dropped and unscored counts as score 0: {w:?}");
+    assert_eq!(w["Drama"], super::scores::taste_weight(Some(8.0)), "dropped and scored counts as its score");
+    assert_eq!(w["Sports"], 2.0, "paused keeps the followed weight");
+}

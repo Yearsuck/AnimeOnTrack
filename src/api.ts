@@ -461,6 +461,8 @@ export interface Manga {
   reading_status: string;
   genres: string[];
   format?: string | null;
+  user_score?: number | null;
+  user_note?: string | null;
 }
 
 export interface Chapter {
@@ -653,3 +655,32 @@ export const mangaGetLanguages = () => invoke<string>("manga_get_languages");
 
 export const mangaSetLanguages = (languages: string) =>
   invoke<void>("manga_set_languages", { languages });
+
+// ---- Own score and note (anime and manga) ----
+
+export interface UserReview {
+  user_score: number | null;
+  user_note: string | null;
+}
+
+export interface ScoreStats {
+  count: number;
+  average: number | null;
+  /** Titles per whole point, index 0..=10. */
+  distribution: number[];
+}
+
+export const setSeriesScore = (seriesId: number, score: number | null) =>
+  invoke<void>("set_series_score", { seriesId, score });
+export const setSeriesNote = (seriesId: number, note: string | null) =>
+  invoke<void>("set_series_note", { seriesId, note });
+export const getSeriesReview = (seriesId: number) =>
+  invoke<UserReview>("get_series_review", { seriesId });
+export const setMangaScore = (mangaId: number, score: number | null) =>
+  invoke<void>("set_manga_score", { mangaId, score });
+export const setMangaNote = (mangaId: number, note: string | null) =>
+  invoke<void>("set_manga_note", { mangaId, note });
+export const getMangaReview = (mangaId: number) =>
+  invoke<UserReview>("get_manga_review", { mangaId });
+export const animeScoreStats = () => invoke<ScoreStats>("anime_score_stats");
+export const mangaScoreStats = () => invoke<ScoreStats>("manga_score_stats");

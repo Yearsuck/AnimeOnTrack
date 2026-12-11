@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { mangaStats, type MangaStats } from "../../api";
+import { mangaScoreStats, mangaStats, type MangaStats } from "../../api";
+import { ScoreStatsCard } from "../../components/ScoreStatsCard";
 import { useLang, useT } from "../../i18n";
 import { useFormatNumber } from "../../lib/formatNumber";
 import { STATS_RANGES, heatCells, rangeDays, type StatsRange } from "../../lib/mangaDiscover";
@@ -226,6 +227,8 @@ export function MangaStatsView({ version }: { version?: number }) {
           </div>
         </>
       )}
+
+      <ScoreStatsCard title={t("score.stats.titleManga")} fetchStats={mangaScoreStats} reloadKey={version} />
     </div>
   );
 }

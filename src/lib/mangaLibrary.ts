@@ -2,13 +2,14 @@ import type { MangaLibraryItem } from "../api";
 import { mangaFormat, type MangaFormat } from "./mangaFormat";
 import { MANGA_STATUSES, normalizeStatus, type MangaStatus } from "./mangaHome";
 import { readFraction } from "./mangaProgress";
+import { byScore } from "./userScore";
 
 export { MANGA_STATUSES, type MangaStatus };
 export type MangaTab = MangaStatus | "all";
-export type MangaSort = "recent" | "title" | "unread" | "progress";
+export type MangaSort = "recent" | "title" | "unread" | "progress" | "score";
 
 export const MANGA_TABS: readonly MangaTab[] = [...MANGA_STATUSES, "all"];
-export const MANGA_SORTS: readonly MangaSort[] = ["recent", "title", "unread", "progress"];
+export const MANGA_SORTS: readonly MangaSort[] = ["recent", "title", "unread", "progress", "score"];
 
 export interface MangaLibraryFilters {
   query: string;
@@ -61,6 +62,8 @@ export function sortItems(items: MangaLibraryItem[], sort: MangaSort): MangaLibr
   switch (sort) {
     case "title":
       return list.sort(byTitle);
+    case "score":
+      return list.sort(byScore((it: MangaLibraryItem) => it.manga.user_score, byRecent));
     case "unread":
       return list.sort((a, b) => b.unread - a.unread || byRecent(a, b));
     case "progress":

@@ -810,6 +810,7 @@ pub(crate) mod stats;
 mod airing;
 mod series;
 pub(crate) mod watch_state;
+pub(crate) mod scores;
 pub(crate) mod library;
 pub(crate) mod episode_align;
 pub mod sync_state;

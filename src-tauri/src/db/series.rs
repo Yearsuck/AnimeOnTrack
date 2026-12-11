@@ -1159,7 +1159,9 @@ impl Db {
                     c.studio AS studio,
                     c.episodes AS catalog_episodes,
                     c.status AS catalog_status,
-                    s.watch_status AS watch_status
+                    s.watch_status AS watch_status,
+                    s.user_score AS user_score,
+                    s.user_note AS user_note
              FROM series s
              LEFT JOIN episodes e ON e.series_id = s.id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
@@ -1180,6 +1182,8 @@ impl Db {
             catalog_episodes: Option<i64>,
             catalog_status: Option<String>,
             watch_status: Option<String>,
+            user_score: Option<f64>,
+            user_note: Option<String>,
         }
         let members = stmt
             .query_map([], |r| {
@@ -1197,6 +1201,8 @@ impl Db {
                     catalog_episodes: r.get::<_, Option<i64>>("catalog_episodes")?,
                     catalog_status: r.get::<_, Option<String>>("catalog_status")?,
                     watch_status: r.get::<_, Option<String>>("watch_status")?,
+                    user_score: r.get::<_, Option<f64>>("user_score")?,
+                    user_note: r.get::<_, Option<String>>("user_note")?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1227,6 +1233,8 @@ impl Db {
             watch_status: Option<String>,
             group_anilist_id: Option<i64>,
             group_followed: bool,
+            user_score: Option<f64>,
+            user_note: Option<String>,
         }
         let mut reps: Vec<Rep> = Vec::new();
         for key in &order {
@@ -1239,6 +1247,9 @@ impl Db {
             let group_followed = group.iter().any(|m| m.series.followed);
             let last_added = group.iter().filter_map(|m| m.last_added.clone()).max();
             let last_watched_at = group.iter().filter_map(|m| m.last_watched_at.clone()).max();
+            // Score and note are written to every row of the group together: any non-null one.
+            let user_score = group.iter().find_map(|m| m.user_score);
+            let user_note = group.iter().find_map(|m| m.user_note.clone());
             // Both fields from the SAME catalog row, so a title-grouped show
             // never mixes one entry's total with another entry's status.
             let (catalog_episodes, catalog_status) = group
@@ -1268,6 +1279,8 @@ impl Db {
                 watch_status,
                 group_anilist_id,
                 group_followed,
+                user_score,
+                user_note,
             });
         }
 
@@ -1310,6 +1323,8 @@ impl Db {
                 catalog_status: r.catalog_status,
                 watch_status: r.watch_status,
                 new_season_anilist_id: new_season,
+                user_score: r.user_score,
+                user_note: r.user_note,
             });
         }
         out.sort_by_key(|item| item.series.title.to_lowercase());

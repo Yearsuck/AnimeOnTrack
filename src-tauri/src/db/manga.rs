@@ -40,6 +40,9 @@ pub struct Manga {
     pub reading_status: String,
     pub genres: Vec<String>,
     pub format: Option<String>,
+    /// The user's own score (0-10, half steps) and note.
+    pub user_score: Option<f64>,
+    pub user_note: Option<String>,
 }
 
 pub const READING_STATUSES: [&str; 5] = ["reading", "planned", "completed", "paused", "dropped"];
@@ -86,7 +89,8 @@ pub struct PendingManga {
 }
 
 const MANGA_COLUMNS: &str = "id, anilist_id, mangadex_id, title, title_native, cover_url, country, status,
-    followed, last_checked_at, last_fetch_failed_at, reading_status, genres, format";
+    followed, last_checked_at, last_fetch_failed_at, reading_status, genres, format,
+    user_score, user_note";
 
 fn manga_from_row(r: &rusqlite::Row) -> rusqlite::Result<Manga> {
     Ok(Manga {
@@ -104,6 +108,8 @@ fn manga_from_row(r: &rusqlite::Row) -> rusqlite::Result<Manga> {
         reading_status: r.get(11)?,
         genres: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
         format: r.get(13)?,
+        user_score: r.get(14)?,
+        user_note: r.get(15)?,
     })
 }
 
@@ -212,7 +218,7 @@ impl Db {
         let mut stmt = self.conn.prepare(&sql)?;
         let languages = serde_json::to_string(languages)?;
         let rows = stmt
-            .query_map([languages], |r| Ok((manga_from_row(r)?, r.get::<_, Option<String>>(14)?, r.get(15)?, r.get(16)?)))?
+            .query_map([languages], |r| Ok((manga_from_row(r)?, r.get::<_, Option<String>>(16)?, r.get(17)?, r.get(18)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows
             .into_iter()

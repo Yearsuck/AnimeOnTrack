@@ -166,6 +166,13 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Precision Filtering**: Filter by release date ranges (including future upcoming releases), score floor, formats (TV, Movie, OVA, ONA), and genres, backed by a ~5-step undo history.
 * **Watchlist Manager**: The Want / Discarded / Seen lists open as a grid or dense list with score, year, format, status and genre filters, sorting, quick groups and bulk actions.
 
+### Your own score and note
+
+Every anime and manga detail page has a score from 0 to 10 in half steps (shown as a number, such as 8.5) and a private
+note of up to 2,000 characters; both save by themselves. Both libraries can be sorted by score (unscored last), the
+statistics show your average score and how your scores are spread, and Discover weighs the genres of shows you scored
+by your own score instead of treating every followed show alike. Scores stay on your device.
+
 ### 📊 Watch Insights & Interactive 3D Force Graph
 * **Comprehensive Stats**: View total hours watched, completion percentages, activity timelines, and genre distributions.
 * **Franchise Rollups**: Multi-season epics (e.g., *One Piece*, *Boruto*) consolidate into single franchises instead of fragmented arcs.

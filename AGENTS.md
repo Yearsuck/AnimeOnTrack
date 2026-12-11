@@ -146,6 +146,20 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from five site
 
 `commands/library_export.rs` (`export_library(format)`: `json` | `mal` | `csv`) writes to the Downloads dir (fallback `<app_data>/exports`); there is no dialog plugin. `db/export.rs` reads `series` + `manga` **across all sites** (grouped by `canonical_group_keys`, highest seen episode is the raw max, not the aligned watermark) and `library_export.rs` is the pure formatter (XML escaping, CSV quoting + formula guard). No MAL id is stored (no `idMal` column), so every `mal_id` is `None` and the MAL file is empty until one is added; titles without one are counted in `omitted`. Novels add `novel_read`, `novel_unit`, `novel_volumes`, `novel_chapters` to the JSON (only titles that are novels or have progress) and use `novel_read` as the CSV progress. The UI hides the MyAnimeList button until MAL ids are stored (schema change).
 
+### Own score and note
+
+`series.user_score REAL` (0-10 in half steps, NULL = none) and `user_note TEXT` (<= 2000 characters, counted as chars,
+empty = NULL), the same two on `manga`. `db/scores.rs` validates (`validate_score`, `normalize_note`) and writes; the
+commands are in `commands/scores.rs` (`set_series_score`/`set_series_note`/`set_manga_score`/`set_manga_note`, the
+`get_*_review` readers and `anime_score_stats`/`manga_score_stats`), each with a 1:1 wrapper in `api.ts`. Anime writes
+**every row of the canonical group** (`canonical_series_ids`), never just the active site's row; reads take any non-null
+value of the group, and `list_library` carries `user_score`/`user_note` per group. Stats count one score per canonical
+show. The detail pages use `components/ScoreNote.tsx` (debounced save plus save on blur, keyed by title id), statistics
+use `components/ScoreStatsCard.tsx`, the library sort is `lib/userScore.ts` `byScore` (unscored last). Taste: a followed
+show's weight in `get_genre_affinity_across_sites` and `get_taste_signals_across_sites` is `scores::taste_weight`
+(flat +2 unscored, else -1.5 at score 0 to +3 at score 10); the per-site deck affinity and AniList's `average_score`
+quality term are untouched. Writes bump `total_changes()`, so `read_memo.rs` drops its cached answers.
+
 ### Read memo
 
 `read_memo.rs` keeps the last JSON of `list_library`, `get_watch_summary` and `get_watch_insights` until

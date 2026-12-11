@@ -10,6 +10,7 @@ import {
   getCatalogInfoForSeries,
   getNextAir,
   getPlayerSettings,
+  getSeriesReview,
   getSeriesSiteInfo,
   linkCatalogSeries,
   listEpisodes,
@@ -18,7 +19,10 @@ import {
   reclassifySeries,
   setPlayerSettings,
   setSeenCascade,
+  setSeriesNote,
+  setSeriesScore,
 } from "../api";
+import { ScoreNote } from "../components/ScoreNote";
 import { showDesktopOnlySettings } from "../lib/platform";
 
 import { useT, type MessageKey } from "../i18n";
@@ -583,6 +587,13 @@ export function SeriesDetail({
                 <span style={{ transform: `scaleX(${pct / 100})` }} />
               </div>
             </div>
+            <ScoreNote
+              key={series.id}
+              load={() => getSeriesReview(series.id)}
+              saveScore={(score) => setSeriesScore(series.id, score)}
+              saveNote={(note) => setSeriesNote(series.id, note)}
+              onSaved={onChanged}
+            />
             <div className="detail-actions">
               {episodes.length > 0 && (
                 <button className="btn" onClick={jumpToCurrent}>

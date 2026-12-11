@@ -11,14 +11,15 @@ import { PosterCard } from "../components/PosterCard";
 import { Reveal } from "../components/Reveal";
 import type { LibraryItem, Series } from "../types";
 import { sheetForAnilistId, useAnimeSheet } from "./AnimeSheet";
+import { byScore } from "../lib/userScore";
 
 type Status = "completed" | "watching" | "plan" | "paused" | "dropped";
 // Airing / finished filter (lives under "Más filtros"; applies to every tab).
 type AiringFilter = "all" | "airing" | "finished";
 // The single primary navigation: one tab per derived status, plus "all".
 type StatusFilter = "all" | Status;
-type SortKey = "recent" | "title" | "progress" | "pending";
-const SORT_KEYS: SortKey[] = ["recent", "title", "progress", "pending"];
+type SortKey = "recent" | "title" | "progress" | "pending" | "score";
+const SORT_KEYS: SortKey[] = ["recent", "title", "progress", "pending", "score"];
 const STATUS_KEYS: StatusFilter[] = ["watching", "plan", "completed", "paused", "dropped", "all"];
 const STATUS_ORDER: Record<Status, number> = { watching: 0, plan: 1, completed: 2, paused: 3, dropped: 4 };
 const TAB_STORAGE_KEY = "aot.library.tab";
@@ -140,6 +141,8 @@ function comparatorFor(sort: SortKey): (a: LibraryItem, b: LibraryItem) => numbe
       return byTitle;
     case "progress":
       return (a, b) => progressRatio(b) - progressRatio(a) || byRecentWatched(a, b);
+    case "score":
+      return byScore((it: LibraryItem) => it.user_score, byRecentWatched);
     case "pending":
       return (a, b) => pendingCount(b) - pendingCount(a) || byRecentWatched(a, b);
     default:
@@ -713,7 +716,9 @@ export function Library({
                           ? "library.sortTitle"
                           : k === "progress"
                             ? "library.sortProgress"
-                            : "library.sortPending"
+                            : k === "score"
+                              ? "library.sortScore"
+                              : "library.sortPending"
                     )}
                   </option>
                 ))}
