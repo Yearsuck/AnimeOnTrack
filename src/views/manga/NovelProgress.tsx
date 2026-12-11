@@ -9,11 +9,11 @@ import {
   type NovelProgress as Progress,
   type NovelUnit,
 } from "../../api";
+import { ProgressTrack } from "../../components/ProgressTrack";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
 import { rememberCover } from "../../lib/coverOrigin";
 import { novelDone, novelProgressText, parseNovelInput } from "../../lib/mangaNovel";
-import { readFraction } from "../../lib/mangaProgress";
 import { MangaCover } from "./MangaCover";
 import "../../styles/manga-home.css";
 import "../../styles/manga-novel.css";
@@ -119,21 +119,16 @@ export function NovelProgressPanel({
     <div className="novel-panel">
       <strong className="novel-text">{novelProgressText(t, progress)}</strong>
       {progress.total != null && (
-        <div
-          className="mh-bar"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={progress.total}
-          aria-valuenow={Math.min(progress.read, progress.total)}
-          aria-label={novelProgressText(t, progress)}
-        >
-          <span style={{ transform: `scaleX(${readFraction(progress.read, progress.total)})` }} />
-        </div>
+        <ProgressTrack
+          label={novelProgressText(t, progress)}
+          value={Math.min(progress.read, progress.total)}
+          max={progress.total}
+        />
       )}
       <div className="novel-controls">
         <button
           type="button"
-          className="btn btn-primary novel-plus"
+          className="btn btn-primary"
           disabled={busy}
           aria-label={t(`manga.novel.plus${unitName}`)}
           onClick={() => void write(progress.read + 1, true)}
