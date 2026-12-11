@@ -675,6 +675,9 @@ impl Db {
                 PRIMARY KEY (manga_id, source)
             );",
         )?;
+        // 1 when the user picked this source's entry by hand: the automatic rules (forget on
+        // 404, the one-shot check) never override it.
+        ensure_column(&self.conn, "manga_source_links", "manual", "INTEGER NOT NULL DEFAULT 0")?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
