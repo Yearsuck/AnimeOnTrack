@@ -1777,7 +1777,7 @@ body:has(.update-banner) .scan-widget {
 .ptrack-fill {
   position: absolute;
   inset: 0;
-  background: var(--accent);
+  background: var(--success);
   border-radius: var(--radius-round);
   transform-origin: left;
   transition: transform var(--dur-slow) var(--ease-out);
@@ -1795,6 +1795,7 @@ body:has(.update-banner) .scan-widget {
   bottom: 0;
   left: 0;
   width: 35%;
+  /* Indeterminate = loading, not progress: keeps the accent. */
   background: var(--accent);
   border-radius: var(--radius-round);
   animation: ptrack-sweep 1.2s linear infinite;

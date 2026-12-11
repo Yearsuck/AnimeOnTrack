@@ -1,50 +1,76 @@
-# Anime/Manga UI parity: structural unification (plan, not started)
+# Anime/Manga UI parity: structural unification
 
-Status: **awaiting approval.** Source: UI audit of 2026-12-11 (three static auditors plus a runtime pass
-on an isolated instance). The quick fixes from that audit ship on `fix/ui-audit-parity`; this plan covers
-what was left out because it rewrites most manga views.
+Status: **approved, foundation implemented, tracks pending.** Source: UI audit of 2026-12-11. The quick
+fixes from that audit shipped on `fix/ui-audit-parity`; this plan covers what rewrites most manga views.
 
 ## Why
 
 Manga re-implemented the anime building blocks instead of reusing them, so the two halves of the app
-look like two apps: different card, grid, chip, search, progress bar, list rows and detail header.
-The rule we want: structure identical, only domain semantics differ (Episodios vs Capítulos/Volúmenes,
-player/trailer vs reader).
+look like two apps. Rule: structure identical, only domain semantics differ (Episodios vs
+Capítols/Volums, player/trailer vs reader).
 
-## Divergences to remove (anime class = target)
+## Decisions (author, binding)
 
-| Area | Anime | Manga today |
+- **D1**: the planned state is labelled "Por empezar" / "Not started" / "Per començar" everywhere. Changed:
+  `manga.status.planned`, `library.planToWatch` (unused key), `library.goPlan` (en only; es/ca already matched).
+- **D2**: progress bars are green (`--success`). `ProgressTrack` fill and indeterminate sweep use it; the
+  anime `.progress` was already green. Only current `ProgressTrack` user: the Catalog sync bar.
+
+## Divergences (anime class = target). Re-checked 2026-12-11
+
+Verdict: valid / changed / done.
+
+| Area | Verdict | Anime target |
 |---|---|---|
-| Page shell | `.page` + `.page-head` (title row, 20px inset, max-width) | `.mlib`, `.mcat`, `.mstats`, bare fragment in `MangaPending` |
-| Card | `PosterCard` (`.card`, border, `--radius`, `.card-body`, `--fs-base` title, min-height) | `.manga-card` / `.mlib-card`, borderless, `--radius-sm`, `--fs-sm` |
-| Grid | `.grid` minmax(150px), 18px gap | `.manga-grid` minmax(112px), `--sp-3` |
-| Card menu | `.card-menu-wrap`, hidden until hover | `.mlib-menu`, always visible |
-| Badges / quick action | `.chip`, `.lib-ep-pill`, `.poster-action` | `.manga-tag`, `.mlib-badge`; no "Cap N" pill, no hover +1 |
-| Progress | `.progress` / `ProgressTrack` | four variants (`.mlib-bar-track`, `.mh-bar`, `.manga-progress-fill`…) |
-| Pending | `.series-block.pending-block`, sort + count header | `.mh-card` hero + `.manga-rows`, no header |
-| Filter bar / search | `.filter-bar`, `.filter-row`, `.search` with icon, tri-state genres | `.mlib-bar`, `.manga-search` without icon, single-select genre |
-| Genre chips | `.chip-toggle`, `.tag` | `.mcat-chip`, `.md-chip` |
-| Detail header | `.detail-hero-grid`, `.detail-facts`, `.detail-back`, entrance anim, mobile shrink | `.md-hero`, `.md-facts`, `.manga-back`, 720px cap |
-| Chapter list | `.series-block` + `.ep-row` + `.check` | `.manga-chapter-list li` + `.manga-tick` |
-| Stats | `.page.stats-page`, stats tiles | `.mstats-kpi`, no header |
-| Skeleton | `.skeleton.skeleton-poster` | `.manga-cover.loading::before`, `--manga-shimmer` |
-| Mobile | `mobile.css` covers `.page`, `.grid`, `.detail-*`, `.pending-*` | only `.md-tab`; manga breakpoints 600/640/900 |
+| Page shell | valid | `.page` > `.page-head` > `h2.page-title`; manga uses `.mlib`, `.mcat`, `.mstats`, bare fragment in pending |
+| Card | valid | `PosterCard`; manga `.mlib-card` / `.manga-card.mcat-card` |
+| Grid | valid | `.grid`; manga `.manga-grid` (defined 3x in manga.css) |
+| Card menu | valid | `.card-menu-wrap` (hover-only); manga `.mlib-menu` |
+| Badges / quick action | valid | `.chip.lib-ep-pill`, `.poster-badge`; foundation adds `MangaPosterCard` (pill top-left like anime, format in the meta line) |
+| Progress | valid | `ProgressTrack` (green) is the single target; foundation fixed colour and aria |
+| Pending | valid | `.series-block.pending-block` + header |
+| Filter bar / search | changed | anime now has `.filter-bar.lib-filters > .filter-row`, `.search` with icon, collapsible panel, tri-state genres; status tabs `.seg.lib-tabs` already share classes with `.mlib-tabs` |
+| Genre chips | valid | `.chip-toggle`; `.mcat-chip` left in catalog |
+| Detail header | valid | `.detail-back`, `.detail-hero-grid`, `.detail-facts` |
+| Chapter list | valid | `.series-block` + `.ep-row` + `.check` |
+| Stats | valid | `.page.stats-page`, stats tiles; `ScoreStatsCard` already shared |
+| Skeleton | valid | `.skeleton.skeleton-poster` |
+| Mobile | valid | `mobile.css` coverage |
+| Status chips | done (foundation) | `.md-status`/`.md-chip` are shared with anime `WatchStateChips`; moved to `styles/status-chips.css`, same class names |
+| `related-nav.css`, `ScoreNote`, `ScoreStatsCard` | done | already shared |
 
-## Order (one PR each, after the watch-states work merges)
+## Structure: foundation, 3 parallel tracks, cleanup
 
-The watch-states/score plan (`2026-12-11-watch-states-and-scores.md`) edits `Library.tsx`, `Pending.tsx`,
-`SeriesDetail.tsx`, `MangaDetail.tsx`, the stats views, the state chips/tabs and the i18n catalogs. Start
-only after it is merged, so the two do not conflict.
+**Foundation (this PR, merged first)** owns every shared file so tracks never edit them:
+`PosterCard.tsx` (`formatText`, optional `genres`, `onActivate(poster)`, `key={src}` fix for the stale
+`complete` race), `styles.css` (`.ptrack` colour), `styles/status-chips.css`,
+`src/views/manga/MangaPosterCard.tsx`, `src/lib/mangaPill.ts` (+ tests), and every i18n key the tracks need
+(`manga.chPill`, `manga.volPill`, `mlib.progressAria`, `mlib.progressAriaVolumes`).
 
-1. Page shell + grid + card: manga views through `.page`/`.page-head` and `PosterCard` (add a `progressLabel`
-   prop for "Cap N"/"Vol N"); delete `.manga-card`/`.mlib-card` rules.
-2. Filter bar, search, genre chips: reuse the anime filter components (`components/filters/`).
-3. Progress: one `ProgressTrack` everywhere.
-4. Pending: manga rows as `.pending-block` with the same header.
-5. Detail: manga detail on `.detail-hero-grid`/`.detail-facts`/`.detail-back`; chapter list on `.ep-row`/`.check`.
-6. Stats tiles + mobile coverage, then delete the dead manga CSS.
+**Track A: library + catalog** (`MangaLibraryView`, `MangaCatalogView`, `manga-library.css`,
+`manga-catalog.css`, `lib/mangaLibrary.ts`): `.page`/`.page-head`, anime filter bar, `.grid`,
+`MangaPosterCard`, `Chip`/`.chip-toggle`, skeleton. Keep genre single-select first (tri-state is a
+behaviour change). `rememberCover` selector moves from `.manga-cover` to the `.poster` the card passes.
+
+**Track B: detail** (`MangaDetail`, `NovelProgress`, `manga.css` detail parts, `manga-novel.css`):
+`.detail-back`, `.detail-hero-grid`, `.detail-facts`, `ProgressTrack`, `.ep-row`/`.check`, shared status chips.
+
+**Track C: pending + stats** (`MangaPending`, `MangaStatsView`, `manga-home.css` `.mh-*`,
+`manga-stats.css`): `.page`/`.page-head`, `.series-block.pending-block`, stats tiles. Manga pending keeps
+its own semantics (one next chapter per title, +1, novels as compact rows).
+
+**Cleanup PR (last)**: deletes the dead manga CSS (`.mlib*`, `.mcat-*`, `.manga-grid`, `.manga-meta`,
+`.manga-enter`, `.mh-*` leftovers), `MangaCover.tsx` if unused, and unused i18n keys.
+
+### Rules for the tracks
+
+- Only switch markup to the anime classes/components. **Do not delete or restyle shared manga CSS**
+  (`manga.css`, `manga-home.css`, ...): other tracks still use it; the cleanup PR removes it.
+- Do not edit `PosterCard.tsx`, `ProgressTrack.tsx`, `styles.css`, `status-chips.css` or the i18n catalogs;
+  ask for the change in the foundation instead. Keep view props stable so `App.tsx` stays untouched.
+- `MangaCover.tsx` stays until the cleanup PR (pending thumbs and catalog feature still use it).
 
 ## Verification per step
 
-`npx tsc --noEmit`, vitest, `node tools/check-css-tokens.mjs`, `node tools/contrast-check.mjs`, and a
-side-by-side screenshot of the anime and manga screen at 1440x900 and 390x844 on the sandbox.
+`npx tsc --noEmit`, `npm test`, `node tools/check-css-tokens.mjs`, `node tools/contrast-check.mjs`,
+`npm run build`, and a side-by-side screenshot of the anime and manga screen at 1440x900 and 390x844 on the sandbox.
