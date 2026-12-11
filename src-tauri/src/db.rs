@@ -647,6 +647,23 @@ impl Db {
         // Chapter sources besides MangaDex: which entry each title is there (see
         // db/manga_sources.rs). `search_titles` is the JSON list of AniList titles and synonyms.
         ensure_column(&self.conn, "manga", "search_titles", "TEXT")?;
+        // Light novels have no chapter source: progress is a counter in volumes or chapters.
+        // `novel_unit` is 'volume' | 'chapter', NULL = chosen from the AniList totals;
+        // `novel_volumes` / `novel_chapters` are those totals (NULL when AniList has none).
+        ensure_column(&self.conn, "manga", "novel_read", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(&self.conn, "manga", "novel_unit", "TEXT")?;
+        ensure_column(&self.conn, "manga", "novel_volumes", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "novel_chapters", "INTEGER")?;
+        // One row per change of the counter (`delta` can be negative for an undo or a lower
+        // number typed), so statistics can count what was read per day.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS manga_novel_log (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                at TEXT NOT NULL DEFAULT (datetime('now')),
+                delta INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_manga_novel_log ON manga_novel_log(manga_id, at);",
+        )?;
         self.conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS manga_source_links (
                 manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
@@ -769,6 +786,7 @@ mod sources;
 mod settings;
 mod episodes;
 pub(crate) mod manga;
+pub(crate) mod manga_novels;
 mod manga_sources;
 pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;

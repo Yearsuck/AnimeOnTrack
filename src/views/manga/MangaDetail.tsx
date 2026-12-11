@@ -17,6 +17,7 @@ import {
   type MangaSourceState,
 } from "../../api";
 import { useT } from "../../i18n";
+import { NovelProgressPanel } from "./NovelProgress";
 import { parseDescription } from "../../lib/anilistDescription";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
 import { CheckMark } from "../../components/CheckMark";
@@ -441,7 +442,7 @@ export function MangaDetail({
         <section className="md-panel">
           {!list.length &&
             (novel ? (
-              <p className="manga-meta">{t("manga.novelNoReading")}</p>
+              <NovelProgressPanel manga={manga} onComplete={() => changeStatus("completed")} onChanged={onChanged} />
             ) : busy ? (
               <p className="manga-meta">{t("common.loading")}</p>
             ) : (

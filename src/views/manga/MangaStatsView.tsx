@@ -142,6 +142,13 @@ export function MangaStatsView({ version }: { version?: number }) {
             <Kpi label={t("mangaStats.kpiCaughtUp")} value={`${pct} %`} />
           </div>
 
+          {data.novel_volumes_read + data.novel_chapters_read > 0 && (
+            <div className="mstats-kpis mstats-novels">
+              {data.novel_volumes_read > 0 && <Kpi label={t("mangaStats.novelVolumes")} value={n(data.novel_volumes_read)} />}
+              {data.novel_chapters_read > 0 && <Kpi label={t("mangaStats.novelChapters")} value={n(data.novel_chapters_read)} />}
+            </div>
+          )}
+
           {noReads && range === "all" && (
             <div className="mstats-empty" role="note">
               <strong>{t("mangaStats.emptyTitle")}</strong>

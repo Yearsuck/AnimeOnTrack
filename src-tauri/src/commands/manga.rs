@@ -3,6 +3,7 @@
 use super::*;
 use crate::anilist::manga::{fetch_manga_detail, search_manga, CatalogManga, MangaDetail};
 use crate::anilist::manga_genres::fetch_manga_tags;
+use super::manga_novels::{fill_novel_totals, store_novel_totals};
 use crate::db::SourceLink;
 use crate::db::manga::{Chapter, Manga, MangaLibraryItem, NewChapter, NewManga, PendingManga, READING_STATUSES};
 use crate::manga::kind::{canonical_number, SourceKind};
@@ -427,6 +428,7 @@ async fn fill_missing_details(state: &AppState) {
         return;
     }
     let titled = fill_details(state).await;
+    fill_novel_totals(state).await;
     search_titled(state, &titled).await;
     FILLING.store(false, Ordering::SeqCst);
 }
@@ -451,6 +453,7 @@ async fn fill_details(state: &AppState) -> Vec<i64> {
                 let stored = state.with_db(|db| {
                     db.set_manga_details(manga.id, &tags.genres, tags.format.as_deref())?;
                     db.mark_manga_details_checked(manga.id)?;
+                    store_novel_totals(db, manga.id, tags.format.as_deref(), tags.volumes, tags.chapters)?;
                     // Storing titles reopens the misses, so only the first time.
                     if db.manga_search_titles(manga.id)?.is_some() {
                         return Ok(false);
