@@ -346,6 +346,7 @@ pub fn run() {
             commands::link_unlinked_via_anilist,
             commands::import_library_to_active_site,
             commands::get_catalog_info_for_series,
+            commands::get_catalog_anime,
             commands::get_series_site_info,
             commands::get_anime_extras,
             commands::discover_catalog_card,

@@ -274,6 +274,8 @@ export const refreshCatalogStatus = () =>
 
 export const getCatalogInfoForSeries = (seriesId: number) =>
   invoke<CatalogAnime | null>("get_catalog_info_for_series", { seriesId });
+export const getCatalogAnime = (anilistId: number) =>
+  invoke<CatalogAnime | null>("get_catalog_anime", { anilistId });
 
 export const getSeriesSiteInfo = (seriesId: number) =>
   invoke<SeriesSiteInfo>("get_series_site_info", { seriesId });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useBackLayer } from "../lib/backStack";
 import { createPortal } from "react-dom";
-import { getAnimeExtras, openEpisode } from "../api";
+import { getAnimeExtras, getCatalogAnime, openEpisode } from "../api";
 import { useT, type MessageKey } from "../i18n";
 import { countdown } from "../lib/airCountdown";
 import { seasonOf } from "../lib/anilistLinks";
@@ -10,10 +10,11 @@ import { FALLBACK_TRANSFORM, flipDelta, flipTransform, type Box } from "../lib/f
 import { useFormatNumber } from "../lib/formatNumber";
 import { initials, resolveCoverUrl } from "../lib/posterFallback";
 import { isMobile } from "../lib/platform";
-import type { AnimeExtras, CatalogAnime } from "../types";
+import type { AnimeExtras, CatalogAnime, RelatedAnime, Series } from "../types";
 import { TrailerBox } from "../components/TrailerBox";
 import { RelatedRow, SeriesAbout } from "./SeriesInfo";
 import "../styles/animesheet.css";
+import "../styles/related-nav.css";
 
 // In-app info sheet for a catalog title: the data the catalog already holds
 // plus AniList's description, relations and trailer (get_anime_extras). Used
@@ -46,6 +47,36 @@ export interface AnimeSheetActions {
   onStart?: (anime: SheetAnime) => void | Promise<void>;
   onWant?: (anime: SheetAnime) => void | Promise<void>;
   onSeen?: (anime: SheetAnime) => void | Promise<void>;
+  /** The actions also apply to a related title reached from inside the sheet. Without it they
+   *  show only for the title the sheet was opened with (the deck acts on its own card). */
+  actionsOnRelated?: boolean;
+  /** Open the user's own row of a related title (closes the sheet first). Without it the
+   *  sheet shows that title too. */
+  onOpenSeries?: (series: Series) => void;
+}
+
+/** The sheet for a related title: the local catalog row, or what the relation itself carries. */
+export function relatedToSheet(item: RelatedAnime): Promise<SheetAnime> {
+  return sheetForAnilistId(item.anilist_id, {
+    id: item.anilist_id,
+    title: item.title,
+    cover_url: item.cover_url ?? "",
+    url: item.url,
+    format: item.format,
+  });
+}
+
+/** The local catalog row for an AniList anime id, else `fallback` (the sheet still loads
+ *  AniList's description, relations and trailer for it). */
+export async function sheetForAnilistId(id: number, fallback: SheetAnime): Promise<SheetAnime> {
+  const row = await getCatalogAnime(id).catch(() => null);
+  return row ?? fallback;
+}
+
+/** One history entry per related title opened inside the sheet: system back returns to the previous one. */
+function SheetStep({ onBack }: { onBack: () => void }) {
+  useBackLayer(true, onBack);
+  return null;
 }
 
 const ENTER_MS = 320;
@@ -72,15 +103,26 @@ function originBox(el: Element | null | undefined): Box | null {
 }
 
 function AnimeSheet({
-  anime,
+  anime: root,
   origin,
   originEl,
   onClose: onClosed,
-  onStart,
-  onWant,
-  onSeen,
+  onStart: onStartAction,
+  onWant: onWantAction,
+  onSeen: onSeenAction,
+  actionsOnRelated,
+  onOpenSeries,
 }: AnimeSheetActions & { anime: SheetAnime; origin: Box | null; originEl: Element | null; onClose: () => void }) {
   const t = useT();
+  // Related titles opened inside the sheet stack on top of the one it was opened with.
+  const [trail, setTrail] = useState<SheetAnime[]>([root]);
+  const anime = trail[trail.length - 1];
+  const atRoot = trail.length === 1;
+  const onStart = atRoot || actionsOnRelated ? onStartAction : undefined;
+  const onWant = atRoot || actionsOnRelated ? onWantAction : undefined;
+  const onSeen = atRoot || actionsOnRelated ? onSeenAction : undefined;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const openingRef = useRef(0);
   const backdropRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const unmount = onClosed;
@@ -173,6 +215,45 @@ function AnimeSheet({
   // System back closes the sheet like Escape does (animated).
   useBackLayer(true, onClose);
 
+  const goBack = useCallback(() => {
+    openingRef.current += 1;
+    setTrail((tr) => (tr.length > 1 ? tr.slice(0, -1) : tr));
+  }, []);
+  // Escape steps back through related titles before it closes the sheet.
+  const escape = useCallback(() => {
+    if (trail.length > 1) goBack();
+    else onClose();
+  }, [trail.length, goBack, onClose]);
+
+  async function openRelated(item: RelatedAnime) {
+    if (item.series && onOpenSeries) {
+      onClose();
+      onOpenSeries(item.series);
+      return;
+    }
+    if (closingRef.current) return;
+    const ticket = ++openingRef.current;
+    const next = await relatedToSheet(item);
+    if (ticket !== openingRef.current || closingRef.current) return;
+    setTrail((tr) => [...tr, next]);
+  }
+
+  // A new title (forward or back) starts at the top with its own banner, and focus stays in the
+  // dialog: the card or back button that was clicked may have unmounted.
+  const firstTitle = useRef(true);
+  useEffect(() => {
+    setBannerFailed(false);
+    if (firstTitle.current) {
+      firstTitle.current = false;
+      return;
+    }
+    scrollRef.current?.scrollTo?.({ top: 0 });
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || !dialogRef.current?.contains(focused)) {
+      dialogRef.current?.querySelector<HTMLElement>(".sheet-back, .sheet-close")?.focus();
+    }
+  }, [anime.id]);
+
   // Load the description/relations/trailer; a failure just leaves them empty.
   useEffect(() => {
     let cancelled = false;
@@ -200,12 +281,12 @@ function AnimeSheet({
       e.stopPropagation();
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        escape();
       }
     }
     window.addEventListener("keydown", onWindowKey, true);
     return () => window.removeEventListener("keydown", onWindowKey, true);
-  }, [onClose]);
+  }, [escape]);
 
   // Focus moves into the dialog and goes back to the opener on close.
   useEffect(() => {
@@ -220,7 +301,7 @@ function AnimeSheet({
     e.stopPropagation();
     if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
+      escape();
       return;
     }
     if (e.key !== "Tab") return;
@@ -310,10 +391,18 @@ function AnimeSheet({
         aria-labelledby="sheet-title"
         onKeyDown={onKeyDown}
       >
+        {trail.slice(1).map((_, i) => (
+          <SheetStep key={i} onBack={goBack} />
+        ))}
+        {!atRoot && (
+          <button type="button" className="sheet-back" onClick={goBack} aria-label={t("animeSheet.back")}>
+            ‹
+          </button>
+        )}
         <button type="button" className="sheet-close" onClick={onClose} aria-label={t("animeSheet.close")}>
           ✕
         </button>
-        <div className="sheet-scroll">
+        <div className="sheet-scroll" ref={scrollRef}>
           {banner ? (
             <div className="sheet-banner">
               <img src={banner} alt="" onError={() => setBannerFailed(true)} />
@@ -379,7 +468,7 @@ function AnimeSheet({
 
             {extras?.trailer && <TrailerBox trailer={extras.trailer} title={anime.title} />}
 
-            <RelatedRow items={extras?.relations ?? []} />
+            <RelatedRow items={extras?.relations ?? []} onOpenRelated={openRelated} />
           </div>
         </div>
 
@@ -428,7 +517,11 @@ export function useAnimeSheet(actions: AnimeSheetActions = {}): {
     setShown({ anime, origin: box, originEl: box ? el : null });
   }, []);
   const element = shown
-    ? createPortal(<AnimeSheet anime={shown.anime} origin={shown.origin} originEl={shown.originEl} onClose={close} {...actions} />, document.body)
+    ? createPortal(
+        // Keyed by the title it opens with: a second open while mounted starts a fresh trail.
+        <AnimeSheet key={shown.anime.id} anime={shown.anime} origin={shown.origin} originEl={shown.originEl} onClose={close} {...actions} />,
+        document.body
+      )
     : null;
   return { open, element };
 }

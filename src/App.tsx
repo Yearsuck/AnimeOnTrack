@@ -139,6 +139,12 @@ async function runCatalogMaintenance() {
   await linkUnlinkedViaAnilist().catch(() => {});
 }
 
+/** One history entry per manga page opened from a related title: system back returns to the previous page. */
+function MangaBackStep({ onBack }: { onBack: () => void }) {
+  useBackLayer(true, onBack);
+  return null;
+}
+
 export default function App() {
   const t = useT();
   const [view, setView] = useState<View>("loading");
@@ -222,7 +228,37 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Manga shares the Pendientes, Biblioteca and Catálogo tabs with anime.
   const [kind, setKind] = useState<MediaKind>(readKind);
-  const [mangaId, setMangaId] = useState<number | null>(null);
+  const [mangaId, setMangaIdRaw] = useState<number | null>(null);
+  // Manga pages opened from a related title, to go back through (newest last).
+  const [mangaTrail, setMangaTrail] = useState<number[]>([]);
+  const mangaIdRef = useRef(mangaId);
+  mangaIdRef.current = mangaId;
+  const mangaTrailRef = useRef(mangaTrail);
+  mangaTrailRef.current = mangaTrail;
+  /** Open (or close, with null) a manga page from a list: no related history behind it. */
+  const setMangaId = useCallback((id: number | null) => {
+    setMangaTrail([]);
+    setMangaIdRaw(id);
+  }, []);
+  const openRelatedManga = useCallback((id: number) => {
+    const cur = mangaIdRef.current;
+    if (cur === id) return;
+    if (cur !== null) setMangaTrail((tr) => [...tr, cur]);
+    setMangaIdRaw(id);
+  }, []);
+  /** Back from a manga page: to the one it was opened from, else out of the page. */
+  const mangaBack = useCallback(() => {
+    const tr = mangaTrailRef.current;
+    if (tr.length === 0) {
+      setMangaIdRaw(null);
+      return;
+    }
+    const rest = tr.slice(0, -1);
+    // Kept current here: system back can close several layers before the next render.
+    mangaTrailRef.current = rest;
+    setMangaTrail(rest);
+    setMangaIdRaw(tr[tr.length - 1]);
+  }, []);
   const [reading, setReading] = useState<{ manga: Manga; number: string } | null>(null);
   const [mangaVersion, setMangaVersion] = useState(0);
   const [mangaQuery, setMangaQuery] = useState("");
@@ -567,7 +603,7 @@ export default function App() {
             closeSeries();
           } else if (mangaId !== null) {
             e.preventDefault();
-            setMangaId(null);
+            mangaBack();
           }
           break;
       }
@@ -577,7 +613,7 @@ export default function App() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [view, refreshing, shortcutsOpen, selected, catalogSection, closeSeries, kind, mangaId]);
+  }, [view, refreshing, shortcutsOpen, selected, catalogSection, closeSeries, kind, mangaId, mangaBack]);
 
   // Frameless window: every screen needs *some* draggable strip with the
   // window controls, or the loading/onboarding views (which don't render the
@@ -877,12 +913,16 @@ export default function App() {
 
         {mangaId !== null && (
           <div className="view-panel view-enter">
+            {mangaTrail.map((_, i) => (
+              <MangaBackStep key={i} onBack={mangaBack} />
+            ))}
             <ErrorBoundary name="manga-detail" resetKey={mangaId} onBack={() => setMangaId(null)}>
             <MangaDetail
               key={mangaId}
               anilistId={mangaId}
               version={mangaVersion}
-              onBack={() => setMangaId(null)}
+              onBack={mangaBack}
+              onOpenManga={openRelatedManga}
               onRead={readManga}
               onChanged={mangaChanged}
             />

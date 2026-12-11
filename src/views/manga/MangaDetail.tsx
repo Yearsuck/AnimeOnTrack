@@ -33,6 +33,8 @@ import { pop, prefersReducedMotion } from "../../lib/motion";
 import { mangaFormat } from "../../lib/mangaFormat";
 import { MangaCover } from "./MangaCover";
 import "../../styles/manga-home.css";
+import "../../styles/related-nav.css";
+import { sheetForAnilistId, useAnimeSheet } from "../AnimeSheet";
 
 const FIRST_CHAPTERS = 60;
 type DetailTab = "chapters" | "details" | "related" | "where";
@@ -45,6 +47,7 @@ export function MangaDetail({
   onBack,
   onRead,
   onChanged,
+  onOpenManga,
 }: {
   anilistId: number;
   /** Bumped when reading progress or chapters changed elsewhere. */
@@ -52,8 +55,12 @@ export function MangaDetail({
   onBack: () => void;
   onRead: (manga: Manga, number: string) => void;
   onChanged: () => void;
+  /** Open another manga's page (a related title), keeping this one to come back to. */
+  onOpenManga?: (anilistId: number) => void;
 }) {
   const t = useT();
+  // A related anime opens in the app's anime sheet instead of AniList's page.
+  const animeSheet = useAnimeSheet();
   const [manga, setManga] = useState<Manga | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailFailed, setDetailFailed] = useState(false);
@@ -431,8 +438,22 @@ export function MangaDetail({
 
       {active === "related" && (
         <ul className="manga-rows md-panel">
-          {relations.map((r) => (
-            <li key={`${r.relation_type}-${r.id}`}>
+          {relations.map((r) => {
+            const isManga = r.media_type === "MANGA";
+            const open = () => {
+              if (isManga) {
+                onOpenManga?.(r.id);
+                return;
+              }
+              void sheetForAnilistId(r.id, {
+                id: r.id,
+                title: r.title,
+                cover_url: "",
+                url: `https://anilist.co/anime/${r.id}`,
+                format: r.format,
+              }).then((a) => animeSheet.open(a));
+            };
+            const text = (
               <span className="manga-row-text">
                 <strong>{r.title}</strong>
                 <span className="manga-meta">
@@ -440,8 +461,22 @@ export function MangaDetail({
                   {r.format ? ` · ${r.format.replace(/_/g, " ").toLowerCase()}` : ""}
                 </span>
               </span>
-            </li>
-          ))}
+            );
+            return (
+              <li key={`${r.relation_type}-${r.id}`}>
+                {isManga && !onOpenManga ? (
+                  text
+                ) : (
+                  <button type="button" className="related-link" onClick={open}>
+                    {text}
+                    <span className="related-link-arrow" aria-hidden="true">
+                      ›
+                    </span>
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -606,6 +641,7 @@ export function MangaDetail({
           )}
         </section>
       )}
+      {animeSheet.element}
     </div>
   );
 }

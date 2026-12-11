@@ -336,6 +336,7 @@ export const en: Messages = {
   "discover.exhausted": "No more anime found for now, try again later.",
   "discover.openPageTitle": "View anime info",
   "animeSheet.close": "Close",
+  "animeSheet.back": "Back to the previous title",
   "animeSheet.trailer": "Trailer",
   "animeSheet.playTrailer": "Play trailer",
   "animeSheet.trailerFrame": "{title} trailer",
