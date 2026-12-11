@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-11 (v0.31.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-11, tarde (v0.31.0 publicada, `develop` con #268-#276 sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
@@ -28,25 +28,33 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- Nada: `develop` = v0.31.0.
-- Decisiones del autor pendientes: contador por tomos para novelas (propuesto), el nombre nuevo, borrar ~90 ramas
-  remotas ya mezcladas.
-- Seguimiento de #261 (baja prioridad): una fuente nunca consultada sale como «No encontrado»; un emparejamiento guardado
-  que deja de existir no se vuelve a buscar; respuestas de MangaDex sin límite de tamaño; URLs de página con dominio que
-  resuelve a IP privada no se comprueban; elegir el título a mano en una fuente (ManhwaWeb tiene series solo en español).
+- Candidata a **v0.32.0** (minor: hay `feat`), solo con el sí del autor:
+  - #268 un fallo de render en una vista muestra una tarjeta con «Recargar» y deja viva la barra superior.
+  - #269 «Ponerme al día» en Pendientes (marca lo atrasado con deshacer).
+  - #270 fechas estimadas de animeytx marcadas con «≈» (columna `series.next_episode_estimated`).
+  - #271 novelas: contador por tomos (o capítulos en novelas web), con historial para estadísticas.
+  - #272 fuentes de manga: estado por fuente («no buscado», «no para tus idiomas»), nueva búsqueda de emparejamientos
+    muertos (404), elegir el título a mano, DNS que descarta IPs privadas, cuerpos de MangaDex con límite.
+  - #273 descargas: estructura MP4/TS comprobada entera antes de guardar (T6).
+  - #274 locks envenenados recuperados en vez de pánico (`lock_util.rs`).
+  - #275 Tauri 2.13 (tao 0.38: arregla el pánico al cerrar sesión en Windows).
+  - #276 exportar la biblioteca a JSON o CSV desde Ajustes.
+- Sin verificar de lo anterior: el pánico de cierre de sesión con un cierre real, la actualización automática desde
+  0.31.0 a un build con Tauri 2.13, el CSV en Excel real, exportar y Tauri 2.13 en Android en un móvil.
+- Decisiones del autor pendientes: plan #267 (estados de anime y nota personal: ¿estrellas o 0-10?, ¿seguir buscando
+  temporadas nuevas en series Completadas?), el nombre nuevo, publicar v0.32.0.
+- Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
 - Aniwaves: las series seguidas antes del cambio de dominio se reenlazan solas si el título coincide; si no, hay que
   buscarlas de nuevo.
 - Drive: el archivo de sincronización duplicado no se borra a propósito (Drive v3 no permite un borrado seguro).
-- Pánico de `tao` al cerrar sesión en Windows (inocuo): se arregla subiendo a Tauri 2.13 (mueve `webview2-com` y
-  `windows`), tarea aparte.
 - Delegación: Antigravity sin cuota hasta el 2026-12-15 y Copilot responde 403.
 - Sin verificar de v0.29.0: los instaladores, el aviso de AniList ante un 429 real, la animación de "mostrar más" a ojo
   y el menú de webs solo con teclado.
 - Sigue sin verificar de v0.28.0: tema claro, dos descargas simultáneas de hosts distintos, el estado de error del
   indicador y las animaciones en pantalla táctil.
 - Android: sin APK publicado (el job se salta sin los secretos; el autor lo deja pendiente).
-- Pendiente del plan `docs/superpowers/plans/2026-12-06-speed-and-motion.md`: T5 solo en la parte de arranque y T6
-  (seguridad extra de descargas, necesita el visto bueno del autor al diseño).
+- Pendiente del plan `docs/superpowers/plans/2026-12-06-speed-and-motion.md`: T5 solo en la parte de arranque. T6 hecho
+  en #273 sin escáner externo (YARA/ClamAV/listas de hashes no implementados).
 
 ## Siguiente
 - Auditoría de rendimiento cerrada; el #11 quedó sin cambios tras medirlo.
@@ -54,8 +62,8 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Arquitectura: Hito 3.3-3.5 (puerto `SiteFetcher`, `buffer_unordered`, `ProgressSink`); trocear `db/series.rs` y `db/airing.rs` como catalog (#210).
 
 ## Abierto
-- **Datos**: fechas extrapoladas por animeytx (+1 semana) sin marcar y fechas de estreno parciales de AniList
-  (`FuzzyDate`): ambas necesitan una columna nueva (migración). Algunas filas reparadas quedan sin vínculo en vez de
+- **Datos**: fechas de estreno parciales de AniList (`FuzzyDate`) necesitan una columna nueva (migración); las de
+  animeytx ya se marcan (#270). Algunas filas reparadas quedan sin vínculo en vez de
   reenlazarse (ver PR #135).
 - **Android pendiente**: OAuth de Drive (necesita un cliente Android de Google Cloud que crea el autor), segunda pasada
   de diseño móvil (en Android salen ajustes solo de escritorio: pantalla y modo ventana del reproductor), prueba de
