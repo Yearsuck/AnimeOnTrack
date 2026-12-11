@@ -38,7 +38,7 @@ pub async fn sync_once<R: SyncRemote>(
 ) -> Result<SyncReport, String> {
     // --- read phase (lock, release) ---
     let inputs = {
-        let db = db.lock().unwrap();
+        let db = crate::lock_util::lock_or_err(db)?;
         read_inputs(&db).map_err(|e| e.to_string())?
     };
 
@@ -60,7 +60,7 @@ pub async fn sync_once<R: SyncRemote>(
 
     // --- write phase (lock, release) ---
     let report = {
-        let db = db.lock().unwrap();
+        let db = crate::lock_util::lock_or_err(db)?;
 
         // Task 5: re-read the local projection for the keys being applied.
         // If a field's current local value differs from the snapshot used for

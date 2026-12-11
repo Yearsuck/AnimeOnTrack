@@ -1,3 +1,4 @@
+use crate::lock_util::LockRecover;
 use super::*;
 use rusqlite::OptionalExtension;
 
@@ -216,7 +217,7 @@ pub async fn episode_sources(
     state: State<'_, AppState>,
     episode_id: i64,
 ) -> Result<Vec<EpisodeSource>, String> {
-    let active = state.active_site_id.lock().unwrap().clone();
+    let active = state.active_site_id.lock_or_recover().clone();
     let found = state.with_db(|db| {
         let sources = assemble_episode_sources(db, episode_id).map_err(crate::error::AppError::Other)?;
         if sources.is_empty() {

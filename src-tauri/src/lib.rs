@@ -8,6 +8,7 @@ mod clean_player;
 mod commands;
 mod dates;
 mod extras_guard;
+mod lock_util;
 mod db;
 mod diff;
 mod domain_breaker;

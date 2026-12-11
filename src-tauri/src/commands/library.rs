@@ -1,3 +1,4 @@
+use crate::lock_util::LockRecover;
 use super::*;
 
 /// Followed series with episode counts, for the library view.
@@ -23,7 +24,7 @@ pub async fn list_pending(
         Some("remaining_desc") => crate::db::PendingSort::RemainingDesc,
         _ => crate::db::PendingSort::RemainingAsc,
     };
-    let src = state.source_id.lock().unwrap().unwrap_or(0);
+    let src = state.source_id.lock_or_recover().unwrap_or(0);
     let rows = state.with_db(|db| {
         let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
         let priority = db.get_site_priority(&known)?;
@@ -55,7 +56,7 @@ fn group_pending(rows: Vec<(Series, Episode)>) -> Vec<PendingGroup> {
 
 #[tauri::command]
 pub async fn pending_count(state: State<'_, AppState>) -> Result<i64, String> {
-    let src = state.source_id.lock().unwrap().unwrap_or(0);
+    let src = state.source_id.lock_or_recover().unwrap_or(0);
     Ok(state.with_db(|db| {
         let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
         let priority = db.get_site_priority(&known)?;

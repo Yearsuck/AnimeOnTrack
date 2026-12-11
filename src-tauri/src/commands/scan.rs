@@ -1,3 +1,4 @@
+use crate::lock_util::LockRecover;
 use super::*;
 use crate::error::AppError;
 
@@ -343,7 +344,7 @@ async fn scan_airing_via_mirrors(
         // status is the only signal that actually catches a real finish.
         db.sync_status_from_catalog()?;
 
-        *state.source_id.lock().unwrap() = Some(src);
+        *state.source_id.lock_or_recover() = Some(src);
         Ok(db.list_airing(src)?)
     })?;
 

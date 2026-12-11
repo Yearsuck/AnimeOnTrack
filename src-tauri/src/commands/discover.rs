@@ -1,7 +1,8 @@
+use crate::lock_util::LockRecover;
 use super::*;
 
 fn push_swipe_history(state: &State<'_, AppState>, sid: i64) {
-    push_history(&mut state.swipe_history.lock().unwrap(), sid);
+    push_history(&mut state.swipe_history.lock_or_recover(), sid);
 }
 
 #[derive(serde::Deserialize)]
@@ -52,14 +53,14 @@ pub async fn discover_swipe_card(
     let pick = weighted_pick_index(&weights).unwrap();
     let (slug, name) = &genres[pick];
 
-    let last_page = state.swipe_last_page.lock().unwrap().get(slug).copied().unwrap_or(1);
+    let last_page = state.swipe_last_page.lock_or_recover().get(slug).copied().unwrap_or(1);
     let page = pick_index(last_page as usize).map(|i| i as u32 + 1).unwrap_or(1);
 
     let known = {
         state.with_db(|db| Ok(db.known_series_urls(src)?))?
     };
 
-    let buffered = state.swipe_buffer.lock().unwrap().remove(&(slug.clone(), page));
+    let buffered = state.swipe_buffer.lock_or_recover().remove(&(slug.clone(), page));
     let mut cards = match buffered {
         Some(cards) => undecided_cards(cards, &known),
         None => {
@@ -69,8 +70,7 @@ pub async fn discover_swipe_card(
                     .await?;
             state
                 .swipe_last_page
-                .lock()
-                .unwrap()
+                .lock_or_recover()
                 .insert(slug.clone(), a.parse_pagination_last_page(&scraped.html));
             let mut fresh = undecided_cards(raw_cards, &known);
             shuffle(&mut fresh);
@@ -82,10 +82,10 @@ pub async fn discover_swipe_card(
         return Ok(None);
     };
     if !cards.is_empty() {
-        state.swipe_buffer.lock().unwrap().insert((slug.clone(), page), cards);
+        state.swipe_buffer.lock_or_recover().insert((slug.clone(), page), cards);
     }
     card.matched_genre = Some(name.clone());
-    state.swipe_served.lock().unwrap().insert(card.url.clone(), card.clone());
+    state.swipe_served.lock_or_recover().insert(card.url.clone(), card.clone());
     Ok(Some(card))
 }
 
@@ -101,8 +101,7 @@ pub async fn decide_swipe(
     let a = get_active_adapter(&state)?;
     let card = state
         .swipe_served
-        .lock()
-        .unwrap()
+        .lock_or_recover()
         .remove(&series_url)
         .ok_or_else(|| "unknown swipe card; call discover_swipe_card first".to_string())?;
 
@@ -185,7 +184,7 @@ pub async fn decide_swipe(
 /// For reaching further back than just the most recent, see `undo_swipe_entry`.
 #[tauri::command]
 pub async fn undo_last_swipe(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    let sid = state.swipe_history.lock().unwrap().pop_front();
+    let sid = state.swipe_history.lock_or_recover().pop_front();
     let Some(sid) = sid else { return Ok(None) };
     state
         .with_db(|db| Ok(db.undo_swipe_decision(sid)?))
@@ -230,7 +229,7 @@ fn decision_for_history_row(row: &crate::db::SwipeHistoryRow) -> String {
 /// instead of requiring bookkeeping on every deletion path.
 #[tauri::command]
 pub async fn list_swipe_history(state: State<'_, AppState>) -> Result<Vec<SwipeHistoryItem>, String> {
-    let ids: Vec<i64> = state.swipe_history.lock().unwrap().iter().copied().collect();
+    let ids: Vec<i64> = state.swipe_history.lock_or_recover().iter().copied().collect();
     state
         .with_db(|db| {
             let mut out = Vec::with_capacity(ids.len());
@@ -263,7 +262,7 @@ pub async fn list_swipe_history(state: State<'_, AppState>) -> Result<Vec<SwipeH
 /// undo paths must not diverge in how they undo).
 #[tauri::command]
 pub async fn undo_swipe_entry(state: State<'_, AppState>, series_id: i64) -> Result<(), String> {
-    state.swipe_history.lock().unwrap().retain(|&id| id != series_id);
+    state.swipe_history.lock_or_recover().retain(|&id| id != series_id);
     state
         .with_db(|db| Ok(db.undo_swipe_decision(series_id)?))
         .map_err(String::from)?;

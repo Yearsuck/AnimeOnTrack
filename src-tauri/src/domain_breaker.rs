@@ -14,6 +14,7 @@
 //! that specific title—it is an incompatible/wrong-site signal, **not** a dead host.
 //! Empty parses must **never** record a domain failure.
 
+use crate::lock_util::LockRecover;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -130,7 +131,7 @@ pub fn record_failure(url: &str) {
 
 /// Record a fetch failure for the host of `url` at an explicit timestamp `now`.
 pub fn record_failure_at(url: &str, now: Instant) {
-    global().lock().unwrap().record_failure_at(url, now);
+    global().lock_or_recover().record_failure_at(url, now);
 }
 
 /// Record a successful fetch for the host of `url`, removing any stored failure state.
@@ -140,7 +141,7 @@ pub fn record_success(url: &str) {
 
 /// Record a successful fetch for the host of `url` at an explicit timestamp `now`.
 pub fn record_success_at(url: &str, now: Instant) {
-    global().lock().unwrap().record_success_at(url, now);
+    global().lock_or_recover().record_success_at(url, now);
 }
 
 /// Check if the host of `url` is currently cooling at `Instant::now()`.
@@ -150,7 +151,7 @@ pub fn is_open(url: &str) -> bool {
 
 /// Check if the host of `url` is currently cooling at an explicit timestamp `now`.
 pub fn is_open_at(url: &str, now: Instant) -> bool {
-    global().lock().unwrap().is_open_at(url, now)
+    global().lock_or_recover().is_open_at(url, now)
 }
 
 /// Reorder mirror URLs moving cooling ones to the end at `Instant::now()`.
@@ -160,7 +161,7 @@ pub fn order_for_attempt(urls: &[String]) -> Vec<String> {
 
 /// Reorder mirror URLs moving cooling ones to the end at an explicit timestamp `now`.
 pub fn order_for_attempt_at(urls: &[String], now: Instant) -> Vec<String> {
-    global().lock().unwrap().order_for_attempt_at(urls, now)
+    global().lock_or_recover().order_for_attempt_at(urls, now)
 }
 
 /// Reset global breaker state (for testing).

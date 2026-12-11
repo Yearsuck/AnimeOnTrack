@@ -555,7 +555,7 @@ async fn try_snapshot_bootstrap(app: &AppHandle, state: &State<'_, AppState>) ->
     use crate::anilist::CatalogSyncState;
 
     let skip = {
-        let db = state.db.lock().unwrap();
+        let db = state.db.lock().map_err(|_| crate::file_log::warn("catalog snapshot: database lock poisoned, falling back to the crawl")).ok()?;
         let existing = db.catalog_count().unwrap_or(i64::MAX);
         let done = db
             .get_setting("catalog_sync_state")
@@ -600,7 +600,7 @@ async fn try_snapshot_bootstrap(app: &AppHandle, state: &State<'_, AppState>) ->
     let mut inserted = 0i64;
     for (chunk_idx, chunk) in items.chunks(1000).enumerate() {
         {
-            let db = state.db.lock().unwrap();
+            let db = state.db.lock().map_err(|_| crate::file_log::warn("catalog snapshot: database lock poisoned, falling back to the crawl")).ok()?;
             match db.import_catalog_snapshot(chunk, (chunk_idx * 1000) as i64) {
                 Ok(n) => inserted += n as i64,
                 Err(e) => {
@@ -619,7 +619,7 @@ async fn try_snapshot_bootstrap(app: &AppHandle, state: &State<'_, AppState>) ->
         .unwrap_or_else(chrono::Utc::now)
         .to_rfc3339();
     {
-        let db = state.db.lock().unwrap();
+        let db = state.db.lock().map_err(|_| crate::file_log::warn("catalog snapshot: database lock poisoned, falling back to the crawl")).ok()?;
         let st = CatalogSyncState { completed: Vec::new(), full_sync_completed_at: Some(at) };
         let _ = db.set_setting("catalog_sync_state", &st.to_json());
     }
