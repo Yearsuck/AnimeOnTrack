@@ -32,6 +32,7 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(PAGE_TIMEOUT)
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         // reqwest adds a Referer on redirects unless told not to. One set on the
         // request itself (see `page_request`) is still carried across hops.
         .referer(false)
@@ -402,6 +403,10 @@ mod tests {
 
         async fn find_by_anilist_id(&self, _: i64, _: &[String]) -> Result<Option<SourceManga>> {
             Ok(None)
+        }
+
+        async fn search(&self, _: &str) -> Result<Vec<SourceManga>> {
+            Ok(Vec::new())
         }
 
         async fn chapters(&self, _: &str, _: &[String]) -> Result<Vec<SourceChapter>> {

@@ -24,6 +24,7 @@ const BROWSER_USER_AGENT: &str =
 /// Process-wide HTTP client for cover image downloads, configured with a 10s timeout.
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
+        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         .timeout(COVER_DOWNLOAD_TIMEOUT)
         // `is_safe_external_url` only vets the URL we were given; a public
         // host could still 302 to localhost or a LAN address, so re-check

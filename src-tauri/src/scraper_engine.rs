@@ -260,6 +260,34 @@ fn ipv4_from_segments(hi: u16, lo: u16) -> std::net::Ipv4Addr {
     )
 }
 
+/// Whether `ip` is a public address: not loopback, private, link-local, CGNAT or unspecified,
+/// including an IPv4 address carried inside an IPv6 one.
+pub fn is_safe_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => is_safe_ipv4(&v4),
+        std::net::IpAddr::V6(v6) => is_safe_ipv6(&v6),
+    }
+}
+
+fn is_safe_ipv6(ip: &std::net::Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() || is_unique_local_v6(ip) || is_link_local_v6(ip) {
+        return false;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped().or_else(|| ip.to_ipv4()) {
+        return is_safe_ipv4(&v4);
+    }
+    let segs = ip.segments();
+    // NAT64 well-known prefix: 64:ff9b::/96 (RFC 6052), embeds IPv4 in the last two segments.
+    if segs[0..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+        return is_safe_ipv4(&ipv4_from_segments(segs[6], segs[7]));
+    }
+    // 6to4 prefix: 2002::/16 (RFC 3056), embeds IPv4 in segments 1 and 2.
+    if segs[0] == 0x2002 {
+        return is_safe_ipv4(&ipv4_from_segments(segs[1], segs[2]));
+    }
+    true
+}
+
 pub fn is_safe_external_url(raw: &str) -> bool {
     let Ok(u) = url::Url::parse(raw) else { return false };
     if u.scheme() != "http" && u.scheme() != "https" {
@@ -268,26 +296,7 @@ pub fn is_safe_external_url(raw: &str) -> bool {
     match u.host() {
         Some(url::Host::Domain(d)) => !d.eq_ignore_ascii_case("localhost"),
         Some(url::Host::Ipv4(ip)) => is_safe_ipv4(&ip),
-        Some(url::Host::Ipv6(ip)) => {
-            if ip.is_loopback() || ip.is_unspecified() || is_unique_local_v6(&ip) || is_link_local_v6(&ip) {
-                return false;
-            }
-            if let Some(v4) = ip.to_ipv4_mapped().or_else(|| ip.to_ipv4()) {
-                return is_safe_ipv4(&v4);
-            }
-            let segs = ip.segments();
-            // NAT64 well-known prefix: 64:ff9b::/96 (RFC 6052), embeds IPv4 in the last two segments.
-            if segs[0..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-                let v4 = ipv4_from_segments(segs[6], segs[7]);
-                return is_safe_ipv4(&v4);
-            }
-            // 6to4 prefix: 2002::/16 (RFC 3056), embeds IPv4 in segments 1 and 2.
-            if segs[0] == 0x2002 {
-                let v4 = ipv4_from_segments(segs[1], segs[2]);
-                return is_safe_ipv4(&v4);
-            }
-            true
-        }
+        Some(url::Host::Ipv6(ip)) => is_safe_ipv6(&ip),
         None => false,
     }
 }

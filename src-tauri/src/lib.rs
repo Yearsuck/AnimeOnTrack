@@ -28,6 +28,7 @@ mod read_memo;
 mod recommend;
 mod retry;
 mod refresh_plan;
+mod safe_dns;
 mod scraper_engine;
 mod swipe;
 mod sync;
@@ -406,6 +407,8 @@ pub fn run() {
             commands::manga_chapter_page,
             commands::manga_sources,
             commands::manga_set_source,
+            commands::manga_source_search,
+            commands::manga_set_source_match,
             commands::manga_get_languages,
             commands::manga_set_languages,
             commands::manga_stats,
