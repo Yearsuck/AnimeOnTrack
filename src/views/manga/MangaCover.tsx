@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { mangaFormat } from "../../lib/mangaFormat";
 
@@ -23,12 +23,21 @@ export function MangaCover({
   const t = useT();
   const [failed, setFailed] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
   const showImage = url && failed !== url;
+  // A cached image can already be complete before React attaches onLoad, so
+  // check it directly (same approach as PosterCard's CoverImage).
+  useLayoutEffect(() => {
+    const image = imageRef.current;
+    if (url && image?.complete && image.naturalWidth > 0) setLoaded(url);
+  }, [url, showImage]);
   const kind = mangaFormat(country, format);
   return (
     <div className={`manga-cover${showImage && loaded !== url ? " loading" : ""}`} ref={coverRef}>
       {showImage ? (
         <img
+          key={url}
+          ref={imageRef}
           src={url}
           alt=""
           loading="lazy"

@@ -10,7 +10,19 @@
   align-self: flex-start;
 }
 .mstats-range .seg-btn {
-  min-height: 44px;
+  min-height: 32px;
+}
+@media (pointer: coarse), (max-width: 600px) {
+  .mstats-range .seg-btn {
+    min-height: 44px;
+  }
+}
+.mstats-range .seg-btn:focus-visible,
+.mstats button:focus-visible,
+.mstats a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 
 .mstats-kpis {

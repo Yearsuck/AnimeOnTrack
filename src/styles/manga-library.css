@@ -22,7 +22,7 @@
 .mlib-search {
   flex: 1 1 220px;
   min-width: 0;
-  min-height: 44px;
+  min-height: 32px;
 }
 
 .mlib-select,
@@ -30,7 +30,7 @@
 .mlib-bar .btn,
 .mlib-langs .seg-btn,
 .mlib-tabs .seg-btn {
-  min-height: 44px;
+  min-height: 32px;
 }
 
 .mlib-tabs {
@@ -74,13 +74,15 @@
   display: block;
   overflow: hidden;
   border-radius: var(--radius-sm);
-  transition: transform 300ms var(--manga-ease);
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease);
 }
 
 .mlib-cover .manga-cover img {
   transition:
     opacity var(--dur-slow) var(--ease-out),
-    transform 300ms var(--manga-ease);
+    transform var(--dur-slow) var(--ease-out);
 }
 
 .mlib-badge {
@@ -122,6 +124,9 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  /* 2 lines at 1.3 x --fs-sm (12px, inherited from .mlib-open) so card bottoms line up. */
+  min-height: calc(2 * 1.3em);
 }
 
 /* The status menu sits under the badge column, top-left stays for the format tag. */
@@ -133,18 +138,15 @@
 }
 
 @media (hover: hover) {
+  /* Shadow-only hover, like the anime .lib-card: the cover does not move. */
   .mlib-open:hover .mlib-cover {
-    transform: translateY(-4px);
-  }
-
-  .mlib-open:hover .manga-cover img {
-    transform: scale(1.03);
+    box-shadow: var(--shadow-md), 0 0 0 1px var(--accent-dim);
   }
 }
 
 .mlib-open:active .mlib-cover {
   transform: scale(0.97);
-  transition-duration: 100ms;
+  transition-duration: var(--dur-xfast);
 }
 
 .mlib-open:focus-visible {
@@ -152,6 +154,17 @@
   outline-offset: 2px;
   box-shadow: var(--focus-ring);
   border-radius: var(--radius-sm);
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  .mlib-search,
+  .mlib-select,
+  .mlib-new,
+  .mlib-bar .btn,
+  .mlib-langs .seg-btn,
+  .mlib-tabs .seg-btn {
+    min-height: 44px;
+  }
 }
 
 @media (pointer: coarse), (max-width: 600px) {
