@@ -21,6 +21,7 @@ mod genres;
 mod hls;
 mod html_cache;
 mod manga;
+mod novel;
 mod library_export;
 mod matching;
 mod metered_data;
@@ -430,6 +431,13 @@ pub fn run() {
             commands::manga_novel_progress,
             commands::manga_novel_set_read,
             commands::manga_novel_set_unit,
+            commands::novel_sources,
+            commands::novel_set_source,
+            commands::novel_chapters,
+            commands::novel_chapter_text,
+            commands::novel_mark_read,
+            commands::novel_source_search,
+            commands::novel_set_source_match,
         ])
         .run(context)
         .expect("error while running tauri application");

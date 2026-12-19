@@ -83,18 +83,32 @@ impl Db {
 
     /// Sets the counter and logs the change. Returns the new state.
     pub fn set_novel_read(&self, manga_id: i64, value: i64) -> Result<NovelProgress> {
-        let value = value.clamp(0, MAX_READ);
         let tx = self.conn.unchecked_transaction()?;
-        let old: i64 = tx
+        self.set_novel_read_in_tx(manga_id, value)?;
+        tx.commit()?;
+        Ok(self.novel_progress(manga_id)?.expect("row exists"))
+    }
+
+    /// The body of [`Self::set_novel_read`] for a caller that already holds a transaction:
+    /// the counter, its log row and (when lowered) the read marks it no longer backs.
+    pub(crate) fn set_novel_read_in_tx(&self, manga_id: i64, value: i64) -> Result<()> {
+        let value = value.clamp(0, MAX_READ);
+        let old: i64 = self
+            .conn
             .query_row("SELECT novel_read FROM manga WHERE id=?1", [manga_id], |r| r.get(0))
             .optional()?
             .ok_or_else(|| anyhow::anyhow!("unknown manga {manga_id}"))?;
         if value != old {
-            tx.execute("UPDATE manga SET novel_read=?1 WHERE id=?2", params![value, manga_id])?;
-            tx.execute("INSERT INTO manga_novel_log (manga_id, delta) VALUES (?1, ?2)", params![manga_id, value - old])?;
+            if value < old {
+                if let Some(p) = self.novel_progress(manga_id)? {
+                    self.prune_novel_marks(manga_id, &p.unit, value)?;
+                }
+            }
+            self.conn.execute("UPDATE manga SET novel_read=?1 WHERE id=?2", params![value, manga_id])?;
+            self.conn
+                .execute("INSERT INTO manga_novel_log (manga_id, delta) VALUES (?1, ?2)", params![manga_id, value - old])?;
         }
-        tx.commit()?;
-        Ok(self.novel_progress(manga_id)?.expect("row exists"))
+        Ok(())
     }
 
     /// `None` goes back to the unit derived from the totals. The counter is kept as typed.
