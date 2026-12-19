@@ -1,10 +1,11 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-19 (v0.33.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-19 (v0.34.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
-- Última versión: **v0.33.0** (2026-12-12): estados de anime (Viendo, Por empezar, Completado, En pausa, Dropeado) para todo el
+- Última versión: **v0.34.0** (2026-12-19): lectura de novelas ligeras dentro de la app (Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español) y Weeb Central y Mangapill como fuentes de manhwa (#296-#298). Sin verificar en la app real: maquetación, teclado, tema y «atrás» de Android del lector, y un manhwa leído de punta a punta. Detalle en la entrada siguiente.
+- Antes: **v0.33.0** (2026-12-12): estados de anime (Viendo, Por empezar, Completado, En pausa, Dropeado) para todo el
   grupo entre sitios, solo Viendo llena Pendientes y las Completadas siguen buscando temporada nueva (#282); nota 0-10 y
   comentario personal en anime y manga con orden por nota, estadísticas y pesos en Descubrir (#284); títulos relacionados
   que se abren dentro de la app con historial (#280); pantallas de manga (biblioteca, catálogo, Pendientes, Estadísticas
@@ -51,8 +52,8 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
+- Nada: `develop` = v0.34.0. Lo de manhwa y novelas (#296-#298) salió en 0.34.0:
 - 2026-12-19 manhwa y novelas (#296-#298, en `develop`): Weeb Central y Mangapill como fuentes de capítulos en inglés; lectura de novelas ligeras dentro de la app (`novel/`: Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español; lector de texto, lista de capítulos, caché `novel_cache` de 100 MB, tablas `novel_*` aditivas). Plan: `docs/superpowers/plans/2026-12-19-manhwa-and-light-novels.md`. Cada PR pasó 2-3 rondas de revisión independiente. Sin verificar: ninguna de las dos cosas se ha usado en la app real (solo tipos, build, tests y tres pruebas en vivo de las fuentes); maquetación, teclado, tema y «atrás» de Android del lector; un manhwa leído de punta a punta; las imágenes de Mangapill con el User-Agent de la app. Límites: los números de capítulo de novela son posiciones de la lista de cada sitio, las marcas de lectura van solo por número (dos idiomas con el mismo número comparten marca), Royal Road, Scribble Hub y FreeWebNovel dan 403 (Cloudflare), Weeb Central omite series con capítulos solo con prefijo de temporada (Tower of God), la API de Olympus no resolvía (no integrada). Reddit no se pudo consultar: Reddit bloquea las herramientas; las fuentes salen de la lista de plugins de LNReader y de sondeos a mano.
-- Nada aún: `develop` = v0.33.0 (la etiqueta está en `main`).
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
 - Decisión del autor pendiente: el nombre nuevo.
 - Aniwaves: las series seguidas antes del cambio de dominio se reenlazan solas si el título coincide; si no, hay que

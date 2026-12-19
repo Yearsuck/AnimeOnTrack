@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0330">What's New in v0.33.0</a></li>
+    <li><a href="#whats-new-in-v0340">What's New in v0.34.0</a></li>
+    <li><a href="#previous-release-v0330">Previous release: v0.33.0</a></li>
     <li><a href="#previous-release-v0320">Previous release: v0.32.0</a></li>
     <li><a href="#previous-release-v0310">Previous release: v0.31.0</a></li>
     <li><a href="#previous-release-v0300">Previous release: v0.30.0</a></li>
@@ -129,9 +130,9 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 ## Key Features
 
 ### 📖 Manga: follow and read in the app
-Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru and MangaTaro (English), Manga-Oni and ManhwaWeb (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. In Pending, **+1** marks the next chapter read and offers an Undo for a few seconds. Chapters that are only published on an official site open there. The **Where to read** tab of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a different title may not be found. Each chapter shows its source, and its scanlation group when the source names one.
+Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru, MangaTaro, Weeb Central and Mangapill (English), Manga-Oni and ManhwaWeb (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. In Pending, **+1** marks the next chapter read and offers an Undo for a few seconds. Chapters that are only published on an official site open there. The **Where to read** tab of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a different title may not be found. Each chapter shows its source, and its scanlation group when the source names one.
 
-Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and filters by format, genre and new chapters. The manga Catalog shows a featured title, rails (trending, popular, manhwa, manhua, new releases, light novels), genre browsing and AniList search. The manga Statistics view shows chapters read, series in progress, unread and caught-up figures, chapters per day with streaks, and your most read genres, formats and titles. Light novels cannot be read in the app but have a progress counter: "Volume 7 of 23" (or "Chapter 120 of 300" for web novels), a +1 button with Undo, a number you can type and a switch between volumes and chapters. Reaching the total offers to mark the title Completed, novels you are reading appear in Pending, and Statistics count novel volumes and chapters apart from manga chapters.
+Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and filters by format, genre and new chapters. The manga Catalog shows a featured title, rails (trending, popular, manhwa, manhua, new releases, light novels), genre browsing and AniList search. The manga Statistics view shows chapters read, series in progress, unread and caught-up figures, chapters per day with streaks, and your most read genres, formats and titles. Light novels are read in the app from Baka-Tsuki, ReadNovelFull (English) and TuNovelaLigera (Spanish), and have a progress counter: "Volume 7 of 23" (or "Chapter 120 of 300" for web novels), a +1 button with Undo, a number you can type and a switch between volumes and chapters. Reaching the total offers to mark the title Completed, novels you are reading appear in Pending, and Statistics count novel volumes and chapters apart from manga chapters.
 
 ### 💾 Offline Episode Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
@@ -393,7 +394,19 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.33.0
+## What's New in v0.34.0
+
+* **Light novels you can read in the app**: a novel's page lists its chapters (grouped by volume when the site has volumes) and opens them in a text reader with font size, line height and column width, resume where you stopped, previous/next chapter and keyboard keys. Reaching the end of a chapter marks it, and the earlier ones, as read and raises your counter. Sources: Baka-Tsuki and ReadNovelFull (English), TuNovelaLigera (Spanish). A "Where to read" panel lets you unlink a source or pick the title by hand.
+* **More manhwa**: Weeb Central and Mangapill (English) join the chapter sources, so far more manhwa open in the manga reader.
+* **Known limits**: novel chapter numbers are positions in each site's list, so they can shift if a site inserts a chapter; Royal Road, Scribble Hub and FreeWebNovel block automated access and are not included.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0330"></a>
+
+## Previous release: v0.33.0
 
 * **Watch states for anime**: mark a show as Watching, Not started, Completed, Paused or Dropped. The state applies to the same show on every site. Only Watching fills Pending, and paused, dropped and not-started shows are not scraped. A Completed show keeps looking for a new season (the next episode after the last one you saw, or a sequel that is airing) and tells you once.
 * **Your score and a note**: rate any anime or manga from 0 to 10 and keep a personal comment. Libraries sort by your score, Statistics show your average and the distribution, and Discover weights genres by what you rated.
