@@ -57,9 +57,12 @@ import { MangaLibraryView } from "./views/manga/MangaLibraryView";
 import { MangaCatalogView } from "./views/manga/MangaCatalogView";
 import { MangaStatsView } from "./views/manga/MangaStatsView";
 import { MangaReader } from "./views/manga/MangaReader";
+import { mangaFormat } from "./lib/mangaFormat";
 import "./styles/manga.css";
 
 const loadLibrary = () => import("./views/Library");
+// The text reader is only needed once a novel is opened.
+const NovelReader = lazy(() => import("./views/NovelReader").then((m) => ({ default: m.NovelReader })));
 const Library = lazy(() => loadLibrary().then((m) => ({ default: m.Library })));
 
 const loadDescubrir = () => import("./views/Descubrir");
@@ -979,7 +982,13 @@ export default function App() {
       <LaunchHost />
       {reading && (
         <ErrorBoundary name="manga-reader" fixed onBack={closeReader} backLabel={t("common.close")} resetKey={`${reading.manga.anilist_id}:${reading.number}`}>
-          <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+          {mangaFormat(reading.manga.country, reading.manga.format) === "novel" ? (
+            <Suspense fallback={null}>
+              <NovelReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+            </Suspense>
+          ) : (
+            <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+          )}
         </ErrorBoundary>
       )}
       {tutorialOpen && <Tutorial onClose={closeTutorial} onShowTab={showTourTab} />}

@@ -1,0 +1,102 @@
+/* ---------- Light novels: chapter list and text reader ---------- */
+.novel-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.novel-chapters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.novel-sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.novel-volume-title {
+  margin: 0;
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-md);
+  color: var(--muted);
+}
+
+/* The reader follows the app theme, unlike the image reader. */
+.novel-reader {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.novel-stage {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: calc(64px + env(safe-area-inset-top, 0px)) max(var(--sp-4), env(safe-area-inset-right, 0px))
+    calc(72px + env(safe-area-inset-bottom, 0px)) max(var(--sp-4), env(safe-area-inset-left, 0px));
+}
+
+.novel-text-column {
+  box-sizing: border-box;
+  max-width: min(100%, var(--novel-width, 64ch));
+  margin: 0 auto;
+  font-size: var(--novel-size, 18px);
+  line-height: var(--novel-leading, 1.7);
+  overflow-wrap: anywhere;
+}
+
+.novel-heading {
+  margin: 0 0 var(--sp-4);
+  font-size: 1.3em;
+  line-height: var(--lh-tight);
+}
+
+.novel-paragraph {
+  margin: 0 0 0.9em;
+}
+
+.novel-empty,
+.novel-credit {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.novel-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+.novel-end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-3);
+}
+
+.novel-end-actions .btn {
+  min-height: 44px;
+}
+
+.novel-reader .reader-bottom {
+  justify-content: space-between;
+}
+
+.novel-setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.novel-setting input[type="range"] {
+  min-height: 44px;
+  accent-color: var(--accent);
+}
