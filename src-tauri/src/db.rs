@@ -678,6 +678,41 @@ impl Db {
         // 1 when the user picked this source's entry by hand: the automatic rules (forget on
         // 404, the one-shot check) never override it.
         ensure_column(&self.conn, "manga_source_links", "manual", "INTEGER NOT NULL DEFAULT 0")?;
+        // Reading light novels in the app (db/novel_reading.rs): which entry of each text
+        // source a novel is, the cached chapter lists, and a mark per chapter number read.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS novel_source_links (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                source TEXT NOT NULL,
+                source_novel_id TEXT,
+                searched_at INTEGER,
+                blocked INTEGER NOT NULL DEFAULT 0,
+                last_failed_at INTEGER,
+                manual INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (manga_id, source)
+            );
+            CREATE INDEX IF NOT EXISTS idx_novel_source_links_entry ON novel_source_links(source, source_novel_id);
+            CREATE TABLE IF NOT EXISTS novel_chapters (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                source TEXT NOT NULL,
+                source_chapter_id TEXT NOT NULL,
+                number TEXT NOT NULL,
+                number_sort REAL NOT NULL,
+                position INTEGER NOT NULL,
+                title TEXT,
+                volume TEXT,
+                language TEXT NOT NULL,
+                published_at INTEGER,
+                PRIMARY KEY (manga_id, source, source_chapter_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_novel_chapters_order ON novel_chapters(manga_id, number_sort);
+            CREATE TABLE IF NOT EXISTS novel_chapter_read (
+                manga_id INTEGER NOT NULL REFERENCES manga(id) ON DELETE CASCADE,
+                number TEXT NOT NULL,
+                read_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (manga_id, number)
+            );",
+        )?;
         // The user's own state, score and note (plan 2026-12-11-watch-states-and-scores).
         // `series.watch_status` is 'watching' | 'planned' | 'completed' | 'paused' | 'dropped',
         // NULL = derived at read time (followed = watching, "Ya lo vi" = completed, backlog = planned);
@@ -804,6 +839,7 @@ pub(crate) mod manga_novels;
 mod manga_sources;
 pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;
+pub(crate) mod novel_reading;
 mod catalog;
 pub(crate) mod extras;
 pub(crate) mod stats;
