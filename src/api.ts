@@ -684,3 +684,79 @@ export const getMangaReview = (mangaId: number) =>
   invoke<UserReview>("get_manga_review", { mangaId });
 export const animeScoreStats = () => invoke<ScoreStats>("anime_score_stats");
 export const mangaScoreStats = () => invoke<ScoreStats>("manga_score_stats");
+
+// ---- Reading light novels (text sources, see commands/novel_reading.rs) ----
+
+export interface NovelSourceState {
+  source: string;
+  /** Language of every chapter of the site: "en" or "es". */
+  language: string;
+  found: boolean;
+  blocked: boolean;
+  failed: boolean;
+  searched: boolean;
+  /** The site's language is one of the reader's languages; when not, it is never asked. */
+  serves: boolean;
+  /** The entry was picked by the user. */
+  manual: boolean;
+}
+
+export interface NovelCandidate {
+  id: string;
+  title: string;
+}
+
+export interface NovelChapter {
+  source: string;
+  /** Pass this to `novelChapterText`. */
+  source_chapter_id: string;
+  /** Position in the site's list (1-based); the key of the read marks. */
+  number: string;
+  title: string | null;
+  volume: string | null;
+  language: string;
+  published_at: number | null;
+}
+
+export interface NovelChapterList {
+  /** One row per number within a language, languages in the reader's order. */
+  chapters: NovelChapter[];
+  /** Numbers already read. */
+  read: string[];
+}
+
+export interface NovelChapterText {
+  source: string;
+  language: string;
+  number: string;
+  title: string | null;
+  volume: string | null;
+  /** The chapter's own heading, when the text opens with one. */
+  heading: string | null;
+  /** Plain text only: render as text nodes, never as HTML. */
+  paragraphs: string[];
+}
+
+export const novelSources = (mangaId: number) =>
+  invoke<NovelSourceState[]>("novel_sources", { mangaId });
+
+/** `enabled = false` unlinks the source and removes its chapters (read marks stay). */
+export const novelSetSource = (mangaId: number, source: string, enabled: boolean) =>
+  invoke<void>("novel_set_source", { mangaId, source, enabled });
+
+/** Refreshes from the sources (at most every 5 minutes per title) and returns the merged list. */
+export const novelChapters = (mangaId: number) =>
+  invoke<NovelChapterList>("novel_chapters", { mangaId });
+
+export const novelChapterText = (mangaId: number, chapterId: string) =>
+  invoke<NovelChapterText>("novel_chapter_text", { mangaId, chapterId });
+
+/** Marks the chapter and every earlier one read and raises the novel counter. */
+export const novelMarkRead = (mangaId: number, chapterNumber: string) =>
+  invoke<NovelProgress>("novel_mark_read", { mangaId, chapterNumber });
+
+export const novelSourceSearch = (source: string, query: string) =>
+  invoke<NovelCandidate[]>("novel_source_search", { source, query });
+
+export const novelSetSourceMatch = (mangaId: number, source: string, sourceNovelId: string) =>
+  invoke<void>("novel_set_source_match", { mangaId, source, sourceNovelId });

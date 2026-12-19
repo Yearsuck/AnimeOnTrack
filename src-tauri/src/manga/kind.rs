@@ -7,7 +7,9 @@ use super::atsumaru::AtsumaruSource;
 use super::mangadex::MangaDex;
 use super::mangaoni::MangaOni;
 use super::mangataro::MangaTaroSource;
+use super::mangapill::Mangapill;
 use super::manhwaweb::ManhwaWeb;
+use super::weebcentral::WeebCentral;
 use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,14 +17,23 @@ pub enum SourceKind {
     MangaDex,
     Atsumaru,
     MangaTaro,
+    WeebCentral,
+    Mangapill,
     MangaOni,
     ManhwaWeb,
 }
 
 impl SourceKind {
     /// In order of preference when two sources carry the same chapter and language.
-    pub const ALL: [SourceKind; 5] =
-        [Self::MangaDex, Self::Atsumaru, Self::MangaTaro, Self::MangaOni, Self::ManhwaWeb];
+    pub const ALL: [SourceKind; 7] = [
+        Self::MangaDex,
+        Self::Atsumaru,
+        Self::MangaTaro,
+        Self::WeebCentral,
+        Self::Mangapill,
+        Self::MangaOni,
+        Self::ManhwaWeb,
+    ];
 
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.id() == id)
@@ -32,7 +43,7 @@ impl SourceKind {
     pub fn serves(self, languages: &[String]) -> bool {
         let only = match self {
             Self::MangaDex => return true,
-            Self::Atsumaru | Self::MangaTaro => "en",
+            Self::Atsumaru | Self::MangaTaro | Self::WeebCentral | Self::Mangapill => "en",
             Self::MangaOni | Self::ManhwaWeb => "es",
         };
         languages.iter().any(|language| language == only)
@@ -44,6 +55,8 @@ impl SourceKind {
             Self::MangaDex => super::mangadex::validate_id(id),
             Self::Atsumaru => super::atsumaru::validate_id(id),
             Self::MangaTaro => super::mangataro::validate_id(id),
+            Self::WeebCentral => super::weebcentral::validate_series_id(id),
+            Self::Mangapill => super::mangapill::validate_series_id(id),
             Self::MangaOni => super::mangaoni::validate_series_id(id),
             Self::ManhwaWeb => super::manhwaweb::validate_series_id(id),
         }
@@ -55,6 +68,8 @@ impl SourceKind {
             Self::MangaDex => None,
             Self::Atsumaru => super::atsumaru::image_referer(),
             Self::MangaTaro => super::mangataro::image_referer(),
+            Self::WeebCentral => super::weebcentral::image_referer(),
+            Self::Mangapill => super::mangapill::image_referer(),
             Self::MangaOni => super::mangaoni::image_referer(),
             Self::ManhwaWeb => super::manhwaweb::image_referer(),
         }
@@ -76,6 +91,14 @@ macro_rules! dispatch {
                 let $source = MangaTaroSource;
                 $call
             }
+            SourceKind::WeebCentral => {
+                let $source = WeebCentral::new();
+                $call
+            }
+            SourceKind::Mangapill => {
+                let $source = Mangapill::new();
+                $call
+            }
             SourceKind::MangaOni => {
                 let $source = MangaOni::new();
                 $call
@@ -94,6 +117,8 @@ impl MangaSource for SourceKind {
             Self::MangaDex => "mangadex",
             Self::Atsumaru => "atsumaru",
             Self::MangaTaro => "mangataro",
+            Self::WeebCentral => "weebcentral",
+            Self::Mangapill => "mangapill",
             Self::MangaOni => "mangaoni",
             Self::ManhwaWeb => "manhwaweb",
         }
@@ -147,6 +172,9 @@ mod tests {
         assert!(SourceKind::MangaDex.serves(&es));
         assert!(SourceKind::ManhwaWeb.serves(&es));
         assert!(!SourceKind::Atsumaru.serves(&es));
+        let en = ["en".to_string()];
+        assert!(SourceKind::WeebCentral.serves(&en) && SourceKind::Mangapill.serves(&en));
+        assert!(!SourceKind::WeebCentral.serves(&es) && !SourceKind::Mangapill.serves(&es));
     }
 
     #[test]
@@ -159,6 +187,16 @@ mod tests {
         assert!(SourceKind::ManhwaWeb.validate_id("a-1").is_ok());
         assert!(SourceKind::ManhwaWeb.validate_id("a/b").is_err());
         assert!(SourceKind::MangaTaro.validate_id("").is_err());
+        assert!(SourceKind::WeebCentral.validate_id("01J76XYCPSY3C4BNPBRY8JMCBE").is_ok());
+        assert!(SourceKind::WeebCentral.validate_id("2/one-piece").is_err());
+        assert!(SourceKind::Mangapill.validate_id("2/one-piece").is_ok());
+        assert!(SourceKind::Mangapill.validate_id("one-piece").is_err());
+    }
+
+    #[test]
+    fn only_mangapill_images_need_a_referer_among_the_new_sources() {
+        assert_eq!(SourceKind::WeebCentral.image_referer(), None);
+        assert_eq!(SourceKind::Mangapill.image_referer(), Some("https://mangapill.com/"));
     }
 
     #[test]
