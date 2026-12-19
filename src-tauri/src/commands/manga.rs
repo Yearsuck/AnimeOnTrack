@@ -316,7 +316,7 @@ impl Checked {
 async fn ask_sources<S: MangaSource>(
     db: &Mutex<Db>,
     manga: &Manga,
-    sources: &[S; 5],
+    sources: &[S; SourceKind::ALL.len()],
     kinds: &[SourceKind],
     mut breaker: Option<&mut Breaker>,
     now: i64,
@@ -333,7 +333,7 @@ async fn ask_sources<S: MangaSource>(
             parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref()),
         ))
     })?;
-    let [a, b, c, d, e] = SourceKind::ALL.map(|kind| {
+    let [a, b, c, d, e, f, g] = SourceKind::ALL.map(|kind| {
         if !kinds.contains(&kind) {
             return None;
         }
@@ -346,17 +346,19 @@ async fn ask_sources<S: MangaSource>(
         action
     });
     let (id, languages) = (manga.anilist_id, languages.as_slice());
-    let [s0, s1, s2, s3, s4] = sources;
-    let [k0, k1, k2, k3, k4] = SourceKind::ALL;
+    let [s0, s1, s2, s3, s4, s5, s6] = sources;
+    let [k0, k1, k2, k3, k4, k5, k6] = SourceKind::ALL;
     let answers = tokio::join!(
         ask_source(k0, s0, a, id, languages),
         ask_source(k1, s1, b, id, languages),
         ask_source(k2, s2, c, id, languages),
         ask_source(k3, s3, d, id, languages),
         ask_source(k4, s4, e, id, languages),
+        ask_source(k5, s5, f, id, languages),
+        ask_source(k6, s6, g, id, languages),
     );
     let outcomes: Vec<Outcome> =
-        [answers.0, answers.1, answers.2, answers.3, answers.4].into_iter().flatten().collect();
+        [answers.0, answers.1, answers.2, answers.3, answers.4, answers.5, answers.6].into_iter().flatten().collect();
     let mut outcomes = outcomes;
     checked.added = with_lock(db, |db| Ok(record(db, manga.id, &mut outcomes, now)?))?;
     for outcome in &outcomes {
@@ -915,7 +917,7 @@ mod tests {
     }
 
     /// Every source answers "not here" unless `set` changes it.
-    fn fakes(set: impl Fn(&mut Fake)) -> [Fake; 5] {
+    fn fakes(set: impl Fn(&mut Fake)) -> [Fake; SourceKind::ALL.len()] {
         SourceKind::ALL.map(|kind| {
             let mut fake = Fake {
                 kind,
@@ -938,7 +940,7 @@ mod tests {
         (Mutex::new(db), manga)
     }
 
-    fn run(db: &Mutex<Db>, manga: &Manga, sources: &[Fake; 5], breaker: Option<&mut Breaker>) -> Checked {
+    fn run(db: &Mutex<Db>, manga: &Manga, sources: &[Fake; SourceKind::ALL.len()], breaker: Option<&mut Breaker>) -> Checked {
         let kinds = &SourceKind::ALL;
         tauri::async_runtime::block_on(ask_sources(db, manga, sources, kinds, breaker, NOW)).unwrap()
     }
@@ -951,7 +953,7 @@ mod tests {
             SourceKind::Atsumaru => (f.found, f.numbers) = (Ok(Some("a")), Some(vec!["2.0", "3"])),
             SourceKind::MangaTaro => f.found = Err(()),
             SourceKind::MangaOni => (f.found, f.numbers) = (Ok(Some("o")), None),
-            SourceKind::ManhwaWeb => {}
+            SourceKind::WeebCentral | SourceKind::Mangapill | SourceKind::ManhwaWeb => {}
         });
         let checked = run(&db, &manga, &sources, None);
 
@@ -1076,7 +1078,7 @@ mod tests {
     }
 
     /// Atsumaru has the title as entry "a" with these chapters; nobody else does.
-    fn only_atsumaru(numbers: Option<Vec<&'static str>>) -> [Fake; 5] {
+    fn only_atsumaru(numbers: Option<Vec<&'static str>>) -> [Fake; SourceKind::ALL.len()] {
         fakes(|f| {
             if f.kind == SourceKind::Atsumaru {
                 (f.found, f.numbers) = (Ok(Some("a")), numbers.clone());
