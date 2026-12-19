@@ -17,6 +17,8 @@ export const SOURCE_NAMES: Record<string, string> = {
   mangadex: "MangaDex",
   atsumaru: "Atsumaru",
   mangataro: "MangaTaro",
+  weebcentral: "Weeb Central",
+  mangapill: "Mangapill",
   mangaoni: "Manga-Oni",
   manhwaweb: "ManhwaWeb",
 };
