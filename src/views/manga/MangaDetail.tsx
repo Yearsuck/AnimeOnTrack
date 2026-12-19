@@ -23,6 +23,7 @@ import {
   type MangaSourceState,
 } from "../../api";
 import { useT } from "../../i18n";
+import { NovelChapters } from "./NovelChapters";
 import { NovelProgressPanel } from "./NovelProgress";
 import { parseDescription } from "../../lib/anilistDescription";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
@@ -619,7 +620,12 @@ export function MangaDetail({
         <section className="md-panel">
           {!list.length &&
             (novel ? (
-              <NovelProgressPanel manga={manga} onComplete={() => changeStatus("completed")} onChanged={onChanged} />
+              <NovelProgressPanel
+                key={version}
+                manga={manga}
+                onComplete={() => changeStatus("completed")}
+                onChanged={onChanged}
+              />
             ) : busy ? (
               <p className="manga-meta">{t("common.loading")}</p>
             ) : (
@@ -630,6 +636,7 @@ export function MangaDetail({
                 </button>
               </div>
             ))}
+          {novel && <NovelChapters manga={manga} version={version} onOpen={(number) => onRead(manga, number)} />}
           {visible.length > 0 && (
             <div className="series-block">
               {visible.map((entry) => (

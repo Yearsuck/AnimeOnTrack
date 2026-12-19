@@ -6,7 +6,9 @@ export type SourceLabel = "unlinked" | "failed" | "found" | "notForLanguages" | 
  * What to tell the reader about one source of a title. "Not found" only when the source was
  * really asked: a source never asked (languages it lacks, titles not fetched yet) is not a miss.
  */
-export function sourceLabel(state: MangaSourceState): SourceLabel {
+export function sourceLabel(
+  state: Pick<MangaSourceState, "blocked" | "failed" | "found" | "serves" | "searched">
+): SourceLabel {
   if (state.blocked) return "unlinked";
   if (state.failed) return "failed";
   if (state.found) return "found";
