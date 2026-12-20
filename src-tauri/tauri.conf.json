@@ -43,6 +43,14 @@
     "homepage": "https://github.com/Yearsuck/AnimeOnTrack",
     "shortDescription": "Track currently-airing anime and get notified when new episodes drop.",
     "longDescription": "AnimeOnTrack tracks currently-airing anime across multiple streaming sites, detects new episodes for the series you follow, and keeps a gap-free record of what you've watched — with a full local AniList catalog for offline browsing and discovery.",
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      },
+      "deb": {
+        "depends": ["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"]
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

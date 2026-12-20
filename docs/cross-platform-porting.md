@@ -1,6 +1,11 @@
 # Cross-platform porting plan (macOS & Linux)
 
-Status: **plan only, not implemented.** Today the app is Windows-only at runtime.
+Status: **Linux done (WebKitGTK), macOS pending.** `eval()` has a
+`webkit2gtk` arm; the scraper, clean player and downloads were checked on
+Ubuntu 26.04 (WebKitGTK 2.52). Linux gaps: the viewer ad blocker uses only the
+host list (a WebKit content filter, no EasyList engine), there is no antivirus
+scan of downloads, and the Google Drive secrets are stored unencrypted. The rest
+of this document is the original plan; read its Linux parts as history.
 
 ## TL;DR
 

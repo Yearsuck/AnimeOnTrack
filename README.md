@@ -23,7 +23,7 @@
   <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0b1521,100:4aa8ff&height=190&section=header&text=AnimeOnTrack&fontSize=52&fontColor=e9eff5&fontAlignY=36&animation=fadeIn&desc=Stop%20refreshing%20the%20site.%20Let%20the%20app%20refresh%20it.&descAlignY=58&descSize=15&descColor=9fd4ff" width="100%" alt="AnimeOnTrack Banner" />
 
   <p align="center">
-    <strong>A high-performance, local-first anime tracker and offline downloader for Windows.</strong>
+    <strong>A high-performance, local-first anime tracker and offline downloader for Windows and Linux.</strong>
     <br />
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
@@ -242,11 +242,12 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 ### Prebuilt Binaries
 
 1. Navigate to the [**Releases Page**](https://github.com/Yearsuck/AnimeOnTrack/releases/latest).
-2. Download the latest Windows setup installer (`AnimeOnTrack_*_x64-setup.exe` or `.msi`).
-3. Run the installer. On first launch, select your preferred streaming site in **Settings** and initiate your initial library scan.
+2. Download the installer for your system: `AnimeOnTrack_*_x64-setup.exe` or `.msi` (Windows), `.deb` or `.AppImage` (Linux).
+3. Run it. On first launch, select your preferred streaming site in **Settings** and initiate your initial library scan.
 
 > [!NOTE]
-> macOS and Linux builds compile via Tauri stubs, but automated Cloudflare bypass scraping is currently exclusive to Windows via WebView2 (refer to [`docs/cross-platform-porting.md`](docs/cross-platform-porting.md)).
+> **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker uses a shorter host list, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.
+> **macOS** builds compile, but the scraper is not ported yet (see [`docs/cross-platform-porting.md`](docs/cross-platform-porting.md)).
 
 ### Prerequisites
 
@@ -255,6 +256,14 @@ To build AnimeOnTrack from source, ensure your environment has:
 * **[Rust](https://rustup.rs/)** (stable toolchain, `x86_64-pc-windows-msvc`)
 * **[Node.js](https://nodejs.org/)** (v18+ with `npm`)
 * **Visual Studio 2022 Build Tools** with the *Desktop development with C++* workload (required for compiling bundled SQLite from C via `rusqlite`)
+
+On Linux (Ubuntu/Debian) the last two are replaced by the `x86_64-unknown-linux-gnu` toolchain and:
+
+```bash
+sudo apt install build-essential pkg-config patchelf libwebkit2gtk-4.1-dev libgtk-3-dev \
+  librsvg2-dev libayatana-appindicator3-dev libssl-dev libxdo-dev \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
 
 ### Installation & Development
 
@@ -796,7 +805,7 @@ the Free Software Foundation, either version 3 of the License, or
 [issues-url]: https://github.com/Yearsuck/AnimeOnTrack/issues
 [license-shield]: https://img.shields.io/badge/license-GPL--3.0--or--later-46d19e?style=for-the-badge&labelColor=0b1521
 [license-url]: https://github.com/Yearsuck/AnimeOnTrack/blob/main/LICENSE
-[platform-shield]: https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-e9eff5?style=for-the-badge&logo=windows11&logoColor=0b1521&labelColor=0b1521
+[platform-shield]: https://img.shields.io/badge/platform-Windows%20%7C%20Linux-e9eff5?style=for-the-badge&labelColor=0b1521
 [platform-url]: https://github.com/Yearsuck/AnimeOnTrack/releases
 
 [tauri-shield]: https://img.shields.io/badge/Tauri_2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white
