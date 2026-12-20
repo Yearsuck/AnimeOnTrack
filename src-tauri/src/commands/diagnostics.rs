@@ -236,7 +236,12 @@ pub async fn reveal_in_folder(app: AppHandle, path: String) -> Result<(), String
         Ok(())
     }
 
-    #[cfg(not(windows))]
+    #[cfg(all(desktop, not(windows)))]
+    {
+        tauri_plugin_opener::reveal_item_in_dir(target).map_err(|e| e.to_string())
+    }
+
+    #[cfg(mobile)]
     {
         Err("not supported".into())
     }
