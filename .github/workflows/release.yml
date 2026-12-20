@@ -4,12 +4,11 @@ name: Release
 # Builds installers for all three desktop OSes and publishes them to a single
 # GitHub Release named after the tag.
 #
-# IMPORTANT: only the **Windows** build is functional. The scraper that detects
-# new episodes uses Windows-only WebView2 interop; on macOS and Linux it is a
-# stub (see docs/cross-platform-porting.md), so those builds compile and launch
-# but cannot get past setup. They ship as clearly-labelled experimental
-# artifacts until `eval()` is ported to WKWebView / WebKitGTK. No signing
-# secrets are required (Google Drive creds are entered at runtime).
+# Windows and Linux are functional. macOS has no scraper yet (stub in
+# scraper_engine::eval, see docs/cross-platform-porting.md): it compiles and
+# launches but cannot get past setup, and ships as a clearly-labelled
+# experimental artifact. No signing secrets are required for Google Drive
+# (creds are entered at runtime).
 #
 # Every action is pinned to a commit SHA (not a mutable version tag) — this
 # workflow builds and signs the actual installer users download, so a tag
@@ -71,7 +70,11 @@ jobs:
             libayatana-appindicator3-dev \
             patchelf \
             build-essential \
-            file
+            file \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-libav
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -98,16 +101,13 @@ jobs:
             ## Downloads
 
             - **Windows** (stable): `*_x64-setup.exe` (installer) or `*_x64_en-US.msi`.
+            - **Linux**: `*.AppImage` or `*.deb`.
             - **macOS** (⚠️ experimental): `*.dmg` — universal (Apple Silicon + Intel).
-            - **Linux** (⚠️ experimental): `*.AppImage` or `*.deb`.
             - **Android**: `AnimeOnTrack_<version>_arm64.apk`, only on releases that list it (not published yet).
 
-            > ⚠️ **macOS and Linux are experimental and not yet functional.** The
-            > episode-detection scraper is Windows-only for now, so on macOS/Linux
-            > the app builds and opens but cannot get past setup. They are published
-            > for testing and build availability while the cross-platform port is in
-            > progress (see `docs/cross-platform-porting.md`). Use **Windows** for a
-            > working app.
+            > ⚠️ **macOS is experimental and not yet functional.** The
+            > episode-detection scraper is not ported to it, so the app builds and
+            > opens but cannot get past setup (see `docs/cross-platform-porting.md`).
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
