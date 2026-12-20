@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.24.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.35.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0340">What's New in v0.34.0</a></li>
+    <li><a href="#whats-new-in-v0350">What's New in v0.35.0</a></li>
+    <li><a href="#previous-release-v0340">Previous release: v0.34.0</a></li>
     <li><a href="#previous-release-v0330">Previous release: v0.33.0</a></li>
     <li><a href="#previous-release-v0320">Previous release: v0.32.0</a></li>
     <li><a href="#previous-release-v0310">Previous release: v0.31.0</a></li>
@@ -403,7 +404,19 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.34.0
+## What's New in v0.35.0
+
+* **Linux works**: the `.deb` and AppImage can now scan sites and detect new episodes (earlier Linux builds opened but could not get past setup). The episode viewer blocks ad hosts, and the packages bring the video plugins it needs.
+* **Known limits on Linux**: the ad blocker uses a shorter list than on Windows, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
+* **Known broken sites (every system)**: Aniwaves and AnimeLand changed their pages and AnimoraTV's server is failing, so scans of those three return an error.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+<a id="previous-release-v0340"></a>
+
+## Previous release: v0.34.0
 
 * **Light novels you can read in the app**: a novel's page lists its chapters (grouped by volume when the site has volumes) and opens them in a text reader with font size, line height and column width, resume where you stopped, previous/next chapter and keyboard keys. Reaching the end of a chapter marks it, and the earlier ones, as read and raises your counter. Sources: Baka-Tsuki and ReadNovelFull (English), TuNovelaLigera (Spanish). A "Where to read" panel lets you unlink a source or pick the title by hand.
 * **More manhwa**: Weeb Central and Mangapill (English) join the chapter sources, so far more manhwa open in the manga reader.
