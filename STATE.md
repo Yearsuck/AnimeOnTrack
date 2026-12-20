@@ -1,10 +1,19 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-20 (v0.34.0 publicada, soporte de Linux en `develop`). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-20 (v0.35.0 publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Publicado
-- Última versión: **v0.34.0** (2026-12-19): lectura de novelas ligeras dentro de la app (Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español) y Weeb Central y Mangapill como fuentes de manhwa (#296-#298). Sin verificar en la app real: maquetación, teclado, tema y «atrás» de Android del lector, y un manhwa leído de punta a punta. Detalle en la entrada siguiente.
+- Última versión: **v0.35.0** (2026-12-20): soporte de Linux (#301). Detalle de lo arreglado y probado:
+  - 2026-12-20 **soporte de Linux** (rama `fix/linux-support`). Arreglado: el scraper no estaba implementado fuera de
+    Windows (0.34.0 en Linux no podía escanear ningún sitio; ahora `eval()` usa WebKitGTK), el bloqueador de anuncios
+    del visor no hacía nada (filtro de contenido WebKit con la lista de hosts), «mostrar en carpeta» devolvía
+    `not supported`, se mostraba un desinstalador que solo existe en Windows y los paquetes no traían los plugins de
+    GStreamer. CI pasa clippy también en Linux. Probado en Ubuntu 26.04 (WebKitGTK 2.52): escaneo y refresco de
+    animeytx, tioanime, animeflv, jkanime, gogoanime, monoschinos y animefenix (jkanime falló una vez y funcionó dos),
+    portadas, reproductor limpio, una descarga completa abierta en el reproductor del sistema, bloqueo de un host de
+    anuncios, `.deb` y AppImage construidos y arranque del AppImage.
+- Antes: **v0.34.0** (2026-12-19): lectura de novelas ligeras dentro de la app (Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español) y Weeb Central y Mangapill como fuentes de manhwa (#296-#298). Sin verificar en la app real: maquetación, teclado, tema y «atrás» de Android del lector, y un manhwa leído de punta a punta. Detalle en la entrada siguiente.
 - Antes: **v0.33.0** (2026-12-12): estados de anime (Viendo, Por empezar, Completado, En pausa, Dropeado) para todo el
   grupo entre sitios, solo Viendo llena Pendientes y las Completadas siguen buscando temporada nueva (#282); nota 0-10 y
   comentario personal en anime y manga con orden por nota, estadísticas y pesos en Descubrir (#284); títulos relacionados
@@ -52,15 +61,8 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- 2026-12-20 **soporte de Linux** (rama `fix/linux-support`). Arreglado: el scraper no estaba implementado fuera de
-  Windows (0.34.0 en Linux no podía escanear ningún sitio; ahora `eval()` usa WebKitGTK), el bloqueador de anuncios
-  del visor no hacía nada (filtro de contenido WebKit con la lista de hosts), «mostrar en carpeta» devolvía
-  `not supported`, se mostraba un desinstalador que solo existe en Windows y los paquetes no traían los plugins de
-  GStreamer. CI pasa clippy también en Linux. Probado en Ubuntu 26.04 (WebKitGTK 2.52): escaneo y refresco de
-  animeytx, tioanime, animeflv, jkanime, gogoanime, monoschinos y animefenix (jkanime falló una vez y funcionó dos),
-  portadas, reproductor limpio, una descarga completa abierta en el reproductor del sistema, bloqueo de un host de
-  anuncios, `.deb` y AppImage construidos y arranque del AppImage.
-- Antes de 0.34.0:
+- Nada: `develop` = v0.35.0.
+- Salió en 0.34.0:
 - 2026-12-19 manhwa y novelas (#296-#298, en `develop`): Weeb Central y Mangapill como fuentes de capítulos en inglés; lectura de novelas ligeras dentro de la app (`novel/`: Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español; lector de texto, lista de capítulos, caché `novel_cache` de 100 MB, tablas `novel_*` aditivas). Plan: `docs/superpowers/plans/2026-12-19-manhwa-and-light-novels.md`. Cada PR pasó 2-3 rondas de revisión independiente. Sin verificar: ninguna de las dos cosas se ha usado en la app real (solo tipos, build, tests y tres pruebas en vivo de las fuentes); maquetación, teclado, tema y «atrás» de Android del lector; un manhwa leído de punta a punta; las imágenes de Mangapill con el User-Agent de la app. Límites: los números de capítulo de novela son posiciones de la lista de cada sitio, las marcas de lectura van solo por número (dos idiomas con el mismo número comparten marca), Royal Road, Scribble Hub y FreeWebNovel dan 403 (Cloudflare), Weeb Central omite series con capítulos solo con prefijo de temporada (Tower of God), la API de Olympus no resolvía (no integrada). Reddit no se pudo consultar: Reddit bloquea las herramientas; las fuentes salen de la lista de plugins de LNReader y de sondeos a mano.
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
 - Decisión del autor pendiente: el nombre nuevo.
