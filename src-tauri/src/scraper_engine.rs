@@ -704,11 +704,12 @@ async fn fetch_cover_image_inner(app: &AppHandle, label: &str, image_url: &str) 
     result
 }
 
-/// Execute `script` in the webview via WebView2's `ExecuteScript` and return
-/// its JSON-encoded result string. Works on external pages because it is
+/// Execute `script` in the webview (WebView2 `ExecuteScript` on Windows,
+/// WebKitGTK `evaluate_javascript` on Linux) and return its JSON-encoded result
+/// string. Works on external pages because it is
 /// driven from the host, not from page JS. If `script`'s value is (or
-/// resolves from) a promise, ExecuteScript does NOT await it: it serializes
-/// to `null`, so scripts must be synchronous.
+/// resolves from) a promise, neither engine awaits it, so scripts must be
+/// synchronous.
 pub(crate) async fn eval(window: &WebviewWindow, script: &str, timeout_secs: u64) -> Result<String> {
     let (tx, rx) = tokio::sync::oneshot::channel::<std::result::Result<String, String>>();
     let script = script.to_string();
@@ -746,10 +747,30 @@ pub(crate) async fn eval(window: &WebviewWindow, script: &str, timeout_secs: u64
                     let _ = core.ExecuteScript(PCWSTR(hs.as_ptr()), &handler);
                 }
             }
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
+            {
+                use javascriptcore::ValueExt;
+                use webkit2gtk::{gio, WebViewExt};
+
+                _platform.inner().evaluate_javascript(
+                    &script,
+                    None,
+                    None,
+                    None::<&gio::Cancellable>,
+                    move |result| {
+                        // `to_json` is the same encoding ExecuteScript returns;
+                        // `undefined` has no JSON form, WebView2 calls it "null".
+                        let result = result
+                            .map(|v| v.to_json(0).map_or_else(|| "null".to_string(), |s| s.to_string()))
+                            .map_err(|e| e.to_string());
+                        let _ = tx.send(result);
+                    },
+                );
+            }
+            #[cfg(not(any(windows, target_os = "linux")))]
             {
                 let _ = &_platform;
-                let _ = tx.send(Err("running scripts in a window is only implemented on Windows".into()));
+                let _ = tx.send(Err("running scripts in a window is not implemented on this platform".into()));
             }
         })
         .map_err(|e| anyhow!("with_webview failed: {e}"))?;

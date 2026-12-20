@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { detectMobile, showDesktopOnlySettings, driveAvailable } from "./platform";
+import { detectMobile, showDesktopOnlySettings, driveAvailable, uninstallAvailable } from "./platform";
 
 describe("detectMobile", () => {
   const originalUserAgent = navigator.userAgent;
@@ -70,5 +70,13 @@ describe("driveAvailable", () => {
   it("is desktop only", () => {
     expect(driveAvailable(false)).toBe(true);
     expect(driveAvailable(true)).toBe(false);
+  });
+});
+
+describe("uninstallAvailable", () => {
+  it("is Windows only", () => {
+    expect(uninstallAvailable("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe(true);
+    expect(uninstallAvailable("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15")).toBe(false);
+    expect(uninstallAvailable("Mozilla/5.0 (Linux; Android 16; Pixel 9)")).toBe(false);
   });
 });

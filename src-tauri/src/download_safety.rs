@@ -373,6 +373,7 @@ pub fn contains_executable_stub(path: &Path) -> std::io::Result<bool> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum ScanVerdict {
     Clean,
     /// Defender reported a detection.
@@ -383,6 +384,7 @@ pub enum ScanVerdict {
 
 /// Map `MpCmdRun.exe -Scan` exit codes: 0 = no threats, 2 = threats found,
 /// anything else = the scan did not complete.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn verdict_from_exit(code: Option<i32>) -> ScanVerdict {
     match code {
         Some(0) => ScanVerdict::Clean,
@@ -466,6 +468,7 @@ fn find_mpcmdrun() -> Option<std::path::PathBuf> {
 }
 
 /// Text of the `Zone.Identifier` stream for a file downloaded from `host_url`.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn zone_identifier_contents(host_url: &str) -> String {
     // Keep it single-line per field; a URL cannot legitimately hold CR/LF.
     let clean: String = host_url.chars().filter(|c| *c != '\r' && *c != '\n').collect();
