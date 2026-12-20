@@ -18,3 +18,10 @@ export function showDesktopOnlySettings(mobile: boolean = isMobile): boolean {
 export function driveAvailable(mobile: boolean = isMobile): boolean {
   return !mobile;
 }
+
+/** The in-app uninstaller runs the NSIS `uninstall.exe`: only Windows installs have one. */
+export function uninstallAvailable(
+  userAgent: string = typeof navigator !== "undefined" ? navigator.userAgent : "",
+): boolean {
+  return /Windows/i.test(userAgent);
+}

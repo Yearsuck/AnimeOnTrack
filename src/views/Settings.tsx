@@ -12,7 +12,7 @@ import { SyncCard } from "./settings/SyncCard";
 import { StorageCard } from "./settings/StorageCard";
 import { MaintenanceSection } from "./settings/MaintenanceSection";
 import { UninstallCard } from "./settings/UninstallCard";
-import { isMobile, showDesktopOnlySettings } from "../lib/platform";
+import { isMobile, showDesktopOnlySettings, uninstallAvailable } from "../lib/platform";
 import { MobileDataSettingsCard } from "./settings/MobileDataSettingsCard";
 
 type SettingsTab = "general" | "sources" | "data" | "maintenance";
@@ -172,7 +172,7 @@ export function Settings({
             {visited.has("maintenance") && (
               <>
                 <MaintenanceSection />
-                {showDesktopOnlySettings() && <UninstallCard />}
+                {uninstallAvailable() && <UninstallCard />}
               </>
             )}
           </section>
