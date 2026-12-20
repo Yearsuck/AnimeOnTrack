@@ -2,13 +2,10 @@ name: CI
 
 # Validate every push and PR to the long-lived branches.
 #
-# The Rust job runs on all three desktop OSes so we know the codebase still
-# *compiles* everywhere — the app is Windows-first (the scraper's WebView2
-# interop is `#[cfg(windows)]`, with a stub elsewhere), but keeping macOS and
-# Linux building is Phase 0 of the cross-platform port (see
-# docs/cross-platform-porting.md). Clippy's -D-warnings gate stays Windows-only
-# (the primary platform); mac/linux run build+test to prove compilation and
-# that the OS-agnostic unit tests pass.
+# The Rust job runs on all three desktop OSes. Windows (WebView2) and Linux
+# (WebKitGTK) run the scraper and are gated by clippy -D warnings; macOS still
+# has a scraper stub (see docs/cross-platform-porting.md), so it only runs
+# build+test.
 #
 # Every action is pinned to a commit SHA (not a mutable version tag) — see
 # release.yml's header comment for the full rationale and the
@@ -63,12 +60,9 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # -D warnings is the strict gate on the primary platform only. Enforcing
-      # it on every OS would let platform-specific pedantry (that we can't
-      # reproduce locally on Windows) block the pipeline; build+test below still
-      # proves mac/linux compile cleanly.
-      - name: Clippy (deny warnings, Windows)
-        if: matrix.os == 'windows-latest'
+      # -D warnings on the platforms where the app works.
+      - name: Clippy (deny warnings)
+        if: matrix.os != 'macos-latest'
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       # `cargo test` builds every target (lib, bins, tests), so a pass here is
