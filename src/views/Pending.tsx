@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { episodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
+import { downloadAllPending, episodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
@@ -70,6 +70,25 @@ export function Pending({
       .then((site) => setActiveSiteId(site.id))
       .catch(() => setActiveSiteId(null));
   }, []);
+  const [queueing, setQueueing] = useState(false);
+  const [queueMsg, setQueueMsg] = useState<string | null>(null);
+
+  async function downloadAll() {
+    setQueueing(true);
+    setQueueMsg(null);
+    try {
+      const res = await downloadAllPending();
+      let msg = t("download.batchQueued", { count: res.queued });
+      if (res.unsupported > 0) msg += ` ${t("download.batchUnsupported", { count: res.unsupported })}`;
+      setQueueMsg(msg);
+      await load();
+    } catch (e) {
+      console.error("downloadAllPending failed", e);
+      setQueueMsg(String(e).includes("METERED_DATA_DISABLED") ? t("download.meteredBlocked") : t("download.batchError"));
+    } finally {
+      setQueueing(false);
+    }
+  }
   const catchingUp = useRef(new Set<number>());
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
@@ -247,6 +266,11 @@ export function Pending({
         <span className="muted pending-head-count">{loaded ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
         <div className="spacer" />
         {groups.length > 0 && (
+          <button type="button" className="btn" disabled={queueing} onClick={() => void downloadAll()}>
+            {t("download.downloadAllPending", { count: episodeCount })}
+          </button>
+        )}
+        {groups.length > 0 && (
           <div className="lib-filter-bar">
             <span className="muted text-sm">
               {t("pending.sortLabel")}
@@ -270,6 +294,12 @@ export function Pending({
           </div>
         )}
       </div>
+
+      {queueMsg && (
+        <p className="muted settings-msg" role="status">
+          {queueMsg}
+        </p>
+      )}
 
       {playError && (
         <p className="settings-error" role="alert">

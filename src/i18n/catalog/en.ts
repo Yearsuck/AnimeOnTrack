@@ -643,6 +643,7 @@ export const en: Messages = {
   "download.statusActive": "{count} queued or downloading",
   "download.statusFailed": "{count} failed",
   "download.downloadPending": "⬇ Download pending ({count})",
+  "download.downloadAllPending": "⬇ Download all ({count})",
   "download.nothingPending": "No pending episodes can be downloaded.",
   "download.batchQueued": "{count} queued.",
   "download.batchUnsupported": "{count} cannot be downloaded from this site.",

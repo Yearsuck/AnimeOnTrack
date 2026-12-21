@@ -361,17 +361,38 @@ pub async fn download_pending(
     if !crate::metered_data::should_run_background_heavy_work(&app) {
         return Err("METERED_DATA_DISABLED".into());
     }
+    let episodes = state.with_db(|db| Ok(db.list_series_episodes(series_id)?))?;
+    enqueue_unseen(&app, &state, episodes)
+}
 
-    let (episodes, priority) = {
-        state.with_db(|db| {
-            let eps = db.list_series_episodes(series_id)?;
-            let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
-            let priority = db.get_site_priority(&known).unwrap_or_default();
-            Ok((eps, priority))
-        })?
-    };
+/// Queue everything the pending list shows, in the order it shows it by default.
+#[tauri::command]
+pub async fn download_all_pending(app: AppHandle, state: State<'_, AppState>) -> Result<DownloadBatch, String> {
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return Err("METERED_DATA_DISABLED".into());
+    }
+    let src = state.source_id.lock_or_recover().unwrap_or(0);
+    let episodes = state.with_db(|db| {
+        let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
+        let priority = db.get_site_priority(&known)?;
+        let rows = db.list_pending(src, crate::db::PendingSort::RemainingAsc, &priority)?;
+        Ok(rows.into_iter().map(|(_, episode)| episode).collect::<Vec<_>>())
+    })?;
+    enqueue_unseen(&app, &state, episodes)
+}
+
+fn enqueue_unseen(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    episodes: Vec<Episode>,
+) -> Result<DownloadBatch, String> {
+    let priority = state.with_db(|db| {
+        let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
+        Ok(db.get_site_priority(&known).unwrap_or_default())
+    })?;
     let mut batch = DownloadBatch { queued: 0, unsupported: 0, already: 0 };
-    let mut cached_sids: Option<Vec<i64>> = None;
+    // Sibling rows per series: the group scan is not repeated per episode.
+    let mut cached_sids = std::collections::HashMap::<i64, Vec<i64>>::new();
     for ep in episodes.iter().filter(|e| !e.seen) {
         match ep.download_status.as_deref() {
             Some("downloading") | Some("downloaded") => batch.already += 1,
@@ -379,14 +400,10 @@ pub async fn download_pending(
                 let has_candidate = if is_supported_episode_url(&ep.url) {
                     true
                 } else {
-                    let sids = match &cached_sids {
-                        Some(s) => s.as_slice(),
-                        None => {
-                            let s = state.with_db(|db| Ok(db.canonical_series_ids(series_id)?))?;
-                            cached_sids = Some(s);
-                            cached_sids.as_deref().unwrap()
-                        }
-                    };
+                    if let std::collections::hash_map::Entry::Vacant(slot) = cached_sids.entry(ep.series_id) {
+                        slot.insert(state.with_db(|db| Ok(db.canonical_series_ids(ep.series_id)?))?);
+                    }
+                    let sids = &cached_sids[&ep.series_id];
                     let siblings = state.with_db(|db| {
                         Ok(db
                             .sibling_episodes_in(ep.id, sids)?
@@ -399,7 +416,7 @@ pub async fn download_pending(
 
                 if !has_candidate {
                     batch.unsupported += 1;
-                } else if enqueue(&app, ep.id).is_ok() {
+                } else if enqueue(app, ep.id).is_ok() {
                     batch.queued += 1;
                 }
             }
