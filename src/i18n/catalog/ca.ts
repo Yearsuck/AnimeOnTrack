@@ -935,12 +935,16 @@ export const ca: Messages = {
   "settings.diagnosticsExporting": "Exportant…",
   "settings.diagnosticsSaved": "Informe desat a: {path}",
   "settings.diagnosticsReveal": "Mostra la carpeta",
-  "settings.exportHeading": "Exporta la meva biblioteca",
-  "settings.exportDesc": "Desa la teva biblioteca de tots els llocs (anime i manga) en JSON o CSV, a Baixades o a la carpeta d'exportacions de l'app.",
+  "settings.exportHeading": "Exporta i importa la meva biblioteca",
+  "settings.exportDesc": "Desa la teva biblioteca de tots els llocs (anime i manga) en JSON o CSV, o importa un JSON d'un altre equip. Importar només afegeix: no treu seguiments ni desmarca res.",
   "settings.exportJson": "JSON",
   "settings.exportCsv": "CSV",
   "settings.exporting": "Exportant...",
   "settings.exportDone": "Exportats {anime} anime i {manga} manga a: {path}",
+  "settings.fileImport": "Importa JSON",
+  "settings.fileImporting": "Important...",
+  "settings.fileImportDone": "Importats {anime} anime i {manga} manga ({skipped} sense identificar). El progrés de les sèries seguides apareix en enllaçar-les amb el lloc actiu.",
+  "settings.fileImportMissing": "Afegeix a mà: {titles}",
 
   // continue watching
   "continue.discover": "Descobrir anime",

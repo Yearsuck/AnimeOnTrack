@@ -2,9 +2,9 @@
 //!
 //! Pure formatting. The rows come from `db/export.rs` (read-only, cross-site).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnimeExport {
     pub title: String,
     pub anilist_id: Option<i64>,
@@ -19,9 +19,16 @@ pub struct AnimeExport {
     pub highest_seen_episode: f64,
     pub total_episodes: Option<i64>,
     pub last_seen_at: Option<String>,
+    /// Explicit watch state, own score and own note; absent in files written before 0.36.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_score: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_note: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MangaExport {
     pub title: String,
     pub anilist_id: i64,
@@ -41,9 +48,13 @@ pub struct MangaExport {
     pub novel_volumes: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub novel_chapters: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_score: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_note: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LibraryExport {
     pub anime: Vec<AnimeExport>,
     pub manga: Vec<MangaExport>,
@@ -113,6 +124,16 @@ pub fn render_json(lib: &LibraryExport, exported_at: &str) -> Result<(String, Ex
     });
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     Ok((text, ExportCounts { anime: lib.anime.len(), manga: lib.manga.len() }))
+}
+
+/// Read a file written by [`render_json`].
+pub fn parse_json(text: &str) -> Result<LibraryExport, String> {
+    let doc: serde_json::Value =
+        serde_json::from_str(text.trim_start_matches('\u{FEFF}')).map_err(|e| format!("not a JSON file: {e}"))?;
+    if doc["app"] != "AnimeOnTrack" {
+        return Err("not an AnimeOnTrack library export".into());
+    }
+    serde_json::from_value(doc).map_err(|e| format!("unreadable library export: {e}"))
 }
 
 /// True when a spreadsheet would run the cell as a formula: it starts with `= @ TAB CR`,
@@ -219,6 +240,9 @@ mod tests {
             highest_seen_episode: 3.0,
             total_episodes: Some(12),
             last_seen_at: Some("2026-12-01 10:00:00".into()),
+            watch_status: None,
+            user_score: None,
+            user_note: None,
         }
     }
 
@@ -236,6 +260,8 @@ mod tests {
             novel_unit: None,
             novel_volumes: None,
             novel_chapters: None,
+            user_score: None,
+            user_note: None,
         }
     }
 
