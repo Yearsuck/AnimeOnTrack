@@ -858,6 +858,7 @@ async fn link_series_core(
         }
         if let Some(existing_id) = db.find_series_id_by_slug(target_source_id, &new_slug, series_id)? {
             db.merge_series_into(existing_id, series_id)?;
+            db.apply_carried_seen(existing_id)?;
             let episodes = db.list_series_episodes(existing_id)?.len() as i64;
             let url = db.get_series_url(existing_id)?.unwrap_or(matched.url.clone());
             return Ok(Some((LinkOutcome::Linked { url, episodes }, Some(existing_id))));
@@ -968,6 +969,7 @@ fn apply_link_writes(
     // episodes. One transaction for the whole list — see
     // `apply_episode_diff`'s doc comment.
     db.apply_episode_diff(series_id, None, episodes)?;
+    db.apply_carried_seen(series_id)?;
     if watched_externally {
         db.mark_all_episodes_seen(series_id)?;
     }

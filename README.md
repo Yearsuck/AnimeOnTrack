@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.35.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.36.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0350">What's New in v0.35.0</a></li>
+    <li><a href="#whats-new-in-v0360">What's New in v0.36.0</a></li>
+    <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
     <li><a href="#previous-release-v0340">Previous release: v0.34.0</a></li>
     <li><a href="#previous-release-v0330">Previous release: v0.33.0</a></li>
     <li><a href="#previous-release-v0320">Previous release: v0.32.0</a></li>
@@ -404,7 +405,15 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.35.0
+## What's New in v0.36.0
+
+* **Import your library**: the JSON you export on one computer can now be imported on another (Settings → Data & backup → "Import JSON"). Scores, notes and watch states are now part of the export too.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.35.0
 
 * **Linux works**: the `.deb` and AppImage can now scan sites and detect new episodes (earlier Linux builds opened but could not get past setup). The episode viewer blocks ad hosts, and the packages bring the video plugins it needs.
 * **Known limits on Linux**: the ad blocker uses a shorter list than on Windows, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
@@ -574,6 +583,7 @@ AnimeOnTrack/
 
 * **Sync between your devices**: Settings → Data & backup → "Sync between devices" keeps followed shows, watched episodes, "Ya lo vi" and your want/discarded lists in step across PC and Android, through a shared folder (OneDrive, Syncthing, Google Drive for desktop…) or, on desktop, your Google Drive. Changes from each device are merged field by field; an old or out-of-date copy of the sync file never undoes newer progress, and a show you removed on one device is not brought back. Settings, downloads and credentials stay on each device. Nothing is uploaded when nothing changed.
 * **Export my library**: Settings → Data & backup → "Export my library" writes your anime and manga from every site (followed, "Ya lo vi", want/discarded, highest episode or chapter read, novel progress, last activity) to your Downloads folder (or the app's `exports` folder when Downloads is not writable) as JSON or CSV. The CSV opens in Excel with accents intact.
+* **Import on another computer**: Settings → Data & backup → "Import JSON" merges a library file into the app. It only adds (nothing is unfollowed or unmarked). Followed shows are then linked to the active site one by one, and their episode progress appears as each one is linked. Titles it cannot identify are listed so you can add them by hand. Watch dates are not restored.
 * **Android: scans keep going with the screen off**: a scan runs as a foreground service with a "Buscando episodios nuevos…" notification, so Android no longer pauses it when the screen turns off. The first scan asks once for permission to show that notification.
 * **Android: episodes open in your browser**: the in-app window covered the whole screen with the site's ads, had no close button and ignored the back key; the system browser has its own back navigation.
 * **Android: Google Drive secrets are kept in the Android Keystore**.

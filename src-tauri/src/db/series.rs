@@ -414,9 +414,11 @@ impl Db {
                     WHEN cover_url NOT LIKE 'https://%.anilist.co/%' AND ?4 LIKE 'https://%.anilist.co/%' AND cover_url NOT LIKE 'file:%' AND cover_url NOT LIKE 'data:%' THEN ?4
                     ELSE cover_url
                 END,
-                anilist_id = COALESCE(anilist_id, ?5)
+                anilist_id = COALESCE(anilist_id, ?5),
+                carried_seen_number = NULLIF(MAX(COALESCE(carried_seen_number, 0),
+                    COALESCE((SELECT carried_seen_number FROM series WHERE id=?7), 0)), 0)
              WHERE id=?6",
-            (followed, watched_externally, &backlog_status, &synthetic_cover, synthetic_anilist_id, existing_id),
+            (followed, watched_externally, &backlog_status, &synthetic_cover, synthetic_anilist_id, existing_id, synthetic_id),
         )?;
         // What this merge changed, and only that. `OR`/`COALESCE` above mean a
         // field changed exactly when the survivor didn't already have it and
@@ -711,6 +713,22 @@ impl Db {
             )?;
         }
         Ok(v)
+    }
+
+    /// Apply a pending carry-over watermark once the row has episodes; it stays pending
+    /// while there are none.
+    pub fn apply_carried_seen(&self, series_id: i64) -> Result<()> {
+        let has_episodes: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM episodes WHERE series_id=?1)",
+            [series_id],
+            |r| r.get(0),
+        )?;
+        if has_episodes {
+            if let Some(n) = self.take_carried_seen_number(series_id)? {
+                self.set_seen_cascade(series_id, &n.to_string(), true)?;
+            }
+        }
+        Ok(())
     }
 
     /// Update a series' canonical URL (used when a mirror fallback succeeds on

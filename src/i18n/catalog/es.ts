@@ -939,12 +939,16 @@ export const es = {
   "settings.diagnosticsExporting": "Exportando…",
   "settings.diagnosticsSaved": "Informe guardado en: {path}",
   "settings.diagnosticsReveal": "Mostrar carpeta",
-  "settings.exportHeading": "Exportar mi biblioteca",
-  "settings.exportDesc": "Guarda tu biblioteca de todos los sitios (anime y manga) en JSON o CSV, en Descargas o en la carpeta de exportaciones de la app.",
+  "settings.exportHeading": "Exportar e importar mi biblioteca",
+  "settings.exportDesc": "Guarda tu biblioteca de todos los sitios (anime y manga) en JSON o CSV, o importa un JSON de otro equipo. Importar solo añade: no quita seguimientos ni desmarca nada.",
   "settings.exportJson": "JSON",
   "settings.exportCsv": "CSV",
   "settings.exporting": "Exportando...",
   "settings.exportDone": "Exportados {anime} anime y {manga} manga en: {path}",
+  "settings.fileImport": "Importar JSON",
+  "settings.fileImporting": "Importando...",
+  "settings.fileImportDone": "Importados {anime} anime y {manga} manga ({skipped} sin identificar). El progreso de las series seguidas aparece al enlazarlas con el sitio activo.",
+  "settings.fileImportMissing": "Añade a mano: {titles}",
 
   // continue watching
   "continue.discover": "Descubrir anime",

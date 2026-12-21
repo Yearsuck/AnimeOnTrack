@@ -372,6 +372,14 @@ export interface LibraryExportResult {
 }
 export const exportLibrary = (format: LibraryExportFormat) =>
   invoke<LibraryExportResult>("export_library", { format });
+export interface LibraryImportReport {
+  anime: number;
+  manga: number;
+  skipped: number;
+  skipped_titles: string[];
+}
+export const importLibraryFile = (content: string) =>
+  invoke<LibraryImportReport>("import_library", { content });
 export const revealInFolder = (path: string) =>
   invoke<void>("reveal_in_folder", { path });
 

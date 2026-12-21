@@ -384,6 +384,7 @@ pub fn run() {
             commands::clear_all_downloads,
             commands::export_diagnostics,
             commands::export_library,
+            commands::import_library,
             commands::reveal_in_folder,
             commands::scan_download_orphans,
             commands::delete_download_orphans,

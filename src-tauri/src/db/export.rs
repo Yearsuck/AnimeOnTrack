@@ -26,6 +26,10 @@ struct AnimeRow {
     backlog: Option<String>,
     catalog_title: Option<String>,
     total: Option<i64>,
+    carried: Option<i64>,
+    watch_status: Option<String>,
+    user_score: Option<f64>,
+    user_note: Option<String>,
 }
 
 struct MangaRow {
@@ -40,6 +44,8 @@ struct MangaRow {
     novel_unit: Option<String>,
     novel_volumes: Option<i64>,
     novel_chapters: Option<i64>,
+    user_score: Option<f64>,
+    user_note: Option<String>,
 }
 
 /// Plain rows read under the DB lock; nothing here touches SQLite.
@@ -65,11 +71,14 @@ impl Db {
         let series_keys = self.series_key_rows()?;
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.anilist_id, s.title, src.site_id, s.followed, s.watched_externally,
-                    s.backlog_status, c.title, c.episodes
+                    s.backlog_status, c.title, c.episodes,
+                    s.carried_seen_number, s.watch_status, s.user_score, s.user_note
              FROM series s
              JOIN sources src ON src.id = s.source_id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
              WHERE s.followed=1 OR s.watched_externally=1 OR s.backlog_status IS NOT NULL
+                OR s.watch_status IS NOT NULL OR s.user_score IS NOT NULL OR s.user_note IS NOT NULL
+                OR s.carried_seen_number IS NOT NULL
                 OR EXISTS (SELECT 1 FROM episodes e WHERE e.series_id=s.id AND e.seen=1)
              ORDER BY s.id",
         )?;
@@ -85,6 +94,10 @@ impl Db {
                     backlog: r.get(6)?,
                     catalog_title: r.get(7)?,
                     total: r.get(8)?,
+                    carried: r.get(9)?,
+                    watch_status: r.get(10)?,
+                    user_score: r.get(11)?,
+                    user_note: r.get(12)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -99,7 +112,7 @@ impl Db {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut stmt = self.conn.prepare(
             "SELECT id, anilist_id, title, reading_status, followed, genres, format,
-                    novel_read, novel_unit, novel_volumes, novel_chapters FROM manga
+                    novel_read, novel_unit, novel_volumes, novel_chapters, user_score, user_note FROM manga
              ORDER BY title COLLATE NOCASE",
         )?;
         let manga = stmt
@@ -116,6 +129,8 @@ impl Db {
                     novel_unit: r.get(8)?,
                     novel_volumes: r.get(9)?,
                     novel_chapters: r.get(10)?,
+                    user_score: r.get(11)?,
+                    user_note: r.get(12)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -170,9 +185,17 @@ fn build_anime(
                 highest_seen_episode: 0.0,
                 total_episodes: row.total,
                 last_seen_at: None,
+                watch_status: None,
+                user_score: None,
+                user_note: None,
             }
         });
         entry.followed |= row.followed;
+        // Progress waiting for the episode list (an imported or carried follow) counts too.
+        entry.highest_seen_episode = entry.highest_seen_episode.max(row.carried.unwrap_or(0) as f64);
+        entry.watch_status = entry.watch_status.take().or(row.watch_status.clone());
+        entry.user_score = entry.user_score.or(row.user_score);
+        entry.user_note = entry.user_note.take().or(row.user_note.clone());
         entry.watched_externally |= row.watched_externally;
         // `want` outranks `discarded`, as in the library.
         if row.backlog.as_deref() == Some("want") || entry.backlog_status.is_none() {
@@ -233,6 +256,8 @@ fn build_manga(rows: Vec<MangaRow>, read_rows: Vec<(i64, String, Option<String>)
                 novel_unit: if is_novel { Some(unit.to_string()) } else { None },
                 novel_volumes: keep(m.novel_volumes),
                 novel_chapters: keep(m.novel_chapters),
+                user_score: m.user_score,
+                user_note: m.user_note,
             }
         })
         .collect()

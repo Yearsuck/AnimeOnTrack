@@ -831,6 +831,8 @@ impl Db {
 }
 
 mod export;
+mod import;
+pub use import::ImportReport;
 mod sources;
 mod settings;
 mod episodes;

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { exportLibrary, type LibraryExportFormat } from "../../api";
+import { useRef, useState } from "react";
+import { exportLibrary, importLibraryFile, type LibraryExportFormat } from "../../api";
 import { useT } from "../../i18n";
 
 const FORMATS: { id: LibraryExportFormat; label: string }[] = [
@@ -13,6 +13,26 @@ export function LibraryExportCard() {
   const t = useT();
   const [running, setRunning] = useState<LibraryExportFormat | null>(null);
   const [result, setResult] = useState<string | null>(null);
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+
+  async function importFile(file: File) {
+    setImporting(true);
+    setResult(null);
+    try {
+      const r = await importLibraryFile(await file.text());
+      const done = t("settings.fileImportDone", { anime: r.anime, manga: r.manga, skipped: r.skipped });
+      const missing = r.skipped_titles.length
+        ? ` ${t("settings.fileImportMissing", { titles: r.skipped_titles.join(", ") })}`
+        : "";
+      setResult(done + missing);
+    } catch (e) {
+      setResult(t("errors.generic", { detail: String(e) }));
+    } finally {
+      setImporting(false);
+    }
+  }
 
   async function run(format: LibraryExportFormat) {
     setRunning(format);
@@ -33,10 +53,28 @@ export function LibraryExportCard() {
       <p className="settings-section-desc">{t("settings.exportDesc")}</p>
       <div className="settings-export-actions">
         {FORMATS.map((f) => (
-          <button key={f.id} className="btn settings-export-btn" onClick={() => run(f.id)} disabled={running !== null}>
+          <button key={f.id} className="btn settings-export-btn" onClick={() => run(f.id)} disabled={running !== null || importing}>
             {running === f.id ? t("settings.exporting") : t(f.label as never)}
           </button>
         ))}
+        <button
+          className="btn settings-export-btn"
+          onClick={() => fileInput.current?.click()}
+          disabled={running !== null || importing}
+        >
+          {importing ? t("settings.fileImporting") : t("settings.fileImport")}
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void importFile(file);
+          }}
+        />
       </div>
       {result && (
         <p className="muted settings-msg" role="status">

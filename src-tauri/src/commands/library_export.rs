@@ -1,5 +1,6 @@
 use super::*;
-use crate::library_export::{render, ExportCounts, ExportFormat};
+use crate::db::ImportReport;
+use crate::library_export::{parse_json, render, ExportCounts, ExportFormat};
 use chrono::Local;
 use std::path::{Path, PathBuf};
 
@@ -51,4 +52,21 @@ pub async fn export_library(
     .await
     .map_err(|e| e.to_string())??;
     Ok(LibraryExportResult { path: path.to_string_lossy().into_owned(), counts })
+}
+
+/// Merge a JSON file written by `export_library` (possibly on another computer) into this
+/// library. It only adds: nothing is unfollowed, unmarked or overwritten. Followed shows
+/// the active site does not have yet are linked in the background, which is also when
+/// their episode progress lands.
+#[tauri::command]
+pub async fn import_library(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    content: String,
+) -> Result<ImportReport, String> {
+    let lib = parse_json(&content)?;
+    let source_id = get_source_id(&state)?;
+    let report = state.with_db(|db| Ok(db.import_library(source_id, &lib)?))?;
+    crate::commands::follow::spawn_library_import(app);
+    Ok(report)
 }

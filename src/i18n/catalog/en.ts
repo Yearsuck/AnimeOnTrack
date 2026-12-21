@@ -920,12 +920,16 @@ export const en: Messages = {
   "settings.diagnosticsExporting": "Exporting…",
   "settings.diagnosticsSaved": "Report saved to: {path}",
   "settings.diagnosticsReveal": "Show in folder",
-  "settings.exportHeading": "Export my library",
-  "settings.exportDesc": "Saves your library from every site (anime and manga) as JSON or CSV, in Downloads or the app exports folder.",
+  "settings.exportHeading": "Export and import my library",
+  "settings.exportDesc": "Save your library from every site (anime and manga) as JSON or CSV, or import a JSON file from another computer. Importing only adds: it never unfollows or unmarks anything.",
   "settings.exportJson": "JSON",
   "settings.exportCsv": "CSV",
   "settings.exporting": "Exporting...",
   "settings.exportDone": "Exported {anime} anime and {manga} manga to: {path}",
+  "settings.fileImport": "Import JSON",
+  "settings.fileImporting": "Importing...",
+  "settings.fileImportDone": "Imported {anime} anime and {manga} manga ({skipped} not identified). Progress of followed shows appears as they are linked to the active site.",
+  "settings.fileImportMissing": "Add by hand: {titles}",
 
   // continue watching
   "continue.discover": "Discover anime",
