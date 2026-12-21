@@ -250,7 +250,7 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 
 > [!NOTE]
 > **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker uses a shorter host list, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.
-> **macOS** builds compile, but the scraper is not ported yet (see [`docs/cross-platform-porting.md`](docs/cross-platform-porting.md)).
+> **macOS** installers are no longer published (since 0.37.0): the scraper is not ported yet (see [`docs/cross-platform-porting.md`](docs/cross-platform-porting.md)).
 
 ### Prerequisites
 
@@ -410,6 +410,7 @@ AnimeOnTrack/
 
 * **Download all pending**: one button on the Pending screen queues every episode listed there.
 * **Progress survives linking**: an imported or carried-over show keeps its watched episodes when it is linked to another site.
+* **No more macOS installers**: it could not scan sites there. Windows and Linux only from now on.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

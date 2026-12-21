@@ -2,10 +2,9 @@ name: CI
 
 # Validate every push and PR to the long-lived branches.
 #
-# The Rust job runs on all three desktop OSes. Windows (WebView2) and Linux
-# (WebKitGTK) run the scraper and are gated by clippy -D warnings; macOS still
-# has a scraper stub (see docs/cross-platform-porting.md), so it only runs
-# build+test.
+# The Rust job runs on Windows (WebView2) and Linux (WebKitGTK), the two
+# platforms where the app works. macOS is not built: its scraper is a stub (see
+# docs/cross-platform-porting.md) and its runners queue for a long time.
 #
 # Every action is pinned to a commit SHA (not a mutable version tag) — see
 # release.yml's header comment for the full rationale and the
@@ -26,10 +25,10 @@ jobs:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
-      # Don't let one OS failing cancel the others — we want to see all three.
+      # Don't let one OS failing cancel the others — we want to see both.
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -39,7 +38,7 @@ jobs:
           components: clippy
 
       # Tauri v2 links WebKitGTK + GTK on Linux, needed even to *compile* the
-      # crate. macOS (WKWebView) and Windows (WebView2) need no extra packages.
+      # crate. Windows (WebView2) needs no extra packages.
       - name: Install Linux system dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -60,16 +59,14 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # -D warnings on the platforms where the app works.
+      # `--all-targets` also covers the binary, which `cargo test --lib` skips.
       - name: Clippy (deny warnings)
-        if: matrix.os != 'macos-latest'
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
-      # `cargo test` builds every target (lib, bins, tests), so a pass here is
-      # proof the whole app compiles on this OS, plus the OS-agnostic unit
-      # tests (models/db/stats/matching/…) all pass.
+      # `--lib` holds every Rust test. A plain `cargo test` also links the
+      # staticlib, cdylib and binary, about a third more build time.
       - name: Build & test
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --lib --manifest-path src-tauri/Cargo.toml
 
   frontend:
     name: Frontend (types + build)
