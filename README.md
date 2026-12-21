@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.36.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.37.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0360">What's New in v0.36.0</a></li>
+    <li><a href="#whats-new-in-v0370">What's New in v0.37.0</a></li>
+    <li><a href="#previous-release-v0360">Previous release: v0.36.0</a></li>
     <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
     <li><a href="#previous-release-v0340">Previous release: v0.34.0</a></li>
     <li><a href="#previous-release-v0330">Previous release: v0.33.0</a></li>
@@ -405,7 +406,16 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.36.0
+## What's New in v0.37.0
+
+* **Download all pending**: one button on the Pending screen queues every episode listed there.
+* **Progress survives linking**: an imported or carried-over show keeps its watched episodes when it is linked to another site.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.36.0
 
 * **Import your library**: the JSON you export on one computer can now be imported on another (Settings → Data & backup → "Import JSON"). Scores, notes and watch states are now part of the export too.
 
