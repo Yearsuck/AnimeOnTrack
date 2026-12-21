@@ -658,6 +658,7 @@ export const ca: Messages = {
   "download.statusActive": "{count} en cua o descarregant",
   "download.statusFailed": "{count} amb error",
   "download.downloadPending": "⬇ Descarrega pendents ({count})",
+  "download.downloadAllPending": "⬇ Descarrega-ho tot ({count})",
   "download.nothingPending": "No hi ha episodis pendents que es puguin descarregar.",
   "download.batchQueued": "{count} en cua.",
   "download.batchUnsupported": "{count} no {count|es pot|es poden} descarregar des d'aquest lloc.",
