@@ -1,14 +1,10 @@
 name: Release
 
 # Fires when a version tag is pushed, e.g. `git tag v0.2.0 && git push --tags`.
-# Builds installers for all three desktop OSes and publishes them to a single
-# GitHub Release named after the tag.
-#
-# Windows and Linux are functional. macOS has no scraper yet (stub in
-# scraper_engine::eval, see docs/cross-platform-porting.md): it compiles and
-# launches but cannot get past setup, and ships as a clearly-labelled
-# experimental artifact. No signing secrets are required for Google Drive
-# (creds are entered at runtime).
+# Builds the Windows and Linux installers and publishes them to a single GitHub
+# Release named after the tag. macOS is not built (no scraper there yet, see
+# docs/cross-platform-porting.md). No signing secrets are required for Google
+# Drive (creds are entered at runtime).
 #
 # Every action is pinned to a commit SHA (not a mutable version tag) — this
 # workflow builds and signs the actual installer users download, so a tag
@@ -31,15 +27,12 @@ jobs:
     name: Build & publish (${{ matrix.os }})
     strategy:
       # One OS failing must not cancel the others — we still want the Windows
-      # installer published even if an experimental build breaks.
+      # installer published even if the Linux build breaks.
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             args: ""
-          - os: macos-latest
-            # Universal binary so both Apple Silicon and Intel Macs are covered.
-            args: "--target universal-apple-darwin"
           - os: ubuntu-latest
             args: ""
     runs-on: ${{ matrix.os }}
@@ -54,10 +47,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          # macOS needs both arches for the universal build; other OSes just
-          # use the host target.
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Install Linux system dependencies
         if: matrix.os == 'ubuntu-latest'
@@ -86,7 +75,7 @@ jobs:
 
       # Each matrix job builds this OS's installers and uploads them to the same
       # release (keyed by the tag). tauri-action find-or-creates the release, so
-      # the three jobs converge on one set of assets.
+      # the jobs converge on one set of assets.
       - name: Build and release
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
         env:
@@ -102,12 +91,7 @@ jobs:
 
             - **Windows** (stable): `*_x64-setup.exe` (installer) or `*_x64_en-US.msi`.
             - **Linux**: `*.AppImage` or `*.deb`.
-            - **macOS** (⚠️ experimental): `*.dmg` — universal (Apple Silicon + Intel).
             - **Android**: `AnimeOnTrack_<version>_arm64.apk`, only on releases that list it (not published yet).
-
-            > ⚠️ **macOS is experimental and not yet functional.** The
-            > episode-detection scraper is not ported to it, so the app builds and
-            > opens but cannot get past setup (see `docs/cross-platform-porting.md`).
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

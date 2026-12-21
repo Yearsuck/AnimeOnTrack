@@ -343,6 +343,9 @@ export const downloadEpisode = (episodeId: number) =>
 export const downloadPending = (seriesId: number) =>
   invoke<DownloadBatch>("download_pending", { seriesId });
 
+export const downloadAllPending = () =>
+  invoke<DownloadBatch>("download_all_pending");
+
 export const deleteSeriesDownloads = (seriesId: number) =>
   invoke<number>("delete_series_downloads", { seriesId });
 

@@ -377,6 +377,7 @@ pub fn run() {
             commands::get_allow_metered_data,
             commands::set_allow_metered_data,
             commands::download_pending,
+            commands::download_all_pending,
             commands::delete_series_downloads,
             commands::cancel_download,
             commands::delete_download,
