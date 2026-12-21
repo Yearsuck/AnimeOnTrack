@@ -92,7 +92,8 @@ impl Db {
         let now = chrono::Utc::now().timestamp();
 
         let mut stmt = self.conn.prepare(
-            "SELECT s.id, s.anilist_id, s.title, s.followed, s.watched_externally, s.backlog_status
+            "SELECT s.id, s.anilist_id, s.title, s.followed, s.watched_externally, s.backlog_status,
+                    s.carried_seen_number
              FROM series s
              WHERE s.followed=1 OR s.watched_externally=1 OR s.backlog_status='want'",
         )?;
@@ -103,6 +104,7 @@ impl Db {
             followed: bool,
             watched_externally: bool,
             backlog_status: Option<String>,
+            carried: Option<i64>,
         }
         let rows: Vec<BaseRow> = stmt
             .query_map([], |r| {
@@ -114,6 +116,7 @@ impl Db {
                     followed: r.get::<_, i64>(3)? != 0,
                     watched_externally: r.get::<_, i64>(4)? != 0,
                     backlog_status: r.get(5)?,
+                    carried: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -153,7 +156,10 @@ impl Db {
                 row.anilist_id,
                 all_numbers_by_series.get(&row.id).into_iter().flatten().map(|n| n.as_str()),
             );
-            let mut row_watermark = 0.0f64;
+            // Progress still waiting for this row's episodes counts: the library import
+            // replays this watermark when it links the show to another site.
+            let mut row_watermark =
+                row.carried.and_then(|n| align.to_canonical(n as f64)).unwrap_or(0.0);
             if let Some(nums) = seen_numbers_by_series.get(&row.id) {
                 for num_str in nums {
                     if let Some(parsed) = crate::db::episodes::parse_ep_number(num_str) {
@@ -864,6 +870,17 @@ impl Db {
 mod tests {
     use super::*;
     use crate::db::test_support::*;
+
+    #[test]
+    fn progress_waiting_for_episodes_reaches_the_library_watermark() {
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("A", "https://a.test", "animeytx").unwrap();
+        let sid = db.upsert_series(src, &mk_airing("x", "Show X", None)).unwrap();
+        db.set_followed(sid, true).unwrap();
+        db.conn.execute("UPDATE series SET carried_seen_number=11 WHERE id=?1", [sid]).unwrap();
+        db.sync_library_from_series().unwrap();
+        assert_eq!(db.list_library_entries().unwrap()[0].seen_watermark, 11.0);
+    }
 
     fn seed_followed(db: &Db, src: i64, slug: &str, title: &str, anilist_id: Option<i64>, seen_up_to: i64, total: i64) -> i64 {
         let sid = db.upsert_series(src, &mk_airing(slug, title, None)).unwrap();
