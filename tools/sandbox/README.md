@@ -3,8 +3,8 @@
 Run AnimeOnTrack against a **copy** of your real data, isolated from the app you use, and drive it
 from scripts. Nothing here ever writes to your real database, WebView2 profile or Google Drive.
 
-Requires **Node >= 22.13** (built-in `node:sqlite` without a flag, with `readOnly`, for the copy; global `WebSocket` for the client) and
-Windows (the app's data dirs and WebView2).
+Requires **Node >= 22.13** (built-in `node:sqlite` without a flag, with `readOnly`, for the copy; global `WebSocket` for the client) on
+Windows (WebView2) or Linux (WebKitGTK).
 
 ## How the isolation works
 
@@ -39,6 +39,18 @@ With `--release` the command only compiles; start `src-tauri/target/release/aot-
 with the env var it prints (use PowerShell `Start-Process` so it detaches). **It overwrites that exe with
 the sandbox identifier baked in** — rebuild without `--config` before installing or shipping it.
 Ctrl+C is forwarded so the dev server and app are not orphaned.
+
+### Linux
+
+Same command, with a separate data home (`~/.local/share/aot-sandbox[-NAME]`) and WebKitGTK's inspector server
+in place of CDP. `--headless` runs it on an off-screen Xvfb display. Several can run at once, one per worktree:
+
+```bash
+SANDBOX_NAME=a CDP_PORT=9301 VITE_PORT=1431 SANDBOX_DISPLAY=:101 node tools/sandbox/start.mjs --headless --fresh
+CDP_PORT=9301 node tools/sandbox/webkit.mjs invoke pending_count      # any command, with timing
+CDP_PORT=9301 node tools/sandbox/webkit.mjs eval "document.title"      # awaits promises
+CDP_PORT=9301 node tools/sandbox/webkit.mjs shot /tmp/view.png         # screenshot, drawn by the real WebKit
+```
 
 ## Driving it (Chrome DevTools Protocol)
 

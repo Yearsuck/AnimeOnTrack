@@ -3,6 +3,7 @@
 //   node tools/sandbox/start.mjs            # dev build (hot reload), reuse existing sandbox data
 //   node tools/sandbox/start.mjs --fresh    # re-copy the real DB first (discards sandbox state)
 //   node tools/sandbox/start.mjs --release  # optimised build, frontend embedded (what users run)
+//   node tools/sandbox/start.mjs --headless # Linux: run on an off-screen Xvfb display
 //   node tools/sandbox/start.mjs --empty    # brand-new install: no data copied, own identifier (--fresh wipes it again)
 //
 // Isolation comes from overriding the Tauri `identifier` (see `--config`): the data dir
@@ -14,7 +15,7 @@
 // for a consistent read-only copy).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { cpus, constants, setPriority } from 'node:os';
+import { cpus, constants, homedir, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { stripCloudSettings } from './sanitize.mjs';
 
@@ -23,11 +24,17 @@ const args = new Set(process.argv.slice(2));
 const EMPTY = args.has('--empty');
 const SANDBOX_ID = EMPTY ? 'com.animeontrack.sandbox-empty' : 'com.animeontrack.sandbox';
 const REAL_ID = 'com.animeontrack.app';
-const appdata = process.env.APPDATA;
-if (!appdata) { console.error('APPDATA is not set (this tool targets Windows).'); process.exit(1); }
+// Linux: `SANDBOX_NAME=a` keeps several sandboxes apart (own data home, Vite port and Xvfb display), so two
+// worktrees can run at once. The data home is overridden, so WebKit's cookies and caches are separate too.
+const LINUX = process.platform === 'linux';
+const NAME = process.env.SANDBOX_NAME ?? '';
+const VITE_PORT = process.env.VITE_PORT ?? '1420';
+const realHome = LINUX ? (process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share')) : process.env.APPDATA;
+if (!realHome) { console.error('APPDATA is not set.'); process.exit(1); }
+const dataHome = LINUX ? join(realHome, `aot-sandbox${NAME && `-${NAME}`}`) : realHome;
 
-const sandboxDir = join(appdata, SANDBOX_ID);
-const realDb = join(appdata, REAL_ID, 'animeontrack.sqlite');
+const sandboxDir = join(dataHome, SANDBOX_ID);
+const realDb = join(realHome, REAL_ID, 'animeontrack.sqlite');
 const sandboxDb = join(sandboxDir, 'animeontrack.sqlite');
 
 async function copyRealDbSanitised() {
@@ -84,7 +91,10 @@ if (EMPTY && !existsSync(sandboxDb)) writeFileSync(sandboxDb, '');
 const configPath = join(sandboxDir, 'tauri-sandbox-config.json');
 // Only the identifier is overridden: `$APPDATA` in the asset-protocol scope of tauri.conf.json already
 // resolves to <Roaming>/<identifier>, so the sandbox's covers dir is covered by the very same scope.
-writeFileSync(configPath, JSON.stringify({ identifier: SANDBOX_ID }));
+writeFileSync(configPath, JSON.stringify({
+  identifier: SANDBOX_ID,
+  ...(VITE_PORT === '1420' ? {} : { build: { devUrl: `http://localhost:${VITE_PORT}`, beforeDevCommand: `npm run dev -- --port ${VITE_PORT}` } }),
+}));
 
 const port = process.env.CDP_PORT || '9222';
 // NB: this variable REPLACES Tauri's own default WebView2 arguments instead of adding to
@@ -96,6 +106,8 @@ const env = {
   ...process.env,
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `${TAURI_DEFAULT_WEBVIEW2_ARGS} --remote-debugging-port=${port}`,
   RUST_BACKTRACE: '1',
+  // WebKitGTK's inspector server (debug builds only): tools/sandbox/webkit.mjs talks to it.
+  ...(LINUX ? { XDG_DATA_HOME: dataHome, WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${port}` } : {}),
   // rustc/cargo default to one job per logical core at normal priority: a release build then
   // pegs every core for ~1.5 min and freezes the whole PC. A third of the cores is plenty.
   CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? String(Math.max(2, Math.floor(cpus().length / 3))),
@@ -113,6 +125,14 @@ if (args.has('--release')) {
     '          rebuild without --config before shipping or installing that binary.\n' +
     '          (use PowerShell Start-Process to detach it)');
 }
+// `--headless` (Linux): an off-screen display, so the sandbox never covers the desktop.
+let xvfb = null;
+if (LINUX && args.has('--headless')) {
+  const display = process.env.SANDBOX_DISPLAY ?? ':99';
+  xvfb = spawn('Xvfb', [display, '-screen', '0', '1440x900x24'], { stdio: 'ignore' });
+  Object.assign(env, { DISPLAY: display, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: '1' });
+  delete env.WAYLAND_DISPLAY;
+}
 const child = spawn('npm', tauriArgs, { env, stdio: 'inherit', shell: true });
 // Windows priority classes are inherited by processes spawned later, so setting it on npm
 // is enough to keep cargo/rustc/vite from starving the desktop. (`tauri dev` also runs the
@@ -120,4 +140,4 @@ const child = spawn('npm', tauriArgs, { env, stdio: 'inherit', shell: true });
 try { setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* best effort */ }
 // Forward Ctrl+C so the dev server / app are not orphaned (they would keep :9222 and the profile).
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
-child.on('exit', (code) => process.exit(code ?? 0));
+child.on('exit', (code) => { xvfb?.kill(); process.exit(code ?? 0); });
