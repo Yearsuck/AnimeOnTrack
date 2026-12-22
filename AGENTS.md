@@ -18,6 +18,9 @@ cargo build  --manifest-path src-tauri/Cargo.toml                     # compile
 cargo test   --manifest-path src-tauri/Cargo.toml                     # unit tests (models/db/diff/adapter/stats/backup/matching)
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings   # CI gates on this — keep it clean
 ```
+The suite rebuilds in ~10 s after an edit (`[profile.test]` leaves our own crate unoptimised, `[profile.dev]` keeps line-level
+debug info only) and runs in ~13 s. The sandbox overrides the Tauri config, which re-runs `build.rs`: give it its own
+`CARGO_TARGET_DIR` (`src-tauri/target-sandbox`, ignored) or every switch between running and testing rebuilds the crate.
 Rust unit tests are unlikely to hit Windows Application Control / Smart App Control blocking the freshly-built test binary (`os error 4551`, "Una directiva de Control de aplicaciones bloqueó este archivo") — this is a machine-level policy issue unrelated to the code; if it happens, verify via `cargo build` + manual app testing instead of fighting it.
 
 Frontend:

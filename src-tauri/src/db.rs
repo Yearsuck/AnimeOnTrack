@@ -27,9 +27,21 @@ pub struct Db {
     pub conn: Connection,
 }
 
+/// SQLite's memory statistics take one process-wide lock on every allocation, and nothing
+/// here reads them. Only possible before the first connection opens.
+fn configure_sqlite() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: called with the argument type this option documents (one int). When SQLite is
+        // already initialised it returns SQLITE_MISUSE and changes nothing.
+        unsafe { rusqlite::ffi::sqlite3_config(rusqlite::ffi::SQLITE_CONFIG_MEMSTATUS, 0 as std::ffi::c_int) };
+    });
+}
+
 impl Db {
     /// Open a DB at `path` (":memory:" for tests) and ensure schema exists.
     pub fn open(path: &str) -> Result<Self> {
+        configure_sqlite();
         let conn = Connection::open(path)?;
         // Wait (up to 5 s) instead of failing instantly with SQLITE_BUSY when
         // another connection holds a lock. It matters when the UI-hang

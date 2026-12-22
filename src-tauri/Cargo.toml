@@ -74,12 +74,18 @@ javascriptcore-rs = { version = "2.1", features = ["v2_28"] }
 # release build at level 0, which made the dev app feel frozen at startup.
 [profile.dev]
 opt-level = 1
+# File and line in backtraces, without the full type information that took most of the build.
+debug = "line-tables-only"
 
 # Dependencies (bundled SQLite above all) run unoptimised in dev builds and make every
-# query several times slower than in the release the owner installs; optimise them,
-# keep our own crate at opt-level 0 for fast incremental builds.
+# query several times slower than in the release the owner installs; optimise them.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
+
+# Tests are rebuilt far more often than they run, so our own crate is not optimised here.
+[profile.test]
+opt-level = 0
 
 [dev-dependencies]
 # Statement counting in db tests (Connection::trace).
