@@ -270,6 +270,30 @@ impl PollState {
     }
 }
 
+/// Runs in the viewer page before any of its scripts. Ad scripts listen on the window in the
+/// capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go,
+/// so the server buttons did nothing. Listeners of that kind do not get the events of a docked
+/// switcher (`.aot-sw`), which then reach the site's own handlers.
+pub const GUARD_SCRIPT: &str = r####"(function(){
+  if(window.__aotGuard) return; window.__aotGuard=true;
+  var types=/^(click|auxclick|mousedown|mouseup|pointerdown|pointerup|touchstart|touchend)$/;
+  var proto=EventTarget.prototype, add=proto.addEventListener, remove=proto.removeEventListener, wrapped=new WeakMap();
+  function onSwitcher(e){ var t=e&&e.target; if(t&&t.nodeType===3) t=t.parentNode; return !!(t&&t.closest&&t.closest('.aot-sw')); }
+  function global(t){ return !t||t===window||t===document||t===document.documentElement||t===document.body; }
+  function guarded(fn){
+    var g=wrapped.get(fn);
+    if(!g){
+      g=function(e){ if(onSwitcher(e)) return; return typeof fn==='function'?fn.apply(this,arguments):fn.handleEvent(e); };
+      wrapped.set(fn,g);
+    }
+    return g;
+  }
+  function capture(o){ return o===true||!!(o&&typeof o==='object'&&o.capture); }
+  function applies(t,type,fn,o){ return fn&&(typeof fn==='function'||typeof fn==='object')&&capture(o)&&types.test(type)&&global(t); }
+  proto.addEventListener=function(type,fn,o){ return add.call(this||window,type,applies(this,type,fn,o)?guarded(fn):fn,o); };
+  proto.removeEventListener=function(type,fn,o){ return remove.call(this||window,type,applies(this,type,fn,o)?guarded(fn):fn,o); };
+})();"####;
+
 /// Page script. A function expression taking the config object. Synchronous
 /// and ES5-ish on purpose (ExecuteScript does not await promises).
 const CLEAN_SCRIPT: &str = r####"function(cfg){

@@ -126,7 +126,11 @@ impl EpisodePlayer for AppWindowPlayer {
         let monitors = app.available_monitors().unwrap_or_default();
         let selected_monitor = resolve_target_monitor(app, &monitors, target_monitor);
 
-        let win = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
+        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url));
+        if clean {
+            builder = builder.initialization_script(crate::clean_player::GUARD_SCRIPT);
+        }
+        let win = builder
             .title("AnimeOnTrack")
             .inner_size(1280.0, 800.0)
             .resizable(true)

@@ -30,7 +30,7 @@ tokio = { version = "1", features = ["time", "sync", "macros", "net", "io-util"]
 # AniList's public GraphQL API is a normal, non-Cloudflare-protected service
 # (unlike the scraped site) — plain HTTP via reqwest is fine here, no need
 # for the WebView2 scraping dance.
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart", "http2", "gzip", "brotli"] }
 # Only used for current-year partition math (catalog sync) and the
 # full_sync_completed_at timestamp — already pulled in transitively.
 chrono = "0.4"
@@ -69,6 +69,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cr
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "3.1", features = ["v2_40"] }
 javascriptcore-rs = { version = "2.1", features = ["v2_28"] }
+# Exports the filter lists as WebKit content-blocker rules.
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "content-blocking"] }
 
 # Our own code at opt-level 1: the matching/stats loops ran 5-10x slower than the
 # release build at level 0, which made the dev app feel frozen at startup.

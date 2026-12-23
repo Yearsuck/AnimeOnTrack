@@ -275,7 +275,7 @@ pub fn run() {
             }
 
             anizip::spawn_sync(app.handle().clone());
-            ad_block::init_engine_in_background();
+            ad_block::init_engine_in_background(app.handle().clone());
 
             Ok(())
         })
