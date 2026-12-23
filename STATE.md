@@ -1,28 +1,30 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-23 (publicada: v0.37.0; `Yearsuck/upgrades` sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-23 (publicada: v0.38.0; nada sin publicar en `develop`). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
-## Sin publicar: rama `Yearsuck/upgrades` (2026-12-22 y 23, PR a `develop`)
-- **Novelas**: siete webs de texto (LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon, TuNovelaLigera, SkyNovels); en
-  Pendientes salen con el mismo bloque que anime y manga, con «Leer».
-- **Manga**: diez fuentes consultadas a la vez y un emparejador que tolera variantes del título; de 60 títulos populares se
-  leen 57 en español (antes 42) y 60 en inglés. Tira vertical en manhwa/manhua y cambio automático de fuente.
-- **Una sola app**: Pendientes, Biblioteca, Catálogo, ficha y Estadísticas comparten componentes en anime y manga.
-- **Velocidad**: HTTP directo antes que el navegador (listado 9,9 s a 0,76 s; refresco sin novedades 7,9 s a 0,7 s),
-  respuestas de AniList guardadas, una sola petición para el inicio de manga.
-- **Recorrido guiado** sobre la app real, uno de anime y otro de manga; seguir una serie trae sus episodios al momento;
-  «Elegir web» busca en las demás y descarga; la primera vez solo se pregunta el idioma.
-- **Linux**: los botones de servidor del reproductor limpio funcionan, los desplegables siguen el tema y la app ya no se
-  cae al abrir una ficha con el renderizado por software.
-- **Sitios**: AnimeLand y Aniwaves vuelven a leerse; JKAnime lista todas las series en emisión.
-- Sin verificar: Windows y Android con todo esto, tema claro a 960 px en todas las pantallas, el recorrido en móvil, el
-  `<select>` de servidores de AnimeFenix, MonosChinos en el reproductor limpio.
-- MangaDex: se piden también los títulos «erotica» (Berserk, Vagabond), decisión del autor; «pornographic» no.
-- Plan: `docs/superpowers/plans/2026-12-22-manga-novels-speed-parity.md`.
+## Abierto
+- Pasada completa en Windows (la hace el autor en otro ordenador; los fallos salen como 0.38.1).
 
 ## Publicado
-- Última versión: **v0.37.0** (2026-12-21): botón «Descargar todo» en Pendientes, y el progreso que espera episodios
+- Última versión: **v0.38.0** (2026-12-23, #308):
+  - **Novelas**: siete webs de texto (LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon, TuNovelaLigera, SkyNovels); en
+    Pendientes salen con el mismo bloque que anime y manga, con «Leer».
+  - **Manga**: diez fuentes consultadas a la vez y un emparejador que tolera variantes del título; de 60 títulos populares se
+    leen 57 en español (antes 42) y 60 en inglés. Tira vertical en manhwa/manhua y cambio automático de fuente.
+  - **Una sola app**: Pendientes, Biblioteca, Catálogo, ficha y Estadísticas comparten componentes en anime y manga.
+  - **Velocidad**: HTTP directo antes que el navegador (listado 9,9 s a 0,76 s; refresco sin novedades 7,9 s a 0,7 s),
+    respuestas de AniList guardadas, una sola petición para el inicio de manga.
+  - **Recorrido guiado** sobre la app real, uno de anime y otro de manga; seguir una serie trae sus episodios al momento;
+    «Elegir web» busca en las demás y descarga; la primera vez solo se pregunta el idioma.
+  - **Linux**: los botones de servidor del reproductor limpio funcionan, los desplegables siguen el tema y la app ya no se
+    cae al abrir una ficha con el renderizado por software.
+  - **Sitios**: AnimeLand y Aniwaves vuelven a leerse; JKAnime lista todas las series en emisión.
+  - Sin verificar: Windows y Android con todo esto, tema claro a 960 px en todas las pantallas, el recorrido en móvil, el
+    `<select>` de servidores de AnimeFenix, MonosChinos en el reproductor limpio.
+  - MangaDex: se piden también los títulos «erotica» (Berserk, Vagabond), decisión del autor; «pornographic» no.
+  - Plan: `docs/superpowers/plans/2026-12-22-manga-novels-speed-parity.md`.
+- Antes: **v0.37.0** (2026-12-21): botón «Descargar todo» en Pendientes, y el progreso que espera episodios
   cuenta en la biblioteca (al enlazar a otro sitio ya no se perdía). Sin verificar: el botón pulsado en la app real.
 - Antes: **v0.36.0** (2026-12-21): importar la biblioteca desde el JSON exportado (`db/import.rs`), el export
   lleva estado, nota y comentario, y el progreso pendiente ya no se pierde al enlazar o fusionar una fila. Probado con un
