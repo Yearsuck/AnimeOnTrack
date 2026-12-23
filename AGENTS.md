@@ -101,7 +101,7 @@ The target sites sit behind Cloudflare, which at times answers plain HTTP with a
 
 Ad scripts listen on `window` in the capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go, so the docked server buttons did nothing (seen on Linux with TioAnime). `clean_player::GUARD_SCRIPT` is injected before any page script and keeps such listeners away from events on `.aot-sw`. Test a change with real clicks (`xdotool` on the sandbox display), `element.click()` alone proves less.
 
-Between the player root and the video, every wrapper gets `.aot-wrap` (static, no padding): a 16:9 box in there (Gogoanime)
+Between the player root and the video, every wrapper gets `.aot-wrap` (static, so the video is sized by the player and not by them): a 16:9 box in there (Gogoanime)
 made the video taller than the window, and the server bar covered its subtitles and controls.
 
 ### Watch states (anime)
