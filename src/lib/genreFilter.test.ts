@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cycleGenre, genreFilterCount, genreMark, matchesGenres, NO_GENRES, visibleGenres } from "./genreFilter";
+import { cycleGenre, genreFilterCount, genreKey, genreMark, matchesGenres, NO_GENRES, visibleGenres } from "./genreFilter";
 
 describe("genre filter", () => {
   it("cycles off, include, exclude, off", () => {
@@ -25,5 +25,16 @@ describe("genre filter", () => {
     const state = { included: new Set(["D"]), excluded: new Set<string>() };
     expect(visibleGenres(all, state, false, 2)).toEqual(["D", "A"]);
     expect(visibleGenres(all, state, true, 2)).toEqual(all);
+  });
+});
+
+describe("genreKey", () => {
+  it("changes with every change of the filter", () => {
+    const keys = [
+      NO_GENRES,
+      { included: new Set(["Drama"]), excluded: new Set<string>() },
+      { included: new Set<string>(), excluded: new Set(["Drama"]) },
+    ].map(genreKey);
+    expect(new Set(keys).size).toBe(3);
   });
 });

@@ -136,6 +136,8 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 ### 🧭 A tour done on the real app
 The first run asks one question (Spanish or English subtitles) and finds a working site by itself. Then a tour rings the real buttons and waits until you press them: follow a show, see its episodes in Pending, choose which site to watch on, download an episode, mark it seen, drop it or unfollow it. The first time you switch to Manga a second tour does the same with a title and the reader. Leave at any point; both can be replayed from Settings.
 
+**Ctrl+K** opens the quick search from any screen: type part of a name to open a title of your library, your manga or the catalogue, or to jump to a screen.
+
 Following a show reads its episodes at once, so it reaches Pending in a second or two instead of at the next refresh. In Pending, the arrow next to **Watch** downloads that episode or looks for it on the other sites.
 
 ### 📖 Manga: follow and read in the app

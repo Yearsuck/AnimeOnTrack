@@ -365,6 +365,17 @@ export function SeriesDetail({
     });
   }
 
+  function playOffline(ep: Episode, onError?: () => void) {
+    setDl((prev) => ({ ...prev, [ep.id]: { percent: null } }));
+    playDownload(ep.id).catch((err) => {
+      setDl((prev) => ({
+        ...prev,
+        [ep.id]: { percent: null, error: t("download.openPlayerFailed", { error: String(err) }) },
+      }));
+      onError?.();
+    });
+  }
+
   function toggleSeen(ep: Episode) {
     const n = epNum(ep.number);
     const nextSeen = !ep.seen;
@@ -413,6 +424,7 @@ export function SeriesDetail({
   }
 
   const seenCount = episodes.filter((e) => e.seen).length;
+  const nextUp = episodes.find((e) => !e.seen);
   const when =
     nextAir != null
       ? countdown(nextAir.air_at, Math.floor(Date.now() / 1000), {
@@ -605,6 +617,17 @@ export function SeriesDetail({
                   {t("airing.followBtn")}
                 </button>
               )}
+              {nextUp && (
+                <button
+                  className={`btn ${followed ? "btn-primary" : ""}`}
+                  onClick={(e) =>
+                    // The error is written in the episode's row, further down: show it.
+                    nextUp.download_status === "downloaded" ? playOffline(nextUp, jumpToCurrent) : watchEpisode(nextUp, e.currentTarget)
+                  }
+                >
+                  {t("library.playNext", { number: nextUp.number })}
+                </button>
+              )}
               {episodes.length > 0 && (
                 <button className="btn" onClick={jumpToCurrent}>
                   {t("seriesDetail.jumpToCurrent")}
@@ -613,7 +636,7 @@ export function SeriesDetail({
               {/* Window and player mode only exist on desktop: a phone opens the system browser. */}
               {showDesktopOnlySettings() && episodes.length > 0 && (
                 <button
-                  className={`btn ${playerFullscreen ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn ${playerFullscreen ? "btn-toggle-on" : "btn-ghost"}`}
                   onClick={togglePlayerFullscreen}
                   title={t("settings.playerHelp")}
                 >
@@ -622,7 +645,7 @@ export function SeriesDetail({
               )}
               {showDesktopOnlySettings() && episodes.length > 0 && (
                 <button
-                  className={`btn ${playerClean ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn ${playerClean ? "btn-toggle-on" : "btn-ghost"}`}
                   onClick={togglePlayerClean}
                   aria-pressed={playerClean}
                   title={t("settings.playerCleanHelp")}
@@ -730,18 +753,7 @@ export function SeriesDetail({
                       type="button"
                       className="btn btn-sm btn-primary"
                       title={t("download.downloaded")}
-                      onClick={() => {
-                        setDl((prev) => ({ ...prev, [ep.id]: { percent: null } }));
-                        playDownload(ep.id).catch((err) =>
-                          setDl((prev) => ({
-                            ...prev,
-                            [ep.id]: {
-                              percent: null,
-                              error: t("download.openPlayerFailed", { error: String(err) }),
-                            },
-                          }))
-                        );
-                      }}
+                      onClick={() => playOffline(ep)}
                     >
                       {t("download.playOffline")}
                     </button>

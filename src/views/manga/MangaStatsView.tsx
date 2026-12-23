@@ -1,17 +1,17 @@
-import { lazy, useCallback, useMemo } from "react";
+import { lazy, memo, useCallback, useMemo } from "react";
 import { fillMangaFacts, mangaScoreStats, mangaStats, type MangaStats } from "../../api";
 import { ScoreStatsCard } from "../../components/ScoreStatsCard";
 import { useT } from "../../i18n";
 import { useFormatNumber } from "../../lib/formatNumber";
 import { amountRead, kindLabel } from "../../lib/mangaStats";
 import { StatsRings } from "../StatsRings";
-import { StatsShell, loadStatsGraph } from "../stats/StatsShell";
+import { StatsShell, loadStatsGraph, stillHidden } from "../stats/StatsShell";
 import { MangaInsights } from "./MangaInsights";
 
 const StatsGraph = lazy(() => loadStatsGraph().then((m) => ({ default: m.StatsGraph })));
 
 /** Estadísticas in manga mode: the anime page, fed by `Db::manga_stats`. */
-export function MangaStatsView({
+export const MangaStatsView = memo(function MangaStatsView({
   active,
   version,
   onOpen,
@@ -46,7 +46,7 @@ export function MangaStatsView({
       )}
     />
   );
-}
+}, stillHidden);
 
 function MangaGraph({
   titles,

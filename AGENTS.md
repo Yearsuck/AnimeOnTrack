@@ -242,6 +242,13 @@ Both statistics pages are one UI: `views/stats/StatsShell.tsx` (title, sub-tabs,
 the other lacks. The manga catalogue's results are AniList requests (`manga_catalog_page`, `anilist/manga_filter.rs`, kept in
 `web_cache`): filters picked in a row are sent as one, and `manga_follow` takes the card's data (`known`) instead of asking again.
 
+**Long lists mount gradually** (`lib/useGradual.ts`, `components/GradualGrid.tsx`): the first rows at once, the rest over the next
+frames, sliced from one array of elements so React skips what it already has. Give it a `resetKey` that changes with the tab, sort
+and filters. Pending slides its blocks to their new place with `useFlipList` (transform only) after `fadeAway` removes one.
+`lib/intl.ts` keeps `Intl` formatters: never build one per cell or call `toLocaleDateString` in a list. Quick search (Ctrl+K,
+`views/QuickSearch.tsx`, ranking in `lib/quickSearch.ts`) reads the library, the manga library and the local catalogue only.
+Measure frames on a production build: React's dev runtime alone makes a big list look 5 times slower.
+
 `src/styles.css` is a single hand-written design system — a full token set (spacing/color/radius/shadow **and** type scale `--fs-*`, weights, motion durations, focus ring), light + dark themes via `data-theme`, on a bundled **Inter variable** font (`@fontsource-variable/inter`, latin + latin-ext only, declared in `styles/fonts.css`, not a CDN). The brand accent is the logo's **red** (`--accent`/`--accent-solid`) in both themes; `--danger` stays a distinct rose. No component library, no Tailwind. Views carry **no static inline styles** — every fixed value is a class/token; only data-driven values (computed widths/colours) are inline.
 
 `src/i18n/` is a dependency-free catalog layer: `catalog/es.ts` is the source of truth for the key set, and `catalog/en.ts` + `catalog/ca.ts` (English, Catalan) are typed against `Messages` so a missing key is a `tsc` error. Counts use `{count|one|other}` in the catalog text (singular only for 1), e.g. `{count} {count|serie|series}`. Adding a language = one `catalog/xx.ts` + one entry each in `LANGS`/`CATALOGS`/`isLang` + a locale in `lib/formatNumber.ts`.

@@ -5,13 +5,14 @@ export interface ToastContent {
   /** Changes with every new toast so the timer restarts. */
   id: number;
   message: string;
-  actionLabel: string;
-  onAction: () => void;
+  /** Both or neither: without them the toast only informs. */
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 const EXIT_MS = 200;
 
-/** Bottom-centred status toast with one action (Undo). `toast === null` hides it. */
+/** Bottom-centred status toast with at most one action (Undo). `toast === null` hides it. */
 export function UndoToast({
   toast,
   onClose,
@@ -49,18 +50,20 @@ export function UndoToast({
           onBlur={() => setHeld(false)}
         >
           <span className="toast-message">{shown.message}</span>
-          <button
-            type="button"
-            className="toast-action"
-            onClick={() => {
-              if (used.current === shown.id) return;
-              used.current = shown.id;
-              shown.onAction();
-              onClose();
-            }}
-          >
-            {shown.actionLabel}
-          </button>
+          {shown.onAction && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                if (used.current === shown.id) return;
+                used.current = shown.id;
+                shown.onAction?.();
+                onClose();
+              }}
+            >
+              {shown.actionLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

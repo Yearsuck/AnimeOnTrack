@@ -9,11 +9,12 @@ import { Menu } from "../components/Menu";
 import { parseWatchStatus, watchStatusKey, WATCH_STATUSES, type WatchStatus } from "../lib/watchStatus";
 import { PosterCard } from "../components/PosterCard";
 import { BatchBar } from "../components/BatchBar";
+import { GradualGrid } from "../components/GradualGrid";
 import { GenreFilter } from "../components/library/GenreFilter";
 import { LibraryFilterBar, SegRow } from "../components/library/LibraryFilterBar";
 import { ProgressTrack } from "../components/ProgressTrack";
 import { PosterGridSkeleton } from "../components/Skeletons";
-import { genreFilterCount, matchesGenres, NO_GENRES, type GenreFilterState } from "../lib/genreFilter";
+import { genreFilterCount, genreKey, matchesGenres, NO_GENRES, type GenreFilterState } from "../lib/genreFilter";
 import type { LibraryItem, Series } from "../types";
 import { sheetForAnilistId, useAnimeSheet } from "./AnimeSheet";
 import { byScore } from "../lib/userScore";
@@ -312,10 +313,12 @@ const libraryFilterCache = createFilterCache<{
 }>();
 
 export function Library({
+  refreshSignal,
   onOpenSeries,
   onGoToListas,
   onGoAiring,
 }: {
+  refreshSignal?: number;
   onOpenSeries: (s: Series) => void;
   onGoToListas?: () => void;
   onGoAiring?: () => void;
@@ -462,7 +465,7 @@ export function Library({
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshSignal]);
 
   // Option lists are built from the whole library (not the currently
   // filtered subset), so picking one filter never makes the others' option
@@ -718,7 +721,7 @@ export function Library({
                   </button>
                 </div>
               )}
-              <div className="grid">
+              <GradualGrid resetKey={[statusFilter, sort, debouncedQuery, airingFilter, typeFilter, studioFilter, genreKey(genres)].join("|")}>
                 {visible.map((it) => (
                   <LibraryCard
                     key={it.series.id}
@@ -731,7 +734,7 @@ export function Library({
                     onOpenNewSeason={openNewSeason}
                   />
                 ))}
-              </div>
+              </GradualGrid>
             </>
           )}
         </>

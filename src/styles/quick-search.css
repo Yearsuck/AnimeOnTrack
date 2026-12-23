@@ -1,0 +1,98 @@
+/* Quick search (Ctrl+K): a box near the top, results under it. */
+.quick-backdrop {
+  position: fixed;
+  inset: 0;
+  /* Same layer as the other modals: above the scan widget (105). */
+  z-index: 110;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh var(--sp-4) var(--sp-4);
+  background: var(--overlay-strong);
+}
+.quick {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 620px;
+  max-height: 68vh;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+.quick-input {
+  flex: none;
+  width: 100%;
+  padding: var(--sp-4) var(--sp-5);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-lg);
+  /* The box itself is the focus indicator: nothing else in it takes the focus. */
+  outline: none;
+}
+.quick-input::placeholder {
+  color: var(--muted);
+}
+.quick-list {
+  overflow-y: auto;
+  padding: var(--sp-2);
+}
+.quick-section {
+  padding: var(--sp-3) var(--sp-3) var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.quick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 40px;
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.quick-row[aria-selected="true"] {
+  background: var(--surface-3);
+}
+.quick-cover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--sp-1);
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.quick-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.quick-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.quick-meta {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.quick-empty {
+  margin: 0;
+  padding: var(--sp-6) var(--sp-4);
+  color: var(--muted);
+  text-align: center;
+}

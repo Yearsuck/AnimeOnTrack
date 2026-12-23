@@ -1083,7 +1083,7 @@ html:not([data-platform="mobile"]) .topbar .tab {
    measured with the Catalan labels, the longest): logo without
    the name, short tab labels, and the tabs scroll as a last resort. Android uses the
    bottom bar at every width, so it is left out. */
-@media (max-width: 1320px) {
+@media (max-width: 1420px) {
   html:not([data-platform="mobile"]) .topbar {
     gap: var(--sp-2);
   }
@@ -3109,6 +3109,40 @@ select.settings-select {
 /* ---------- Pendientes (view-specific) ----------
    One block per show: a 2:3 poster on the left (sets the minimum height), the
    title header and a responsive grid of compact episode tiles beside it. */
+/* Opens the quick search; it only names its shortcut where the bar has room. */
+.topbar-quick {
+  gap: var(--sp-2);
+  color: var(--muted);
+}
+@media (max-width: 1100px) {
+  .topbar-quick {
+    display: none;
+  }
+}
+.pending-list {
+  display: grid;
+  gap: var(--sp-4);
+}
+.pending-list > .pending-block {
+  margin-bottom: 0;
+}
+/* One or two episodes left leave most of a full row empty: those titles go two to a row. `dense`
+   fills the gap an odd one would leave before a wide block. */
+@media (min-width: 900px) {
+  .pending-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+  }
+  .pending-list > .pending-block:not(.compact) {
+    grid-column: 1 / -1;
+  }
+  .compact .pending-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 .pending-block {
   display: flex;
   align-items: stretch;
@@ -3367,6 +3401,24 @@ select.settings-select {
 }
 
 /* ---------- Airing ---------- */
+/* A second row before squeezing: at the narrow end the title and every label broke in two and the
+   search box had no room to type. */
+html:not([data-platform="mobile"]) .airing-toolbar {
+  flex-wrap: wrap;
+  row-gap: var(--sp-2);
+}
+html:not([data-platform="mobile"]) .airing-toolbar > :not(.search):not(.spacer) {
+  flex: none;
+  white-space: nowrap;
+}
+.airing-sort {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+html:not([data-platform="mobile"]) .airing-toolbar .search {
+  min-width: 200px;
+}
 .airing-note {
   margin-top: 0;
   font-size: var(--fs-sm);

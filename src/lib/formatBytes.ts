@@ -1,3 +1,5 @@
+import { numberFormat } from "./intl";
+
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
 
 /**
@@ -25,7 +27,7 @@ export function formatBytes(bytes: number, locale = "en"): string {
   }
 
   const maxDecimals = unitIndex === 0 ? 0 : 2;
-  const formatted = new Intl.NumberFormat(locale, {
+  const formatted = numberFormat(locale, {
     minimumFractionDigits: 0,
     maximumFractionDigits: maxDecimals,
   }).format(val);
