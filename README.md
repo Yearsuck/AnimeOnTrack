@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.38.1) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.39.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,7 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0381">What's New in v0.38.1</a></li>
+    <li><a href="#whats-new-in-v0390">What's New in v0.39.0</a></li>
     <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
     <li><a href="#previous-release-v0360">Previous release: v0.36.0</a></li>
     <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
@@ -412,6 +412,14 @@ AnimeOnTrack/
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ---
+
+## What's New in v0.39.0
+
+* **Read offline**: download manga, manhwa and light novel chapters, one by one, the next few or everything left of a title. If a site fails the next one is tried, the queue goes on after a restart, and chapters are removed once read (you can turn that off).
+* **Pick the site from Pending** for manga too: the arrow next to **Read** lists the sites that have the chapter.
+* **Faster**: chapters already on disk open at once without asking their site, new ones start loading when the pointer rests on **Read**, and Pending and Airing answer from memory when nothing has changed.
+* **Fixes**: in manga mode the Pending badge counts chapters instead of anime episodes, and followed shows that have finished no longer count down to a next episode.
+* **Known limits**: offline chapters were tested on Linux only.
 
 ## What's New in v0.38.1
 
