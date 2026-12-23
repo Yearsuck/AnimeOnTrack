@@ -62,6 +62,43 @@ const BASE: &str = "https://tioanime.com";
 const CARD: &str = "ul.animes li article.anime";
 const EP_ROW: &str = ".episodes-list li";
 
+/// The JSON array a page script assigns with `var <name> = [...];`.
+fn script_array<T: serde::de::DeserializeOwned>(html: &str, name: &str) -> Option<Vec<T>> {
+    let declaration = format!("var {name} = ");
+    let start = html.find(&declaration)? + declaration.len();
+    let mut values = serde_json::Deserializer::from_str(&html[start..]).into_iter::<Vec<T>>();
+    values.next()?.ok()
+}
+
+/// The episode list as the page carries it (`anime_info`, `episodes`, `episodes_details`), before
+/// its script draws the rows: complete, and there without running anything.
+fn episodes_from_script(html: &str) -> Option<Vec<Episode>> {
+    let info: Vec<serde_json::Value> = script_array(html, "anime_info")?;
+    let slug = info.get(1)?.as_str().filter(|s| !s.is_empty())?;
+    let numbers: Vec<serde_json::Number> = script_array(html, "episodes")?;
+    if numbers.is_empty() {
+        return None;
+    }
+    let details: Vec<String> = script_array(html, "episodes_details").unwrap_or_default();
+    Some(
+        numbers
+            .iter()
+            .enumerate()
+            .map(|(i, number)| Episode {
+                id: 0,
+                series_id: 0,
+                number: number.to_string(),
+                title: None,
+                url: abs(&format!("/ver/{slug}-{number}")),
+                released_at: details.get(i).cloned(),
+                seen: false,
+                download_path: None,
+                download_status: None,
+            })
+            .collect(),
+    )
+}
+
 fn abs(path: &str) -> String {
     if path.starts_with("http://") || path.starts_with("https://") {
         path.to_string()
@@ -130,6 +167,9 @@ impl SiteAdapter for TioanimeAdapter {
     }
 
     fn parse_series(&self, html: &str) -> Result<Vec<Episode>> {
+        if let Some(episodes) = episodes_from_script(html) {
+            return Ok(episodes);
+        }
         let doc = Html::parse_document(html);
         let row_sel = Selector::parse(EP_ROW).unwrap();
         let a_sel = Selector::parse("a").unwrap();
@@ -230,6 +270,27 @@ impl SiteAdapter for TioanimeAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_episodes_of_a_page_whose_script_has_not_run() {
+        let html = r#"<ul class="episodes-list"></ul><script>
+            var anime_info = ["3180","dr-stone","Dr. Stone"];
+            var episodes = [3,2.5,1];
+            var episodes_details = ["Hace 1 dia","Hace 2 dias","Hace 9 dias"];</script>"#;
+        let episodes = TioanimeAdapter.parse_series(html).unwrap();
+        let got: Vec<_> = episodes.iter().map(|e| (e.number.as_str(), e.url.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                ("3", "https://tioanime.com/ver/dr-stone-3"),
+                ("2.5", "https://tioanime.com/ver/dr-stone-2.5"),
+                ("1", "https://tioanime.com/ver/dr-stone-1"),
+            ]
+        );
+        assert_eq!(episodes[1].released_at.as_deref(), Some("Hace 2 dias"));
+        let none = html.replace("[3,2.5,1]", "[]");
+        assert!(TioanimeAdapter.parse_series(&none).unwrap().is_empty());
+    }
     #[test]
     fn parse_airing_rejects_unrecognizable_and_accepts_empty_listing() {
         assert!(TioanimeAdapter.parse_airing("<html><body>error</body></html>").is_err());

@@ -3,7 +3,7 @@ use crate::error::AppError;
 use tauri::{AppHandle, Manager};
 use std::sync::atomic::Ordering;
 use crate::models::Series;
-use crate::scraper_engine::fetch_html_with_script;
+use crate::scraper_engine::fetch_page;
 use crate::commands::follow::search_site;
 use crate::commands::discover::to_candidates;
 use rusqlite::OptionalExtension;
@@ -110,7 +110,7 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
                     None => continue,
                 };
 
-                let scraped = match fetch_html_with_script(&app, &url, a.episode_fetch_script()).await {
+                let scraped = match fetch_page(&app, &url, a.episode_fetch_script(), |page| has_episodes(a.as_ref(), page)).await {
                     Ok(s) => {
                         crate::domain_breaker::record_success(&url);
                         s
@@ -248,7 +248,7 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
                         }
 
                         // Match found, fetch episodes
-                        let scraped = match fetch_html_with_script(&app, &matched.url, a.episode_fetch_script()).await {
+                        let scraped = match fetch_page(&app, &matched.url, a.episode_fetch_script(), |page| has_episodes(a.as_ref(), page)).await {
                             Ok(s) => s,
                             Err(_) => return SiteOutcome::TransientError,
                         };

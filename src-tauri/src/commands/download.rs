@@ -641,7 +641,7 @@ async fn scrape_and_try_siblings(
             }
         };
 
-        let scraped = match fetch_html_with_script(app, &row.url, a.episode_fetch_script()).await {
+        let scraped = match fetch_page(app, &row.url, a.episode_fetch_script(), |page| has_episodes(a.as_ref(), page)).await {
             Ok(s) => {
                 crate::domain_breaker::record_success(&row.url);
                 s
@@ -681,7 +681,7 @@ async fn scrape_and_try_siblings(
             episodes.len()
         ));
 
-        // `fetch_html_with_script` cannot be interrupted, so honour a cancel that
+        // `fetch_page` cannot be interrupted, so honour a cancel that
         // arrived during the scrape before writing anything.
         if cancel.load(Ordering::SeqCst) {
             return Err(DlError::Cancelled);
@@ -1462,6 +1462,19 @@ where
 }
 
 /// Episode page -> list of mirrors -> first mirror that resolves to a plain file.
+/// Whether an episode page fetched without running scripts already names its players.
+fn lists_servers(site: Site, html: &str) -> bool {
+    match site {
+        Site::TioAnime => !parse_tioanime_servers(html).is_empty(),
+        Site::JkAnime => !parse_jkanime_servers(html).is_empty(),
+        Site::AnimeFlv => !parse_animeflv_servers(html).is_empty(),
+        Site::MonosChinos => !parse_monoschinos_servers(html).is_empty(),
+        Site::AnimeYt => parse_animeyt_container_url(html).is_some(),
+        // Its players are looked for in the rendered page.
+        _ => false,
+    }
+}
+
 async fn resolve_media(
     app: &AppHandle,
     episode_url: &str,
@@ -1474,9 +1487,7 @@ async fn resolve_media(
         return Err(DlError::Net(unsupported_site_error(episode_url)));
     };
 
-    // The episode page sits behind Cloudflare, so it goes through the browser
-    // engine like every other page fetch.
-    let page = fetch_html_with_script(app, episode_url, None)
+    let page = fetch_page(app, episode_url, None, |page| lists_servers(site, &page.html))
         .await
         .map_err(|e| DlError::Net(format!("could not load the episode page: {e}")))?;
 

@@ -873,7 +873,7 @@ async fn link_series_core(
     // Detail parse (genres/kind) is skipped: this series is linked to AniList,
     // which is the source of truth for all facts about the anime.
     let scraped =
-        fetch_html_with_script(app, &matched.url, adapter.episode_fetch_script()).await.map_err(|e| e.to_string())?;
+        fetch_page(app, &matched.url, adapter.episode_fetch_script(), |page| has_episodes(adapter.as_ref(), page)).await.map_err(|e| e.to_string())?;
     let episodes = adapter
         .parse_series(scraped.extra.as_deref().unwrap_or(&scraped.html))
         .map_err(|e| e.to_string())?;

@@ -1,7 +1,7 @@
 //! Manga commands: AniList identity, chapters from several sources, reading progress.
 
 use super::*;
-use crate::anilist::manga::{fetch_manga_detail, search_manga, CatalogManga, MangaDetail};
+use crate::anilist::manga::{search_manga, CatalogManga};
 use crate::anilist::manga_genres::fetch_manga_tags;
 use super::manga_novels::{fill_novel_totals, store_novel_totals};
 use crate::db::SourceLink;
@@ -532,11 +532,6 @@ pub async fn manga_search(query: String) -> Result<Vec<CatalogManga>, String> {
 }
 
 #[tauri::command]
-pub async fn manga_detail(anilist_id: i64) -> Result<Option<MangaDetail>, String> {
-    fetch_manga_detail(anilist_id).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 pub async fn manga_follow(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -548,9 +543,9 @@ pub async fn manga_follow(
     if !READING_STATUSES.contains(&status.as_str()) {
         return Err(format!("invalid reading status '{status}'"));
     }
-    let detail = fetch_manga_detail(anilist_id)
-        .await
-        .map_err(|e| e.to_string())?
+    // The page it is followed from has just shown (and stored) this same answer.
+    let detail = super::manga_catalog::manga_detail(app.clone(), anilist_id)
+        .await?
         .ok_or_else(|| format!("AniList has no manga {anilist_id}"))?
         .manga;
     // The detail payload has no genres: the detached fill below gets them, so

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { mangaBrowse, mangaFollow, mangaGenres, mangaListFollowed, mangaSearch, type CatalogManga } from "../../api";
 import { PosterCard } from "../../components/PosterCard";
 import { useT } from "../../i18n";
+import { useWebCacheRefresh } from "../../lib/useWebCacheRefresh";
 import { BackLevel, useBackLayer } from "../../lib/backStack";
 import { rememberCover } from "../../lib/coverOrigin";
 import { RAILS, hasMorePages, mergePage, scoreLabel, type RailId } from "../../lib/mangaDiscover";
@@ -394,23 +395,19 @@ export function MangaCatalogView({
     );
   }, []);
 
-  // One rail after another: AniList's interactive requests do not wait on its rate limit.
+  // Stored rails come at once; missing ones share a single AniList request in the backend.
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    let cancelled = false;
-    (async () => {
-      for (const rail of ["trending", ...RAILS.filter((r) => r !== "trending")] as RailId[]) {
-        if (cancelled) return;
-        await loadRail(rail);
-      }
-    })();
+    for (const rail of RAILS) void loadRail(rail);
     mangaGenres().then(setGenres, (err) => console.error("manga genres failed", err));
-    return () => {
-      cancelled = true;
-      started.current = false;
-    };
   }, [loadRail]);
+
+  // An old rail is shown first and refreshed behind: swap it in when the new one arrives.
+  useWebCacheRefresh((key) => {
+    const rail = RAILS.find((r) => key === `manga:rail:${r}::1`);
+    if (rail) mangaBrowse(rail, 1, null).then((items) => setRails((prev) => ({ ...prev, [rail]: { items, status: "ok" } })), () => {});
+  });
 
   const searching = query.trim().length >= 2;
   const featured = rails.trending.items[0];

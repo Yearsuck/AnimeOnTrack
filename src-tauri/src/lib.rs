@@ -26,6 +26,7 @@ mod library_export;
 mod matching;
 mod metered_data;
 mod models;
+mod page_fetch;
 mod player;
 mod read_memo;
 mod recommend;

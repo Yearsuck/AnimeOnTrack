@@ -1146,12 +1146,8 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
             backfill_series_genre_if_missing(&app, &state.db, &mirrors, s, a.as_ref()).await;
         }
 
-        // Polite delay once per chunk rather than once per series — a chunk
-        // already spaces its own concurrent requests out with real work
-        // (page parse, DB writes, cover fetch), so this is deliberately not
-        // simply "old delay ÷ concurrency"; halving it keeps a comparable
-        // pace to before while trimming the fixed idle time in half.
-        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        // The per-host spacing lives in `page_fetch`; this only leaves the database free between chunks.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 
     // Return before the cover phases (their WebView2 fallbacks only time out

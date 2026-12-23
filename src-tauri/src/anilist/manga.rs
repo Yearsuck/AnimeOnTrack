@@ -404,6 +404,19 @@ impl BrowseRail {
         })
     }
 
+    /// The name `parse` takes.
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::Trending => "trending",
+            Self::Popular => "popular",
+            Self::Manhwa => "manhwa",
+            Self::Manhua => "manhua",
+            Self::New => "new",
+            Self::Novel => "novel",
+            Self::Genre(_) => "genre",
+        }
+    }
+
     /// The `media(...)` filter arguments for this rail. `$genre` and
     /// `$startFrom` are declared only for the rails that use them.
     fn media_args(&self) -> &'static str {
@@ -518,6 +531,57 @@ pub async fn browse_manga(rail: &BrowseRail, page: i64) -> Result<Vec<CatalogMan
     Ok(merge_by_popularity(pages))
 }
 
+/// The first page of every rail of the catalogue's first screen.
+const HOME_RAILS: [BrowseRail; 6] = [
+    BrowseRail::Trending,
+    BrowseRail::Popular,
+    BrowseRail::Manhwa,
+    BrowseRail::Manhua,
+    BrowseRail::New,
+    BrowseRail::Novel,
+];
+
+/// One aliased `Page` per rail (two for manhua, one per country), so they cost one request.
+fn home_query() -> String {
+    let mut pages = String::new();
+    for rail in &HOME_RAILS {
+        let countries: &[&str] = if *rail == BrowseRail::Manhua { &["CN", "TW"] } else { &[""] };
+        for country in countries {
+            let filter = if country.is_empty() { String::new() } else { format!("countryOfOrigin: \"{country}\", ") };
+            pages.push_str(&format!(
+                "  {}{country}: Page(page: 1, perPage: {BROWSE_PER_PAGE}) {{ media(type: MANGA, isAdult: false, {filter}{}) {{ ...card }} }}\n",
+                rail.id(),
+                rail.media_args(),
+            ));
+        }
+    }
+    format!("query ($startFrom: FuzzyDateInt) {{\n{pages}}}\nfragment card on Media {{\n      {MANGA_CARD_FIELDS}\n}}")
+}
+
+fn parse_home(mut data: serde_json::Value) -> Result<Vec<(BrowseRail, Vec<CatalogManga>)>> {
+    let mut page = |alias: String| -> Result<Vec<(i64, CatalogManga)>> {
+        parse_page(serde_json::json!({ "Page": data[&alias].take() }))
+    };
+    HOME_RAILS
+        .iter()
+        .map(|rail| {
+            let items = if *rail == BrowseRail::Manhua {
+                merge_by_popularity(vec![page("manhuaCN".into())?, page("manhuaTW".into())?])
+            } else {
+                page(rail.id().into())?.into_iter().map(|(_, m)| m).collect()
+            };
+            Ok((rail.clone(), items))
+        })
+        .collect()
+}
+
+pub async fn browse_home() -> Result<Vec<(BrowseRail, Vec<CatalogManga>)>> {
+    let variables = browse_variables(&BrowseRail::New, 1, chrono::Local::now().date_naive());
+    let body = serde_json::json!({ "query": home_query(), "variables": { "startFrom": variables["startFrom"] } });
+    let (data, _) = post_graphql_as(body, "manga home rails", Priority::Interactive).await?;
+    parse_home(data)
+}
+
 pub async fn fetch_manga_genres() -> Result<Vec<String>> {
     let body = serde_json::json!({ "query": GENRE_QUERY });
     let (data, _) = post_graphql_as(body, "manga genres", Priority::Interactive).await?;
@@ -527,6 +591,26 @@ pub async fn fetch_manga_genres() -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_query_asks_every_rail_once_and_its_answer_is_split_back() {
+        let query = home_query();
+        assert_eq!(query.matches("Page(page: 1").count(), 7);
+        assert_eq!(query.matches('{').count(), query.matches('}').count());
+        assert!(query.contains("manhuaTW: Page") && query.contains("countryOfOrigin: \"TW\""));
+        let page = |id: i64, popularity: i64| serde_json::json!({ "media": [{ "id": id, "popularity": popularity, "title": { "romaji": "T" } }] });
+        let data = serde_json::json!({
+            "trending": page(1, 1), "popular": page(2, 1), "manhwa": page(3, 1), "manhuaCN": page(4, 1),
+            "manhuaTW": page(5, 9), "new": page(6, 1), "novel": page(7, 1),
+        });
+        let rails = parse_home(data).unwrap();
+        let ids = |rail: BrowseRail| -> Vec<i64> {
+            rails.iter().find(|(r, _)| *r == rail).unwrap().1.iter().map(|m| m.id).collect()
+        };
+        assert_eq!(ids(BrowseRail::Manhua), [5, 4]);
+        assert_eq!(ids(BrowseRail::Novel), [7]);
+        assert!(parse_home(serde_json::json!({ "trending": null })).is_err());
+    }
 
     #[test]
     fn search_parses_fixture_and_falls_back_to_romaji_when_english_is_null() {

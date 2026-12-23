@@ -572,6 +572,30 @@ len: document.body ? document.body.innerHTML.length : -1})";
     Ok(ScrapeResult { html, extra })
 }
 
+/// A site page: over plain HTTP when that gives a page `accept` can use, else rendered by the
+/// browser engine.
+pub async fn fetch_page(
+    app: &AppHandle,
+    url: &str,
+    extra_script: Option<&str>,
+    accept: impl Fn(&ScrapeResult) -> bool,
+) -> Result<ScrapeResult> {
+    use crate::page_fetch::{self, Plain};
+    match page_fetch::get(url, extra_script.is_some()).await {
+        Plain::Page(page) if accept(&page) => {
+            page_fetch::note_works(url);
+            Ok(page)
+        }
+        Plain::Page(page) if page_fetch::is_trusted(url) => Ok(page),
+        Plain::Unreachable(e) => Err(e),
+        rest => {
+            let why = if matches!(rest, Plain::Page(_)) { "no usable content" } else { "blocked or needs scripts" };
+            eprintln!("[page] {url}: {why}, using the browser");
+            fetch_html_with_script(app, url, extra_script).await
+        }
+    }
+}
+
 /// Fetch a single image as a base64 JPEG: open a small window pointed
 /// directly at the image URL, wait for the browser's native image viewer to
 /// finish loading it, then read the already-decoded pixels off a `<canvas>`

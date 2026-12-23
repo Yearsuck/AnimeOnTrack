@@ -646,8 +646,7 @@ pub async fn fetch_banner_by_id_or_title(
         data: Option<SingleMediaData>,
     }
 
-    let client = reqwest::Client::new();
-    let resp = client
+    let resp = http_client()
         .post(ENDPOINT)
         .json(&body)
         .send()
@@ -814,6 +813,17 @@ async fn post_graphql(body: serde_json::Value, context: &str) -> Result<(serde_j
     post_graphql_as(body, context, Priority::Background).await
 }
 
+/// One client for every request: its open connection saves a TLS handshake each time.
+fn http_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .expect("failed to build the AniList HTTP client")
+    });
+    &CLIENT
+}
+
 async fn post_graphql_as(
     body: serde_json::Value,
     context: &str,
@@ -834,10 +844,7 @@ async fn post_graphql_as(
         Fatal(anyhow::Error),
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| anyhow!("could not build the AniList HTTP client ({context}): {e}"))?;
+    let client = http_client();
     let result = crate::retry::retry_with_hint(
         policy,
         || async {

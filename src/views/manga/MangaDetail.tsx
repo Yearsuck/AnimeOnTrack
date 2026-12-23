@@ -23,6 +23,7 @@ import {
   type MangaSourceState,
 } from "../../api";
 import { useT } from "../../i18n";
+import { useWebCacheRefresh } from "../../lib/useWebCacheRefresh";
 import { NovelChapters } from "./NovelChapters";
 import { NovelProgressPanel } from "./NovelProgress";
 import { parseDescription } from "../../lib/anilistDescription";
@@ -146,6 +147,10 @@ export function MangaDetail({
       cancelled = true;
     };
   }, [anilistId]);
+
+  useWebCacheRefresh((key) => {
+    if (key === `manga:detail:${anilistId}`) mangaDetail(anilistId).then(setDetail, () => {});
+  });
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);

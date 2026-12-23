@@ -71,6 +71,7 @@ impl Db {
         }
         let db = Db { conn };
         db.init_schema()?;
+        db.create_web_cache()?;
         db.migrate_animeytx_domain()?;
         db.migrate_animeflv_domain()?;
         db.migrate_aniwaves_domain()?;
@@ -843,6 +844,7 @@ impl Db {
 }
 
 mod export;
+mod web_cache;
 mod import;
 pub use import::ImportReport;
 mod sources;
