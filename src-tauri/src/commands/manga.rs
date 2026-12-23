@@ -10,22 +10,71 @@ use crate::manga::kind::{canonical_number, SourceKind};
 use crate::manga::pages;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashSet;
+use std::sync::LazyLock;
 use std::time::Duration;
 use tauri::{Emitter, Manager};
-use crate::manga::source::{is_not_found, MangaSource, SourceChapter, SourceManga};
+use tokio::task::JoinSet;
+use crate::manga::source::{is_not_found, MangaSource, SourceChapter, SourceManga, Wanted};
 
 pub(super) const LANGUAGES_SETTING: &str = "manga_languages";
 const FAILURE_BACKOFF_SECS: i64 = 6 * 60 * 60;
 const RECHECK_AFTER_SECS: i64 = 60 * 60;
 /// A title a source did not have is searched there again after this long.
 const RESEARCH_AFTER_SECS: i64 = 7 * 24 * 60 * 60;
+/// The same when the user asks: they press Refresh because something is missing.
+const RESEARCH_ASKED_SECS: i64 = 10 * 60;
+/// Raise it when the matcher finds titles it used to miss: every miss is then searched again.
+const MATCHER_VERSION: i64 = 2;
 /// Something that keeps failing is down: stop instead of timing out on every title.
 const MAX_CONSECUTIVE_FAILURES: u32 = 3;
-/// One source's whole answer (search and chapters) must come within this long, or it failed.
+/// One answer someone is waiting for must come within this long, or the source failed.
 pub(super) const SOURCE_TIMEOUT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(20) };
+/// The same for a whole check (searches and chapters): each source is stored as it answers, so
+/// a slow one holds nobody up.
+const CHECK_TIMEOUT: Duration = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(45) };
+/// How long the searches wait for MangaDex's names of a title.
+const NAMES_TIMEOUT: Duration = Duration::from_secs(5);
 static REFRESHING: AtomicBool = AtomicBool::new(false);
 /// One details fill at a time: a follow and a refresh would fetch the same rows.
 static FILLING: AtomicBool = AtomicBool::new(false);
+
+/// Sources being asked right now for a title, so nobody asks them twice and the screen can
+/// say "searching".
+static ASKING: LazyLock<Mutex<HashSet<(i64, SourceKind)>>> = LazyLock::new(Default::default);
+
+fn asking() -> std::sync::MutexGuard<'static, HashSet<(i64, SourceKind)>> {
+    ASKING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(super) fn is_asking(manga_id: i64, kind: SourceKind) -> bool {
+    asking().contains(&(manga_id, kind))
+}
+
+/// The sources one check has taken for a title; dropping it releases what is left.
+struct Claim {
+    manga_id: i64,
+    kinds: Vec<SourceKind>,
+}
+
+impl Claim {
+    /// Those of `kinds` that nobody is asking about this title.
+    fn take(manga_id: i64, kinds: &[SourceKind]) -> Self {
+        let mut held = asking();
+        Self { manga_id, kinds: kinds.iter().copied().filter(|kind| held.insert((manga_id, *kind))).collect() }
+    }
+
+    fn release(&self, kind: SourceKind) {
+        if self.kinds.contains(&kind) {
+            asking().remove(&(self.manga_id, kind));
+        }
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.kinds.iter().for_each(|kind| self.release(*kind));
+    }
+}
 
 #[derive(Serialize)]
 pub struct MangaChapters {
@@ -81,45 +130,55 @@ enum Action {
     /// Its entry there is known: get the chapters.
     Fetch(String),
     /// Look the title up first.
-    Search(Vec<String>),
+    Search,
 }
 
-/// `None`: leave this source alone. `titles` are the AniList ones, when already fetched.
+/// `None`: leave this source alone. A miss is searched again after `research_after` seconds.
 fn plan_source(
     kind: SourceKind,
     link: Option<&SourceLink>,
     languages: &[String],
     manga: &Manga,
-    titles: Option<&[String]>,
     now: i64,
+    research_after: i64,
 ) -> Option<Action> {
     if !kind.serves(languages) || link.is_some_and(|l| l.blocked) {
         return None;
     }
-    let is_dex = kind == SourceKind::MangaDex;
-    let stored = if is_dex { manga.mangadex_id.clone() } else { link.and_then(|l| l.source_manga_id.clone()) };
+    let stored = if kind == SourceKind::MangaDex {
+        manga.mangadex_id.clone()
+    } else {
+        link.and_then(|l| l.source_manga_id.clone())
+    };
     if let Some(id) = stored {
         return Some(Action::Fetch(id));
     }
-    if link.and_then(|l| l.searched_at).is_some_and(|at| now - at < RESEARCH_AFTER_SECS) {
-        return None;
-    }
-    // MangaDex matches by AniList id, so any title will do. The others match by
-    // title only: without the AniList ones a miss would mean nothing.
-    let mut search: Vec<String> = Vec::new();
-    if is_dex {
-        search.push(manga.title.clone());
-        search.extend(manga.title_native.clone());
-    } else {
-        titles?;
-    }
-    for title in titles.unwrap_or_default() {
-        // MangaDex searches only a few: a respelling would waste one.
-        if !search.iter().any(|t| t.to_lowercase() == title.to_lowercase()) {
-            search.push(title.clone());
+    let recent = link.and_then(|l| l.searched_at).is_some_and(|at| now - at < research_after);
+    (!recent).then_some(Action::Search)
+}
+
+/// The title as AniList knows it. Without AniList's titles (it did not answer) the stored ones
+/// are searched: a hit is a hit, and a miss is searched again once the titles arrive.
+fn wanted(db: &Db, manga: &Manga) -> anyhow::Result<Wanted> {
+    let mut titles = db.manga_search_titles(manga.id)?.unwrap_or_default();
+    for title in std::iter::once(&manga.title).chain(&manga.title_native) {
+        if !titles.iter().any(|t| t.to_lowercase() == title.to_lowercase()) {
+            titles.push(title.clone());
         }
     }
-    Some(Action::Search(search))
+    // Seen on the title's page, when it has been opened.
+    let detail = db
+        .web_cache_get(&super::manga_catalog::detail_key(manga.anilist_id))?
+        .and_then(|(json, _)| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .unwrap_or_default();
+    let country = || detail["manga"]["country"].as_str().map(str::to_string);
+    Ok(Wanted {
+        anilist_id: manga.anilist_id,
+        titles,
+        country: manga.country.clone().or_else(country),
+        year: detail["manga"]["start_year"].as_i64(),
+        ..Default::default()
+    })
 }
 
 /// Consecutive failures of each source during one background run.
@@ -147,41 +206,38 @@ struct Outcome {
     gone: bool,
 }
 
-/// The network part of one source, bounded by [`SOURCE_TIMEOUT`]. No DB access here.
+/// The network part of one source, bounded by [`CHECK_TIMEOUT`]. No DB access here.
 async fn ask_source<S: MangaSource>(
     kind: SourceKind,
-    source: &S,
-    action: Option<Action>,
-    anilist_id: i64,
+    source: S,
+    action: Action,
+    wanted: &Wanted,
     languages: &[String],
-) -> Option<Outcome> {
-    let action = action?;
-    match tokio::time::timeout(SOURCE_TIMEOUT, ask_source_unbounded(kind, source, Some(action), anilist_id, languages))
-        .await
-    {
+) -> Outcome {
+    match tokio::time::timeout(CHECK_TIMEOUT, ask_source_unbounded(kind, &source, action, wanted, languages)).await {
         Ok(outcome) => outcome,
-        Err(_) => Some(Outcome {
+        Err(_) => Outcome {
             kind,
             found: None,
             gone: false,
-            chapters: Err(format!("no answer in {} s", SOURCE_TIMEOUT.as_secs_f32().max(1.0).round())),
-        }),
+            chapters: Err(format!("no answer in {} s", CHECK_TIMEOUT.as_secs_f32().max(1.0).round())),
+        },
     }
 }
 
 async fn ask_source_unbounded<S: MangaSource>(
     kind: SourceKind,
     source: &S,
-    action: Option<Action>,
-    anilist_id: i64,
+    action: Action,
+    wanted: &Wanted,
     languages: &[String],
-) -> Option<Outcome> {
-    let (id, found) = match action? {
+) -> Outcome {
+    let (id, found) = match action {
         Action::Fetch(id) => (id, None),
-        Action::Search(titles) => match source.find_by_anilist_id(anilist_id, &titles).await {
+        Action::Search => match source.find(wanted).await {
             Ok(Some(SourceManga { source_manga_id: id, .. })) => (id.clone(), Some(Some(id))),
-            Ok(None) => return Some(Outcome { kind, found: Some(None), chapters: Ok(Vec::new()), gone: false }),
-            Err(e) => return Some(Outcome { kind, found: None, chapters: Err(e.to_string()), gone: false }),
+            Ok(None) => return Outcome { kind, found: Some(None), chapters: Ok(Vec::new()), gone: false },
+            Err(e) => return Outcome { kind, found: None, chapters: Err(e.to_string()), gone: false },
         },
     };
     let (chapters, gone) = match source.chapters(&id, languages).await {
@@ -189,7 +245,7 @@ async fn ask_source_unbounded<S: MangaSource>(
         // Only the stored entry counts: a freshly found one that 404s is not a stale match.
         Err(e) => (Err(e.to_string()), found.is_none() && is_not_found(&e)),
     };
-    Some(Outcome { kind, found, chapters, gone })
+    Outcome { kind, found, chapters, gone }
 }
 
 /// A title-matched source's answer that must not be taken: the entry already belongs to
@@ -219,51 +275,43 @@ fn reject_wrong_match(db: &Db, manga: &Manga, outcome: &mut Outcome, manual: boo
     Ok(false)
 }
 
-/// Store the matches, failures and chapters; returns how many chapter numbers are new.
-/// Wrong matches in `outcomes` are first turned into "not here".
-fn record(db: &Db, manga_id: i64, outcomes: &mut [Outcome], now: i64) -> anyhow::Result<usize> {
+/// Store one source's match, failure and chapters; returns how many chapter numbers are new.
+/// A wrong match in `outcome` is first turned into "not here".
+fn record(db: &Db, manga_id: i64, outcome: &mut Outcome, now: i64) -> anyhow::Result<usize> {
     // Read again: the user may have unlinked a source while it was being asked.
     let links = db.manga_source_links(manga_id)?;
     let manga = db.get_manga(manga_id)?;
-    let mut chapters: Vec<NewChapter> = Vec::new();
-    let mut kept: Vec<(&str, Vec<String>)> = Vec::new();
-    for outcome in outcomes.iter_mut() {
-        let source = outcome.kind.id();
-        if links.iter().any(|l| l.source == source && l.blocked) {
-            continue;
-        }
-        if let Some(manga) = &manga {
-            let manual = links.iter().any(|l| l.source == source && l.manual);
-            if reject_wrong_match(db, manga, outcome, manual)? {
-                db.prune_manga_chapters(manga_id, source, &[])?;
-            }
-        }
-        if let Some(found) = &outcome.found {
-            db.save_manga_source_match(manga_id, source, found.as_deref(), now)?;
-            if let (SourceKind::MangaDex, Some(id)) = (outcome.kind, found) {
-                db.set_manga_source_id(manga_id, id)?;
-            }
-        }
-        // Searched again on the next refresh, not asked for the same dead entry for ever.
-        // One 404 is a failure; a second in a row (the first left `last_failed_at`) is a gone
-        // entry. A hand-picked entry stays and is only reported as failing.
-        if outcome.gone && links.iter().any(|l| l.source == source && l.last_failed_at.is_some() && !l.manual) {
-            db.forget_manga_source_match(manga_id, source)?;
-        }
-        // After the match: saving one clears the failure.
-        db.mark_manga_source(manga_id, source, outcome.chapters.is_err().then_some(now))?;
-        if let Ok(list) = &outcome.chapters {
-            let own: Vec<NewChapter> = list.iter().cloned().map(|c| to_new_chapter(outcome.kind, c)).collect();
-            // Added after the upsert below, so a changed id does not count as a new number.
-            if !own.is_empty() {
-                kept.push((source, own.iter().map(|c| c.source_chapter_id.clone()).collect()));
-            }
-            chapters.extend(own);
+    let source = outcome.kind.id();
+    let link = links.iter().find(|l| l.source == source);
+    if link.is_some_and(|l| l.blocked) {
+        return Ok(0);
+    }
+    let manual = link.is_some_and(|l| l.manual);
+    if let Some(manga) = &manga {
+        if reject_wrong_match(db, manga, outcome, manual)? {
+            db.prune_manga_chapters(manga_id, source, &[])?;
         }
     }
+    if let Some(found) = &outcome.found {
+        db.save_manga_source_match(manga_id, source, found.as_deref(), now)?;
+        if let (SourceKind::MangaDex, Some(id)) = (outcome.kind, found) {
+            db.set_manga_source_id(manga_id, id)?;
+        }
+    }
+    // Searched again on the next refresh, not asked for the same dead entry for ever.
+    // One 404 is a failure; a second in a row (the first left `last_failed_at`) is a gone
+    // entry. A hand-picked entry stays and is only reported as failing.
+    if outcome.gone && !manual && link.is_some_and(|l| l.last_failed_at.is_some()) {
+        db.forget_manga_source_match(manga_id, source)?;
+    }
+    // After the match: saving one clears the failure.
+    db.mark_manga_source(manga_id, source, outcome.chapters.is_err().then_some(now))?;
+    let Ok(list) = &outcome.chapters else { return Ok(0) };
+    let chapters: Vec<NewChapter> = list.iter().cloned().map(|c| to_new_chapter(outcome.kind, c)).collect();
     let added = db.upsert_manga_chapters(manga_id, &chapters)?;
-    for (source, ids) in kept {
-        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    if !chapters.is_empty() {
+        // After the upsert, so a changed id does not count as a new number.
+        let ids: Vec<&str> = chapters.iter().map(|c| c.source_chapter_id.as_str()).collect();
         db.prune_manga_chapters(manga_id, source, &ids)?;
     }
     Ok(added)
@@ -310,58 +358,63 @@ impl Checked {
     }
 }
 
-/// Ask the sources in `kinds` about one title, concurrently, and store what they answer.
-/// `sources` follows the order of [`SourceKind::ALL`].
+/// Ask `sources` about one title, all at once, and store each answer as it comes.
+/// `released` hears of every source that is done with, and whether something was stored.
 /// The DB lock is only taken before and after the network calls, never across them.
-async fn ask_sources<S: MangaSource>(
+async fn ask_sources<S: MangaSource + Send + 'static>(
     db: &Mutex<Db>,
     manga: &Manga,
-    sources: &[S; SourceKind::ALL.len()],
-    kinds: &[SourceKind],
+    sources: Vec<(SourceKind, S)>,
     mut breaker: Option<&mut Breaker>,
-    now: i64,
+    (now, research_after): (i64, i64),
+    released: &(dyn Fn(SourceKind, bool) + Sync),
 ) -> Result<Checked, String> {
     let mut checked = Checked::default();
     // MangaDex and the rest have no light novels: do not spend request budget on them.
     if !has_chapter_source(manga.format.as_deref()) {
         return Ok(checked);
     }
-    let (links, titles, languages) = with_lock(db, |db| {
+    let (links, mut wanted, languages) = with_lock(db, |db| {
         Ok((
             db.manga_source_links(manga.id)?,
-            db.manga_search_titles(manga.id)?,
+            wanted(db, manga)?,
             parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref()),
         ))
     })?;
-    let [a, b, c, d, e, f, g] = SourceKind::ALL.map(|kind| {
-        if !kinds.contains(&kind) {
-            return None;
-        }
+    let mut asked = Vec::new();
+    for (kind, source) in sources {
         let link = links.iter().find(|l| l.source == kind.id());
-        let action = plan_source(kind, link, &languages, manga, titles.as_deref(), now);
-        if action.is_some() && breaker.as_ref().is_some_and(|b| b.is_down(kind)) {
-            checked.held_back = true;
-            return None;
+        let action = plan_source(kind, link, &languages, manga, now, research_after);
+        let is_down = action.is_some() && breaker.as_ref().is_some_and(|b| b.is_down(kind));
+        checked.held_back |= is_down;
+        match action.filter(|_| !is_down) {
+            Some(action) => asked.push((kind, source, action)),
+            None => released(kind, false),
         }
-        action
-    });
-    let (id, languages) = (manga.anilist_id, languages.as_slice());
-    let [s0, s1, s2, s3, s4, s5, s6] = sources;
-    let [k0, k1, k2, k3, k4, k5, k6] = SourceKind::ALL;
-    let answers = tokio::join!(
-        ask_source(k0, s0, a, id, languages),
-        ask_source(k1, s1, b, id, languages),
-        ask_source(k2, s2, c, id, languages),
-        ask_source(k3, s3, d, id, languages),
-        ask_source(k4, s4, e, id, languages),
-        ask_source(k5, s5, f, id, languages),
-        ask_source(k6, s6, g, id, languages),
-    );
-    let outcomes: Vec<Outcome> =
-        [answers.0, answers.1, answers.2, answers.3, answers.4, answers.5, answers.6].into_iter().flatten().collect();
-    let mut outcomes = outcomes;
-    checked.added = with_lock(db, |db| Ok(record(db, manga.id, &mut outcomes, now)?))?;
-    for outcome in &outcomes {
+    }
+    // MangaDex knows the exact work and what it is called in Spanish, which AniList often does
+    // not: a second for its names saves many searches that would miss. Without them, go on.
+    if asked.iter().any(|(kind, _, action)| *kind != SourceKind::MangaDex && *action == Action::Search) {
+        if let Some((_, dex, _)) = asked.iter().find(|(kind, ..)| *kind == SourceKind::MangaDex) {
+            if let Ok(Ok(names)) = tokio::time::timeout(NAMES_TIMEOUT, dex.names(&wanted)).await {
+                wanted.add_names(names);
+            }
+        }
+    }
+    let mut tasks = JoinSet::new();
+    for (kind, source, action) in asked {
+        let (wanted, languages) = (wanted.clone(), languages.clone());
+        tasks.spawn(async move { ask_source(kind, source, action, &wanted, &languages).await });
+    }
+    while let Some(answer) = tasks.join_next().await {
+        let mut outcome = match answer {
+            Ok(outcome) => outcome,
+            Err(e) => {
+                checked.errors.push(format!("a source crashed: {e}"));
+                continue;
+            }
+        };
+        checked.added += with_lock(db, |db| Ok(record(db, manga.id, &mut outcome, now)?))?;
         match (&outcome.chapters, &outcome.found) {
             (Ok(_), Some(None)) => checked.absent += 1,
             (Ok(_), _) => checked.answered += 1,
@@ -373,16 +426,42 @@ async fn ask_sources<S: MangaSource>(
         if let Some(breaker) = breaker.as_deref_mut() {
             breaker.record(outcome.kind, outcome.chapters.is_ok());
         }
+        released(outcome.kind, true);
     }
     Ok(checked)
 }
 
-/// Ask every source about one title and record the outcome for the refresh backoff.
-async fn check_chapters(state: &AppState, manga: &Manga, breaker: Option<&mut Breaker>) -> Result<usize, String> {
+/// Ask the claimed sources about one title and record the outcome for the refresh backoff.
+/// `asked`: the user is waiting for it, so the screens hear of every source that answers.
+async fn check_chapters(
+    app: &AppHandle,
+    manga: &Manga,
+    claim: Claim,
+    breaker: Option<&mut Breaker>,
+    asked: bool,
+) -> Result<usize, String> {
+    let state = app.state::<AppState>();
+    let mut manga = manga.clone();
+    // An imported or synced title is only a name: without AniList's titles and format most
+    // sources would be searched for the wrong thing.
+    if has_chapter_source(manga.format.as_deref()) && state.with_db(|db| Ok(db.manga_search_titles(manga.id)?))?.is_none() {
+        match complete_details(&state, &manga, asked).await {
+            Ok(_) => manga = load_manga(&state, manga.id)?,
+            Err(e) => crate::file_log::warn(&format!("[manga] details: {} ({}): {e}", manga.id, manga.title)),
+        }
+    }
     let now = chrono::Utc::now().timestamp();
-    let checked = ask_sources(&state.db, manga, &SourceKind::ALL, &SourceKind::ALL, breaker, now).await?;
+    let sources = claim.kinds.iter().map(|kind| (*kind, *kind)).collect();
+    let research_after = if asked { RESEARCH_ASKED_SECS } else { RESEARCH_AFTER_SECS };
+    let released = |kind, stored| {
+        claim.release(kind);
+        if asked && stored {
+            let _ = app.emit("manga-refreshed", ());
+        }
+    };
+    let checked = ask_sources(&state.db, &manga, sources, breaker, (now, research_after), &released).await?;
     for error in &checked.errors {
-        eprintln!("[manga] chapters: {} ({}): {error}", manga.id, manga.title);
+        crate::file_log::warn(&format!("[manga] chapters: {} ({}): {error}", manga.id, manga.title));
     }
     if let Some(ok) = checked.verdict() {
         state.with_db(|db| Ok(db.mark_manga_checked(manga.id, now, ok)?))?;
@@ -397,7 +476,7 @@ pub(crate) fn spawn_manga_refresh(app: AppHandle, force: bool) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        refresh_followed_manga(&app.state::<AppState>(), force).await;
+        refresh_followed_manga(&app, force).await;
         REFRESHING.store(false, Ordering::SeqCst);
         let _ = app.emit("manga-refreshed", ());
         // New chapters reach the screen first; genres can take a request per title.
@@ -408,7 +487,7 @@ pub(crate) fn spawn_manga_refresh(app: AppHandle, force: bool) {
 /// Fill missing genres, formats and titles without making the caller wait.
 fn spawn_manga_details_fill(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        fill_missing_details(&app.state::<AppState>()).await;
+        fill_missing_details(&app).await;
         // Failures are logged there; the next refresh tries again.
         let _ = fill_facts(&app.state::<AppState>()).await;
         let _ = app.emit("manga-refreshed", ());
@@ -416,11 +495,15 @@ fn spawn_manga_details_fill(app: AppHandle) {
 }
 
 /// Check every followed manga that is due, one at a time. Failures are only logged.
-async fn refresh_followed_manga(state: &AppState, force: bool) {
-    let followed = match state.with_db(|db| Ok(db.followed_manga()?)) {
+async fn refresh_followed_manga(app: &AppHandle, force: bool) {
+    let state = app.state::<AppState>();
+    let followed = match state.with_db(|db| {
+        db.reopen_manga_misses(MATCHER_VERSION)?;
+        Ok(db.followed_manga()?)
+    }) {
         Ok(followed) => followed,
         Err(e) => {
-            eprintln!("[manga] refresh: could not list followed manga: {e}");
+            crate::file_log::error(&format!("[manga] refresh: could not list followed manga: {e}"));
             return;
         }
     };
@@ -433,16 +516,16 @@ async fn refresh_followed_manga(state: &AppState, force: bool) {
         if !is_due(manga.last_checked_at, manga.last_fetch_failed_at, now, force) {
             continue;
         }
-        if let Err(e) = check_chapters(state, &manga, Some(&mut breaker)).await {
-            eprintln!("[manga] refresh: {} ({}): {e}", manga.id, manga.title);
-        }
+        // Its failures are already in the log.
+        let _ = check_chapters(app, &manga, Claim::take(manga.id, &SourceKind::ALL), Some(&mut breaker), false).await;
     }
 }
 
 /// Fill genres, format and search titles of followed manga that lack them, at background
 /// priority, then look the newly titled ones up on the sources that match by title.
 /// Stops after [`MAX_CONSECUTIVE_FAILURES`] failures in a row. Each title is asked for once.
-async fn fill_missing_details(state: &AppState) {
+async fn fill_missing_details(app: &AppHandle) {
+    let state = &*app.state::<AppState>();
     if FILLING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -515,11 +598,14 @@ async fn search_titled(state: &AppState, ids: &[i64]) {
             continue;
         }
         let now = chrono::Utc::now().timestamp();
+        let claim = Claim::take(id, &kinds);
+        let sources = claim.kinds.iter().map(|kind| (*kind, *kind)).collect();
+        let released = |kind, _| claim.release(kind);
         let checked =
-            ask_sources(&state.db, &manga, &SourceKind::ALL, &kinds, Some(&mut breaker), now).await;
+            ask_sources(&state.db, &manga, sources, Some(&mut breaker), (now, RESEARCH_AFTER_SECS), &released).await;
         let stored = checked.and_then(|checked| {
             for error in &checked.errors {
-                eprintln!("[manga] chapters: {id} ({}): {error}", manga.title);
+                crate::file_log::warn(&format!("[manga] chapters: {id} ({}): {error}", manga.title));
             }
             if checked.answered + checked.absent > 0 {
                 state.with_db(|db| Ok(db.mark_manga_checked(id, now, true)?))?;
@@ -527,7 +613,7 @@ async fn search_titled(state: &AppState, ids: &[i64]) {
             Ok(())
         });
         if let Err(e) = stored {
-            eprintln!("[manga] chapters: {id} ({}): {e}", manga.title);
+            crate::file_log::warn(&format!("[manga] chapters: {id} ({}): {e}", manga.title));
         }
     }
 }
@@ -578,14 +664,18 @@ pub async fn manga_follow(
     let manga = load_manga(&state, id)?;
     // A planned title is not read yet: its chapters arrive at the first refresh
     // after its status becomes `reading`.
-    if status == "reading" {
-        if let Err(e) = check_chapters(&state, &manga, None).await {
-            eprintln!("[manga] follow: {id} ({}): {e}", manga.title);
+    let claim = (status == "reading").then(|| Claim::take(id, &SourceKind::ALL));
+    let followed = manga.clone();
+    // Following answers at once; the chapters come in behind, source by source. The claim is
+    // taken before returning, so the page already says it is searching.
+    tauri::async_runtime::spawn(async move {
+        if let Some(claim) = claim {
+            let _ = check_chapters(&app, &followed, claim, None, true).await;
+            let _ = app.emit("manga-refreshed", ());
         }
-    }
-    let result = load_manga(&state, id);
-    spawn_manga_details_fill(app);
-    result
+        spawn_manga_details_fill(app);
+    });
+    Ok(manga)
 }
 
 #[tauri::command]
@@ -632,7 +722,12 @@ pub async fn manga_chapters(state: State<'_, AppState>, manga_id: i64) -> Result
 #[tauri::command]
 pub async fn manga_refresh(app: AppHandle, state: State<'_, AppState>, manga_id: i64) -> Result<usize, String> {
     let manga = load_manga(&state, manga_id)?;
-    let result = check_chapters(&state, &manga, None).await;
+    let claim = Claim::take(manga_id, &SourceKind::ALL);
+    if claim.kinds.is_empty() {
+        // A check of this title is already running: its answers show as they come.
+        return Ok(0);
+    }
+    let result = check_chapters(&app, &manga, claim, None, true).await;
     // A title still without search titles gets them, and its first search elsewhere.
     spawn_manga_details_fill(app);
     result
@@ -716,6 +811,7 @@ pub async fn manga_chapter_page(
 mod tests {
     use super::*;
     use crate::manga::source::PageList;
+    use std::sync::Arc;
 
     const HOUR: i64 = 3600;
     const NOW: i64 = 1_000_000;
@@ -817,45 +913,53 @@ mod tests {
     fn a_source_is_fetched_searched_or_left_alone() {
         let en = ["en".to_string()];
         let es = ["es".to_string()];
-        let titles = ["English".to_string()];
         let m = manga(None);
-        let plan = |kind, link: Option<&SourceLink>, languages: &[String], titles| {
-            plan_source(kind, link, languages, &m, titles, NOW)
+        let plan = |kind, link: Option<&SourceLink>, languages: &[String]| {
+            plan_source(kind, link, languages, &m, NOW, RESEARCH_AFTER_SECS)
         };
-        let search = Some(Action::Search(vec!["English".into()]));
         let atsu = SourceKind::Atsumaru;
-        assert_eq!(plan(atsu, None, &en, Some(&titles[..])), search);
-        assert_eq!(plan(atsu, None, &es, Some(&titles[..])), None, "no chapters in this language");
-        assert_eq!(plan(atsu, None, &en, None), None, "titles come first");
+        assert_eq!(plan(atsu, None, &en), Some(Action::Search));
+        assert_eq!(plan(atsu, None, &es), None, "no chapters in this language");
         let stored = link(Some("x"), Some(NOW), false);
-        assert_eq!(plan(atsu, Some(&stored), &en, None), Some(Action::Fetch("x".into())));
-        let blocked = link(Some("x"), Some(NOW), true);
-        assert_eq!(plan(atsu, Some(&blocked), &en, Some(&titles[..])), None);
+        assert_eq!(plan(atsu, Some(&stored), &en), Some(Action::Fetch("x".into())));
+        assert_eq!(plan(atsu, Some(&link(Some("x"), Some(NOW), true)), &en), None);
         let recent = link(None, Some(NOW - 6 * 24 * HOUR), false);
-        assert_eq!(plan(atsu, Some(&recent), &en, Some(&titles[..])), None);
-        let old = link(None, Some(NOW - 8 * 24 * HOUR), false);
-        assert_eq!(plan(atsu, Some(&old), &en, Some(&titles[..])), search);
-        let only_failed = link(None, None, false);
-        assert_eq!(plan(atsu, Some(&only_failed), &en, Some(&titles[..])), search);
+        assert_eq!(plan(atsu, Some(&recent), &en), None);
+        assert_eq!(
+            plan_source(atsu, Some(&recent), &en, &m, NOW, RESEARCH_ASKED_SECS),
+            Some(Action::Search),
+            "the user asked for it"
+        );
+        assert_eq!(plan(atsu, Some(&link(None, Some(NOW - 8 * 24 * HOUR), false)), &en), Some(Action::Search));
+        assert_eq!(plan(atsu, Some(&link(None, None, false)), &en), Some(Action::Search), "it only failed");
+        let dex = plan_source(SourceKind::MangaDex, None, &en, &manga(Some("d1")), NOW, RESEARCH_AFTER_SECS);
+        assert_eq!(dex, Some(Action::Fetch("d1".into())), "MangaDex keeps its entry on the title");
     }
 
     #[test]
-    fn mangadex_uses_its_own_id_and_searches_without_anilist_titles() {
-        let en = ["en".to_string()];
-        let dex = SourceKind::MangaDex;
-        assert_eq!(
-            plan_source(dex, None, &en, &manga(Some("d1")), None, NOW),
-            Some(Action::Fetch("d1".into()))
-        );
-        assert_eq!(
-            plan_source(dex, None, &en, &manga(None), None, NOW),
-            Some(Action::Search(vec!["Title".into(), "Native".into()]))
-        );
-        let titles = ["TITLE".to_string(), "Romaji".to_string()];
-        assert_eq!(
-            plan_source(dex, None, &en, &manga(None), Some(&titles[..]), NOW),
-            Some(Action::Search(vec!["Title".into(), "Native".into(), "Romaji".into()]))
-        );
+    fn the_wanted_work_has_every_known_title_and_what_its_page_said() {
+        let (db, manga) = titled_db();
+        let db = db.into_inner().unwrap();
+        let w = wanted(&db, &manga).unwrap();
+        assert_eq!(w.titles, ["English", "Title", "Native"]);
+        assert_eq!((w.anilist_id, w.country, w.year), (1, None, None));
+        let detail = r#"{"manga":{"country":"KR","start_year":2018}}"#;
+        db.web_cache_put(&[("manga:detail:1".into(), detail.into())], NOW).unwrap();
+        let w = wanted(&db, &manga).unwrap();
+        assert_eq!((w.country.as_deref(), w.year), (Some("KR"), Some(2018)));
+    }
+
+    #[test]
+    fn a_source_is_claimed_once_per_title_until_it_answers() {
+        // Ids no other test uses: the claims are global.
+        let first = Claim::take(-10, &[SourceKind::MangaDex, SourceKind::Atsumaru]);
+        assert_eq!(Claim::take(-10, &SourceKind::ALL).kinds.len(), SourceKind::ALL.len() - 2);
+        assert!(!is_asking(-10, SourceKind::Mangapill), "a dropped claim is released");
+        assert!(!is_asking(-11, SourceKind::MangaDex));
+        first.release(SourceKind::MangaDex);
+        assert!(!is_asking(-10, SourceKind::MangaDex) && is_asking(-10, SourceKind::Atsumaru));
+        drop(first);
+        assert!(!is_asking(-10, SourceKind::Atsumaru));
     }
 
     #[test]
@@ -872,11 +976,12 @@ mod tests {
     }
 
     /// `found`: what a search answers. `numbers`: its chapters, or `None` when the request fails.
+    #[derive(Clone)]
     struct Fake {
         kind: SourceKind,
         found: Result<Option<&'static str>, ()>,
         numbers: Option<Vec<&'static str>>,
-        asked: AtomicBool,
+        asked: Arc<AtomicBool>,
         /// Never answers.
         hangs: bool,
         /// The chapters of a stored entry answer 404.
@@ -888,7 +993,7 @@ mod tests {
             self.kind.id()
         }
 
-        async fn find_by_anilist_id(&self, _: i64, _: &[String]) -> anyhow::Result<Option<SourceManga>> {
+        async fn find(&self, _: &Wanted) -> anyhow::Result<Option<SourceManga>> {
             self.asked.store(true, Ordering::SeqCst);
             if self.hangs {
                 std::future::pending::<()>().await;
@@ -899,7 +1004,7 @@ mod tests {
             }
         }
 
-        async fn search(&self, _: &str) -> anyhow::Result<Vec<SourceManga>> {
+        async fn candidates(&self, _: &str) -> anyhow::Result<Vec<crate::manga::source::Candidate>> {
             Ok(Vec::new())
         }
 
@@ -924,7 +1029,7 @@ mod tests {
                 kind,
                 found: Ok(None),
                 numbers: Some(vec![]),
-                asked: AtomicBool::new(false),
+                asked: Arc::default(),
                 hangs: false,
                 gone: false,
             };
@@ -942,8 +1047,9 @@ mod tests {
     }
 
     fn run(db: &Mutex<Db>, manga: &Manga, sources: &[Fake; SourceKind::ALL.len()], breaker: Option<&mut Breaker>) -> Checked {
-        let kinds = &SourceKind::ALL;
-        tauri::async_runtime::block_on(ask_sources(db, manga, sources, kinds, breaker, NOW)).unwrap()
+        let sources = sources.iter().map(|s| (s.kind, s.clone())).collect();
+        let times = (NOW, RESEARCH_AFTER_SECS);
+        tauri::async_runtime::block_on(ask_sources(db, manga, sources, breaker, times, &|_, _| {})).unwrap()
     }
 
     #[test]
@@ -954,7 +1060,7 @@ mod tests {
             SourceKind::Atsumaru => (f.found, f.numbers) = (Ok(Some("a")), Some(vec!["2.0", "3"])),
             SourceKind::MangaTaro => f.found = Err(()),
             SourceKind::MangaOni => (f.found, f.numbers) = (Ok(Some("o")), None),
-            SourceKind::WeebCentral | SourceKind::Mangapill | SourceKind::ManhwaWeb => {}
+            _ => {}
         });
         let checked = run(&db, &manga, &sources, None);
 
@@ -1065,14 +1171,14 @@ mod tests {
     fn a_source_unlinked_while_it_was_being_asked_stores_nothing() {
         let (db, manga) = titled_db();
         // The plan is made, then the user unlinks before the answer is stored.
-        let outcome = Outcome {
+        let mut outcome = Outcome {
             kind: SourceKind::Atsumaru,
             found: Some(Some("a".into())),
             chapters: Ok(vec![source_chapter("x", "1")]),
             gone: false,
         };
         db.lock().unwrap().set_manga_source_blocked(manga.id, "atsumaru", true).unwrap();
-        record(&db.lock().unwrap(), manga.id, &mut [outcome], NOW).unwrap();
+        record(&db.lock().unwrap(), manga.id, &mut outcome, NOW).unwrap();
         let db = db.lock().unwrap();
         assert!(db.list_manga_chapters(manga.id).unwrap().is_empty());
         assert_eq!(db.manga_source_links(manga.id).unwrap()[0].source_manga_id, None);

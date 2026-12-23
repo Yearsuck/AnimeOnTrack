@@ -1,9 +1,14 @@
 #![allow(dead_code)]
 
 pub mod atsumaru;
+#[cfg(test)]
+mod coverage;
 pub mod http;
+pub mod inmanga;
 pub mod kind;
+pub mod lectortmo;
 pub mod mangadex;
+pub mod mangakatana;
 pub mod mangapill;
 pub mod mangataro;
 pub mod mangaoni;

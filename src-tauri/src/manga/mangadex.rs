@@ -7,7 +7,7 @@ use reqwest::header::RETRY_AFTER;
 use serde::{Deserialize, Serialize};
 
 use super::http::{read_capped, MAX_BODY_BYTES};
-use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
+use super::source::{find_by_title, status_error, Candidate, MangaSource, PageList, SourceChapter, SourceManga, Wanted, MAX_CANDIDATES};
 use crate::retry::{retry_with_hint, RetryPolicy};
 use crate::scraper_engine::is_safe_external_url;
 
@@ -156,8 +156,11 @@ async fn get_text(url: &str, is_at_home: bool, context: &str) -> Result<String> 
         policy,
         || async {
             acquire_slot(is_at_home).await;
+            // Page lists are asked for by someone opening a chapter, who can read it elsewhere.
+            let timeout = if is_at_home { Duration::from_secs(8) } else { REQUEST_TIMEOUT };
             let resp = HTTP_CLIENT
                 .get(url)
+                .timeout(timeout)
                 .send()
                 .await
                 .map_err(|e| FetchError::Fatal(anyhow!("MangaDex request failed ({context}): {e}")))?;
@@ -203,21 +206,6 @@ pub(crate) fn validate_id(id: &str) -> Result<()> {
     } else {
         Err(anyhow!("invalid MangaDex id: {id:?}"))
     }
-}
-
-fn candidate_titles(titles: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    for raw in titles {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || out.iter().any(|existing: &String| existing.as_str() == trimmed) {
-            continue;
-        }
-        out.push(trimmed.to_string());
-        if out.len() >= MAX_SEARCH_TITLES {
-            break;
-        }
-    }
-    out
 }
 
 fn search_url(title: &str) -> String {
@@ -276,8 +264,20 @@ struct MangaEntry {
 struct MangaAttributes {
     #[serde(default)]
     title: Option<BTreeMap<String, Option<String>>>,
+    #[serde(default, rename = "altTitles")]
+    alt_titles: Vec<BTreeMap<String, Option<String>>>,
+    #[serde(default, rename = "originalLanguage")]
+    original_language: Option<String>,
+    #[serde(default)]
+    year: Option<i64>,
     #[serde(default)]
     links: Option<serde_json::Value>,
+}
+
+impl MangaAttributes {
+    fn anilist_id(&self) -> Option<i64> {
+        self.links.as_ref()?.get("al")?.as_str()?.trim().parse().ok()
+    }
 }
 
 fn pick_title(titles: &BTreeMap<String, Option<String>>) -> String {
@@ -296,8 +296,30 @@ fn pick_title(titles: &BTreeMap<String, Option<String>>) -> String {
     String::new()
 }
 
-/// Every hit of a search, whatever its AniList link.
-pub(crate) fn parse_search_all(body: &str) -> Result<Vec<SourceManga>> {
+/// The languages whose names other sites use: English, Spanish, the original and its spelling
+/// in Latin script.
+fn is_useful_name(language: &str) -> bool {
+    matches!(language, "en" | "es" | "es-la" | "ja" | "ko" | "zh" | "zh-hk") || language.ends_with("-ro")
+}
+
+/// `(language, name)` of the entry with this AniList id.
+fn parse_names(body: &str, anilist_id: i64) -> Result<Vec<(String, String)>> {
+    let parsed: SearchResponse = serde_json::from_str(body)
+        .map_err(|e| anyhow!("invalid MangaDex search JSON: {e}"))?;
+    let mut names = Vec::new();
+    for a in parsed.data.into_iter().map(|e| e.attributes).filter(|a| a.anilist_id() == Some(anilist_id)) {
+        for (language, name) in a.title.into_iter().chain(a.alt_titles).flatten() {
+            let name = name.unwrap_or_default().trim().to_string();
+            if is_useful_name(&language) && !name.is_empty() {
+                names.push((language, name));
+            }
+        }
+    }
+    Ok(names)
+}
+
+/// Every hit of a search, with its other names and its AniList id when it has one.
+pub(crate) fn parse_search(body: &str) -> Result<Vec<Candidate>> {
     let parsed: SearchResponse = serde_json::from_str(body)
         .map_err(|e| anyhow!("invalid MangaDex search JSON: {e}"))?;
     if parsed.result.as_deref() == Some("error") {
@@ -306,46 +328,33 @@ pub(crate) fn parse_search_all(body: &str) -> Result<Vec<SourceManga>> {
     Ok(parsed
         .data
         .into_iter()
-        .map(|entry| SourceManga {
-            title: entry.attributes.title.as_ref().map(pick_title).unwrap_or_default(),
-            source_manga_id: entry.id,
+        .map(|entry| {
+            let a = entry.attributes;
+            let names = a.title.iter().chain(&a.alt_titles).flat_map(|t| t.values().flatten());
+            Candidate {
+                id: entry.id,
+                title: a.title.as_ref().map(pick_title).unwrap_or_default(),
+                alt_titles: names.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect(),
+                kind: match a.original_language.as_deref() {
+                    Some("ko") => Some("manhwa".into()),
+                    Some("zh" | "zh-hk") => Some("manhua".into()),
+                    Some("ja") => Some("manga".into()),
+                    _ => None,
+                },
+                year: a.year,
+                chapters: None,
+                anilist_id: a.anilist_id(),
+            }
         })
-        .filter(|m| !m.title.is_empty())
+        .filter(|c| !c.title.is_empty())
         .collect())
 }
 
-pub(crate) fn parse_search_match(body: &str, anilist_id: i64) -> Result<Option<SourceManga>> {
-    let parsed: SearchResponse = serde_json::from_str(body)
-        .map_err(|e| anyhow!("invalid MangaDex search JSON: {e}"))?;
-    if parsed.result.as_deref() == Some("error") {
-        return Err(anyhow!("MangaDex search response reported error"));
-    }
-
-    let target = anilist_id.to_string();
-    for entry in parsed.data {
-        let al_id = entry
-            .attributes
-            .links
-            .as_ref()
-            .and_then(|v| v.as_object())
-            .and_then(|obj| obj.get("al"))
-            .and_then(|v| v.as_str())
-            .map(str::trim);
-        if al_id != Some(target.as_str()) {
-            continue;
-        }
-        let title = entry
-            .attributes
-            .title
-            .as_ref()
-            .map(pick_title)
-            .unwrap_or_default();
-        return Ok(Some(SourceManga {
-            source_manga_id: entry.id,
-            title,
-        }));
-    }
-    Ok(None)
+/// A coloured edition without AniList id: the original has its own entry with the id, which the
+/// search leaves out when MangaDex rates it erotica (Berserk, Vagabond).
+fn is_unlinked_colouring(c: &Candidate) -> bool {
+    let title = c.title.to_lowercase();
+    c.anilist_id.is_none() && ["colored", "coloured", "full color"].iter().any(|w| title.contains(w))
 }
 
 #[derive(Debug, Deserialize)]
@@ -608,26 +617,31 @@ impl MangaSource for MangaDex {
         "mangadex"
     }
 
-    async fn find_by_anilist_id(
-        &self,
-        anilist_id: i64,
-        titles: &[String],
-    ) -> Result<Option<SourceManga>> {
-        for title in candidate_titles(titles) {
-            let url = search_url(&title);
-            let body = get_text(&url, false, "manga search").await?;
-            if let Some(found) = parse_search_match(&body, anilist_id)? {
-                return Ok(Some(found));
-            }
-        }
-        Ok(None)
+    /// MangaDex entries carry their AniList id, which decides; the few without one go by title.
+    async fn find(&self, wanted: &Wanted) -> Result<Option<SourceManga>> {
+        find_by_title(self, wanted, MAX_SEARCH_TITLES).await
     }
 
-    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
-        let body = get_text(&search_url(query.trim()), false, "manga search").await?;
-        let mut found = parse_search_all(&body)?;
-        found.truncate(MAX_CANDIDATES);
+    async fn names(&self, wanted: &Wanted) -> Result<Vec<(String, String)>> {
+        for title in wanted.search_terms(false, 2) {
+            let names = parse_names(&get_text(&search_url(&title), false, "manga names").await?, wanted.anilist_id)?;
+            if !names.is_empty() {
+                return Ok(names);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
+        let mut found = parse_search(&get_text(&search_url(query), false, "manga search").await?)?;
+        found.retain(|c| !is_unlinked_colouring(c));
         Ok(found)
+    }
+
+    /// By hand every edition can be picked, also the ones `find` leaves out.
+    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
+        let found = parse_search(&get_text(&search_url(query.trim()), false, "manga search").await?)?;
+        Ok(found.iter().take(MAX_CANDIDATES).map(Candidate::to_manga).collect())
     }
 
     async fn chapters(
@@ -717,62 +731,56 @@ pub async fn report_page_fetch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manga::title_match::pick;
 
-    #[test]
-    fn search_picks_entry_matching_anilist_id() {
-        let json = include_str!("../../tests/fixtures/mangadex_search_chainsaw.json");
-        let found = parse_search_match(json, 105778).unwrap();
-        assert_eq!(
-            found,
-            Some(SourceManga {
-                source_manga_id: "a77742b1-befd-49a4-bff5-1ad4e6b0ef7b".to_string(),
-                title: "Chainsaw Man".to_string(),
-            })
-        );
+    fn found(json: &str, anilist_id: i64, title: &str) -> Option<(String, String)> {
+        let wanted = Wanted { anilist_id, titles: vec![title.into()], ..Default::default() };
+        pick(&wanted, &parse_search(json).unwrap()).map(|c| (c.id.clone(), c.title.clone()))
     }
 
     #[test]
-    fn a_typed_search_lists_every_hit_with_a_title() {
+    fn the_anilist_id_decides_whatever_the_title() {
         let json = include_str!("../../tests/fixtures/mangadex_search_chainsaw.json");
-        let all = parse_search_all(json).unwrap();
-        assert!(!all.is_empty());
-        assert!(all.iter().all(|m| !m.title.is_empty() && !m.source_manga_id.is_empty()));
+        let hit = ("a77742b1-befd-49a4-bff5-1ad4e6b0ef7b".to_string(), "Chainsaw Man".to_string());
+        assert_eq!(found(json, 105778, "Something else"), Some(hit.clone()));
+        assert_ne!(found(json, 1, "Chainsaw Man"), Some(hit), "the same title under another id is another work");
+        assert!(parse_search(json).unwrap().iter().all(|c| !c.title.is_empty() && !c.id.is_empty()));
+    }
+
+    #[test]
+    fn names_come_from_the_exact_entry_in_useful_languages() {
+        let json = r#"{ "result": "ok", "data": [
+            { "id": "a", "attributes": { "title": { "ko-ro": "Sinui Tap" }, "links": { "al": "85143" },
+              "altTitles": [{ "es-la": "Torre de Dios" }, { "ru": "x" }, { "en": " Tower of God " }] } },
+            { "id": "b", "attributes": { "title": { "en": "Other" }, "links": { "al": "1" } } }] }"#;
+        let names = parse_names(json, 85143).unwrap();
+        let names: Vec<(&str, &str)> = names.iter().map(|(l, n)| (l.as_str(), n.as_str())).collect();
+        assert_eq!(names, [("ko-ro", "Sinui Tap"), ("es-la", "Torre de Dios"), ("en", "Tower of God")]);
+    }
+
+    #[test]
+    fn an_entry_without_anilist_id_goes_by_title() {
+        let json = r#"{ "result": "ok", "data": [{ "id": "abcdef12-0000-0000-0000-000000000000", "attributes": {
+            "title": { "ja-ro": "Dandadan", "es": "Dan Da Dan" }, "altTitles": [{ "en": "Dan-da-dan" }],
+            "originalLanguage": "ja", "year": 2021, "links": null } }] }"#;
+        assert_eq!(found(json, 132029, "DAN DA DAN").unwrap().1, "Dan Da Dan");
+        assert_eq!(found(json, 132029, "Other"), None);
+        let c = &parse_search(json).unwrap()[0];
+        assert_eq!((c.kind.as_deref(), c.year, c.anilist_id), (Some("manga"), Some(2021), None));
+    }
+
+    #[test]
+    fn an_unlinked_coloured_edition_does_not_stand_in_for_the_original() {
+        let c = |title: &str, anilist_id| Candidate { title: title.into(), anilist_id, ..Default::default() };
+        assert!(is_unlinked_colouring(&c("Vagabond (Hong Kong Colored Version)", None)));
+        assert!(!is_unlinked_colouring(&c("Kimetsu no Yaiba (Official Colored)", Some(87216))));
+        assert!(!is_unlinked_colouring(&c("Vagabond", None)));
     }
 
     #[test]
     fn search_returns_none_when_no_entry_matches_including_null_links() {
         let json = include_str!("../../tests/fixtures/mangadex_search_no_match.json");
-        assert_eq!(parse_search_match(json, 105778).unwrap(), None);
-    }
-
-    #[test]
-    fn search_title_prefers_en_else_any_value() {
-        let json = r#"{
-            "result": "ok",
-            "data": [{
-                "id": "abcdef12-0000-0000-0000-000000000000",
-                "attributes": {
-                    "title": { "ja-ro": "Dandadan", "es": "Dan Da Dan" },
-                    "links": { "al": "132029" }
-                }
-            }]
-        }"#;
-        let found = parse_search_match(json, 132029).unwrap().unwrap();
-        assert_eq!(found.title, "Dan Da Dan");
-    }
-
-    #[test]
-    fn candidate_titles_skips_blanks_dedups_and_caps_at_three() {
-        let input = vec![
-            "".to_string(),
-            "   ".to_string(),
-            "First".to_string(),
-            "First".to_string(),
-            "Second".to_string(),
-            "Third".to_string(),
-            "Fourth".to_string(),
-        ];
-        assert_eq!(candidate_titles(&input), vec!["First", "Second", "Third"]);
+        assert_eq!(found(json, 105778, "Nothing like it"), None);
     }
 
     #[test]

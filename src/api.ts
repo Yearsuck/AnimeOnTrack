@@ -575,6 +575,8 @@ export interface MangaSourceState {
   serves: boolean;
   /** The entry was picked by the user. */
   manual: boolean;
+  /** Being asked right now; `manga-refreshed` tells when it has answered. */
+  asking: boolean;
 }
 
 export interface MangaSourceCandidate {

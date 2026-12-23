@@ -63,9 +63,13 @@ pub async fn manga_genres(app: AppHandle) -> Result<Vec<String>, String> {
     cached(&app, "manga:genres".into(), GENRES_TTL_SECS, fetch_manga_genres).await
 }
 
+pub(super) fn detail_key(anilist_id: i64) -> String {
+    format!("manga:detail:{anilist_id}")
+}
+
 #[tauri::command]
 pub async fn manga_detail(app: AppHandle, anilist_id: i64) -> Result<Option<MangaDetail>, String> {
-    cached(&app, format!("manga:detail:{anilist_id}"), DETAIL_TTL_SECS, move || fetch_manga_detail(anilist_id)).await
+    cached(&app, detail_key(anilist_id), DETAIL_TTL_SECS, move || fetch_manga_detail(anilist_id)).await
 }
 
 #[cfg(test)]

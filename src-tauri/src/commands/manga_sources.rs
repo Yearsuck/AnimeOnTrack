@@ -4,8 +4,7 @@ use super::*;
 use crate::manga::kind::SourceKind;
 use crate::manga::source::MangaSource;
 
-use super::manga::{parse_languages, LANGUAGES_SETTING, SOURCE_TIMEOUT};
-
+use super::manga::{is_asking, parse_languages, LANGUAGES_SETTING, SOURCE_TIMEOUT};
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_ID_CHARS: usize = 200;
 
@@ -24,6 +23,8 @@ pub struct MangaSourceState {
     pub serves: bool,
     /// The entry was picked by the user.
     pub manual: bool,
+    /// Being asked right now.
+    pub asking: bool,
 }
 
 /// One entry a source offers for a typed search.
@@ -54,6 +55,7 @@ pub async fn manga_sources(state: State<'_, AppState>, manga_id: i64) -> Result<
                         || (kind == SourceKind::MangaDex && mangadex.is_some()),
                     serves: kind.serves(&languages),
                     manual: link.is_some_and(|l| l.manual && l.source_manga_id.is_some()),
+                    asking: is_asking(manga_id, kind),
                 }
             })
             .collect())

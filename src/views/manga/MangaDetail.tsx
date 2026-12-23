@@ -195,6 +195,8 @@ export function MangaDetail({
   );
   const relations = detail?.relations ?? [];
   const showSources = !!manga && !novel;
+  // A title just followed gets its chapters behind, source by source.
+  const searching = sources.some((s) => s.asking);
   const tabs: DetailTab[] = [
     ...(manga ? (["chapters"] as const) : []),
     "details",
@@ -631,6 +633,8 @@ export function MangaDetail({
                 onComplete={() => changeStatus("completed")}
                 onChanged={onChanged}
               />
+            ) : searching ? (
+              <p className="manga-meta" role="status">{t("manga.sources.searching")}</p>
             ) : busy ? (
               <p className="manga-meta">{t("common.loading")}</p>
             ) : (
