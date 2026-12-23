@@ -101,6 +101,7 @@ pub fn plan_carryover(
 
 #[tauri::command]
 pub async fn set_followed(
+    app: AppHandle,
     state: State<'_, AppState>,
     series_id: i64,
     followed: bool,
@@ -111,6 +112,9 @@ pub async fn set_followed(
         db.set_followed_canonical(series_id, followed)?;
         Ok(())
     })?;
+    if followed {
+        crate::commands::scan::spawn_series_episodes(app, series_id);
+    }
     Ok(())
 }
 
@@ -127,14 +131,18 @@ pub struct WatchState {
 /// Anything but Planned follows the show; unfollowing clears the state.
 #[tauri::command]
 pub async fn set_watch_status(
+    app: AppHandle,
     state: State<'_, AppState>,
     series_id: i64,
     status: Option<String>,
 ) -> Result<(), String> {
-    state.with_db(|db| {
+    let unread = state.with_db(|db| {
         db.set_watch_status_canonical(series_id, status.as_deref())?;
-        Ok(())
+        Ok(status.as_deref() == Some("watching") && db.list_series_episodes(series_id)?.is_empty())
     })?;
+    if unread {
+        crate::commands::scan::spawn_series_episodes(app, series_id);
+    }
     Ok(())
 }
 
@@ -873,7 +881,7 @@ async fn link_series_core(
     // Detail parse (genres/kind) is skipped: this series is linked to AniList,
     // which is the source of truth for all facts about the anime.
     let scraped =
-        fetch_html_with_script(app, &matched.url, adapter.episode_fetch_script()).await.map_err(|e| e.to_string())?;
+        fetch_page(app, &matched.url, adapter.episode_fetch_script(), |page| has_episodes(adapter.as_ref(), page)).await.map_err(|e| e.to_string())?;
     let episodes = adapter
         .parse_series(scraped.extra.as_deref().unwrap_or(&scraped.html))
         .map_err(|e| e.to_string())?;

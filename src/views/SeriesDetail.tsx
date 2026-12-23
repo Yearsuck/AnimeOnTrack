@@ -14,9 +14,11 @@ import {
   getSeriesSiteInfo,
   linkCatalogSeries,
   listEpisodes,
+  loadSeriesEpisodes,
   openEpisode,
   playDownload,
   reclassifySeries,
+  setFollowed,
   setPlayerSettings,
   setSeenCascade,
   setSeriesNote,
@@ -37,8 +39,11 @@ import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
 import { CheckMark } from "../components/CheckMark";
+import { DetailFacts, DetailGenres } from "../components/detail/DetailParts";
+import { RelatedRow } from "../components/detail/RelatedRow";
+import { ProgressTrack } from "../components/ProgressTrack";
 import { TrailerBox } from "../components/TrailerBox";
-import { RelatedRow, SeriesAbout } from "./SeriesInfo";
+import { relatedAnimeItems, SeriesAbout } from "./SeriesInfo";
 import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
@@ -74,6 +79,11 @@ export function SeriesDetail({
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
   const [linking, setLinking] = useState(false);
+  const [reading, setReading] = useState(false);
+  // The row the page was opened with does not change under it.
+  const [followed, setFollowedHere] = useState(series.followed);
+  useEffect(() => setFollowedHere(series.followed), [series.id, series.followed]);
+  const [stateVersion, setStateVersion] = useState(0);
   // Anime metadata (genres/studio/format/episodes/score/cover/AniList url)
   // comes from AniList, not the scraped site — the site only still supplies
   // episode links and the "is it airing" signal (see `listEpisodes` below).
@@ -324,6 +334,18 @@ export function SeriesDetail({
         }
         await load();
         onChanged();
+      } else if (eps.length === 0 && !isUnlinkedCatalogRow(series) && linkTriedRef.current !== series.id) {
+        // Never scanned (not followed yet): read its page now.
+        linkTriedRef.current = series.id;
+        setReading(true);
+        try {
+          await loadSeriesEpisodes(series.id);
+          await load();
+        } catch (err) {
+          console.error("loadSeriesEpisodes failed for", series.id, err);
+        } finally {
+          setReading(false);
+        }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -370,6 +392,13 @@ export function SeriesDetail({
   // Re-following later goes through the existing Airing "+ Seguir" toggle,
   // which still finds the episode rows intact (reclassify never touches
   // episodes/seen).
+  async function follow() {
+    await setFollowed(series.id, true);
+    setFollowedHere(true);
+    setStateVersion((n) => n + 1);
+    onChanged();
+  }
+
   async function unfollow() {
     await reclassifySeries(series.id, "None");
     onChanged();
@@ -385,7 +414,6 @@ export function SeriesDetail({
   }
 
   const seenCount = episodes.filter((e) => e.seen).length;
-  const pct = episodes.length ? Math.round((seenCount / episodes.length) * 100) : 0;
   const when =
     nextAir != null
       ? countdown(nextAir.air_at, Math.floor(Date.now() / 1000), {
@@ -544,18 +572,17 @@ export function SeriesDetail({
                 </a>
               )}
             </div>
-            <WatchStateChips seriesId={series.id} onChanged={onChanged} />
+            <WatchStateChips
+              seriesId={series.id}
+              version={stateVersion}
+              onChanged={(status) => {
+                // Any state but Planned follows the show.
+                if (status !== "planned") setFollowedHere(true);
+                onChanged();
+              }}
+            />
             {catalogInfo ? (
-              facts.length > 0 && (
-                <dl className="detail-facts">
-                  {facts.map((f) => (
-                    <div key={f.label} className="detail-fact">
-                      <dt>{f.label}</dt>
-                      <dd>{f.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )
+              <DetailFacts facts={facts} />
             ) : (
               catalogLoaded && <div className="muted detail-meta">{t("seriesDetail.info.notSynced")}</div>
             )}
@@ -567,15 +594,7 @@ export function SeriesDetail({
                 {t("seriesDetail.nextAir", { episode: nextAir.episode, when })}
               </p>
             )}
-            {catalogInfo != null && catalogInfo.genres.length > 0 && (
-              <div className="detail-genres">
-                {catalogInfo.genres.map((g) => (
-                  <span key={g} className="tag">
-                    {g}
-                  </span>
-                ))}
-              </div>
-            )}
+            <DetailGenres genres={catalogInfo?.genres ?? []} />
             <div className="detail-progress">
               <div className="muted detail-progress-label">
                 {t("seriesDetail.seenCount", {
@@ -583,9 +602,14 @@ export function SeriesDetail({
                   total: formatAired(episodes.length, catalogInfo?.episodes),
                 })}
               </div>
-              <div className="progress">
-                <span style={{ transform: `scaleX(${pct / 100})` }} />
-              </div>
+              <ProgressTrack
+                label={t("seriesDetail.seenCount", {
+                  seen: seenCount,
+                  total: formatAired(episodes.length, catalogInfo?.episodes),
+                })}
+                value={seenCount}
+                max={episodes.length}
+              />
             </div>
             <ScoreNote
               key={series.id}
@@ -595,6 +619,11 @@ export function SeriesDetail({
               onSaved={onChanged}
             />
             <div className="detail-actions">
+              {!followed && !isUnlinkedCatalogRow(series) && (
+                <button className="btn btn-primary" onClick={() => void follow()}>
+                  {t("airing.followBtn")}
+                </button>
+              )}
               {episodes.length > 0 && (
                 <button className="btn" onClick={jumpToCurrent}>
                   {t("seriesDetail.jumpToCurrent")}
@@ -620,8 +649,8 @@ export function SeriesDetail({
                   {t("settings.playerClean")}
                 </button>
               )}
-              {series.followed && (
-                <button className="btn btn-ghost" onClick={unfollow}>
+              {followed && (
+                <button className="btn btn-ghost" data-tour="unfollow" onClick={unfollow}>
                   {t("seriesDetail.unfollow")}
                 </button>
               )}
@@ -643,11 +672,12 @@ export function SeriesDetail({
       {extras?.trailer && <TrailerBox trailer={extras.trailer} title={series.title} />}
 
       <RelatedRow
-        items={extras?.relations ?? []}
-        onOpenSeries={onOpenSeries}
-        onOpenRelated={(item) => {
-          void relatedToSheet(item).then((a) => relatedSheet.open(a));
-        }}
+        items={relatedAnimeItems(
+          t,
+          extras?.relations ?? [],
+          (item) => void relatedToSheet(item).then((a) => relatedSheet.open(a)),
+          onOpenSeries
+        )}
       />
       {relatedSheet.element}
 
@@ -713,6 +743,10 @@ export function SeriesDetail({
 
       {linking ? (
         <div className="empty">{t("seriesDetail.linking")}</div>
+      ) : reading ? (
+        <div className="empty" role="status">
+          {t("seriesDetail.readingEpisodes")}
+        </div>
       ) : loading ? (
         <div className="empty">{t("seriesDetail.loadingEpisodes")}</div>
       ) : episodes.length === 0 ? (

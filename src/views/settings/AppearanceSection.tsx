@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SettingsRow } from "./SettingsRow";
+import type { MediaKind } from "../manga/MediaKindSwitch";
 import { Chip } from "../../components/Chip";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { THEMES, useTheme } from "../../theme";
@@ -8,7 +9,7 @@ import { readNotifyPref, writeNotifyPref } from "../../lib/notify";
 import { isMobile } from "../../lib/platform";
 import { checkForUpdate, installUpdate, readUpdatePref, writeUpdatePref } from "../../lib/updater";
 
-export function AppearanceSection({ onReplayTutorial }: { onReplayTutorial?: () => void }) {
+export function AppearanceSection({ onReplayTutorial }: { onReplayTutorial?: (tour: MediaKind) => void }) {
   const t = useT();
   const { lang, setLang } = useLang();
   const { theme, setTheme } = useTheme();
@@ -146,8 +147,11 @@ export function AppearanceSection({ onReplayTutorial }: { onReplayTutorial?: () 
       {onReplayTutorial && (
         <SettingsRow label={t("settings.tutorialLabel")} labelId="sf-settings-tutorialLabel">
           <div role="group" aria-labelledby="sf-settings-tutorialLabel" className="row">
-            <button type="button" className="btn" onClick={onReplayTutorial}>
-              {t("settings.tutorialButton")}
+            <button type="button" className="btn" onClick={() => onReplayTutorial("anime")}>
+              {t("manga.kindAnime")}
+            </button>
+            <button type="button" className="btn" onClick={() => onReplayTutorial("manga")}>
+              {t("manga.kindManga")}
             </button>
           </div>
           <p className="settings-field-hint">{t("settings.tutorialHint")}</p>

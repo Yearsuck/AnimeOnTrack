@@ -4,6 +4,8 @@ import {
   clampPan,
   createFinishTracker,
   createPageCache,
+  isStripPage,
+  samePlace,
   keyStep,
   nearPages,
   preloadIndices,
@@ -75,10 +77,27 @@ describe("clampPage", () => {
   });
 });
 
+describe("pages that are strips", () => {
+  it("are told by their shape", () => {
+    expect(isStripPage(720, 4000)).toBe(true);
+    expect(isStripPage(800, 1200)).toBe(false);
+    expect(isStripPage(0, 0)).toBe(false);
+  });
+});
+
+describe("samePlace", () => {
+  it("keeps about the same distance into the chapter", () => {
+    expect(samePlace(0, 20, 40)).toBe(0);
+    expect(samePlace(19, 20, 40)).toBe(39);
+    expect(samePlace(10, 21, 41)).toBe(20);
+    expect(samePlace(3, 1, 9)).toBe(0);
+  });
+});
+
 describe("preloadIndices", () => {
   it("returns the next two pages that exist", () => {
     expect(preloadIndices(8, 10)).toEqual([9]);
-    expect(preloadIndices(0, 10)).toEqual([1, 2]);
+    expect(preloadIndices(0, 10)).toEqual([1, 2, 3, 4]);
     expect(preloadIndices(9, 10)).toEqual([]);
   });
 });

@@ -5,15 +5,9 @@ import { resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { useStatsShape, type Shape } from "../lib/statsShape";
 import type { GenreCard, GenreCardSeries } from "../types";
 import { useFormatNumber } from "../lib/formatNumber";
+import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
 
 export type Datum = { name: string; count: number };
-
-function toData(data: { count: number }[], nameKey: "genre" | "kind"): Datum[] {
-  return data.map((d) => ({
-    name: (d as unknown as Record<string, string>)[nameKey],
-    count: d.count,
-  }));
-}
 
 // ---- Horizontal bar chart -------------------------------------------------
 // One row per category: label | proportional bar | value column. Bars are
@@ -196,10 +190,18 @@ function CardThumb({ series, label }: { series: GenreCardSeries; label: string }
   );
 }
 
-function GenreCardComponent({ rank, card }: { rank: number; card: GenreCard }) {
+function GenreCardComponent({ rank, card, medium }: { rank: number; card: GenreCard; medium: StatsMedium }) {
   const t = useT();
   const n = useFormatNumber();
-  const epLabel = card.count === 1 ? t("stats.episodeSingular") : t("stats.episodePlural");
+  const texts = STATS_TEXTS[medium];
+  const volumes = card.volumes ?? 0;
+  const chapters = t("mangaStats.chaptersShort", { count: n(card.count) });
+  const amount =
+    medium === "anime"
+      ? `${n(card.count)} ${card.count === 1 ? t("stats.episodeSingular") : t("stats.episodePlural")}`
+      : volumes === 0
+      ? chapters
+      : `${card.count > 0 ? `${chapters} · ` : ""}${t("mangaStats.volumesShort", { count: n(volumes) })}`;
   const shows =
     card.show_count === 1
       ? t("stats.genreCardsShowsOne", { n: n(card.show_count) })
@@ -211,12 +213,12 @@ function GenreCardComponent({ rank, card }: { rank: number; card: GenreCard }) {
       <div className="genrecard-body">
         <div className="genrecard-header">
           <h4 className="genrecard-genre" title={card.genre}>{card.genre}</h4>
-          <span className="genrecard-count">{n(card.count)} {epLabel}</span>
+          <span className="genrecard-count">{amount}</span>
         </div>
         <div className="genrecard-meta">
           <span>{shows}</span>
           <span aria-hidden="true">·</span>
-          <span title={t("stats.genreCardsShareHelp")}>{t("stats.genreCardsShare", { pct: n(pct) })}</span>
+          <span title={t(texts.cardShareHelp)}>{t(texts.cardShare, { pct: n(pct) })}</span>
         </div>
         <div className="genrecard-share" aria-hidden="true">
           <div className="genrecard-share-fill" style={{ width: `${pct}%`, background: categoryColor(card.genre) }} />
@@ -233,7 +235,15 @@ function GenreCardComponent({ rank, card }: { rank: number; card: GenreCard }) {
   );
 }
 
-export function GenreCards({ genres, emptyMessage }: { genres: GenreCard[]; emptyMessage?: string }) {
+function GenreCards({
+  genres,
+  medium,
+  emptyMessage,
+}: {
+  genres: GenreCard[];
+  medium: StatsMedium;
+  emptyMessage?: string;
+}) {
   const t = useT();
   if (genres.length === 0) {
     return <div className="empty">{emptyMessage ?? t("stats.ringsEmpty")}</div>;
@@ -241,7 +251,7 @@ export function GenreCards({ genres, emptyMessage }: { genres: GenreCard[]; empt
   return (
     <div className="genrecards-grid" role="list">
       {genres.map((card, idx) => (
-        <GenreCardComponent key={card.genre} rank={idx + 1} card={card} />
+        <GenreCardComponent key={card.genre} rank={idx + 1} card={card} medium={medium} />
       ))}
     </div>
   );
@@ -277,16 +287,20 @@ export function StatsRings({
   genres,
   tags,
   types,
+  medium = "anime",
 }: {
   genres: GenreCard[];
   tags: GenreCard[];
+  /** Titles per type, `kind` being the text shown. */
   types: { kind: string; count: number }[];
+  medium?: StatsMedium;
 }) {
   const t = useT();
   const [shape, setShape] = useStatsShape();
   const [kind, setKind] = useState<LabelKind>("genres");
 
-  const typeData = toData(types, "kind");
+  const texts = STATS_TEXTS[medium];
+  const typeData: Datum[] = types.map((d) => ({ name: d.kind, count: d.count }));
 
   return (
     <>
@@ -298,11 +312,11 @@ export function StatsRings({
           <div className="spacer" />
           <LabelKindSwitch kind={kind} onChange={setKind} />
         </div>
-        <p className="stats-cards-hint">{kind === "genres" ? t("stats.genreCardsHint") : t("stats.tagsHint")}</p>
+        <p className="stats-cards-hint">{kind === "genres" ? t(texts.genresHint) : t(texts.tagsHint)}</p>
         {kind === "genres" ? (
-          <GenreCards key="genres" genres={genres} />
+          <GenreCards key="genres" genres={genres} medium={medium} />
         ) : (
-          <GenreCards key="tags" genres={tags} emptyMessage={t("stats.tagsEmpty")} />
+          <GenreCards key="tags" genres={tags} medium={medium} emptyMessage={t(texts.tagsEmpty)} />
         )}
       </div>
 

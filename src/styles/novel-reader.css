@@ -12,6 +12,10 @@
   gap: var(--sp-2);
 }
 
+.novel-languages {
+  align-self: flex-start;
+}
+
 .novel-sources {
   display: flex;
   flex-direction: column;
@@ -20,7 +24,7 @@
 
 .novel-volume-title {
   margin: 0;
-  padding: var(--sp-2) 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-2);
   font-size: var(--fs-md);
   color: var(--muted);
 }
@@ -52,6 +56,19 @@
   margin: 0 0 var(--sp-4);
   font-size: 1.3em;
   line-height: var(--lh-tight);
+}
+
+.novel-section-title {
+  margin: 2em 0 var(--sp-3);
+  font-size: 1.15em;
+  line-height: var(--lh-tight);
+}
+
+.novel-toc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: var(--sp-6);
 }
 
 .novel-paragraph {

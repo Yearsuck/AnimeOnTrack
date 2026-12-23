@@ -1,7 +1,25 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-21 (v0.37.0). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-23 (publicada: v0.37.0; `Yearsuck/upgrades` sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## Sin publicar: rama `Yearsuck/upgrades` (2026-12-22 y 23, PR a `develop`)
+- **Novelas**: siete webs de texto (LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon, TuNovelaLigera, SkyNovels); en
+  Pendientes salen con el mismo bloque que anime y manga, con «Leer».
+- **Manga**: diez fuentes consultadas a la vez y un emparejador que tolera variantes del título; de 60 títulos populares se
+  leen 57 en español (antes 42) y 60 en inglés. Tira vertical en manhwa/manhua y cambio automático de fuente.
+- **Una sola app**: Pendientes, Biblioteca, Catálogo, ficha y Estadísticas comparten componentes en anime y manga.
+- **Velocidad**: HTTP directo antes que el navegador (listado 9,9 s a 0,76 s; refresco sin novedades 7,9 s a 0,7 s),
+  respuestas de AniList guardadas, una sola petición para el inicio de manga.
+- **Recorrido guiado** sobre la app real, uno de anime y otro de manga; seguir una serie trae sus episodios al momento;
+  «Elegir web» busca en las demás y descarga; la primera vez solo se pregunta el idioma.
+- **Linux**: los botones de servidor del reproductor limpio funcionan, los desplegables siguen el tema y la app ya no se
+  cae al abrir una ficha con el renderizado por software.
+- **Sitios**: AnimeLand y Aniwaves vuelven a leerse; JKAnime lista todas las series en emisión.
+- Sin verificar: Windows y Android con todo esto, tema claro a 960 px en todas las pantallas, el recorrido en móvil, el
+  `<select>` de servidores de AnimeFenix, MonosChinos en el reproductor limpio.
+- MangaDex: se piden también los títulos «erotica» (Berserk, Vagabond), decisión del autor; «pornographic» no.
+- Plan: `docs/superpowers/plans/2026-12-22-manga-novels-speed-parity.md`.
 
 ## Publicado
 - Última versión: **v0.37.0** (2026-12-21): botón «Descargar todo» en Pendientes, y el progreso que espera episodios
@@ -91,16 +109,14 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 
 ## Abierto
 - **Sin arreglar, sitios** (vistos el 2026-12-20, fallan en cualquier sistema):
-  - Aniwaves: la web cambió de maquetación (tarjetas `a.group` con enlaces `/watch/`); el adaptador no encaja.
-  - AnimeLand: la web cambió (ya no existe `.new_added`); el adaptador no encaja.
   - AnimoraTV: `www.animoratv.com` devuelve un error TLS, también con `curl`; la app lo muestra como página que no
     llegó a estar lista.
-- **Linux, limitaciones**: el bloqueador usa solo `BLOCKED_HOSTS` (sin EasyList), las descargas no pasan por
+- **Linux, limitaciones**: las descargas no pasan por
   antivirus, las credenciales de Drive se guardan sin cifrar y no hay desinstalador en la app.
 - **Linux, sin verificar**: reproducción de vídeo dentro del visor (el servidor probado respondía «File no longer
   accessible»; WebKitGTK declara H.264 por MSE), tráilers de YouTube, lectura de manga y novelas, copia y
   sincronización con Drive, «mostrar en carpeta», actualización automática, AppImage en otra distribución y escaneo
-  desde el build de release. `tools/sandbox` usa CDP y no sirve en Linux.
+  desde el build de release. En Linux `tools/sandbox` se maneja con `webkit.mjs` (`--headless`).
 - **Datos**: fechas de estreno parciales de AniList (`FuzzyDate`) necesitan una columna nueva (migración); las de
   animeytx ya se marcan (#270). Algunas filas reparadas quedan sin vínculo en vez de
   reenlazarse (ver PR #135).

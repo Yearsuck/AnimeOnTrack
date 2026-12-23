@@ -3,111 +3,27 @@
 //! No API: search is `GET /buscar?q=`, the series page lists chapters in `div#c_list`, and
 //! the reader page hides its image list in a script variable (`unicap`, see
 //! [`parse_unicap`]). The image host works without a `Referer`, see [`image_referer`].
-//! Many fan-made entries share the search results, so a hit is accepted only through
-//! [`find_exact`] against the AniList titles.
-
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+//! Many fan-made entries share the search results; hits go through `title_match::pick`.
 
 use anyhow::{anyhow, bail, Result};
 use base64::Engine;
 use scraper::{Html, Selector};
 
-use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
-use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
-use super::title_match::find_exact;
-use crate::retry::{retry_with_hint, RetryPolicy};
+use super::http::{Pace, Site};
+use super::source::{Candidate, MangaSource, PageList, SourceChapter};
 use crate::scraper_engine::is_safe_external_url;
 
 const SITE: &str = "https://manga-oni.com";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const MIN_GAP: Duration = Duration::from_millis(500);
-const MAX_SEARCH_TITLES: usize = 2;
 /// Series live under a path per type. `novela` is left out: those are text novels, and they
 /// often share title and slug with the comic.
 const SERIES_KINDS: [&str; 5] = ["manga", "manhwa", "manhua", "one-shot", "doujinshi"];
-const USER_AGENT: &str = concat!("AnimeOnTrack/", env!("CARGO_PKG_VERSION"));
 
 /// Manga-Oni's image host serves pages without a `Referer`, so none is needed.
 pub fn image_referer() -> Option<&'static str> {
     None
 }
 
-static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(REQUEST_TIMEOUT)
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
-        .build()
-        .expect("failed to build reqwest client for Manga-Oni")
-});
-
-static NEXT_SLOT: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// Keeps requests at least `MIN_GAP` apart (2 per second at most).
-async fn acquire_slot() {
-    let wait = {
-        let mut next = NEXT_SLOT.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        let at = next.map_or(now, |n| n.max(now));
-        *next = Some(at + MIN_GAP);
-        at.saturating_duration_since(now)
-    };
-    if !wait.is_zero() {
-        tokio::time::sleep(wait).await;
-    }
-}
-
-async fn get_text(url: &str) -> Result<String> {
-    enum E {
-        Retry(anyhow::Error),
-        Fatal(anyhow::Error),
-    }
-    let policy = RetryPolicy {
-        max_attempts: 3,
-        base: Duration::from_secs(1),
-        factor: 2.0,
-        max_delay: Duration::from_secs(10),
-        jitter: 0.2,
-    };
-    let result = retry_with_hint(
-        policy,
-        || async {
-            acquire_slot().await;
-            let resp = HTTP_CLIENT
-                .get(url)
-                .send()
-                .await
-                .map_err(|e| E::Retry(anyhow!("Manga-Oni request failed: {e}")))?;
-            let status = resp.status();
-            if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-                return Err(E::Retry(anyhow!("Manga-Oni HTTP {status}")));
-            }
-            if !status.is_success() {
-                return Err(E::Fatal(status_error(status, format!("Manga-Oni HTTP {status}"))));
-            }
-            read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
-                BodyError::Read(_) => E::Retry(anyhow!("failed reading Manga-Oni response: {e}")),
-                BodyError::TooLarge(_) => E::Fatal(anyhow!("Manga-Oni {e}")),
-            })
-        },
-        |e| matches!(e, E::Retry(_)),
-        |_| None,
-    )
-    .await;
-    result.map_err(|e| match e {
-        E::Retry(err) | E::Fatal(err) => err,
-    })
-}
+static HTTP: Site = Site::new("Manga-Oni");
 
 fn valid_part(s: &str) -> bool {
     !s.is_empty()
@@ -134,18 +50,19 @@ fn series_id_from_href(href: &str) -> Option<String> {
     split_series_id(path).map(|_| path.to_string())
 }
 
-/// `(series id, title)` pairs from a search page, de-duplicated by id.
-fn parse_search(html: &str) -> Vec<(String, String)> {
+/// The entries of a search page, de-duplicated by id. The path says the type.
+fn parse_search(html: &str) -> Vec<Candidate> {
     let doc = Html::parse_document(html);
     let sel = Selector::parse("a[href]").expect("static selector");
-    let mut out: Vec<(String, String)> = Vec::new();
+    let mut out: Vec<Candidate> = Vec::new();
     for a in doc.select(&sel) {
         let title = a.text().collect::<String>().trim().to_string();
         let Some(slug) = a.value().attr("href").and_then(series_id_from_href) else { continue };
-        if title.is_empty() || out.iter().any(|(s, _)| *s == slug) {
+        if title.is_empty() || out.iter().any(|c| c.id == slug) {
             continue;
         }
-        out.push((slug, title));
+        let kind = slug.split('/').next().map(str::to_string);
+        out.push(Candidate { id: slug, title, kind, ..Default::default() });
     }
     out
 }
@@ -243,41 +160,13 @@ impl MangaSource for MangaOni {
         "mangaoni"
     }
 
-    async fn find_by_anilist_id(
-        &self,
-        _anilist_id: i64,
-        titles: &[String],
-    ) -> Result<Option<SourceManga>> {
-        let mut terms: Vec<&String> = Vec::new();
-        for t in titles {
-            if !t.trim().is_empty() && !terms.iter().any(|x| x.eq_ignore_ascii_case(t)) {
-                terms.push(t);
-            }
-            if terms.len() == MAX_SEARCH_TITLES {
-                break;
-            }
-        }
-        for term in terms {
-            let url = format!("{SITE}/buscar?q={}", urlencoding::encode(term));
-            let hits = parse_search(&get_text(&url).await?);
-            let names: Vec<&str> = hits.iter().map(|(_, t)| t.as_str()).collect();
-            if let Some(i) = find_exact(titles, &names) {
-                return Ok(Some(SourceManga {
-                    source_manga_id: hits[i].0.clone(),
-                    title: hits[i].1.clone(),
-                }));
-            }
-        }
-        Ok(None)
+    fn is_spanish(&self) -> bool {
+        true
     }
 
-    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
-        let url = format!("{SITE}/buscar?q={}", urlencoding::encode(query.trim()));
-        Ok(parse_search(&get_text(&url).await?)
-            .into_iter()
-            .map(|(id, title)| SourceManga { source_manga_id: id, title })
-            .take(MAX_CANDIDATES)
-            .collect())
+    async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
+        let url = format!("{SITE}/buscar?q={}", urlencoding::encode(query));
+        Ok(parse_search(&HTTP.get(Pace::Background, "search", &url).await?))
     }
 
     async fn chapters(
@@ -290,7 +179,7 @@ impl MangaSource for MangaOni {
         if !languages.is_empty() && !languages.iter().any(|l| l.eq_ignore_ascii_case("es")) {
             return Ok(Vec::new());
         }
-        let html = get_text(&format!("{SITE}/{kind}/{slug}/")).await?;
+        let html = HTTP.get(Pace::Background, "chapters", &format!("{SITE}/{kind}/{slug}/")).await?;
         Ok(parse_chapters(&html, slug))
     }
 
@@ -299,7 +188,7 @@ impl MangaSource for MangaOni {
             .split_once('/')
             .filter(|(s, i)| valid_part(s) && valid_part(i))
             .ok_or_else(|| anyhow!("invalid Manga-Oni chapter id"))?;
-        let html = get_text(&format!("{SITE}/lector/{slug}/{id}/")).await?;
+        let html = HTTP.get(Pace::Reader, "pages", &format!("{SITE}/lector/{slug}/{id}/")).await?;
         Ok(PageList { urls: parse_unicap(&html)? })
     }
 }
@@ -335,12 +224,8 @@ mod tests {
         let hits = parse_search(SEARCH);
         // Novels are dropped, the manhua is kept.
         assert_eq!(hits.len(), 3);
-        assert_eq!(hits[0], ("manga/kagurabachi".to_string(), "Kagurabachi".to_string()));
-        assert_eq!(hits[2].0, "manhua/tales-of-demons-and-gods");
-        let names: Vec<&str> = hits.iter().map(|(_, t)| t.as_str()).collect();
-        // The fan edition is present but exact matching skips it.
-        assert_eq!(find_exact(&["Kagurabachi".to_string()], &names), Some(0));
-        assert_eq!(find_exact(&["Kagurabachi Fan".to_string()], &names), None);
+        assert_eq!((hits[0].id.as_str(), hits[0].title.as_str()), ("manga/kagurabachi", "Kagurabachi"));
+        assert_eq!((hits[2].id.as_str(), hits[2].kind.as_deref()), ("manhua/tales-of-demons-and-gods", Some("manhua")));
     }
 
     #[test]
@@ -389,39 +274,5 @@ mod tests {
         assert!(s.pages("noslash").await.is_err());
         assert!(s.chapters("novela/x", &[]).await.is_err());
         assert!(s.chapters("manga/kagurabachi", &["en".to_string()]).await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "live network"]
-    async fn live_kagurabachi() {
-        let s = MangaOni::new();
-        let titles = vec!["Kagurabachi".to_string(), "カグラバチ".to_string()];
-        let m = s.find_by_anilist_id(0, &titles).await.unwrap().expect("found");
-        println!("manga: {m:?}");
-        let ch = s.chapters(&m.source_manga_id, &["es".to_string()]).await.unwrap();
-        println!("chapters: {} first={:?}", ch.len(), ch.first());
-        let p = s.pages(&ch[0].source_chapter_id).await.unwrap();
-        println!("pages: {} first={:?}", p.urls.len(), p.urls.first());
-        assert!(!p.urls.is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "live network"]
-    async fn live_manhua_titles() {
-        let s = MangaOni::new();
-        for t in [
-            "Soul Land",
-            "Combat Continent",
-            "Battle Through the Heavens",
-            "Dou Po Cang Qiong",
-            "Tales of Demons and Gods",
-        ] {
-            let m = s.find_by_anilist_id(0, &[t.to_string()]).await.unwrap();
-            let n = match &m {
-                Some(m) => s.chapters(&m.source_manga_id, &[]).await.unwrap().len(),
-                None => 0,
-            };
-            println!("{t}: {m:?} chapters={n}");
-        }
     }
 }

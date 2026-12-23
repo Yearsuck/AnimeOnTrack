@@ -83,6 +83,8 @@ pub struct Chapter {
 pub struct PendingManga {
     pub manga: Manga,
     pub next_number: String,
+    /// Every unread chapter number, lowest first (`next_number` is the first).
+    pub numbers: Vec<String>,
     pub unread: i64,
     pub read_count: i64,
     pub total: i64,
@@ -460,6 +462,7 @@ impl Db {
                 pending.push(PendingManga {
                     next_number: next.clone(),
                     unread: unread.len() as i64,
+                    numbers: unread,
                     read_count,
                     total,
                     manga,

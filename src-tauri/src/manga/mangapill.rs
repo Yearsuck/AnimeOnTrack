@@ -6,112 +6,30 @@
 //! `Referer: https://mangapill.com/`, see [`image_referer`]. The slug in a URL is only cosmetic
 //! (the site redirects to the canonical one) but ids keep it to save that redirect.
 //!
-//! A hit is accepted only through [`find_exact`] against the AniList titles (the card's
-//! subtitle counts as an alternative name); entries typed `novel` are never matched.
+//! Hits go through `title_match::pick`; the card's subtitle counts as an alternative name.
 //! Rows read `Chapter <n>` or, for series with a fan translation next to the official one,
 //! `Group 2 Chapter <n>`: when a number comes from both, the plain row wins. The site gives
 //! no dates and no page count.
 
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::collections::hash_map::{Entry, HashMap};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use scraper::{ElementRef, Html, Selector};
 
-use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
+use super::http::{Pace, Site};
 use super::kind::canonical_number;
-use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
-use super::title_match::find_exact;
-use crate::retry::{retry_with_hint, RetryPolicy};
+use super::source::{Candidate, MangaSource, PageList, SourceChapter};
 use crate::scraper_engine::is_safe_external_url;
 
 const SITE: &str = "https://mangapill.com";
 const REFERER: &str = "https://mangapill.com/";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const MIN_GAP: Duration = Duration::from_millis(500);
-const MAX_SEARCH_TITLES: usize = 2;
-const USER_AGENT: &str = concat!("AnimeOnTrack/", env!("CARGO_PKG_VERSION"));
 
 /// The image CDN answers 403 without this `Referer`.
 pub fn image_referer() -> Option<&'static str> {
     Some(REFERER)
 }
 
-static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(REQUEST_TIMEOUT)
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
-        .build()
-        .expect("failed to build reqwest client for Mangapill")
-});
-
-static NEXT_SLOT: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// Keeps requests at least `MIN_GAP` apart (2 per second at most).
-async fn acquire_slot() {
-    let wait = {
-        let mut next = NEXT_SLOT.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        let at = next.map_or(now, |n| n.max(now));
-        *next = Some(at + MIN_GAP);
-        at.saturating_duration_since(now)
-    };
-    if !wait.is_zero() {
-        tokio::time::sleep(wait).await;
-    }
-}
-
-async fn get_text(url: &str) -> Result<String> {
-    enum E {
-        Retry(anyhow::Error),
-        Fatal(anyhow::Error),
-    }
-    let policy = RetryPolicy {
-        max_attempts: 3,
-        base: Duration::from_secs(1),
-        factor: 2.0,
-        max_delay: Duration::from_secs(10),
-        jitter: 0.2,
-    };
-    let result = retry_with_hint(
-        policy,
-        || async {
-            acquire_slot().await;
-            let resp = HTTP_CLIENT
-                .get(url)
-                .send()
-                .await
-                .map_err(|e| E::Retry(anyhow!("Mangapill request failed: {e}")))?;
-            let status = resp.status();
-            if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-                return Err(E::Retry(anyhow!("Mangapill HTTP {status}")));
-            }
-            if !status.is_success() {
-                return Err(E::Fatal(status_error(status, format!("Mangapill HTTP {status}"))));
-            }
-            read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
-                BodyError::Read(_) => E::Retry(anyhow!("failed reading Mangapill response: {e}")),
-                BodyError::TooLarge(_) => E::Fatal(anyhow!("Mangapill {e}")),
-            })
-        },
-        |e| matches!(e, E::Retry(_)),
-        |_| None,
-    )
-    .await;
-    result.map_err(|e| match e {
-        E::Retry(err) | E::Fatal(err) => err,
-    })
-}
+static HTTP: Site = Site::new("Mangapill");
 
 fn valid_part(s: &str) -> bool {
     !s.is_empty()
@@ -147,14 +65,6 @@ pub(crate) fn validate_series_id(id: &str) -> Result<()> {
     if valid_series(id) { Ok(()) } else { bail!("invalid Mangapill id: {id:?}") }
 }
 
-struct Candidate {
-    manga: SourceManga,
-    /// Subtitle under the title, usually an alternative name.
-    alt: Option<String>,
-    /// The type badge: manga, manhwa, manhua, novel...
-    kind: Option<String>,
-}
-
 fn text_of(e: ElementRef) -> String {
     e.text().collect::<String>().trim().to_string()
 }
@@ -165,11 +75,12 @@ fn parse_search(html: &str) -> Vec<Candidate> {
     let link = Selector::parse("a.mb-2[href^=\"/manga/\"]").expect("static selector");
     let title = Selector::parse("div.font-black").expect("static selector");
     let alt = Selector::parse("div.text-secondary").expect("static selector");
+    let badges = Selector::parse("div.leading-5").expect("static selector");
     let badge = Selector::parse("div.bg-purple-500").expect("static selector");
     let mut out: Vec<Candidate> = Vec::new();
     for a in doc.select(&link) {
         let id = a.value().attr("href").and_then(|h| h.strip_prefix("/manga/")).unwrap_or("");
-        if !valid_series(id) || out.iter().any(|c| c.manga.source_manga_id == id) {
+        if !valid_series(id) || out.iter().any(|c| c.id == id) {
             continue;
         }
         let name = a.select(&title).next().map(text_of).unwrap_or_default();
@@ -177,26 +88,22 @@ fn parse_search(html: &str) -> Vec<Candidate> {
             continue;
         }
         let alt_name = a.select(&alt).next().map(text_of).filter(|t| !t.is_empty());
-        let kind = a
-            .parent()
-            .and_then(ElementRef::wrap)
-            .and_then(|card| card.select(&badge).next().map(text_of))
-            .map(|k| k.to_lowercase());
+        let card = a.parent().and_then(ElementRef::wrap);
+        let kind = card.and_then(|card| card.select(&badge).next().map(text_of)).map(|k| k.to_lowercase());
+        // The badges next to the type are the year and the status.
+        let year = card.and_then(|card| {
+            card.select(&badges).filter_map(|b| text_of(b).parse().ok()).find(|y| (1900..2100).contains(y))
+        });
         out.push(Candidate {
-            manga: SourceManga { source_manga_id: id.to_string(), title: name },
-            alt: alt_name,
+            id: id.to_string(),
+            title: name,
+            alt_titles: alt_name.into_iter().collect(),
             kind,
+            year,
+            ..Default::default()
         });
     }
     out
-}
-
-/// The candidate whose title or subtitle equals an AniList title, never a novel.
-fn pick_match(found: &[Candidate], titles: &[String]) -> Option<SourceManga> {
-    found.iter().filter(|c| c.kind.as_deref() != Some("novel")).find_map(|c| {
-        let names: Vec<&str> = std::iter::once(c.manga.title.as_str()).chain(c.alt.as_deref()).collect();
-        find_exact(titles, &names).map(|_| c.manga.clone())
-    })
 }
 
 /// `(number, group)` from "Chapter 12.5" or "Group 2 Chapter 12".
@@ -219,6 +126,8 @@ fn parse_chapters(html: &str) -> Vec<SourceChapter> {
     let doc = Html::parse_document(html);
     let row = Selector::parse("#chapters a[href^=\"/chapters/\"]").expect("static selector");
     let mut out: Vec<SourceChapter> = Vec::new();
+    // Where each number is in `out`.
+    let mut at: HashMap<String, usize> = HashMap::new();
     for a in doc.select(&row) {
         let id = a.value().attr("href").and_then(|h| h.strip_prefix("/chapters/")).unwrap_or("");
         if !valid_chapter(id) {
@@ -234,10 +143,17 @@ fn parse_chapters(html: &str) -> Vec<SourceChapter> {
             published_at: None,
             pages: 0,
         };
-        match out.iter_mut().find(|c| canonical_number(&c.number) == canonical_number(&chapter.number)) {
-            Some(held) if held.group_name.is_some() && chapter.group_name.is_none() => *held = chapter,
-            Some(_) => {}
-            None => out.push(chapter),
+        match at.entry(canonical_number(&chapter.number)) {
+            Entry::Occupied(held) => {
+                let held = &mut out[*held.get()];
+                if held.group_name.is_some() && chapter.group_name.is_none() {
+                    *held = chapter;
+                }
+            }
+            Entry::Vacant(free) => {
+                free.insert(out.len());
+                out.push(chapter);
+            }
         }
     }
     out
@@ -271,34 +187,8 @@ impl MangaSource for Mangapill {
         "mangapill"
     }
 
-    async fn find_by_anilist_id(
-        &self,
-        _anilist_id: i64,
-        titles: &[String],
-    ) -> Result<Option<SourceManga>> {
-        let mut terms: Vec<&String> = Vec::new();
-        for t in titles {
-            if !t.trim().is_empty() && !terms.iter().any(|x| x.eq_ignore_ascii_case(t)) {
-                terms.push(t);
-            }
-            if terms.len() == MAX_SEARCH_TITLES {
-                break;
-            }
-        }
-        for term in terms {
-            let found = parse_search(&get_text(&search_url(term)).await?);
-            if let Some(hit) = pick_match(&found, titles) {
-                return Ok(Some(hit));
-            }
-        }
-        Ok(None)
-    }
-
-    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
-        let mut found: Vec<SourceManga> =
-            parse_search(&get_text(&search_url(query)).await?).into_iter().map(|c| c.manga).collect();
-        found.truncate(MAX_CANDIDATES);
-        Ok(found)
+    async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
+        Ok(parse_search(&HTTP.get(Pace::Background, "search", &search_url(query)).await?))
     }
 
     async fn chapters(
@@ -312,7 +202,7 @@ impl MangaSource for Mangapill {
         if !languages.is_empty() && !languages.iter().any(|l| l.eq_ignore_ascii_case("en")) {
             return Ok(Vec::new());
         }
-        let html = get_text(&format!("{SITE}/manga/{source_manga_id}")).await?;
+        let html = HTTP.get(Pace::Background, "chapters", &format!("{SITE}/manga/{source_manga_id}")).await?;
         Ok(parse_chapters(&html))
     }
 
@@ -320,7 +210,7 @@ impl MangaSource for Mangapill {
         if !valid_chapter(source_chapter_id) {
             bail!("invalid Mangapill chapter id");
         }
-        let html = get_text(&format!("{SITE}/chapters/{source_chapter_id}")).await?;
+        let html = HTTP.get(Pace::Reader, "pages", &format!("{SITE}/chapters/{source_chapter_id}")).await?;
         Ok(PageList { urls: parse_pages(&html) })
     }
 }
@@ -328,6 +218,8 @@ impl MangaSource for Mangapill {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manga::source::Wanted;
+    use crate::manga::title_match::pick;
 
     const SEARCH: &str = include_str!("../../tests/fixtures/mangapill_search.html");
     const SERIES: &str = include_str!("../../tests/fixtures/mangapill_series.html");
@@ -336,28 +228,24 @@ mod tests {
     #[test]
     fn search_reads_ids_titles_alternatives_and_kind() {
         let found = parse_search(SEARCH);
-        let ids: Vec<&str> = found.iter().map(|c| c.manga.source_manga_id.as_str()).collect();
+        let ids: Vec<&str> = found.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(
             ids,
             ["2/one-piece", "3258/one-piece-digital-colored-comics", "3259/one-piece-party", "8136/solo-leveling-novel"]
         );
-        assert_eq!(found[0].manga.title, "One Piece");
+        assert_eq!(found[0].title, "One Piece");
         assert_eq!(found[0].kind.as_deref(), Some("manga"));
-        assert_eq!(found[3].alt.as_deref(), Some("Solo Leveling Official Light Novel"));
+        assert_eq!(found[3].alt_titles, ["Solo Leveling Official Light Novel"]);
         assert_eq!(found[3].kind.as_deref(), Some("novel"));
     }
 
     #[test]
     fn only_an_exact_non_novel_title_is_accepted() {
         let found = parse_search(SEARCH);
-        let hit = pick_match(&found, &["One Piece".to_string()]).unwrap();
-        assert_eq!(hit.source_manga_id, "2/one-piece");
-        assert_eq!(pick_match(&found, &["One".to_string()]), None);
-        assert_eq!(
-            pick_match(&found, &["Solo Leveling Novel".to_string()]),
-            None,
-            "a novel is never matched"
-        );
+        let id = |title: &str| pick(&Wanted { titles: vec![title.into()], ..Default::default() }, &found).map(|c| c.id.as_str());
+        assert_eq!(id("One Piece"), Some("2/one-piece"));
+        assert_eq!(id("One"), None);
+        assert_eq!(id("Solo Leveling Novel"), None, "a novel is never matched");
     }
 
     #[test]
@@ -422,18 +310,5 @@ mod tests {
         assert!(s.chapters("../x", &[]).await.is_err());
         assert!(s.pages("a/b").await.is_err());
         assert!(s.chapters("2/one-piece", &["es".to_string()]).await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "live network"]
-    async fn live_one_piece() {
-        let s = Mangapill::new();
-        let m = s.find_by_anilist_id(0, &["One Piece".to_string()]).await.unwrap().expect("found");
-        println!("manga: {m:?}");
-        let ch = s.chapters(&m.source_manga_id, &["en".to_string()]).await.unwrap();
-        println!("chapters: {} first={:?}", ch.len(), ch.first());
-        let p = s.pages(&ch[0].source_chapter_id).await.unwrap();
-        println!("pages: {} first={:?}", p.urls.len(), p.urls.first());
-        assert!(!p.urls.is_empty());
     }
 }

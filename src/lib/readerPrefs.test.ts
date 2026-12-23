@@ -28,5 +28,7 @@ describe("reader preferences", () => {
     expect(resolveMode(DEFAULT_PREFS, "JP")).toBe("paged");
     expect(resolveMode(DEFAULT_PREFS, "KR")).toBe("strip");
     expect(resolveMode({ ...DEFAULT_PREFS, mode: "paged" }, "KR")).toBe("paged");
+    expect(resolveMode(DEFAULT_PREFS, null, true)).toBe("strip");
+    expect(resolveMode({ ...DEFAULT_PREFS, mode: "paged" }, null, true)).toBe("paged");
   });
 });

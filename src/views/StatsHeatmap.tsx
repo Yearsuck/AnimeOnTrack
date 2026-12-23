@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useT } from "../i18n";
 import { useFormatNumber } from "../lib/formatNumber";
 import type { YearlyActivity } from "../types";
-import { getYearlyActivity, getActivityYears } from "../api";
+import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
 import {
   buildHeatmapWeeks,
   getMonthBoundaries,
@@ -26,29 +26,48 @@ function formatFullDate(iso: string, locale: string): string {
   });
 }
 
+/** Where the heatmap reads from: the years with activity (newest first) and one year's days. */
+export interface HeatmapSource {
+  years: () => Promise<number[]>;
+  activity: (year: number) => Promise<YearlyActivity>;
+}
+
 /**
  * Full-year activity heatmap rendered with CSS Grid.
  * 7 rows (Mon–Sun) × up to 54 columns (weeks), 5 intensity levels.
  * Responsive, scalable with clamp, with scroll-snap on narrow screens.
  */
-export function StatsHeatmap() {
+export function StatsHeatmap({
+  source,
+  medium,
+  reloadKey,
+}: {
+  /** Must be a stable object. */
+  source: HeatmapSource;
+  medium: StatsMedium;
+  /** Changes when the marks may have changed; the shown year is read again in place. */
+  reloadKey?: unknown;
+}) {
   const t = useT();
+  const texts = STATS_TEXTS[medium];
   const n = useFormatNumber();
   const { lang } = useLang();
   const [years, setYears] = useState<number[] | null>(null);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [activity, setActivity] = useState<YearlyActivity | null>(null);
   const [loading, setLoading] = useState(false);
+  const shownYear = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch available years on mount
+  // The available years; a reload keeps the year being looked at.
   useEffect(() => {
     let mounted = true;
-    getActivityYears()
+    source
+      .years()
       .then((y) => {
         if (mounted) {
           setYears(y);
-          if (y.length > 0) setSelectedYear(y[0]);
+          if (y.length > 0) setSelectedYear((cur) => (cur !== null && y.includes(cur) ? cur : y[0]));
         }
       })
       .catch((e) => {
@@ -57,17 +76,19 @@ export function StatsHeatmap() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [source, reloadKey]);
 
-  // Fetch activity when year changes
+  // The shown year. Only another year shows the loading state: a reload swaps the numbers.
   useEffect(() => {
     if (selectedYear == null) return;
     let mounted = true;
-    setLoading(true);
+    setLoading(shownYear.current !== selectedYear);
     setError(null);
-    getYearlyActivity(selectedYear)
+    source
+      .activity(selectedYear)
       .then((a) => {
         if (mounted) {
+          shownYear.current = a.year;
           setActivity(a);
           setLoading(false);
         }
@@ -81,7 +102,7 @@ export function StatsHeatmap() {
     return () => {
       mounted = false;
     };
-  }, [selectedYear]);
+  }, [source, selectedYear, reloadKey]);
 
   // Sort years ascending for natural prev/next navigation
   const sortedYears = useMemo(() => [...(years ?? [])].sort((a, b) => a - b), [years]);
@@ -186,12 +207,12 @@ export function StatsHeatmap() {
       <div className="heatmap-toolbar">
         <div className="heatmap-summary-line">
           <span className="heatmap-summary-stat">
-            {t("stats.heatmapYearSummary", { count: n(yearStats.totalEpisodes), year: String(year) })}
+            {t(texts.yearSummary, { count: n(yearStats.totalEpisodes), year: String(year) })}
           </span>
           <span className="heatmap-summary-sep" aria-hidden="true">·</span>
           <span className="heatmap-summary-stat">
             {yearStats.bestDay
-              ? t("stats.heatmapBestDay", {
+              ? t(texts.bestDay, {
                   date: formatShortDate(yearStats.bestDay.date, lang),
                   count: n(yearStats.bestDay.count),
                 })
@@ -285,7 +306,7 @@ export function StatsHeatmap() {
                       />
                     );
                   }
-                  const label = `${formatFullDate(day.date, lang)}: ${n(day.count)} ${t("stats.heatmapEpisodes")}`;
+                  const label = `${formatFullDate(day.date, lang)}: ${n(day.count)} ${t(texts.dayUnits)}`;
                   return (
                     <div
                       key={day.date}

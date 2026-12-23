@@ -1,3 +1,4 @@
+import { announce } from "./lib/userActions";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AnimeExtras,
@@ -5,11 +6,14 @@ import type {
   Series,
   AiringItem,
   BingeRecord,
+  DayCount,
   Episode,
   EpisodeSource,
   PendingGroup,
   LibraryItem,
   GenreStat,
+  EraCount,
+  TitleCount,
   TypeStat,
   WatchSummary,
   WatchInsights,
@@ -55,7 +59,10 @@ export const hasSource = () => invoke<boolean>("has_source");
 export const listAiringSeason = () => invoke<AiringItem[]>("list_airing_season");
 
 export const setFollowed = (seriesId: number, followed: boolean) =>
-  invoke<void>("set_followed", { seriesId, followed });
+  announce(invoke<void>("set_followed", { seriesId, followed }), { media: "anime", kind: "follow", id: seriesId, followed });
+
+/** Reads a show's episodes from its site now; how many it has. */
+export const loadSeriesEpisodes = (seriesId: number) => invoke<number>("load_series_episodes", { seriesId });
 
 /** Watch state of an anime: effective (explicit or derived) plus the "new season airing" sequel id. */
 export interface WatchState {
@@ -65,7 +72,7 @@ export interface WatchState {
 
 /** Sets the state on every site's row of the show; null goes back to derived. */
 export const setWatchStatus = (seriesId: number, status: string | null) =>
-  invoke<void>("set_watch_status", { seriesId, status });
+  announce(invoke<void>("set_watch_status", { seriesId, status }), { media: "anime", kind: "status", id: seriesId, status });
 
 export const getWatchState = (seriesId: number) => invoke<WatchState>("get_watch_state", { seriesId });
 
@@ -91,6 +98,10 @@ export const openEpisode = (
 export const episodeSources = (episodeId: number) =>
   invoke<EpisodeSource[]>("episode_sources", { episodeId });
 
+/** Asks the other sites for the episode's show; `episode-sources` (episode id) fires as each has it. */
+export const findEpisodeSources = (episodeId: number) =>
+  invoke<EpisodeSource[]>("find_episode_sources", { episodeId });
+
 export const listMonitors = () => invoke<MonitorOption[]>("list_monitors");
 
 export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settings");
@@ -108,7 +119,7 @@ export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });
 
 export const setSeenCascade = (seriesId: number, number: string, seen: boolean, fromPending = false) =>
-  invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending });
+  announce(invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending }), { media: "anime", kind: "seen", id: seriesId, seen });
 
 export const listEpisodes = (seriesId: number) =>
   invoke<Episode[]>("list_episodes", { seriesId });
@@ -227,7 +238,7 @@ export const setBacklogStatus = (seriesId: number, status: "want" | "discarded" 
 // followed/backlog_status/watched_externally then applies `to`. Pure-local,
 // never scrapes, never touches episodes/seen rows.
 export const reclassifySeries = (seriesId: number, to: Classification) =>
-  invoke<void>("reclassify_series", { seriesId, to });
+  announce(invoke<void>("reclassify_series", { seriesId, to }), { media: "anime", kind: "follow", id: seriesId, followed: false });
 
 export const listWatchedExternally = () =>
   invoke<Series[]>("list_watched_externally");
@@ -338,7 +349,7 @@ export const setGoogleCredentials = (clientId: string, clientSecret: string) =>
 
 // Offline downloads
 export const downloadEpisode = (episodeId: number) =>
-  invoke<void>("download_episode", { episodeId });
+  announce(invoke<void>("download_episode", { episodeId }), { media: "anime", kind: "download", id: episodeId });
 
 export const downloadPending = (seriesId: number) =>
   invoke<DownloadBatch>("download_pending", { seriesId });
@@ -434,6 +445,9 @@ export interface CatalogManga {
   site_url: string | null;
   start_year: number | null;
   average_score?: number | null;
+  genres?: string[];
+  banner_url?: string | null;
+  volumes?: number | null;
 }
 
 export interface OfficialLink {
@@ -448,6 +462,8 @@ export interface MangaRelation {
   media_type: string;
   format: string | null;
   title: string;
+  cover_url?: string | null;
+  year?: number | null;
 }
 
 export interface MangaDetail {
@@ -455,6 +471,8 @@ export interface MangaDetail {
   description: string | null;
   official_links: OfficialLink[];
   relations: MangaRelation[];
+  author?: string | null;
+  tags?: { name: string; rank: number }[];
 }
 
 export interface Manga {
@@ -489,6 +507,8 @@ export interface Chapter {
 export interface PendingManga {
   manga: Manga;
   next_number: string;
+  /** Every unread chapter number, lowest first. */
+  numbers: string[];
   unread: number;
   /** Distinct chapter numbers in the chosen languages, as in the library. */
   read_count: number;
@@ -518,19 +538,47 @@ export type MangaRail = "trending" | "popular" | "manhwa" | "manhua" | "new" | "
 export const mangaBrowse = (rail: MangaRail, page: number, genre: string | null = null) =>
   invoke<CatalogManga[]>("manga_browse", { rail, page, genre });
 
+/** Dates are `YYYYMMDD`, scores 0-100. */
+export interface MangaCatalogFilter {
+  search: string | null;
+  genres: string[];
+  format: string | null;
+  status: string | null;
+  min_score: number | null;
+  max_score: number | null;
+  from_date: number | null;
+  to_date: number | null;
+  sort: string | null;
+}
+
+/** One page of the catalogue narrowed by search text and filters. */
+export const mangaCatalogPage = (filter: MangaCatalogFilter, page: number) =>
+  invoke<{ items: CatalogManga[]; has_next_page: boolean }>("manga_catalog_page", { filter, page });
+
 export const mangaGenres = () => invoke<string[]>("manga_genres");
 
 export const mangaDetail = (anilistId: number) =>
   invoke<MangaDetail | null>("manga_detail", { anilistId });
 
-export const mangaFollow = (anilistId: number, lastRead: string | null = null, status: string | null = null) =>
-  invoke<Manga>("manga_follow", { anilistId, lastRead, status });
+/** `known`: the catalogue card it is followed from, which saves asking AniList again. */
+export const mangaFollow = (
+  anilistId: number,
+  lastRead: string | null = null,
+  status: string | null = null,
+  known: CatalogManga | null = null
+) =>
+  announce(invoke<Manga>("manga_follow", { anilistId, lastRead, status, known }), (manga) =>
+    // A planned title has no chapters yet: to whoever listens it only got a state.
+    status === "planned"
+      ? { media: "manga", kind: "status", id: manga.id, status }
+      : { media: "manga", kind: "follow", id: manga.id, followed: true, manga }
+  );
 
 export const mangaSetStatus = (mangaId: number, status: string) =>
-  invoke<void>("manga_set_status", { mangaId, status });
+  announce(invoke<void>("manga_set_status", { mangaId, status }), { media: "manga", kind: "status", id: mangaId, status });
 
 export const mangaUnfollow = (mangaId: number) =>
-  invoke<void>("manga_unfollow", { mangaId });
+  announce(invoke<void>("manga_unfollow", { mangaId }), { media: "manga", kind: "follow", id: mangaId, followed: false });
 
 export const mangaListFollowed = () => invoke<Manga[]>("manga_list_followed");
 
@@ -546,7 +594,7 @@ export const mangaRefresh = (mangaId: number) =>
   invoke<number>("manga_refresh", { mangaId });
 
 export const mangaSetRead = (mangaId: number, number: string, read: boolean) =>
-  invoke<void>("manga_set_read", { mangaId, number, read });
+  announce(invoke<void>("manga_set_read", { mangaId, number, read }), { media: "manga", kind: "seen", id: mangaId, seen: read });
 
 export const mangaSetPage = (mangaId: number, number: string, page: number) =>
   invoke<void>("manga_set_page", { mangaId, number, page });
@@ -572,6 +620,8 @@ export interface MangaSourceState {
   serves: boolean;
   /** The entry was picked by the user. */
   manual: boolean;
+  /** Being asked right now; `manga-refreshed` tells when it has answered. */
+  asking: boolean;
 }
 
 export interface MangaSourceCandidate {
@@ -593,41 +643,69 @@ export const mangaSources = (mangaId: number) =>
 export const mangaSetSource = (mangaId: number, source: string, enabled: boolean) =>
   invoke<void>("manga_set_source", { mangaId, source, enabled });
 
-export interface MangaStatCount {
-  name: string;
-  count: number;
+/** A novel counted in volumes has `volumes`; every other title has `chapters`. */
+export interface MangaGraphNode extends SeriesGraphNode {
+  chapters: number;
+  volumes: number;
 }
 
-export interface MangaStatDay {
-  date: string;
-  count: number;
-}
-
-export interface MangaStatTop {
-  title: string;
-  count: number;
-}
-
+/** `Db::manga_stats`: what counts and what does not is explained in db/manga_stats.rs. */
 export interface MangaStats {
   chapters_read: number;
-  /** Light novels, apart from `chapters_read`. */
-  novel_volumes_read: number;
-  novel_chapters_read: number;
-  series_in_progress: number;
+  /** The part of `chapters_read` with no known reading day. */
+  chapters_before: number;
+  chapters_total: number;
+  titles_read: number;
+  titles_without_data: number;
+  /** Estimated, light novels included. */
+  minutes_read: number;
+  minutes_before: number;
+  /** Light novels, apart from the chapter figures. */
+  novels: {
+    titles: number;
+    reading: number;
+    volumes: number;
+    chapters: number;
+    minutes: number;
+    volumes_30d: number;
+    chapters_30d: number;
+  };
   library_size: number;
-  unread_total: number;
-  caught_up_pct: number;
+  titles_with_unread: number;
+  backlog_chapters: number;
+  backlog_minutes: number;
+  avg_chapters_per_title: number;
+  funnel: Record<"reading" | "planned" | "completed" | "paused" | "dropped", number>;
+  publishing: number;
+  finished: number;
+  top_titles: TitleCount[];
+  top_authors: TitleCount[];
+  eras: EraCount[];
+  marks_by_day: DayCount[];
+  marks_tracked_since: string | null;
+  record: BingeRecord;
+  hours: HourCount[];
+  avg_completion_days: number | null;
   streak_current: number;
   streak_best: number;
-  per_day: MangaStatDay[];
-  genres: MangaStatCount[];
-  formats: MangaStatCount[];
-  top: MangaStatTop[];
+  popularity_median: number | null;
+  dusty: DustyEntry[];
+  genres: GenreCard[];
+  tags: GenreCard[];
+  kinds: TypeStat[];
+  /** `id` is the AniList id. */
+  graph: MangaGraphNode[];
 }
 
-/** `days` null = everything (the per-day series then spans 182 days). */
-export const mangaStats = (days: number | null = null) =>
-  invoke<MangaStats>("manga_stats", { days });
+export const mangaStats = () => invoke<MangaStats>("manga_stats");
+
+export const mangaActivityYears = () => invoke<number[]>("manga_activity_years");
+
+export const mangaYearlyActivity = (year: number) =>
+  invoke<YearlyActivity>("manga_yearly_activity", { year });
+
+/** Asks AniList for the tags, authors and years the statistics lack; returns how many titles were asked for. */
+export const fillMangaFacts = () => invoke<number>("fill_manga_facts");
 
 export type NovelUnit = "volume" | "chapter";
 
@@ -734,6 +812,18 @@ export interface NovelChapterList {
   chapters: NovelChapter[];
   /** Numbers already read. */
   read: string[];
+  /** The counter kept by hand, for a novel followed before it was read here. */
+  counted: number;
+  counted_unit: NovelUnit;
+  /** Sources are still being asked: the `novel-chapters` event tells when there is more. */
+  refreshing: boolean;
+}
+
+/** A titled part of a text that is a whole volume. */
+export interface NovelSection {
+  title: string;
+  /** Index of its first paragraph. */
+  start: number;
 }
 
 export interface NovelChapterText {
@@ -746,6 +836,7 @@ export interface NovelChapterText {
   heading: string | null;
   /** Plain text only: render as text nodes, never as HTML. */
   paragraphs: string[];
+  sections: NovelSection[];
 }
 
 export const novelSources = (mangaId: number) =>
@@ -755,7 +846,7 @@ export const novelSources = (mangaId: number) =>
 export const novelSetSource = (mangaId: number, source: string, enabled: boolean) =>
   invoke<void>("novel_set_source", { mangaId, source, enabled });
 
-/** Refreshes from the sources (at most every 5 minutes per title) and returns the merged list. */
+/** The stored list, at once; the sources are asked in the background (at most every 5 minutes per title). */
 export const novelChapters = (mangaId: number) =>
   invoke<NovelChapterList>("novel_chapters", { mangaId });
 
@@ -763,8 +854,8 @@ export const novelChapterText = (mangaId: number, chapterId: string) =>
   invoke<NovelChapterText>("novel_chapter_text", { mangaId, chapterId });
 
 /** Marks the chapter and every earlier one read and raises the novel counter. */
-export const novelMarkRead = (mangaId: number, chapterNumber: string) =>
-  invoke<NovelProgress>("novel_mark_read", { mangaId, chapterNumber });
+export const novelMarkRead = (mangaId: number, chapterNumber: string, language?: string) =>
+  invoke<NovelProgress>("novel_mark_read", { mangaId, chapterNumber, language });
 
 export const novelSourceSearch = (source: string, query: string) =>
   invoke<NovelCandidate[]>("novel_source_search", { source, query });

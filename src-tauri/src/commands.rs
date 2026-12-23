@@ -10,7 +10,7 @@ use crate::models::{
 #[cfg(desktop)]
 use crate::player::AppWindowPlayer;
 use crate::player::EpisodePlayer;
-use crate::scraper_engine::{fetch_cover_image, fetch_html_with_script, is_safe_external_url, ScrapeResult};
+use crate::scraper_engine::{fetch_cover_image, fetch_page, is_safe_external_url, ScrapeResult};
 use crate::swipe::{pick_index, shuffle, undecided_cards, weighted_pick_index};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -54,6 +54,7 @@ mod maintenance;
 pub use maintenance::*;
 
 mod fallback;
+pub use fallback::*;
 
 mod download;
 pub use download::*;
@@ -66,6 +67,7 @@ pub use library_export::*;
 mod storage;
 pub use storage::*;
 
+mod web_cache;
 mod manga;
 pub use manga::*;
 
@@ -400,9 +402,14 @@ async fn scrape_via_mirrors<T>(
     scrape_via_mirrors_with_script(app, mirrors, path, use_cache, None, parse).await
 }
 
+/// Whether a fetched series page gave its episodes.
+pub(crate) fn has_episodes(a: &dyn SiteAdapter, page: &ScrapeResult) -> bool {
+    a.parse_series(page.extra.as_deref().unwrap_or(&page.html)).is_ok_and(|eps| !eps.is_empty())
+}
+
 /// Same as `scrape_via_mirrors`, plus an adapter's optional
 /// `episode_fetch_script` (see `SiteAdapter`) threaded through to
-/// `fetch_html_with_script` — the only two call sites that need episode
+/// `fetch_page` — the only two call sites that need episode
 /// data (`fetch_episode_list_for`, `fetch_series_episodes`) pass one; every
 /// other call site passes `None`, which is byte-identical to the pre-jkanime
 /// fetch path.
@@ -464,7 +471,7 @@ async fn scrape_via_mirrors_with_script<T>(
                 // real fetch below instead of treating the mirror as broken.
             }
         }
-        match fetch_html_with_script(app, &url, extra_script).await {
+        match fetch_page(app, &url, extra_script, |page| parse(page).is_ok_and(|items| !items.is_empty())).await {
             Ok(scraped) => {
                 crate::domain_breaker::record_success(&url);
                 match parse(&scraped) {

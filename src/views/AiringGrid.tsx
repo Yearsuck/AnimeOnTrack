@@ -7,6 +7,7 @@ import { countdown } from "../lib/airCountdown";
 import type { AiringItem, CatalogSyncProgress, Series } from "../types";
 import { isMobile } from "../lib/platform";
 import { CoverImage } from "../components/PosterCard";
+import { UndoToast, type ToastContent } from "../components/UndoToast";
 import { AiringSpotlight } from "./AiringSpotlight";
 
 // A series' cover_url is a data: URI (fetched via webview), a cached local file:
@@ -105,6 +106,7 @@ function AiringCard({
   return (
     <div
       className="card card-clickable"
+      data-card={s.id}
       role="button"
       tabIndex={0}
       title={s.title}
@@ -179,10 +181,12 @@ export function AiringGrid({
   onOpenSeries,
   refreshSignal,
   onChanged,
+  onGoPending,
 }: {
   onOpenSeries: (s: Series) => void;
   refreshSignal?: number;
   onChanged?: () => void;
+  onGoPending?: () => void;
 }) {
   const t = useT();
   const [items, setItems] = useState<AiringItem[]>([]);
@@ -320,10 +324,47 @@ export function AiringGrid({
 
   async function toggle(e: React.SyntheticEvent, s: Series) {
     e.stopPropagation();
-    await setFollowed(s.id, !s.followed);
+    await follow(s, !s.followed);
+  }
+
+  const [toast, setToast] = useState<ToastContent | null>(null);
+  const toastId = useRef(0);
+  // Followed on this screen and still waiting for their episodes: id -> title.
+  const awaited = useRef(new Map<number, string>());
+  const goPendingRef = useRef(onGoPending);
+  goPendingRef.current = onGoPending;
+
+  async function follow(s: Series, followed: boolean) {
+    if (followed) awaited.current.set(s.id, s.title);
+    else awaited.current.delete(s.id);
+    await setFollowed(s.id, followed);
+    setToast({
+      id: ++toastId.current,
+      message: t(followed ? "airing.followedToast" : "airing.unfollowedToast", { title: s.title }),
+      actionLabel: t("pending.undo"),
+      onAction: () => void follow(s, !followed),
+    });
     await load();
     onChanged?.();
   }
+
+  useEffect(() => {
+    const unlisten = listen<{ series_id: number; episodes: number | null }>("series-episodes", ({ payload }) => {
+      const title = awaited.current.get(payload.series_id);
+      if (title === undefined) return;
+      awaited.current.delete(payload.series_id);
+      const count = payload.episodes ?? 0;
+      setToast({
+        id: ++toastId.current,
+        message: t(count > 0 ? "airing.episodesToast" : "airing.noEpisodesToast", { title, count }),
+        actionLabel: t(count > 0 ? "airing.seePending" : "pending.dismiss"),
+        onAction: () => {
+          if (count > 0) goPendingRef.current?.();
+        },
+      });
+    });
+    return () => void unlisten.then((off) => off()).catch(() => {});
+  }, [t]);
 
   const filtered = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
@@ -492,6 +533,7 @@ export function AiringGrid({
           ))}
         </div>
       )}
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
 }

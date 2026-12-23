@@ -23,9 +23,9 @@ describe("plural forms", () => {
     expect(one(es["notify.body"])).toBe("1 episodio nuevo");
     expect(one(en["pending.episodesToWatch"])).toBe("1 episode to watch");
     expect(one(ca["manga.home.count"])).toBe("1 sèrie amb capítols nous");
-    expect(interpolate(es["mangaStats.caughtUpHelp"], { pct: 90, unread: "1" })).toContain("Te queda 1 capítulo sin leer");
-    expect(interpolate(en["mangaStats.caughtUpHelp"], { pct: 90, unread: "1" })).toContain("1 chapter is still unread");
-    expect(interpolate(ca["mangaStats.caughtUpHelp"], { pct: 90, unread: "1" })).toContain("Et queda 1 capítol sense llegir");
+    expect(one(es["mangaStats.titlesWithoutData"])).toContain("1 título completado sin número de capítulos conocido no suma");
+    expect(one(en["mangaStats.titlesWithoutData"])).toContain("1 completed title with no known chapter count adds");
+    expect(one(ca["mangaStats.streakBest"])).toBe("la millor: 1 dia seguit");
     expect(one(es["settings.syncReportSummary"])).toBe("1 cambio enviado, 1 recibido");
   });
 });

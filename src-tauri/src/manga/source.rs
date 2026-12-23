@@ -1,5 +1,9 @@
+use std::future::Future;
+
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+
+use super::title_match::{pick, worth_opening};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceManga {
@@ -23,8 +27,61 @@ pub struct PageList {
     pub urls: Vec<String>,
 }
 
+/// What a source is searched for: a manga as AniList knows it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wanted {
+    pub anilist_id: i64,
+    /// English, romaji, synonyms and native, then the names MangaDex adds.
+    pub titles: Vec<String>,
+    /// Those known to be Spanish: what a Spanish site most likely calls it.
+    pub spanish: Vec<String>,
+    /// AniList's country of origin: JP, KR, CN, TW.
+    pub country: Option<String>,
+    pub year: Option<i64>,
+}
+
+impl Wanted {
+    /// Add `(language, title)` names from another catalogue, after the ones already there.
+    pub fn add_names(&mut self, names: Vec<(String, String)>) {
+        for (language, name) in names {
+            if language.starts_with("es") && !self.spanish.contains(&name) {
+                self.spanish.push(name.clone());
+            }
+            if !self.titles.iter().any(|t| t.to_lowercase() == name.to_lowercase()) {
+                self.titles.push(name);
+            }
+        }
+    }
+}
+
+/// One search hit with everything the site says that helps to tell which work it is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Candidate {
+    pub id: String,
+    pub title: String,
+    pub alt_titles: Vec<String>,
+    /// The site's own word: Manga, Manhwa, Novel...
+    pub kind: Option<String>,
+    pub year: Option<i64>,
+    pub chapters: Option<i64>,
+    pub anilist_id: Option<i64>,
+}
+
+impl Candidate {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.title.as_str()).chain(self.alt_titles.iter().map(String::as_str))
+    }
+
+    pub(super) fn to_manga(&self) -> SourceManga {
+        SourceManga { source_manga_id: self.id.clone(), title: self.title.clone() }
+    }
+}
+
 /// Most candidates a manual search returns.
 pub const MAX_CANDIDATES: usize = 10;
+/// Searches and entries opened, at most, before a title counts as missing from a source.
+const MAX_SEARCHES: usize = 6;
+const MAX_OPENED: usize = 3;
 
 /// A source answered HTTP 404 for something it was asked to read: the entry is gone, as
 /// opposed to the network or the site failing. Carried inside the `anyhow` error so the
@@ -55,27 +112,77 @@ pub fn is_not_found(err: &anyhow::Error) -> bool {
 }
 
 /// Source abstraction for resolving manga, listing chapters, and fetching page URLs.
-#[allow(async_fn_in_trait)]
-pub trait MangaSource {
+/// Every source is asked in a task of its own, hence the `Send` futures.
+pub trait MangaSource: Sync {
     fn id(&self) -> &'static str;
 
-    async fn find_by_anilist_id(
-        &self,
-        anilist_id: i64,
-        titles: &[String],
-    ) -> Result<Option<SourceManga>>;
+    /// The site's search, in its own order.
+    fn candidates(&self, query: &str) -> impl Future<Output = Result<Vec<Candidate>>> + Send;
+
+    /// The site's own page of an entry, for sites whose search leaves the other names out.
+    fn describe(&self, _source_manga_id: &str) -> impl Future<Output = Result<Option<Candidate>>> + Send {
+        async { Ok(None) }
+    }
+
+    /// `(language, name)` this source knows the exact work by, for the others to search with.
+    fn names(&self, _wanted: &Wanted) -> impl Future<Output = Result<Vec<(String, String)>>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
+    /// Titles the site lists in Spanish are searched in Spanish first.
+    fn is_spanish(&self) -> bool {
+        false
+    }
+
+    /// The entry of `wanted`, or `None` when the site does not have it.
+    fn find(&self, wanted: &Wanted) -> impl Future<Output = Result<Option<SourceManga>>> + Send {
+        find_by_title(self, wanted, MAX_SEARCHES)
+    }
 
     /// What the site finds for a free-text `query`, best first and capped: the candidates
     /// the user picks from when the automatic title match found nothing.
-    async fn search(&self, query: &str) -> Result<Vec<SourceManga>>;
+    fn search(&self, query: &str) -> impl Future<Output = Result<Vec<SourceManga>>> + Send {
+        async move { Ok(self.candidates(query.trim()).await?.iter().take(MAX_CANDIDATES).map(Candidate::to_manga).collect()) }
+    }
 
-    async fn chapters(
+    fn chapters(
         &self,
         source_manga_id: &str,
         languages: &[String],
-    ) -> Result<Vec<SourceChapter>>;
+    ) -> impl Future<Output = Result<Vec<SourceChapter>>> + Send;
 
-    async fn pages(&self, source_chapter_id: &str) -> Result<PageList>;
+    fn pages(&self, source_chapter_id: &str) -> impl Future<Output = Result<PageList>> + Send;
+}
+
+/// Search `source` with at most `searches` of the wanted titles, opening the entries whose
+/// names the search leaves out.
+pub async fn find_by_title<S: MangaSource + ?Sized>(
+    source: &S,
+    wanted: &Wanted,
+    searches: usize,
+) -> Result<Option<SourceManga>> {
+    let mut opened: Vec<String> = Vec::new();
+    for term in wanted.search_terms(source.is_spanish(), searches) {
+        let found = source.candidates(&term).await?;
+        if let Some(hit) = pick(wanted, &found) {
+            return Ok(Some(hit.to_manga()));
+        }
+        // The site may have matched a name it does not show in the results.
+        for near in worth_opening(wanted, &found, MAX_OPENED) {
+            if opened.len() >= MAX_OPENED || opened.contains(&near.id) {
+                continue;
+            }
+            opened.push(near.id.clone());
+            match source.describe(&near.id).await? {
+                Some(full) if pick(wanted, std::slice::from_ref(&full)).is_some() => {
+                    return Ok(Some(full.to_manga()));
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

@@ -10,6 +10,8 @@ export interface MenuItem {
   icon?: React.ReactNode;
   /** Small badge after the label. */
   hint?: string;
+  /** `data-item`, for whoever has to find this entry. */
+  id?: string;
 }
 
 /**
@@ -193,6 +195,7 @@ export function Menu({
                 key={i}
                 type="button"
                 role="menuitem"
+                data-item={it.id}
                 tabIndex={-1}
                 className={`menu-item${it.danger ? " danger" : ""}`}
                 onClick={(e) => {

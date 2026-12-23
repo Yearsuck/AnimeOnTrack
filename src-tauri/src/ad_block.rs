@@ -16,6 +16,9 @@
 //! The scraper's hidden windows deliberately do NOT use this: they must see
 //! the page exactly as a browser would for Cloudflare to pass.
 
+#[cfg(target_os = "linux")]
+mod webkit;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -221,6 +224,7 @@ pub fn request_type_for_context(ctx: i32) -> &'static str {
 }
 
 /// Builds an adblock engine from line-separated rule strings.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn build_engine(rules: &str) -> Engine {
     let mut set = FilterSet::new(false);
     set.add_filter_list(rules.to_string(), ParseOptions::default());
@@ -228,24 +232,38 @@ pub fn build_engine(rules: &str) -> Engine {
 }
 
 /// Decompresses gzipped filter rules and builds an adblock engine. Returns None on error.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn build_engine_from_gz_bytes(bytes: &[u8]) -> Option<Engine> {
-    use flate2::read::GzDecoder;
-    use std::io::Read;
-
-    let mut decoder = GzDecoder::new(bytes);
-    let mut decompressed = String::new();
-    decoder.read_to_string(&mut decompressed).ok()?;
-    Some(build_engine(&decompressed))
+    Some(build_engine(&unzip(bytes)?))
 }
 
+fn unzip(bytes: &[u8]) -> Option<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(bytes).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// The bundled gzipped ABP-syntax filter lists.
+const BUNDLED_GZ: &[u8] = include_bytes!("../filters/lists.txt.gz");
+
 /// Builds the engine using the bundled gzipped ABP-syntax filter lists.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn build_bundled_engine() -> Option<Engine> {
-    const BUNDLED_GZ: &[u8] = include_bytes!("../filters/lists.txt.gz");
     build_engine_from_gz_bytes(BUNDLED_GZ)
 }
 
-/// Spawns a background thread that builds the bundled adblock engine and stores it in `ENGINE`.
-pub fn init_engine_in_background() {
+/// Gets the filter lists ready in the background: the engine that answers each request on
+/// Windows, the compiled content filter on Linux.
+#[cfg(target_os = "linux")]
+pub fn init_engine_in_background(app: tauri::AppHandle) {
+    webkit::prepare_in_background(app);
+}
+
+/// Gets the filter lists ready in the background: the engine that answers each request on
+/// Windows, the compiled content filter on Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn init_engine_in_background(_app: tauri::AppHandle) {
     let _ = std::thread::Builder::new()
         .name("adblock-engine".to_string())
         .spawn(|| {
@@ -328,73 +346,9 @@ pub fn is_blocked_request(url: &str, source_url: Option<&str>, resource_context:
     decide(host, blocked_by_engine)
 }
 
-/// `BLOCKED_HOSTS` as a WebKit content-blocker rule list (the format
-/// `WebKitUserContentFilterStore` compiles): one rule per host, matching the
-/// host itself and its subdomains, like `is_blocked_host`.
-#[cfg(any(test, target_os = "linux"))]
-fn content_filter_json() -> String {
-    let rules: Vec<_> = BLOCKED_HOSTS
-        .iter()
-        .map(|host| {
-            let pattern = format!("^[a-z]+://([^/:]+\\.)?{}[:/]", host.replace('.', "\\."));
-            serde_json::json!({ "trigger": { "url-filter": pattern }, "action": { "type": "block" } })
-        })
-        .collect();
-    serde_json::Value::Array(rules).to_string()
-}
-
-/// Compiles the host list into a WebKit content filter and attaches it to
-/// `webview`. Compilation is asynchronous; `user_data` carries a strong
-/// reference to the webview's content manager until the callback runs.
-#[cfg(target_os = "linux")]
-fn install_webkit_filter(webview: &webkit2gtk::WebView, store_dir: &std::path::Path) {
-    use webkit2gtk::glib::{self, translate::*};
-    use webkit2gtk::{ffi, gio, WebViewExt};
-
-    unsafe extern "C" fn saved(
-        source: *mut glib::gobject_ffi::GObject,
-        result: *mut gio::ffi::GAsyncResult,
-        user_data: glib::ffi::gpointer,
-    ) {
-        let manager = user_data as *mut ffi::WebKitUserContentManager;
-        let mut error = std::ptr::null_mut();
-        let filter = ffi::webkit_user_content_filter_store_save_finish(source as *mut _, result, &mut error);
-        if filter.is_null() {
-            let error: Option<glib::Error> = from_glib_full(error);
-            eprintln!("[ad_block] could not compile the content filter: {error:?}");
-        } else {
-            ffi::webkit_user_content_manager_add_filter(manager, filter);
-            ffi::webkit_user_content_filter_unref(filter);
-        }
-        glib::gobject_ffi::g_object_unref(manager as *mut _);
-    }
-
-    let Some(manager) = webview.user_content_manager() else {
-        return;
-    };
-    let Some(store_dir) = store_dir.to_str() else {
-        return;
-    };
-    let rules = glib::Bytes::from_owned(content_filter_json().into_bytes());
-    unsafe {
-        let store = ffi::webkit_user_content_filter_store_new(store_dir.to_glib_none().0);
-        let manager: *mut ffi::WebKitUserContentManager = manager.to_glib_full();
-        ffi::webkit_user_content_filter_store_save(
-            store,
-            c"aot-hosts".as_ptr(),
-            rules.to_glib_none().0,
-            std::ptr::null_mut(),
-            Some(saved),
-            manager as glib::ffi::gpointer,
-        );
-        // The pending operation keeps its own reference to the store.
-        glib::gobject_ffi::g_object_unref(store as *mut _);
-    }
-}
-
 /// Starts blocking ad requests in this window: on Windows every request goes
 /// through the host list and the filter engine (WebView2); on Linux WebKitGTK
-/// gets the host list only, as a content filter. No-op elsewhere. Failures are
+/// gets the same lists compiled into content filters (`webkit`). No-op elsewhere. Failures are
 /// swallowed: an ad blocker that cannot install must never stop the page from
 /// opening.
 pub fn install(win: &tauri::WebviewWindow) {
@@ -466,12 +420,10 @@ pub fn install(win: &tauri::WebviewWindow) {
     }
     #[cfg(target_os = "linux")]
     {
-        use tauri::Manager;
-        let Ok(cache) = win.app_handle().path().app_cache_dir() else {
+        let Some(store_dir) = webkit::store_dir(win) else {
             return;
         };
-        let store_dir = cache.join("content-filters");
-        let _ = win.with_webview(move |platform| install_webkit_filter(&platform.inner(), &store_dir));
+        let _ = win.with_webview(move |platform| webkit::install(&platform.inner(), &store_dir));
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -511,14 +463,6 @@ mod tests {
             assert!(is_blocked_host(&sub), "subdomain {sub} should be blocked");
         }
         assert!(is_blocked_host("x.adsco.re"));
-    }
-
-    #[test]
-    fn content_filter_has_one_escaped_rule_per_blocked_host() {
-        let rules: Vec<serde_json::Value> = serde_json::from_str(&content_filter_json()).unwrap();
-        assert_eq!(rules.len(), BLOCKED_HOSTS.len());
-        assert_eq!(rules[0]["trigger"]["url-filter"], r"^[a-z]+://([^/:]+\.)?doubleclick\.net[:/]");
-        assert_eq!(rules[0]["action"]["type"], "block");
     }
 
     #[test]

@@ -38,6 +38,7 @@ import {
   type Show,
   type Vec3,
 } from "./stats/graphModel";
+import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
 import "../styles/statsgraph.css";
 
 // Genre map: genres are labelled hubs pinned on a sphere, each series is a
@@ -116,6 +117,11 @@ const KIND_LABEL: Record<GraphKind, MessageKey> = {
   OVA: "stats.graphKindOVA",
   ONA: "stats.graphKindONA",
   SPECIAL: "stats.graphKindSpecial",
+  MANGA: "manga.format.manga",
+  MANHWA: "manga.format.manhwa",
+  MANHUA: "manga.format.manhua",
+  NOVEL: "manga.format.novel",
+  ONE_SHOT: "mangaStats.kindOneShot",
   OTHER: "stats.graphKindOther",
 };
 
@@ -247,13 +253,19 @@ export function StatsGraph({
   active,
   onOpenSeries,
   watchedEpisodes,
+  medium = "anime",
+  amountOf,
 }: {
   seriesList: SeriesGraphNode[];
   active: boolean;
   onOpenSeries?: (seriesId: number) => void;
   watchedEpisodes?: Map<number, number>;
+  medium?: StatsMedium;
+  /** How much of these titles was watched or read, as text (default: their episodes). Stable. */
+  amountOf?: (ids: number[]) => string;
 }) {
   const t = useT();
+  const texts = STATS_TEXTS[medium];
   const { theme } = useTheme();
   const graphRef = useRef<ForceGraphMethods<NodeObject<GNode>, GLink> | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -319,6 +331,13 @@ export function StatsGraph({
   const counts = useMemo(() => hubCounts(atlas, kindFilter), [atlas, kindFilter]);
   const kinds = useMemo(() => presentKinds(atlas), [atlas]);
 
+  const describe = useCallback(
+    (shows: Show[]) =>
+      amountOf
+        ? amountOf(shows.map((s) => s.id))
+        : t("stats.graphEpisodesCount", { count: shows.reduce((sum, s) => sum + s.episodes, 0) }),
+    [amountOf, t]
+  );
   const hubLabel = useCallback(
     (key: string) =>
       key === OTHER_GENRES_KEY ? t("stats.graphOtherGenres") : key === NO_GENRE_KEY ? t("stats.noGenre") : key,
@@ -846,10 +865,10 @@ export function StatsGraph({
       const s = showById.get(n.showId!);
       if (!s) return "";
       return `<span class="graph-tip"><strong>${escapeHtml(s.title)}</strong> ${escapeHtml(
-        t("stats.graphEpisodesCount", { count: s.episodes })
+        describe([s])
       )}</span>`;
     },
-    [hubLabel, showById, t]
+    [hubLabel, showById, describe, t]
   );
 
   const showVisible = useCallback(
@@ -985,7 +1004,7 @@ export function StatsGraph({
 
           <nav ref={legendRef} className="graph-legend" aria-label={t("stats.graphLegendAria")}>
             <h3 className="graph-legend-title">{t("stats.graphLegendTitle")}</h3>
-            <p className="graph-legend-help">{t("stats.graphLegendHelp")}</p>
+            <p className="graph-legend-help">{t(texts.graphLegendHelp)}</p>
             <p className="graph-legend-help graph-legend-scope">{t("stats.graphLegendScope")}</p>
             <ul className="graph-legend-list">
               {atlas.hubs.map((h) => {
@@ -1012,6 +1031,8 @@ export function StatsGraph({
           {selectedShow && (
             <ShowCard
               show={selectedShow}
+              amount={describe([selectedShow])}
+              openLabel={t(texts.graphOpen)}
               hubByKey={hubByKey}
               hubLabel={hubLabel}
               onClose={() => setSelection(null)}
@@ -1039,12 +1060,12 @@ export function StatsGraph({
               </header>
               <p className="graph-card-meta">
                 {t("stats.graphSeriesCount", { count: counts.get(selectedHub.key) ?? 0 })},{" "}
-                {t("stats.graphEpisodesCount", { count: selectedHub.episodes })}
+                {describe(atlas.shows.filter((s) => s.hubs.includes(selectedHub.key)))}
               </p>
               {selectedHub.folded.length > 0 && (
                 <p className="graph-card-note">{selectedHub.folded.join(", ")}</p>
               )}
-              <h4 className="graph-card-subtitle">{t("stats.graphTopShows")}</h4>
+              <h4 className="graph-card-subtitle">{t(texts.graphTop)}</h4>
               <ul className="graph-card-list">
                 {topShowsOf(atlas, selectedHub.key, kindFilter).map((s) => (
                   <li key={s.id}>
@@ -1067,6 +1088,8 @@ export function StatsGraph({
 
 function ShowCard({
   show,
+  amount,
+  openLabel,
   hubByKey,
   hubLabel,
   onClose,
@@ -1075,6 +1098,8 @@ function ShowCard({
   onOpen,
 }: {
   show: Show;
+  amount: string;
+  openLabel: string;
   hubByKey: Map<string, Hub>;
   hubLabel: (key: string) => string;
   onClose: () => void;
@@ -1096,7 +1121,7 @@ function ShowCard({
         </button>
       </header>
       <p className="graph-card-meta">
-        {t(KIND_LABEL[show.kind])}, {t("stats.graphEpisodesCount", { count: show.episodes })}
+        {t(KIND_LABEL[show.kind])}, {amount}
       </p>
       {show.hubs.length > 0 && (
         <div className="graph-card-genres" aria-label={t("stats.graphGenres")}>
@@ -1114,7 +1139,7 @@ function ShowCard({
       <div className="graph-card-actions">
         {onOpen && (
           <button type="button" className="graph-btn graph-btn-primary" onClick={onOpen}>
-            {t("stats.graphOpenSeries")}
+            {openLabel}
           </button>
         )}
         <button type="button" className="graph-btn" onClick={onCenter}>

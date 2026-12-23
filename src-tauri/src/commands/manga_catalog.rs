@@ -1,79 +1,85 @@
-//! Manga catalogue browsing (AniList): rails by sort/country/genre and the genre list.
+//! Manga catalogue browsing (AniList): rails by sort/country/genre, the genre list and title
+//! details. Answers are kept in `web_cache`: shown at once, refreshed behind when old.
 //! Interactive priority: never waits, fails on the first 429 so the UI offers a retry.
 
-use crate::anilist::manga::{browse_manga, fetch_manga_genres, BrowseRail, CatalogManga};
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use super::web_cache::{cached, store};
+use crate::anilist::manga::{
+    browse_home, browse_manga, fetch_manga_detail, fetch_manga_genres, BrowseRail, CatalogManga, MangaDetail,
+};
+use crate::anilist::manga_filter::{filtered_manga, MangaFilter, MangaPage};
+use tauri::AppHandle;
 
-const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+const RAIL_TTL_SECS: i64 = 3 * 60 * 60;
+const DETAIL_TTL_SECS: i64 = 24 * 60 * 60;
+const GENRES_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 
-/// Small session cache with a TTL; std only.
-struct TtlCache<K, V> {
-    entries: Mutex<HashMap<K, (Instant, V)>>,
+/// The rails of the catalogue's first screen ask for all of them in one request, one at a time:
+/// the first caller fetches, the others then find theirs stored.
+static HOME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+// The number after `rail`/`detail` changes with the stored shape, so older answers are asked again.
+fn rail_key(rail: &str, genre: Option<&str>, page: i64) -> String {
+    format!("manga:rail2:{rail}:{}:{page}", genre.unwrap_or_default().trim().to_lowercase())
 }
 
-impl<K: std::hash::Hash + Eq, V: Clone> TtlCache<K, V> {
-    fn new() -> Self {
-        Self {
-            entries: Mutex::new(HashMap::new()),
-        }
+/// All home rails in one request; stores every one of them and returns `rail`'s.
+async fn fetch_home(app: AppHandle, rail: BrowseRail, started: i64) -> anyhow::Result<Vec<CatalogManga>> {
+    use tauri::Manager;
+    let _one = HOME.lock().await;
+    let key = |r: &BrowseRail| rail_key(r.id(), None, 1);
+    // Somebody else's request may have brought this one while waiting for the turn.
+    let stored = app.state::<super::AppState>().with_db(|db| Ok(db.web_cache_get(&key(&rail))?)).map_err(anyhow::Error::msg)?;
+    if let Some((json, _)) = stored.filter(|(_, at)| *at >= started) {
+        return Ok(serde_json::from_str(&json)?);
     }
-
-    fn get(&self, key: &K, now: Instant) -> Option<V> {
-        let map = self.entries.lock().ok()?;
-        let (at, v) = map.get(key)?;
-        (now.saturating_duration_since(*at) < CACHE_TTL).then(|| v.clone())
-    }
-
-    fn put(&self, key: K, value: V, now: Instant) {
-        if let Ok(mut map) = self.entries.lock() {
-            map.retain(|_, (at, _)| now.saturating_duration_since(*at) < CACHE_TTL);
-            map.insert(key, (now, value));
-        }
-    }
-}
-
-type BrowseKey = (BrowseRail, i64);
-
-fn browse_cache() -> &'static TtlCache<BrowseKey, Vec<CatalogManga>> {
-    static C: std::sync::OnceLock<TtlCache<BrowseKey, Vec<CatalogManga>>> =
-        std::sync::OnceLock::new();
-    C.get_or_init(TtlCache::new)
-}
-
-fn genres_cache() -> &'static TtlCache<(), Vec<String>> {
-    static C: std::sync::OnceLock<TtlCache<(), Vec<String>>> = std::sync::OnceLock::new();
-    C.get_or_init(TtlCache::new)
+    let rails = browse_home().await?;
+    let mine = rails.iter().find(|(r, _)| *r == rail).map(|(_, items)| items.clone());
+    let entries: Vec<(String, Vec<CatalogManga>)> = rails.into_iter().map(|(r, items)| (key(&r), items)).collect();
+    store(&app, &entries);
+    mine.ok_or_else(|| anyhow::anyhow!("AniList left out the rail {}", rail.id()))
 }
 
 #[tauri::command]
 pub async fn manga_browse(
+    app: AppHandle,
     rail: String,
     page: i64,
     genre: Option<String>,
 ) -> Result<Vec<CatalogManga>, String> {
-    let rail = BrowseRail::parse(&rail, genre.as_deref()).map_err(|e| e.to_string())?;
+    let parsed = BrowseRail::parse(&rail, genre.as_deref()).map_err(|e| e.to_string())?;
     let page = page.max(1);
-    let key = (rail, page);
-    if let Some(hit) = browse_cache().get(&key, Instant::now()) {
-        return Ok(hit);
-    }
-    let items = browse_manga(&key.0, page)
-        .await
-        .map_err(|e| e.to_string())?;
-    browse_cache().put(key, items.clone(), Instant::now());
-    Ok(items)
+    let key = rail_key(parsed.id(), genre.as_deref().filter(|_| matches!(parsed, BrowseRail::Genre(_))), page);
+    let handle = app.clone();
+    cached(&app, key, RAIL_TTL_SECS, move || async move {
+        if page == 1 && !matches!(parsed, BrowseRail::Genre(_)) {
+            fetch_home(handle, parsed, chrono::Utc::now().timestamp()).await
+        } else {
+            browse_manga(&parsed, page).await
+        }
+    })
+    .await
+}
+
+/// The catalogue's results: any mix of search text, filters and order.
+#[tauri::command]
+pub async fn manga_catalog_page(app: AppHandle, filter: MangaFilter, page: i64) -> Result<MangaPage, String> {
+    let page = page.max(1);
+    let key = format!("manga:results:{}:{page}", serde_json::to_string(&filter).map_err(|e| e.to_string())?);
+    cached(&app, key, RAIL_TTL_SECS, move || async move { filtered_manga(&filter, page).await }).await
 }
 
 #[tauri::command]
-pub async fn manga_genres() -> Result<Vec<String>, String> {
-    if let Some(hit) = genres_cache().get(&(), Instant::now()) {
-        return Ok(hit);
-    }
-    let genres = fetch_manga_genres().await.map_err(|e| e.to_string())?;
-    genres_cache().put((), genres.clone(), Instant::now());
-    Ok(genres)
+pub async fn manga_genres(app: AppHandle) -> Result<Vec<String>, String> {
+    cached(&app, "manga:genres".into(), GENRES_TTL_SECS, fetch_manga_genres).await
+}
+
+pub(super) fn detail_key(anilist_id: i64) -> String {
+    format!("manga:detail2:{anilist_id}")
+}
+
+#[tauri::command]
+pub async fn manga_detail(app: AppHandle, anilist_id: i64) -> Result<Option<MangaDetail>, String> {
+    cached(&app, detail_key(anilist_id), DETAIL_TTL_SECS, move || fetch_manga_detail(anilist_id)).await
 }
 
 #[cfg(test)]
@@ -81,13 +87,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cache_returns_fresh_entries_and_expires_old_ones() {
-        let c: TtlCache<i64, i64> = TtlCache::new();
-        let t0 = Instant::now();
-        assert_eq!(c.get(&1, t0), None);
-        c.put(1, 10, t0);
-        assert_eq!(c.get(&1, t0 + Duration::from_secs(599)), Some(10));
-        assert_eq!(c.get(&1, t0 + Duration::from_secs(601)), None);
-        assert_eq!(c.get(&2, t0), None);
+    fn rail_keys_tell_genres_and_pages_apart() {
+        assert_eq!(rail_key("trending", None, 1), "manga:rail2:trending::1");
+        assert_ne!(rail_key("genre", Some("Action"), 1), rail_key("genre", Some("Drama"), 1));
+        assert_eq!(rail_key("genre", Some(" Action "), 2), rail_key("genre", Some("action"), 2));
     }
 }
