@@ -674,3 +674,6 @@ mod tests {
         assert_eq!(site_for_mirror("https://unknown-mirror.example", &sites), None);
     }
 }
+
+#[cfg(test)]
+mod perf_bench;

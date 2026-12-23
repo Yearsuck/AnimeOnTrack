@@ -378,7 +378,7 @@ fn filter_candidate_genres(all_genres: Vec<String>, banned_genres: &[String]) ->
 /// `discover_catalog_cards` builds it once per batch; computing it per card (affinity,
 /// type stats, taste signals, then normalising every engaged title) cost ~250 ms a
 /// card in recommended mode, and the deck asks for ten at a time.
-struct CatalogDeckSetup {
+pub(super) struct CatalogDeckSetup {
     affinity: HashMap<String, f64>,
     format_affinity: HashMap<String, f64>,
     taste_signals: crate::recommend::TasteSignals,
@@ -389,10 +389,10 @@ struct CatalogDeckSetup {
     max_start_date: Option<i64>,
     min_score: Option<i64>,
     candidates: Vec<String>,
-    excluded_norm_titles: HashSet<String>,
+    pub(super) excluded_norm_titles: HashSet<String>,
 }
 
-fn prepare_catalog_deck_setup(
+pub(super) fn prepare_catalog_deck_setup(
     db: &Db,
     recommended: bool,
 ) -> Result<Option<CatalogDeckSetup>, String> {
@@ -485,7 +485,7 @@ pub struct DeckCard {
 /// what it already picked, which is not persisted yet). A pool of candidate genres still
 /// worth trying: a genre that yields nothing undecided is dropped so a retry never
 /// re-picks the same exhausted genre.
-fn pick_single_catalog_card(
+pub(super) fn pick_single_catalog_card(
     db: &Db,
     setup: &CatalogDeckSetup,
     recommended: bool,
