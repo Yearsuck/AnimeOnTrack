@@ -5,6 +5,7 @@
 //        node tools/sandbox/webkit.mjs invoke <command> '<json args>' [timeoutMs]
 //        node tools/sandbox/webkit.mjs shot <file.png>                             (the visible viewport)
 //
+// TARGET=<regex> picks another window by its URL (the episode viewer: TARGET=tioanime).
 // Port: CDP_PORT (default 9222). Needs Node >= 22. Exit codes as cdp.mjs: 1 threw, 2 no app, 3 timeout.
 import { writeFileSync } from 'node:fs';
 
@@ -28,8 +29,9 @@ if (mode === 'targets') {
   if (!targets.length) console.log(html.slice(0, 3000));
   process.exit(0);
 }
-const page = targets.find((t) => /localhost:\d+|tauri:|tauri\.localhost/.test(t.url));
-if (!page) { console.error('no main page target'); process.exit(2); }
+const wanted = process.env.TARGET ? new RegExp(process.env.TARGET) : /localhost:\d+|tauri:|tauri\.localhost/;
+const page = targets.find((t) => wanted.test(t.url));
+if (!page) { console.error(`no page target matches ${wanted}`); process.exit(2); }
 
 const ws = new WebSocket(`ws://127.0.0.1:${PORT}/${page.socket}`);
 let inner = 0;

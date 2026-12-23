@@ -43,13 +43,14 @@ Ctrl+C is forwarded so the dev server and app are not orphaned.
 ### Linux
 
 Same command, with a separate data home (`~/.local/share/aot-sandbox[-NAME]`) and WebKitGTK's inspector server
-in place of CDP. `--headless` runs it on an off-screen Xvfb display. Several can run at once, one per worktree:
+in place of CDP. `--headless` runs it on an off-screen Xvfb display, without sound. Several can run at once, one per worktree:
 
 ```bash
 SANDBOX_NAME=a CDP_PORT=9301 VITE_PORT=1431 SANDBOX_DISPLAY=:101 node tools/sandbox/start.mjs --headless --fresh
 CDP_PORT=9301 node tools/sandbox/webkit.mjs invoke pending_count      # any command, with timing
 CDP_PORT=9301 node tools/sandbox/webkit.mjs eval "document.title"      # awaits promises
 CDP_PORT=9301 node tools/sandbox/webkit.mjs shot /tmp/view.png         # screenshot, drawn by the real WebKit
+CDP_PORT=9301 TARGET=tioanime node tools/sandbox/webkit.mjs eval "document.title"   # another window, by URL
 ```
 
 ## Driving it (Chrome DevTools Protocol)

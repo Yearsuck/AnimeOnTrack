@@ -132,6 +132,12 @@ if (LINUX && args.has('--headless')) {
   xvfb = spawn('Xvfb', [display, '-screen', '0', '1440x900x24'], { stdio: 'ignore' });
   Object.assign(env, { DISPLAY: display, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: '1' });
   delete env.WAYLAND_DISPLAY;
+  // No sound either: nobody sees which window is playing. GStreamer falls back to a fake sink.
+  Object.assign(env, {
+    PULSE_SERVER: 'unix:/nonexistent',
+    PIPEWIRE_REMOTE: '/nonexistent',
+    GST_PLUGIN_FEATURE_RANK: 'pulsesink:NONE,pipewiresink:NONE,alsasink:NONE',
+  });
 }
 const child = spawn('npm', tauriArgs, { env, stdio: 'inherit', shell: true });
 // Windows priority classes are inherited by processes spawned later, so setting it on npm
