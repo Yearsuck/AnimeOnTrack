@@ -77,6 +77,8 @@ pub struct Chapter {
     pub group_name: Option<String>,
     pub external_url: Option<String>,
     pub published_at: Option<i64>,
+    /// This copy is on disk.
+    pub downloaded: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -358,6 +360,7 @@ impl Db {
                     group_name: r.get(4)?,
                     external_url: r.get(5)?,
                     published_at: r.get(6)?,
+                    downloaded: false,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

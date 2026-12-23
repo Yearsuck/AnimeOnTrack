@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,9 +20,15 @@ use crate::scraper_engine::is_safe_external_url;
 /// Folder under the app data dir. The asset-protocol scope in `tauri.conf.json`
 /// must stay `$APPDATA/<this>/**`.
 pub const MANGA_CACHE_SUBDIR: &str = "manga_cache";
+/// Chapters the user downloaded: the same layout, in a folder nothing is evicted from.
+pub const MANGA_DOWNLOADS_SUBDIR: &str = "manga_downloads";
 
 const MAX_PAGE_BYTES: usize = 20 * 1024 * 1024;
 const MAX_CACHE_BYTES: u64 = 500 * 1024 * 1024;
+/// The cache is walked and trimmed once per this much written, not on every page.
+const TRIM_EVERY_BYTES: u64 = 25 * 1024 * 1024;
+/// Pages of one chapter downloaded at a time.
+const PARALLEL_PAGES: usize = 3;
 const PAGE_TIMEOUT: Duration = Duration::from_secs(30);
 /// At-home page URLs expire, so a list is not reused for longer than this.
 const PAGE_LIST_TTL: Duration = Duration::from_secs(10 * 60);
@@ -74,8 +81,39 @@ impl PageOptions {
 /// half-written file or removes a directory that is about to be written into.
 static DISK: Mutex<()> = Mutex::new(());
 
-pub async fn chapter_page_count(source: SourceKind, root: &Path, chapter_id: &str) -> Result<usize> {
-    count_from(&source, root, chapter_id).await
+/// The chapter folders under the app data dir.
+pub struct Roots {
+    pub cache: PathBuf,
+    pub downloads: PathBuf,
+}
+
+impl Roots {
+    pub fn new(app_data: &Path) -> Self {
+        Self { cache: app_data.join(MANGA_CACHE_SUBDIR), downloads: app_data.join(MANGA_DOWNLOADS_SUBDIR) }
+    }
+}
+
+/// How many pages a chapter has. One already on disk answers without its source.
+pub async fn chapter_page_count(source: SourceKind, roots: &Roots, chapter_id: &str) -> Result<usize> {
+    if let Some(count) = saved_count(&cache_dir(&roots.downloads, source.id(), chapter_id)?) {
+        return Ok(count);
+    }
+    let cached = cache_dir(&roots.cache, source.id(), chapter_id)?;
+    if let Some(count) = saved_count(&cached).filter(|_| saved_page(&cached, 0).is_some()) {
+        return Ok(count);
+    }
+    count_from(&source, &roots.cache, chapter_id).await
+}
+
+fn saved_count(dir: &Path) -> Option<usize> {
+    fs::read_to_string(dir.join("count")).ok()?.parse().ok().filter(|n| *n > 0)
+}
+
+fn saved_page(dir: &Path, index: usize) -> Option<PathBuf> {
+    PAGE_EXTENSIONS
+        .iter()
+        .map(|ext| dir.join(format!("{index}.{ext}")))
+        .find(|path| fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0))
 }
 
 /// Where a chapter's pages are cached: one flat folder level, which is all `evict` walks.
@@ -103,7 +141,7 @@ async fn count_from<S: MangaSource>(source: &S, root: &Path, chapter_id: &str) -
             let _ = fs::write(&saved, urls.len().to_string());
             Ok(urls.len())
         }
-        Err(err) => fs::read_to_string(&saved).ok().and_then(|s| s.parse().ok()).filter(|n| *n > 0).ok_or(err),
+        Err(err) => saved_count(&dir).ok_or(err),
     }
 }
 
@@ -114,14 +152,161 @@ fn touch(path: &Path) {
     }
 }
 
-/// Path of page `index` (0-based) under `root`, downloading it if not cached.
-pub async fn chapter_page(
+/// Path of page `index` (0-based), fetching it if it is not on disk.
+pub async fn chapter_page(source: SourceKind, roots: &Roots, chapter_id: &str, index: usize) -> Result<PathBuf> {
+    if let Some(path) = saved_page(&cache_dir(&roots.downloads, source.id(), chapter_id)?, index) {
+        return Ok(path);
+    }
+    page_from(&source, PageOptions::of(source), &roots.cache, chapter_id, index).await
+}
+
+/// Why a chapter download stopped.
+#[derive(Debug)]
+pub enum KeepError {
+    Cancelled,
+    Failed(anyhow::Error),
+}
+
+impl From<anyhow::Error> for KeepError {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Failed(e)
+    }
+}
+
+/// Download a whole chapter to keep it, telling `progress` (pages done, total). Pages of a
+/// download that was cut short, or in the cache, are not fetched again. Returns its size.
+pub async fn keep_chapter(
     source: SourceKind,
-    root: &Path,
+    roots: &Roots,
     chapter_id: &str,
-    index: usize,
-) -> Result<PathBuf> {
-    page_from(&source, PageOptions::of(source), root, chapter_id, index).await
+    cancelled: &AtomicBool,
+    progress: impl Fn(usize, usize),
+) -> Result<u64, KeepError> {
+    keep_from(&source, PageOptions::of(source), roots, chapter_id, cancelled, progress).await
+}
+
+async fn keep_from<S: MangaSource>(
+    source: &S,
+    options: PageOptions,
+    roots: &Roots,
+    chapter_id: &str,
+    cancelled: &AtomicBool,
+    progress: impl Fn(usize, usize),
+) -> Result<u64, KeepError> {
+    let kept = cache_dir(&roots.downloads, source.id(), chapter_id)?;
+    if saved_count(&kept).is_some() {
+        return Ok(folder_bytes(&kept));
+    }
+    let cached = cache_dir(&roots.cache, source.id(), chapter_id)?;
+    // Filled apart and renamed at the end: a folder with its final name is a whole chapter.
+    let part = part_dir(&kept);
+    fs::create_dir_all(&part).context("create chapter folder")?;
+
+    let mut urls = page_list(source, chapter_id).await?;
+    let total = urls.len();
+    let missing = |i: &usize| {
+        if saved_page(&part, *i).is_some() {
+            return false;
+        }
+        let copied = saved_page(&cached, *i)
+            .is_some_and(|from| from.file_name().is_some_and(|name| copy_into(&from, &part.join(name)).is_ok()));
+        !copied
+    };
+    let mut left: Vec<usize> = (0..total).filter(missing).rev().collect();
+    let mut done = total - left.len();
+    progress(done, total);
+
+    let mut retried = false;
+    let mut running = tokio::task::JoinSet::new();
+    loop {
+        if cancelled.load(Ordering::SeqCst) {
+            return Err(KeepError::Cancelled);
+        }
+        while running.len() < PARALLEL_PAGES {
+            let Some(index) = left.pop() else { break };
+            let url = urls.get(index).cloned().ok_or_else(|| anyhow!("the source changed the chapter"))?;
+            running.spawn(async move { (index, download(&url, options).await) });
+        }
+        let Some(answer) = running.join_next().await else { break };
+        let (index, page) = answer.map_err(|e| anyhow!("page task failed: {e}"))?;
+        match page {
+            Ok((bytes, ext)) => {
+                write_page(&part.join(format!("{index}.{ext}")), &bytes)?;
+                done += 1;
+                progress(done, total);
+            }
+            Err(err) if retried => return Err(err.into()),
+            // The page addresses expire: ask for them again, once.
+            Err(_) => {
+                retried = true;
+                page_lists().remove(&list_key(source.id(), chapter_id));
+                urls = page_list(source, chapter_id).await?;
+                left.push(index);
+            }
+        }
+    }
+
+    fs::write(part.join("count"), total.to_string()).context("write chapter count")?;
+    fs::rename(&part, &kept).context("finish chapter folder")?;
+    Ok(folder_bytes(&kept))
+}
+
+/// The folder of a downloaded chapter.
+pub fn kept_dir(roots: &Roots, source: SourceKind, chapter_id: &str) -> Option<PathBuf> {
+    cache_dir(&roots.downloads, source.id(), chapter_id).ok()
+}
+
+/// Whether a chapter is whole in the downloads folder.
+pub fn is_kept(roots: &Roots, source: SourceKind, chapter_id: &str) -> bool {
+    cache_dir(&roots.downloads, source.id(), chapter_id).is_ok_and(|dir| saved_count(&dir).is_some())
+}
+
+/// Stop keeping a chapter, whole or half downloaded. With `to_cache` its pages go to the cache;
+/// otherwise they are deleted.
+pub fn release_chapter(roots: &Roots, source: SourceKind, chapter_id: &str, to_cache: bool) -> Result<()> {
+    let kept = cache_dir(&roots.downloads, source.id(), chapter_id)?;
+    let _disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
+    for dir in [part_dir(&kept), kept] {
+        if !dir.is_dir() {
+            continue;
+        }
+        if to_cache {
+            let cached = cache_dir(&roots.cache, source.id(), chapter_id)?;
+            fs::create_dir_all(&cached).context("create chapter cache dir")?;
+            for file in fs::read_dir(&dir)?.flatten() {
+                let to = cached.join(file.file_name());
+                if fs::rename(file.path(), &to).is_ok() {
+                    touch(&to);
+                }
+            }
+        }
+        fs::remove_dir_all(&dir).with_context(|| format!("remove {}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// Where a chapter is put together before it is whole.
+fn part_dir(kept: &Path) -> PathBuf {
+    kept.with_extension("part")
+}
+
+fn folder_bytes(dir: &Path) -> u64 {
+    let Ok(files) = fs::read_dir(dir) else { return 0 };
+    files.flatten().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum()
+}
+
+fn copy_into(from: &Path, to: &Path) -> std::io::Result<()> {
+    let tmp = to.with_extension("tmp");
+    fs::copy(from, &tmp)?;
+    fs::rename(&tmp, to)
+}
+
+fn write_page(target: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = target.with_extension("tmp");
+    fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, target)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        anyhow!("write page: {e}")
+    })
 }
 
 async fn page_from<S: MangaSource>(
@@ -132,11 +317,7 @@ async fn page_from<S: MangaSource>(
     index: usize,
 ) -> Result<PathBuf> {
     let dir = cache_dir(root, source.id(), chapter_id)?;
-    let cached = PAGE_EXTENSIONS
-        .iter()
-        .map(|ext| dir.join(format!("{index}.{ext}")))
-        .find(|path| fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0));
-    if let Some(path) = cached {
+    if let Some(path) = saved_page(&dir, index) {
         touch(&path);
         return Ok(path);
     }
@@ -334,15 +515,19 @@ fn store(root: &Path, target: &Path, bytes: &[u8]) -> Result<PathBuf> {
     let _disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = target.parent().context("page path has no parent")?;
     fs::create_dir_all(dir).context("create chapter cache dir")?;
-    let tmp = target.with_extension("tmp");
-    if let Err(e) = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, target)) {
-        let _ = fs::remove_file(&tmp);
+    if let Err(e) = write_page(target, bytes) {
         // A concurrent request for this page already put it there.
         if !target.is_file() {
-            return Err(anyhow!("write page to cache: {e}"));
+            return Err(e);
         }
     }
-    evict(root, MAX_CACHE_BYTES, target);
+    // Starts full, so the first page of a run trims what an earlier one left.
+    static UNTRIMMED: AtomicU64 = AtomicU64::new(TRIM_EVERY_BYTES);
+    let written = bytes.len() as u64;
+    if UNTRIMMED.fetch_add(written, Ordering::Relaxed) + written >= TRIM_EVERY_BYTES {
+        UNTRIMMED.store(0, Ordering::Relaxed);
+        evict(root, MAX_CACHE_BYTES, target);
+    }
     Ok(target.to_path_buf())
 }
 
@@ -381,7 +566,7 @@ fn evict(root: &Path, cap: u64, keep: &Path) {
 mod tests {
     use super::*;
     use crate::manga::source::{Candidate, SourceChapter};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::time::SystemTime;
 
     const NO_OPTIONS: PageOptions = PageOptions { referer: None, report: false };
@@ -637,16 +822,90 @@ mod tests {
         assert!(cache_dir(root, "mangadex", "../x").is_err());
     }
 
+    fn roots(name: &str) -> (PathBuf, Roots) {
+        let root = temp_root(name);
+        let roots = Roots::new(&root);
+        (root, roots)
+    }
+
+    #[tokio::test]
+    async fn a_kept_chapter_takes_what_is_already_on_disk_and_moves_back_to_the_cache() {
+        let (root, roots) = roots("keep");
+        let source = FakeSource::new(&["http://127.0.0.1/0.jpg", "http://127.0.0.1/1.jpg", "http://127.0.0.1/2.jpg"]);
+        let cached = cache_dir(&roots.cache, "fake", "abc-9").unwrap();
+        let kept = cache_dir(&roots.downloads, "fake", "abc-9").unwrap();
+        put(&cached.join("0.jpg"), 4, 0);
+        put(&cached.join("2.png"), 4, 0);
+        put(&part_dir(&kept).join("1.jpg"), 4, 0);
+
+        let told = Mutex::new(Vec::new());
+        let go = AtomicBool::new(false);
+        let bytes = keep_from(&source, NO_OPTIONS, &roots, "abc-9", &go, |done, total| {
+            told.lock().unwrap().push((done, total));
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(bytes, 13, "three pages and the count");
+        assert_eq!(*told.lock().unwrap(), [(3, 3)]);
+        assert_eq!(saved_count(&kept), Some(3));
+        assert_eq!(saved_page(&kept, 2), Some(kept.join("2.png")));
+        assert!(!part_dir(&kept).exists());
+        // Asking again does nothing.
+        assert_eq!(keep_from(&source, NO_OPTIONS, &roots, "abc-9", &go, |_, _| {}).await.unwrap(), 13);
+        assert_eq!(source.calls(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_cancelled_chapter_is_never_taken_for_whole() {
+        let (root, roots) = roots("keep_fail");
+        // Refused by the safety check, so no request leaves the machine.
+        let source = FakeSource::new(&["http://127.0.0.1/0.jpg", "http://127.0.0.1/1.jpg"]);
+        let kept = cache_dir(&roots.downloads, "fake", "abc-10").unwrap();
+        put(&part_dir(&kept).join("0.jpg"), 4, 0);
+
+        let go = AtomicBool::new(false);
+        let failed = keep_from(&source, NO_OPTIONS, &roots, "abc-10", &go, |_, _| {}).await;
+        assert!(matches!(failed, Err(KeepError::Failed(_))));
+        assert_eq!(source.calls(), 2, "the page list is asked again once");
+        assert!(saved_page(&part_dir(&kept), 0).is_some() && !kept.exists());
+
+        let stop = AtomicBool::new(true);
+        let stopped = keep_from(&source, NO_OPTIONS, &roots, "abc-10", &stop, |_, _| {}).await;
+        assert!(matches!(stopped, Err(KeepError::Cancelled)));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_downloaded_chapter_is_read_without_its_source_until_released() {
+        let (root, roots) = roots("offline");
+        let (kind, id) = (SourceKind::MangaOni, "slug/1");
+        let kept = kept_dir(&roots, kind, id).unwrap();
+        put(&kept.join("0.webp"), 4, 0);
+        fs::write(kept.join("count"), "1").unwrap();
+
+        assert!(is_kept(&roots, kind, id));
+        assert_eq!(chapter_page_count(kind, &roots, id).await.unwrap(), 1);
+        assert_eq!(chapter_page(kind, &roots, id, 0).await.unwrap(), kept.join("0.webp"));
+
+        release_chapter(&roots, kind, id, true).unwrap();
+        assert!(!is_kept(&roots, kind, id));
+        // Still there for a while, now from the cache.
+        assert_eq!(chapter_page_count(kind, &roots, id).await.unwrap(), 1);
+        assert!(chapter_page(kind, &roots, id, 0).await.unwrap().starts_with(&roots.cache));
+        let _ = fs::remove_dir_all(&root);
+    }
+
     /// `$APPDATA` already includes the app identifier (see AGENTS.md).
     #[test]
-    fn asset_scope_matches_the_manga_cache_dir_under_the_app_data_dir() {
+    fn asset_scope_matches_the_page_dirs_under_the_app_data_dir() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json"))
             .expect("tauri.conf.json is valid JSON");
-        let pattern = format!("$APPDATA/{MANGA_CACHE_SUBDIR}/**");
-        assert!(conf["app"]["security"]["assetProtocol"]["scope"]
-            .as_array()
-            .expect("scope is an array")
-            .iter()
-            .any(|s| s.as_str() == Some(pattern.as_str())));
+        let scope = conf["app"]["security"]["assetProtocol"]["scope"].as_array().expect("scope is an array");
+        for dir in [MANGA_CACHE_SUBDIR, MANGA_DOWNLOADS_SUBDIR] {
+            let pattern = format!("$APPDATA/{dir}/**");
+            assert!(scope.iter().any(|s| s.as_str() == Some(pattern.as_str())), "{pattern}");
+        }
     }
 }

@@ -685,8 +685,9 @@ pub async fn manga_follow(
 }
 
 #[tauri::command]
-pub async fn manga_unfollow(state: State<'_, AppState>, manga_id: i64) -> Result<(), String> {
-    Ok(state.with_db(|db| Ok(db.set_manga_followed(manga_id, false)?))?)
+pub async fn manga_unfollow(app: AppHandle, state: State<'_, AppState>, manga_id: i64) -> Result<(), String> {
+    state.with_db(|db| Ok(db.set_manga_followed(manga_id, false)?))?;
+    super::reading_downloads::forget_title(&app, manga_id)
 }
 
 #[tauri::command]
@@ -718,8 +719,10 @@ pub async fn manga_pending(state: State<'_, AppState>) -> Result<Vec<PendingMang
 #[tauri::command]
 pub async fn manga_chapters(state: State<'_, AppState>, manga_id: i64) -> Result<MangaChapters, String> {
     Ok(state.with_db(|db| {
+        let mut chapters = db.list_manga_chapters(manga_id)?;
+        db.add_downloaded_chapters(manga_id, &mut chapters)?;
         Ok(MangaChapters {
-            chapters: db.list_manga_chapters(manga_id)?,
+            chapters,
             read: db.read_manga_numbers(manga_id)?,
         })
     })?)
@@ -741,12 +744,12 @@ pub async fn manga_refresh(app: AppHandle, state: State<'_, AppState>, manga_id:
 
 #[tauri::command]
 pub async fn manga_set_read(
-    state: State<'_, AppState>,
+    app: AppHandle,
     manga_id: i64,
     number: String,
     read: bool,
 ) -> Result<(), String> {
-    Ok(state.with_db(|db| Ok(db.set_manga_read_cascade(manga_id, &number, read)?))?)
+    super::reading_downloads::releasing_read(&app, manga_id, |db| db.set_manga_read_cascade(manga_id, &number, read))
 }
 
 #[tauri::command]
@@ -786,7 +789,7 @@ pub async fn manga_set_languages(state: State<'_, AppState>, languages: String) 
 
 #[tauri::command]
 pub async fn manga_chapter_page_count(app: AppHandle, source: String, chapter_id: String) -> Result<usize, String> {
-    pages::chapter_page_count(source_kind(&source)?, &cache_root(&app)?, &chapter_id)
+    pages::chapter_page_count(source_kind(&source)?, &page_roots(&app)?, &chapter_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -795,8 +798,8 @@ fn source_kind(source: &str) -> Result<SourceKind, String> {
     SourceKind::parse(source).ok_or_else(|| format!("unknown manga source '{source}'"))
 }
 
-fn cache_root(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join(pages::MANGA_CACHE_SUBDIR))
+fn page_roots(app: &AppHandle) -> Result<pages::Roots, String> {
+    Ok(pages::Roots::new(&app.path().app_data_dir().map_err(|e| e.to_string())?))
 }
 
 /// Path of one cached page image, for the frontend to open through the asset protocol.
@@ -807,7 +810,7 @@ pub async fn manga_chapter_page(
     chapter_id: String,
     index: usize,
 ) -> Result<String, String> {
-    let path = pages::chapter_page(source_kind(&source)?, &cache_root(&app)?, &chapter_id, index)
+    let path = pages::chapter_page(source_kind(&source)?, &page_roots(&app)?, &chapter_id, index)
         .await
         .map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().replace('\\', "/"))
