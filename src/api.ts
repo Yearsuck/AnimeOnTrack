@@ -434,6 +434,9 @@ export interface CatalogManga {
   site_url: string | null;
   start_year: number | null;
   average_score?: number | null;
+  genres?: string[];
+  banner_url?: string | null;
+  volumes?: number | null;
 }
 
 export interface OfficialLink {
@@ -448,6 +451,8 @@ export interface MangaRelation {
   media_type: string;
   format: string | null;
   title: string;
+  cover_url?: string | null;
+  year?: number | null;
 }
 
 export interface MangaDetail {
@@ -455,6 +460,8 @@ export interface MangaDetail {
   description: string | null;
   official_links: OfficialLink[];
   relations: MangaRelation[];
+  author?: string | null;
+  tags?: { name: string; rank: number }[];
 }
 
 export interface Manga {
@@ -489,6 +496,8 @@ export interface Chapter {
 export interface PendingManga {
   manga: Manga;
   next_number: string;
+  /** Every unread chapter number, lowest first. */
+  numbers: string[];
   unread: number;
   /** Distinct chapter numbers in the chosen languages, as in the library. */
   read_count: number;
@@ -518,13 +527,35 @@ export type MangaRail = "trending" | "popular" | "manhwa" | "manhua" | "new" | "
 export const mangaBrowse = (rail: MangaRail, page: number, genre: string | null = null) =>
   invoke<CatalogManga[]>("manga_browse", { rail, page, genre });
 
+/** Dates are `YYYYMMDD`, scores 0-100. */
+export interface MangaCatalogFilter {
+  search: string | null;
+  genres: string[];
+  format: string | null;
+  status: string | null;
+  min_score: number | null;
+  max_score: number | null;
+  from_date: number | null;
+  to_date: number | null;
+  sort: string | null;
+}
+
+/** One page of the catalogue narrowed by search text and filters. */
+export const mangaCatalogPage = (filter: MangaCatalogFilter, page: number) =>
+  invoke<{ items: CatalogManga[]; has_next_page: boolean }>("manga_catalog_page", { filter, page });
+
 export const mangaGenres = () => invoke<string[]>("manga_genres");
 
 export const mangaDetail = (anilistId: number) =>
   invoke<MangaDetail | null>("manga_detail", { anilistId });
 
-export const mangaFollow = (anilistId: number, lastRead: string | null = null, status: string | null = null) =>
-  invoke<Manga>("manga_follow", { anilistId, lastRead, status });
+/** `known`: the catalogue card it is followed from, which saves asking AniList again. */
+export const mangaFollow = (
+  anilistId: number,
+  lastRead: string | null = null,
+  status: string | null = null,
+  known: CatalogManga | null = null
+) => invoke<Manga>("manga_follow", { anilistId, lastRead, status, known });
 
 export const mangaSetStatus = (mangaId: number, status: string) =>
   invoke<void>("manga_set_status", { mangaId, status });

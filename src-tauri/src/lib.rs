@@ -121,11 +121,29 @@ fn install_panic_log(dir: &std::path::Path) {
     }));
 }
 
+/// With `WEBKIT_DISABLE_DMABUF_RENDERER=1` (a usual workaround for driver trouble, and what the
+/// headless sandbox sets) WebKitGTK 2.52 segfaults on the first view transition, which here is
+/// opening any title. The page falls back to a plain change when the API is missing.
+#[cfg(target_os = "linux")]
+fn dmabuf_renderer_disabled(var: Option<&str>) -> bool {
+    var.is_some_and(|v| v != "0")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init());
+    #[cfg(target_os = "linux")]
+    let builder = if dmabuf_renderer_disabled(std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").ok().as_deref()) {
+        builder.plugin(
+            tauri::plugin::Builder::<_>::new("no-view-transitions")
+                .js_init_script("delete Document.prototype.startViewTransition;".to_string())
+                .build(),
+        )
+    } else {
+        builder
+    };
     // Updater and process-restart exist only on desktop.
     #[cfg(desktop)]
     let builder = builder
@@ -401,6 +419,7 @@ pub fn run() {
             commands::manga_search,
             commands::manga_detail,
             commands::manga_browse,
+            commands::manga_catalog_page,
             commands::manga_genres,
             commands::manga_follow,
             commands::manga_unfollow,
@@ -444,4 +463,16 @@ pub fn run() {
         ])
         .run(context)
         .expect("error while running tauri application");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::dmabuf_renderer_disabled;
+
+    #[test]
+    fn view_transitions_stay_unless_the_dmabuf_renderer_is_off() {
+        assert!(!dmabuf_renderer_disabled(None));
+        assert!(!dmabuf_renderer_disabled(Some("0")));
+        assert!(dmabuf_renderer_disabled(Some("1")));
+    }
 }

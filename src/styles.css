@@ -1,4 +1,6 @@
 :root {
+  /* Native parts (spinners, scrollbars, open lists) follow the theme. */
+  color-scheme: dark;
   /* Neutral ramp first (grayscale-first hierarchy), color layered on top. */
   --bg: #0b1521;
   --surface: #14212f;
@@ -119,6 +121,7 @@
    shared). Applied via `data-theme="light"` on <html>, set by src/theme.ts.
    See docs/superpowers/specs/2026-07-12-theme-light-dark-design.md. */
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg: #f4f7fb;
   --surface: #ffffff;
   --surface-2: #eef2f7;
@@ -534,6 +537,24 @@ select.input {
   font-size: var(--fs-base);
   outline: none;
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+/* WebKitGTK paints a native select with the desktop theme (white, with our light text on it),
+   so the control is ours and only the open list is the system's. */
+select.input {
+  appearance: none;
+  padding-right: var(--sp-8);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 17px center, right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+select.input option {
+  background: var(--surface);
+  color: var(--text);
 }
 /* A textarea can't be a single line, so it keeps vertical padding and its own
    line height. */
@@ -3019,6 +3040,13 @@ select.settings-select {
    space first so search/selects wrap below them, never the other way round. */
 .lib-tabs {
   flex: none;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lib-tabs .seg-btn {
+  flex: none;
+  white-space: nowrap;
 }
 /* Next-episode marker on the poster corner: always visible, the card's height
    never changes (the play button is the hover/focus overlay in .poster-action). */

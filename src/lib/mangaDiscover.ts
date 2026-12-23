@@ -17,12 +17,6 @@ export function hasMorePages(prev: CatalogManga[], next: CatalogManga[]): boolea
   return mergePage(prev, next).length > prev.length;
 }
 
-/** AniList scores are 0-100; shown as 8.6. Null when there is none. */
-export function scoreLabel(average: number | null | undefined): string | null {
-  if (average == null || average <= 0) return null;
-  return (average / 10).toFixed(1);
-}
-
 export type StatsRange = "7d" | "30d" | "year" | "all";
 export const STATS_RANGES: readonly StatsRange[] = ["7d", "30d", "year", "all"];
 

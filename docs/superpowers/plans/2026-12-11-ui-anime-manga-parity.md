@@ -92,3 +92,24 @@ its own semantics (one next chapter per title, +1, novels as compact rows).
 
 `npx tsc --noEmit`, `npm test`, `node tools/check-css-tokens.mjs`, `node tools/contrast-check.mjs`,
 `npm run build`, and a side-by-side screenshot of the anime and manga screen at 1440x900 and 390x844 on the sandbox.
+
+## Second pass (2026-12-23, branch `work/parity-ui`)
+
+The first pass gave manga the anime *classes*; each screen was still its own markup, and it had drifted. This pass makes
+both modes render the same *components* (list in `AGENTS.md`, "Frontend structure").
+
+What was different and now is not:
+
+- **Pending**: manga showed one next chapter with +1 and a bar. Now a grid of chapters per title, with check, read, catch-up,
+  sort and undo, folded after eight.
+- **Library**: manga had its own filter bar with everything open, single-choice genres and no selection mode.
+- **Catalogue**: manga had a small featured card, a genre chip row and no filters. Now the same hero, shelves, results grid
+  with selection, and filter drawer (status, genres, format, score, dates, order), answered by AniList.
+- **Title page**: manga had tabs, raw AniList status codes and related titles as text. Now one page with banner, links, state
+  chips, facts, genres, progress, score, synopsis and related covers; sources in a folding panel over the chapter list.
+
+Defects fixed on the way, in both modes: selects and number spinners were white on dark (Linux), the score placeholder was
+cut, and opening a title crashed WebKitGTK when its DMABUF renderer is off (`AGENTS.md`).
+
+Left out: novel rows in Pending (`NovelPendingList`) keep their compact form; no custom lists for manga, because anime has
+none (its "Listas" are the swipe decisions).

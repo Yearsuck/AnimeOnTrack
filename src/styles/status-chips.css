@@ -61,3 +61,8 @@
     transition: none;
   }
 }
+
+/* Under the links of a title page. */
+.detail-main .md-status {
+  margin-top: var(--sp-2);
+}

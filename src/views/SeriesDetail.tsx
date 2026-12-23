@@ -37,8 +37,11 @@ import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
 import { CheckMark } from "../components/CheckMark";
+import { DetailFacts, DetailGenres } from "../components/detail/DetailParts";
+import { RelatedRow } from "../components/detail/RelatedRow";
+import { ProgressTrack } from "../components/ProgressTrack";
 import { TrailerBox } from "../components/TrailerBox";
-import { RelatedRow, SeriesAbout } from "./SeriesInfo";
+import { relatedAnimeItems, SeriesAbout } from "./SeriesInfo";
 import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
@@ -385,7 +388,6 @@ export function SeriesDetail({
   }
 
   const seenCount = episodes.filter((e) => e.seen).length;
-  const pct = episodes.length ? Math.round((seenCount / episodes.length) * 100) : 0;
   const when =
     nextAir != null
       ? countdown(nextAir.air_at, Math.floor(Date.now() / 1000), {
@@ -546,16 +548,7 @@ export function SeriesDetail({
             </div>
             <WatchStateChips seriesId={series.id} onChanged={onChanged} />
             {catalogInfo ? (
-              facts.length > 0 && (
-                <dl className="detail-facts">
-                  {facts.map((f) => (
-                    <div key={f.label} className="detail-fact">
-                      <dt>{f.label}</dt>
-                      <dd>{f.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )
+              <DetailFacts facts={facts} />
             ) : (
               catalogLoaded && <div className="muted detail-meta">{t("seriesDetail.info.notSynced")}</div>
             )}
@@ -567,15 +560,7 @@ export function SeriesDetail({
                 {t("seriesDetail.nextAir", { episode: nextAir.episode, when })}
               </p>
             )}
-            {catalogInfo != null && catalogInfo.genres.length > 0 && (
-              <div className="detail-genres">
-                {catalogInfo.genres.map((g) => (
-                  <span key={g} className="tag">
-                    {g}
-                  </span>
-                ))}
-              </div>
-            )}
+            <DetailGenres genres={catalogInfo?.genres ?? []} />
             <div className="detail-progress">
               <div className="muted detail-progress-label">
                 {t("seriesDetail.seenCount", {
@@ -583,9 +568,14 @@ export function SeriesDetail({
                   total: formatAired(episodes.length, catalogInfo?.episodes),
                 })}
               </div>
-              <div className="progress">
-                <span style={{ transform: `scaleX(${pct / 100})` }} />
-              </div>
+              <ProgressTrack
+                label={t("seriesDetail.seenCount", {
+                  seen: seenCount,
+                  total: formatAired(episodes.length, catalogInfo?.episodes),
+                })}
+                value={seenCount}
+                max={episodes.length}
+              />
             </div>
             <ScoreNote
               key={series.id}
@@ -643,11 +633,12 @@ export function SeriesDetail({
       {extras?.trailer && <TrailerBox trailer={extras.trailer} title={series.title} />}
 
       <RelatedRow
-        items={extras?.relations ?? []}
-        onOpenSeries={onOpenSeries}
-        onOpenRelated={(item) => {
-          void relatedToSheet(item).then((a) => relatedSheet.open(a));
-        }}
+        items={relatedAnimeItems(
+          t,
+          extras?.relations ?? [],
+          (item) => void relatedToSheet(item).then((a) => relatedSheet.open(a)),
+          onOpenSeries
+        )}
       />
       {relatedSheet.element}
 

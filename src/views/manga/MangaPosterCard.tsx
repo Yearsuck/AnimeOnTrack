@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { MangaLibraryItem, NovelProgress } from "../../api";
+import type { Manga, MangaLibraryItem, NovelProgress } from "../../api";
 import { ProgressTrack } from "../../components/ProgressTrack";
 import { PosterCard } from "../../components/PosterCard";
 import { useT } from "../../i18n";
@@ -9,23 +9,27 @@ import { mangaPill, mangaProgressCounts } from "../../lib/mangaPill";
 import { readOutOfTotal } from "../../lib/mangaLibrary";
 
 /**
- * A manga library item drawn like the anime Library card: "Cap N" / "Vol N" pill
- * top-left (`chip lib-ep-pill`, no format chip), the translated format joined to
- * the meta line, overflow menu in the `corner` slot, unread count bottom-left, and a ProgressTrack with real counts as the
- * footer. `menu` is the card's overflow `Menu` (wrapped in `.card-menu-wrap`).
+ * A manga in Mi biblioteca, drawn like the anime card: "Cap N" / "Vol N" pill, overflow menu,
+ * "Leer" on hover, genres, format and counts, and the progress bar. The unread count sits
+ * bottom-left.
  */
 export function MangaPosterCard({
   item,
   novel,
   menu,
+  selectable = false,
+  selected = false,
   onOpen,
+  onRead,
 }: {
   item: MangaLibraryItem;
   /** Novel counter when the title is a novel: replaces chapter counts everywhere. */
   novel?: NovelProgress | null;
   menu?: ReactNode;
-  /** Gets the `.poster` element for the cover-grow animation. */
-  onOpen: (poster?: HTMLElement | null) => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onOpen: () => void;
+  onRead: (manga: Manga, number: string) => void;
 }) {
   const t = useT();
   const { manga } = item;
@@ -40,8 +44,11 @@ export function MangaPosterCard({
     <PosterCard
       title={manga.title}
       coverUrl={manga.cover_url}
+      genres={manga.genres ?? []}
       meta={meta}
-      onActivate={onOpen}
+      selectable={selectable}
+      selected={selected}
+      onActivate={() => onOpen()}
       corner={
         <>
           {pill && (
@@ -49,12 +56,19 @@ export function MangaPosterCard({
               {t(pill.kind === "volume" ? "manga.volPill" : "manga.chPill", { number: pill.number })}
             </span>
           )}
-          {menu && <div className="card-menu-wrap">{menu}</div>}
+          {menu && !selectable && <div className="card-menu-wrap">{menu}</div>}
         </>
       }
       badge={
         item.unread > 0 ? (
           <span aria-label={t("mlib.unreadAria", { count: item.unread })}>{item.unread}</span>
+        ) : undefined
+      }
+      action={
+        !novel && item.next_number ? (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => onRead(manga, item.next_number!)}>
+            {t("manga.home.readNext", { number: item.next_number })}
+          </button>
         ) : undefined
       }
       footer={

@@ -5,13 +5,20 @@ import {
   mangaNovels,
   mangaSetLanguages,
   mangaSetStatus,
+  mangaUnfollow,
+  type Manga,
   type MangaLibraryItem,
   type NovelProgress,
 } from "../../api";
+import { BatchBar } from "../../components/BatchBar";
+import { GenreFilter } from "../../components/library/GenreFilter";
+import { LibraryFilterBar, SegRow } from "../../components/library/LibraryFilterBar";
 import { Menu } from "../../components/Menu";
+import { PosterGridSkeleton } from "../../components/Skeletons";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
-import { rememberCover } from "../../lib/coverOrigin";
+import { createFilterCache } from "../../lib/createFilterCache";
+import { genreFilterCount } from "../../lib/genreFilter";
 import type { MangaFormat } from "../../lib/mangaFormat";
 import {
   applyFilters,
@@ -24,7 +31,6 @@ import {
   parseStored,
   statusOf,
   tabCounts,
-  visibleGenres,
   visibleItems,
   type MangaLibraryFilters,
   type MangaSort,
@@ -32,10 +38,9 @@ import {
   type MangaTab,
 } from "../../lib/mangaLibrary";
 import { MangaPosterCard } from "./MangaPosterCard";
-// The anime shelf, card badge and skeleton rules live in catalog.css, which only the
-// lazily loaded anime Catalog imports: load it here so a cold start into manga is styled.
+// The card badge and skeleton rules live there; only the lazy anime Catalog loads it otherwise.
 import "../../styles/catalog.css";
-import "../../styles/parity-library.css";
+import "../../styles/filters.css";
 
 const TAB_KEY = "aot.manga.library.tab";
 const SORT_KEY = "aot.manga.library.sort";
@@ -57,15 +62,19 @@ function writeStored(key: string, value: string) {
   }
 }
 
+// Survives the tab switches that unmount this view.
+const filterCache = createFilterCache<MangaLibraryFilters>();
 
 export function MangaLibraryView({
   version,
   onOpen,
+  onRead,
   onSearch,
   onChanged,
 }: {
   version: number;
   onOpen: (anilistId: number) => void;
+  onRead: (manga: Manga, number: string) => void;
   onSearch: () => void;
   onChanged?: () => void;
 }) {
@@ -77,15 +86,20 @@ export function MangaLibraryView({
   const [languages, setLanguages] = useState("es,en");
   const [tab, setTab] = useState<MangaTab>(() => parseStored(readStored(TAB_KEY), MANGA_TABS, "reading"));
   const [sort, setSort] = useState<MangaSort>(() => parseStored(readStored(SORT_KEY), MANGA_SORTS, "recent"));
-  const [filters, setFilters] = useState<MangaLibraryFilters>(NO_FILTERS);
-  const [query, setQuery] = useState("");
-  const [showAllGenres, setShowAllGenres] = useState(false);
+  const [filters, setFilters] = useState<MangaLibraryFilters>(() => filterCache.current ?? NO_FILTERS);
+  const [query, setQuery] = useState(filters.query);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [batching, setBatching] = useState(false);
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
   const latest = useRef(0);
 
   useEffect(() => writeStored(TAB_KEY, tab), [tab]);
   useEffect(() => writeStored(SORT_KEY, sort), [sort]);
+  useEffect(() => filterCache.write(filters), [filters]);
+  // A selection belongs to the set it was made in: any change that can hide cards drops it.
+  useEffect(() => setSelected((prev) => (prev.size ? new Set() : prev)), [filters, tab]);
 
   // Typing is debounced; clearing applies at once.
   useEffect(() => {
@@ -169,12 +183,52 @@ export function MangaLibraryView({
     );
   }
 
+  function toggleSelect(id: number) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  function endSelection() {
+    setSelected(new Set());
+    setSelectMode(false);
+  }
+
+  /** One call per title: whatever fails, the list is read again so it shows the real state. */
+  async function forSelected(action: (id: number) => Promise<void>) {
+    setBatching(true);
+    try {
+      for (const id of selected) await action(id);
+    } catch (err) {
+      console.error("manga batch failed", err);
+      setToast({
+        id: ++toastId.current,
+        message: t("manga.loadFailed"),
+        actionLabel: t("pending.dismiss"),
+        onAction: () => {},
+      });
+    } finally {
+      endSelection();
+      setBatching(false);
+      onChanged?.();
+      void load();
+    }
+  }
+
+  function unfollow(item: MangaLibraryItem) {
+    mangaUnfollow(item.manga.id)
+      .then(() => onChanged?.())
+      .catch((err) => console.error("manga unfollow failed", err))
+      .finally(() => void load());
+  }
+
   const all = items ?? [];
   const scoped = useMemo(() => applyFilters(all, filters), [all, filters]);
   const counts = useMemo(() => tabCounts(scoped), [scoped]);
   const visible = useMemo(() => visibleItems(scoped, tab, sort), [scoped, tab, sort]);
   const genres = useMemo(() => genreOptions(all), [all]);
-  const shownGenres = visibleGenres(genres, filters.genre, showAllGenres);
   const active = filtersActive(filters) || query.trim() !== "";
   const setFilter = (patch: Partial<MangaLibraryFilters>) => setFilters((f) => ({ ...f, ...patch }));
   function clearFilters() {
@@ -182,217 +236,183 @@ export function MangaLibraryView({
     setFilters(NO_FILTERS);
   }
 
-  const shell = (body: React.ReactNode, count?: number) => (
-    <div className="page manga-library-page">
+  return (
+    <div className="page">
       <div className="page-head">
         <h2 className="page-title">{t("nav.library")}</h2>
         <div className="spacer" />
-        {count !== undefined && <span className="muted">{t("common.seriesCount", { count })}</span>}
-      </div>
-      {body}
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
-    </div>
-  );
-
-  if (!items) {
-    return shell(
-      <div className="grid" role="status" aria-label={t("common.loading")} aria-busy="true">
-        {Array.from({ length: 12 }, (_, i) => (
-          <div className="skeleton skeleton-poster" key={i} aria-hidden="true" />
-        ))}
-      </div>
-    );
-  }
-  if (failed && !items.length) {
-    return shell(
-      <div className="empty" role="alert">
-        <p>{t("manga.loadFailed")}</p>
-        <div className="empty-actions">
-          <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
-            {t("reader.retry")}
-          </button>
-        </div>
-      </div>,
-      0
-    );
-  }
-  if (!items.length) {
-    return shell(
-      <div className="empty">
-        <p>{t("manga.noneFollowed")}</p>
-        <div className="empty-actions">
-          <button type="button" className="btn btn-primary" onClick={onSearch}>
-            {t("mlib.goCatalog")}
-          </button>
-        </div>
-      </div>,
-      0
-    );
-  }
-
-  // Re-keyed on every view change so the new set fades in.
-  const gridKey = `${tab}|${sort}|${filters.query}|${filters.format}|${filters.genre}|${filters.onlyNew}`;
-
-  return shell(
-    <>
-      <div className="filter-bar lib-filters">
-        <div className="filter-row">
-          <div className="search">
-            <span className="icon" aria-hidden="true">
-              ⌕
-            </span>
-            <label htmlFor="manga-library-search" className="sr-only">
-              {t("manga.searchPlaceholder")}
-            </label>
-            <input
-              id="manga-library-search"
-              type="search"
-              className="input"
-              data-shortcut-search
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("manga.searchPlaceholder")}
-            />
-          </div>
-          <div className="seg lib-tabs" role="group" aria-label={t("mlib.tabsLabel")}>
-            {MANGA_TABS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                className={`seg-btn${tab === k ? " active" : ""}`}
-                aria-pressed={tab === k}
-                onClick={() => setTab(k)}
-              >
-                {t(k === "all" ? "mlib.tab.all" : `manga.status.${k}`)}
-                <span className="seg-count">{counts[k]}</span>
-              </button>
-            ))}
-          </div>
-          <select
-            className="input filter-select"
-            aria-label={t("mlib.sortLabel")}
-            value={sort}
-            onChange={(e) => setSort(e.target.value as MangaSort)}
-          >
-            {MANGA_SORTS.map((k) => (
-              <option key={k} value={k}>
-                {t(`mlib.sort.${k}`)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="input filter-select"
-            aria-label={t("mlib.formatLabel")}
-            value={filters.format}
-            onChange={(e) => setFilter({ format: e.target.value as MangaFormat | "all" })}
-          >
-            <option value="all">{t("mlib.formatAll")}</option>
-            {FORMATS.map((f) => (
-              <option key={f} value={f}>
-                {t(`manga.format.${f}`)}
-              </option>
-            ))}
-          </select>
+        <span className="muted">{t("common.seriesCount", { count: visible.length })}</span>
+        {all.length > 0 && (
           <button
             type="button"
-            className={`chip-toggle${filters.onlyNew ? " active" : ""}`}
-            aria-pressed={filters.onlyNew}
-            onClick={() => setFilter({ onlyNew: !filters.onlyNew })}
+            className="btn btn-ghost"
+            onClick={() => (selectMode ? endSelection() : setSelectMode(true))}
           >
-            {t("mlib.onlyNew")}
+            {t(selectMode ? "library.cancelSelect" : "library.selectMode")}
           </button>
-          <div className="seg" role="group" aria-label={t("manga.languages")}>
-            {LANGUAGE_CHOICES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={`seg-btn${languages === value ? " active" : ""}`}
-                aria-pressed={languages === value}
-                title={t("manga.languages")}
-                onClick={() => chooseLanguages(value)}
-              >
-                {value.toUpperCase().replace(",", " + ")}
-              </button>
-            ))}
-          </div>
-          {active && (
-            <button type="button" className="btn btn-ghost" onClick={clearFilters}>
-              {t("mlib.clearFilters")}
-            </button>
-          )}
-        </div>
-
-        {genres.length > 0 && (
-          <div className="chip-row" role="group" aria-label={t("mlib.genreLabel")}>
-            {shownGenres.map((g) => (
-              <button
-                key={g}
-                type="button"
-                className={`chip-toggle${filters.genre === g ? " active" : ""}`}
-                aria-pressed={filters.genre === g}
-                onClick={() => setFilter({ genre: filters.genre === g ? "all" : g })}
-              >
-                {g}
-              </button>
-            ))}
-            {genres.length > shownGenres.length && (
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowAllGenres(true)}>
-                {t("library.showMoreGenres", { count: genres.length - shownGenres.length })}
-              </button>
-            )}
-            {showAllGenres && genres.length > 12 && (
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowAllGenres(false)}>
-                {t("library.showLessGenres")}
-              </button>
-            )}
-          </div>
         )}
       </div>
 
-      {visible.length === 0 ? (
-        <div className="empty">
-          <p>{active ? t("manga.noResults") : t("mlib.emptyTab")}</p>
+      {!items ? (
+        <PosterGridSkeleton />
+      ) : !items.length ? (
+        <div className="empty" role={failed ? "alert" : undefined}>
+          {t(failed ? "manga.loadFailed" : "manga.noneFollowed")}
           <div className="empty-actions">
-            {active ? (
-              <button type="button" className="btn btn-primary" onClick={clearFilters}>
-                {t("mlib.clearFilters")}
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary" onClick={onSearch}>
-                {t("mlib.goCatalog")}
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={failed ? () => setAttempt((n) => n + 1) : onSearch}
+            >
+              {t(failed ? "reader.retry" : "mlib.goCatalog")}
+            </button>
           </div>
         </div>
       ) : (
-        <div className="grid" key={gridKey}>
-          {visible.map((item) => {
-            const { manga } = item;
-            const current = statusOf(item);
-            return (
-              <MangaPosterCard
-                key={manga.id}
-                item={item}
-                novel={novels.get(manga.id)}
-                onOpen={(poster) => {
-                  rememberCover(poster);
-                  onOpen(manga.anilist_id);
-                }}
-                menu={
-                  <Menu
-                    label={t("mlib.statusMenu", { title: manga.title })}
-                    items={MANGA_STATUSES.filter((s) => s !== current).map((s) => ({
-                      label: t(`manga.status.${s}`),
-                      onSelect: () => changeStatus(item, s),
-                    }))}
-                  />
-                }
-              />
-            );
-          })}
-        </div>
+        <>
+          <LibraryFilterBar
+            idPrefix="manga-library"
+            query={query}
+            onQuery={setQuery}
+            tabs={MANGA_TABS.map((k) => ({
+              value: k,
+              label: t(k === "all" ? "library.statusAll" : `manga.status.${k}`),
+              count: counts[k],
+            }))}
+            tab={tab}
+            onTab={(k) => setTab(k as MangaTab)}
+            selects={[
+              {
+                label: t("library.filterType"),
+                options: [
+                  { value: "all", label: t("library.typeAll") },
+                  ...FORMATS.map((f) => ({ value: f, label: t(`manga.format.${f}`) })),
+                ],
+                value: filters.format,
+                onChange: (format) => setFilter({ format: format as MangaFormat | "all" }),
+              },
+              {
+                label: t("library.sortLabel"),
+                options: MANGA_SORTS.map((k) => ({ value: k, label: t(`mlib.sort.${k}`) })),
+                value: sort,
+                onChange: (k) => setSort(k as MangaSort),
+              },
+            ]}
+            moreCount={
+              genreFilterCount(filters.genres) + (filters.publication !== "all" ? 1 : 0) + (filters.onlyNew ? 1 : 0)
+            }
+            anyActive={active}
+            onClear={clearFilters}
+          >
+            <SegRow
+              id="manga-publication-label"
+              label={t("library.filterLabel")}
+              options={[
+                { value: "all", label: t("library.filterAll") },
+                { value: "releasing", label: t("mangaCat.releasing") },
+                { value: "finished", label: t("library.filterFinished") },
+              ]}
+              value={filters.publication}
+              onChange={(v) => setFilter({ publication: v as MangaLibraryFilters["publication"] })}
+            />
+            <SegRow
+              id="manga-new-label"
+              label={t("manga.tab.chapters")}
+              options={[
+                { value: "all", label: t("library.filterAll") },
+                { value: "new", label: t("mlib.onlyNew") },
+              ]}
+              value={filters.onlyNew ? "new" : "all"}
+              onChange={(v) => setFilter({ onlyNew: v === "new" })}
+            />
+            <SegRow
+              id="manga-language-label"
+              label={t("manga.languages")}
+              options={LANGUAGE_CHOICES.map((v) => ({ value: v, label: v.toUpperCase().replace(",", " + ") }))}
+              value={languages}
+              onChange={chooseLanguages}
+            />
+            <GenreFilter
+              id="manga-genre-label"
+              options={genres}
+              value={filters.genres}
+              onChange={(g) => setFilter({ genres: g })}
+            />
+          </LibraryFilterBar>
+
+          {visible.length === 0 ? (
+            <div className="empty">
+              {t(active || tab === "all" ? "common.noResults" : "mlib.emptyTab")}
+              {!active && (
+                <div className="empty-actions">
+                  <button type="button" className="btn btn-primary" onClick={onSearch}>
+                    {t("mlib.goCatalog")}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {selected.size > 0 && (
+                <BatchBar label={t("library.selectedCount", { count: selected.size })}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={batching}
+                    onClick={() => void forSelected((id) => mangaSetStatus(id, "planned"))}
+                  >
+                    {t("watch.moveTo", { status: t("manga.status.planned") })}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={batching}
+                    onClick={() => {
+                      if (window.confirm(t("mlib.bulkRemoveConfirm", { count: selected.size }))) {
+                        void forSelected(mangaUnfollow);
+                      }
+                    }}
+                  >
+                    {t("library.bulkRemove")}
+                  </button>
+                  <button type="button" className="btn btn-ghost" disabled={batching} onClick={endSelection}>
+                    {t("library.deselectAll")}
+                  </button>
+                </BatchBar>
+              )}
+              <div className="grid">
+                {visible.map((item) => {
+                  const { manga } = item;
+                  return (
+                    <MangaPosterCard
+                      key={manga.id}
+                      item={item}
+                      novel={novels.get(manga.id)}
+                      selectable={selectMode}
+                      selected={selected.has(manga.id)}
+                      onOpen={() => (selectMode ? toggleSelect(manga.id) : onOpen(manga.anilist_id))}
+                      onRead={onRead}
+                      menu={
+                        <Menu
+                          label={t("library.cardMenuAria")}
+                          items={[
+                            ...MANGA_STATUSES.filter((s) => s !== statusOf(item)).map((s) => ({
+                              label: t("watch.moveTo", { status: t(`manga.status.${s}`) }),
+                              onSelect: () => changeStatus(item, s),
+                            })),
+                            { label: t("library.unfollow"), onSelect: () => unfollow(item), danger: true },
+                          ]}
+                        />
+                      }
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </>
       )}
-    </>,
-    visible.length
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
+    </div>
   );
 }

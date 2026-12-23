@@ -5,6 +5,7 @@ import {
   isBrowseFilter,
   isBrowseMode,
   pickThisWeek,
+  withoutFilter,
   type CatalogFilterState,
   type ChipLabels,
 } from "./browse";
@@ -109,5 +110,27 @@ describe("activeFilterChips / isBrowseMode", () => {
   it("a non-default sort alone leaves browse mode (Ver todo on Mejor valorados)", () => {
     expect(isBrowseMode({ ...EMPTY, sort: "score_desc" })).toBe(false);
     expect(isBrowseMode({ ...EMPTY, sort: "" })).toBe(true);
+  });
+});
+
+describe("withoutFilter", () => {
+  const full: CatalogFilterState = {
+    ...EMPTY,
+    search: "x",
+    selectedGenres: ["Action", "Drama"],
+    minScore: 70,
+    maxScore: 90,
+    minStartDate: 20200101,
+    status: "FINISHED",
+    sort: "score_desc",
+    hideWatched: true,
+  };
+
+  it("takes out only the chip's own filter", () => {
+    expect(withoutFilter(full, { kind: "genre", genre: "Action" })).toEqual({ ...full, selectedGenres: ["Drama"] });
+    expect(withoutFilter(full, { kind: "score" })).toEqual({ ...full, minScore: null, maxScore: null });
+    expect(withoutFilter(full, { kind: "date" })).toEqual({ ...full, minStartDate: null });
+    expect(withoutFilter(full, { kind: "sort" })).toEqual({ ...full, sort: "popularity" });
+    expect(withoutFilter(full, { kind: "hideWatched" })).toEqual({ ...full, hideWatched: false });
   });
 });

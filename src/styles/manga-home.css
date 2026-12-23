@@ -13,83 +13,16 @@
   margin: 0;
 }
 
-.mh-new {
-  color: var(--accent);
-  font-weight: var(--fw-bold);
-}
-
-.md-score {
-  color: var(--accent);
-}
-
-.md-tab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  box-shadow: var(--focus-ring);
-}
-
-/* Tabs with a sliding indicator (transform only). */
-.md-tabs {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(var(--tab-n, 1), 1fr);
-  border-bottom: 1px solid var(--border);
-}
-
-.md-tab {
-  min-height: 44px;
-  padding: 0 var(--sp-3);
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.md-tab.on {
-  color: var(--accent);
-  font-weight: var(--fw-bold);
-}
-
-.md-tab-line {
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: calc(100% / var(--tab-n, 1));
-  height: 2px;
-  background: var(--accent-solid);
-  transform: translateX(calc(var(--tab-i, 0) * 100%));
-  transition: transform var(--dur-slow) var(--ease-out);
-}
-
 .md-panel {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
 }
 
-/* Official links wrap in a row; `.md-panel` alone would stack them. */
-.manga-links.md-panel {
-  flex-direction: row;
-}
-
 ul.md-panel {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-@media (max-width: 600px) {
-  .md-tab {
-    padding: 0 var(--sp-1);
-    font-size: var(--fs-sm);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .md-tab-line {
-    transition: none;
-  }
 }
 
 /* Chapter sources of one title: a status dot, the name, and unlink at the far end. */

@@ -12,7 +12,8 @@ import { initials, resolveCoverUrl } from "../lib/posterFallback";
 import { isMobile } from "../lib/platform";
 import type { AnimeExtras, CatalogAnime, RelatedAnime, Series } from "../types";
 import { TrailerBox } from "../components/TrailerBox";
-import { RelatedRow, SeriesAbout } from "./SeriesInfo";
+import { RelatedRow } from "../components/detail/RelatedRow";
+import { relatedAnimeItems, SeriesAbout } from "./SeriesInfo";
 import "../styles/animesheet.css";
 import "../styles/related-nav.css";
 
@@ -468,7 +469,7 @@ function AnimeSheet({
 
             {extras?.trailer && <TrailerBox trailer={extras.trailer} title={anime.title} />}
 
-            <RelatedRow items={extras?.relations ?? []} onOpenRelated={openRelated} />
+            <RelatedRow items={relatedAnimeItems(t, extras?.relations ?? [], openRelated)} />
           </div>
         </div>
 
