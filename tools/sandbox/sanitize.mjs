@@ -15,3 +15,8 @@ export function stripCloudSettings(db) {
   for (const pattern of CLOUD_SETTING_PATTERNS) removed += Number(del.run(pattern).changes);
   return removed;
 }
+
+/** Forget downloaded files: the paths point into the REAL downloads folder. Returns how many. */
+export function forgetDownloads(db) {
+  return Number(db.prepare('UPDATE episodes SET download_path=NULL, download_status=NULL WHERE download_path IS NOT NULL OR download_status IS NOT NULL').run().changes);
+}
