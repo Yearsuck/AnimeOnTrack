@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.37.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.38.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0370">What's New in v0.37.0</a></li>
+    <li><a href="#whats-new-in-v0380">What's New in v0.38.0</a></li>
+    <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
     <li><a href="#previous-release-v0360">Previous release: v0.36.0</a></li>
     <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
     <li><a href="#previous-release-v0340">Previous release: v0.34.0</a></li>
@@ -411,7 +412,21 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.37.0
+## What's New in v0.38.0
+
+* **Light novels, really readable**: seven text sites (five in English, two in Spanish) feed the chapter list and the reader, and unread chapters show in Pending like everything else.
+* **Far more manga and manhwa**: ten sites are asked at once and titles are matched even when they are spelled differently. Tall pages open as a vertical strip, and the reader moves to another site when one fails.
+* **Anime and manga look and work the same**: Pending, Library, Catalogue, title pages and Statistics share one design.
+* **Much faster**: most pages no longer need a hidden browser window. On our Linux test machine the airing list went from 9.9 s to 0.8 s, and a refresh with nothing new from 7.9 s to 0.7 s.
+* **A tour on the real app**, one for anime and one for manga: follow, pick a site, download, mark, drop and unfollow.
+* **Fixes**: AnimeLand and Aniwaves work again, JKAnime lists every airing show, and on Linux the server buttons of the player respond and opening a title no longer crashes with software rendering.
+* **Not verified yet**: this version was tried by hand on Linux only. On Windows it builds and passes the automatic tests.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.37.0
 
 * **Download all pending**: one button on the Pending screen queues every episode listed there.
 * **Progress survives linking**: an imported or carried-over show keeps its watched episodes when it is linked to another site.
