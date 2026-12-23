@@ -208,9 +208,13 @@ pub(crate) fn validate_id(id: &str) -> Result<()> {
     }
 }
 
+/// "erotica" is how MangaDex rates violent or nude seinen (Berserk, Vagabond); "pornographic" is
+/// never asked for.
+const CONTENT_RATINGS: &str = "contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica";
+
 fn search_url(title: &str) -> String {
     format!(
-        "{API_BASE}/manga?title={}&limit=20&order[relevance]=desc&contentRating[]=safe&contentRating[]=suggestive",
+        "{API_BASE}/manga?title={}&limit=20&order[relevance]=desc&{CONTENT_RATINGS}",
         urlencoding::encode(title)
     )
 }
@@ -242,7 +246,7 @@ fn feed_url(source_manga_id: &str, languages: &[String], offset: i64) -> String 
         .collect::<Vec<_>>()
         .join("&");
     format!(
-        "{API_BASE}/manga/{source_manga_id}/feed?{lang_params}&order[chapter]=asc&limit={FEED_PAGE_LIMIT}&offset={offset}&includes[]=scanlation_group&includeFuturePublishAt=0&contentRating[]=safe&contentRating[]=suggestive"
+        "{API_BASE}/manga/{source_manga_id}/feed?{lang_params}&order[chapter]=asc&limit={FEED_PAGE_LIMIT}&offset={offset}&includes[]=scanlation_group&includeFuturePublishAt=0&{CONTENT_RATINGS}"
     )
 }
 
@@ -350,8 +354,7 @@ pub(crate) fn parse_search(body: &str) -> Result<Vec<Candidate>> {
         .collect())
 }
 
-/// A coloured edition without AniList id: the original has its own entry with the id, which the
-/// search leaves out when MangaDex rates it erotica (Berserk, Vagabond).
+/// A coloured edition without AniList id: the original has its own entry with the id.
 fn is_unlinked_colouring(c: &Candidate) -> bool {
     let title = c.title.to_lowercase();
     c.anilist_id.is_none() && ["colored", "coloured", "full color"].iter().any(|w| title.contains(w))
@@ -965,6 +968,9 @@ mod tests {
     fn urls_ask_for_relevant_matches_and_only_released_chapters() {
         assert!(search_url("Monster").contains("order[relevance]=desc"));
         assert!(feed_url("abc", &["en".to_string()], 0).contains("includeFuturePublishAt=0"));
+        for url in [search_url("Berserk"), feed_url("abc", &["en".to_string()], 0)] {
+            assert!(url.contains("contentRating[]=erotica") && !url.contains("pornographic"), "{url}");
+        }
     }
 
     #[test]

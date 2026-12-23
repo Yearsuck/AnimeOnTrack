@@ -3,7 +3,7 @@
 Instantánea del 2026-12-23 (publicada: v0.37.0; `Yearsuck/upgrades` sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
-## Sin publicar: rama `Yearsuck/upgrades` (2026-12-22 y 23, sin push ni PR)
+## Sin publicar: rama `Yearsuck/upgrades` (2026-12-22 y 23, PR a `develop`)
 - **Novelas**: siete webs de texto (LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon, TuNovelaLigera, SkyNovels); en
   Pendientes salen con el mismo bloque que anime y manga, con «Leer».
 - **Manga**: diez fuentes consultadas a la vez y un emparejador que tolera variantes del título; de 60 títulos populares se
@@ -18,7 +18,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - **Sitios**: AnimeLand y Aniwaves vuelven a leerse; JKAnime lista todas las series en emisión.
 - Sin verificar: Windows y Android con todo esto, tema claro a 960 px en todas las pantallas, el recorrido en móvil, el
   `<select>` de servidores de AnimeFenix, MonosChinos en el reproductor limpio.
-- Por decidir (autor): MangaDex marca Berserk y Vagabond como «erotica» y la app solo pide contenido safe/suggestive.
+- MangaDex: se piden también los títulos «erotica» (Berserk, Vagabond), decisión del autor; «pornographic» no.
 - Plan: `docs/superpowers/plans/2026-12-22-manga-novels-speed-parity.md`.
 
 ## Publicado
