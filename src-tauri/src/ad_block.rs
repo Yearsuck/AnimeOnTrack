@@ -40,6 +40,13 @@ pub fn set_engine_enabled(enabled: bool) {
     ENGINE_ENABLED.store(enabled, Ordering::SeqCst);
 }
 
+pub fn engine_enabled() -> bool {
+    ENGINE_ENABLED.load(Ordering::Relaxed)
+}
+
+/// Injected in every frame of the viewer windows (see the file).
+pub const POPUP_GUARD_SCRIPT: &str = include_str!("ad_block/popup_guard.js");
+
 /// Hosts (and all their subdomains) that only serve ads, trackers or pop-unders.
 const BLOCKED_HOSTS: &[&str] = &[
     "doubleclick.net",

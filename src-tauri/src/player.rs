@@ -135,6 +135,10 @@ impl EpisodePlayer for AppWindowPlayer {
         if clean {
             builder = builder.initialization_script(crate::clean_player::GUARD_SCRIPT);
         }
+        // Off with the ad blocker: it is what the user turns off when a player misbehaves.
+        if crate::ad_block::engine_enabled() && !crate::clean_player::is_exempt(&episode.url) {
+            builder = builder.initialization_script_for_all_frames(crate::ad_block::POPUP_GUARD_SCRIPT);
+        }
         let page = episode.url.clone();
         let left_blank = std::sync::atomic::AtomicBool::new(false);
         let win = builder
