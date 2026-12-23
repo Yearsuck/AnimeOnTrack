@@ -34,11 +34,13 @@ interface LabelSnapshot {
 export interface ProgressBarProps {
   error?: boolean;
   onDismissError?: () => void;
+  /** For a screen that reports a failed run itself: the widget does not repeat it. */
+  quietErrors?: boolean;
 }
 
 // Fixed bottom-right 36px progress ring that expands into a details pill on
 // hover/focus. Enters with @starting-style and exits through usePresence.
-export function ProgressBar({ error = false, onDismissError }: ProgressBarProps) {
+export function ProgressBar({ error = false, onDismissError, quietErrors = false }: ProgressBarProps) {
   const t = useT();
   const STAGE_LABEL: Record<string, string> = useMemo(
     () => ({
@@ -264,7 +266,7 @@ export function ProgressBar({ error = false, onDismissError }: ProgressBarProps)
     applyRatioToDom(displayedRatio);
   }, [presence, applyRatioToDom, displayedRatio]);
 
-  if (presence === "hidden") return null;
+  if (presence === "hidden" || (quietErrors && widget.status === "error")) return null;
 
   const isDone = widget.status === "done";
   const isError = widget.status === "error";

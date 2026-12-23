@@ -724,7 +724,8 @@ export default function App() {
             }
           }}
         />
-        <ProgressBar error={refreshError} onDismissError={dismissRefreshError} />
+        {/* Onboarding says inline that a scan failed. */}
+        <ProgressBar error={refreshError} onDismissError={dismissRefreshError} quietErrors />
       </>
     );
 

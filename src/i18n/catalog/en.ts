@@ -115,6 +115,7 @@ export const en: Messages = {
   "onboarding.address": "Address",
   "onboarding.trying": "Looking for airing shows on {site}…",
   "onboarding.allFailed": "None of these sites could be opened. Check your connection or choose another one.",
+  "onboarding.otherFailed": "This site couldn't be opened. Check your connection and the address, or choose another one.",
   "onboarding.subtitle": "We look for airing shows on a site in that language. You can change it in Settings.",
 
   "settings.activeSiteHelp":

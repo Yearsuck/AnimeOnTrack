@@ -47,8 +47,8 @@ import type {
   DownloadBatch,
 } from "./types";
 
-export const scanAiring = (baseUrl: string) =>
-  invoke<Series[]>("scan_airing", { baseUrl });
+export const scanAiring = (baseUrl: string, chained = false) =>
+  invoke<Series[]>("scan_airing", { baseUrl, chained });
 
 export const listAiring = () => invoke<Series[]>("list_airing");
 // Cheap startup check (one mutex read): is a source configured yet?

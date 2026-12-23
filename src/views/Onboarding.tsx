@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { listSites, scanAiring, setActiveSite } from "../api";
 import { useT } from "../i18n";
 import { BusyLabel } from "../components/BusyLabel";
+import { openFirst } from "../lib/firstScan";
+import { otherSiteError } from "../lib/onboardingError";
 import type { SiteSummary } from "../types";
 
 /** Tried in order until one answers, so a site that is down does not stop the first run. */
@@ -29,28 +31,21 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       .catch((e) => console.error("listSites failed", e));
   }, []);
 
-  async function scan(site: SiteSummary, address: string) {
+  async function scan(site: SiteSummary, address: string, hasFallback = false) {
     setTrying(site.name);
     await setActiveSite(site.id);
-    await scanAiring(address);
+    await scanAiring(address, hasFallback);
   }
 
   async function pick(language: keyof typeof BY_LANGUAGE) {
     setError(null);
-    for (const id of BY_LANGUAGE[language]) {
-      const site = sites.find((s) => s.id === id);
-      if (!site) continue;
-      try {
-        await scan(site, site.default_base_url);
-        setTrying(null);
-        onDone();
-        return;
-      } catch (e) {
-        console.error("first scan failed on", id, e);
-      }
-    }
+    const candidates = BY_LANGUAGE[language].flatMap((id) => sites.find((s) => s.id === id) ?? []);
+    const opened = await openFirst(candidates, (site, hasFallback) =>
+      scan(site, site.default_base_url, hasFallback)
+    );
     setTrying(null);
-    setError(t("onboarding.allFailed"));
+    if (opened) onDone();
+    else setError(t("onboarding.allFailed"));
   }
 
   async function submit() {
@@ -61,7 +56,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       await scan(site, url.trim());
       onDone();
     } catch (e) {
-      setError(t("errors.generic", { detail: String(e) }));
+      setError(otherSiteError(e, t));
     } finally {
       setTrying(null);
     }
