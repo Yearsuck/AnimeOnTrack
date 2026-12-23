@@ -765,6 +765,18 @@ export interface NovelChapterList {
   chapters: NovelChapter[];
   /** Numbers already read. */
   read: string[];
+  /** The counter kept by hand, for a novel followed before it was read here. */
+  counted: number;
+  counted_unit: NovelUnit;
+  /** Sources are still being asked: the `novel-chapters` event tells when there is more. */
+  refreshing: boolean;
+}
+
+/** A titled part of a text that is a whole volume. */
+export interface NovelSection {
+  title: string;
+  /** Index of its first paragraph. */
+  start: number;
 }
 
 export interface NovelChapterText {
@@ -777,6 +789,7 @@ export interface NovelChapterText {
   heading: string | null;
   /** Plain text only: render as text nodes, never as HTML. */
   paragraphs: string[];
+  sections: NovelSection[];
 }
 
 export const novelSources = (mangaId: number) =>
@@ -786,7 +799,7 @@ export const novelSources = (mangaId: number) =>
 export const novelSetSource = (mangaId: number, source: string, enabled: boolean) =>
   invoke<void>("novel_set_source", { mangaId, source, enabled });
 
-/** Refreshes from the sources (at most every 5 minutes per title) and returns the merged list. */
+/** The stored list, at once; the sources are asked in the background (at most every 5 minutes per title). */
 export const novelChapters = (mangaId: number) =>
   invoke<NovelChapterList>("novel_chapters", { mangaId });
 
@@ -794,8 +807,8 @@ export const novelChapterText = (mangaId: number, chapterId: string) =>
   invoke<NovelChapterText>("novel_chapter_text", { mangaId, chapterId });
 
 /** Marks the chapter and every earlier one read and raises the novel counter. */
-export const novelMarkRead = (mangaId: number, chapterNumber: string) =>
-  invoke<NovelProgress>("novel_mark_read", { mangaId, chapterNumber });
+export const novelMarkRead = (mangaId: number, chapterNumber: string, language?: string) =>
+  invoke<NovelProgress>("novel_mark_read", { mangaId, chapterNumber, language });
 
 export const novelSourceSearch = (source: string, query: string) =>
   invoke<NovelCandidate[]>("novel_source_search", { source, query });

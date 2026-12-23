@@ -1,6 +1,8 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use super::matching::{queries, TitleMatcher};
+
 pub use crate::manga::source::{is_not_found, status_error, MAX_CANDIDATES};
 
 /// A novel as a text site names it.
@@ -28,36 +30,64 @@ pub struct SourceNovelChapter {
 pub struct ChapterText {
     pub heading: Option<String>,
     pub paragraphs: Vec<String>,
+    /// The chapters inside a text that is a whole volume, for the reader's contents list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<TextSection>,
 }
+
+/// A titled part of a long text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextSection {
+    pub title: String,
+    /// Index of its first paragraph.
+    pub start: usize,
+}
+
+/// The novel to look for: its AniList id, for the sites that know it, and its titles.
+pub struct NovelQuery {
+    pub anilist_id: i64,
+    pub titles: Vec<String>,
+    pub matcher: TitleMatcher,
+}
+
+impl NovelQuery {
+    pub fn new(anilist_id: i64, titles: Vec<String>) -> Self {
+        let matcher = TitleMatcher::new(&titles);
+        Self { anilist_id, titles, matcher }
+    }
+
+    /// What to type in a search box, at most `max` requests' worth.
+    pub fn queries(&self, max: usize) -> Vec<String> {
+        queries(&self.titles, max)
+    }
+
+    /// The matching candidates, best first.
+    pub fn pick(&self, found: &[SourceNovel]) -> Vec<SourceNovel> {
+        let names: Vec<&str> = found.iter().map(|n| n.title.as_str()).collect();
+        self.matcher.rank(&names).into_iter().map(|i| found[i].clone()).collect()
+    }
+}
+
+/// A chapter id with its text.
+pub type NamedText = (String, ChapterText);
 
 /// Source abstraction for resolving a novel, listing its chapters and reading their text.
 #[allow(async_fn_in_trait)]
 pub trait NovelSource {
     fn id(&self) -> &'static str;
 
-    /// The novel whose title equals one of the AniList `titles` (strict, never by similarity).
-    async fn find(&self, titles: &[String]) -> Result<Option<SourceNovel>>;
+    /// The novel of `query`, by its AniList id or by title (see [`super::matching`]).
+    async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>>;
 
     /// What the site finds for a free-text `query`, best first, at most [`MAX_CANDIDATES`].
     async fn search(&self, query: &str) -> Result<Vec<SourceNovel>>;
 
-    async fn chapters(&self, source_novel_id: &str) -> Result<Vec<SourceNovelChapter>>;
+    /// The whole chapter list. `known` is the list stored last time, for a site that needs a
+    /// request per volume and never changes a volume once it is out.
+    async fn chapters(&self, source_novel_id: &str, known: &[SourceNovelChapter]) -> Result<Vec<SourceNovelChapter>>;
 
-    async fn text(&self, source_chapter_id: &str) -> Result<ChapterText>;
-}
-
-/// The distinct non-empty titles, at most `max`, to search a site with.
-pub fn search_terms(titles: &[String], max: usize) -> Vec<&String> {
-    let mut terms: Vec<&String> = Vec::new();
-    for t in titles {
-        if !t.trim().is_empty() && !terms.iter().any(|x| x.eq_ignore_ascii_case(t)) {
-            terms.push(t);
-        }
-        if terms.len() == max {
-            break;
-        }
-    }
-    terms
+    /// The text of the chapter, first, and of any other chapter that came in the same answer.
+    async fn text(&self, source_chapter_id: &str) -> Result<Vec<NamedText>>;
 }
 
 /// "5" for 5.0, "5.5" for 5.5.
@@ -68,12 +98,6 @@ pub fn format_number(n: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn terms_are_distinct_non_empty_and_capped() {
-        let t: Vec<String> = ["A", " ", "a", "B", "C"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(search_terms(&t, 2), vec!["A", "B"]);
-    }
 
     #[test]
     fn numbers_drop_a_zero_fraction() {

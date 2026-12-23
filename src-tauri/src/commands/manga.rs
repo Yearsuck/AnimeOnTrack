@@ -452,6 +452,29 @@ async fn fill_missing_details(state: &AppState) {
     FILLING.store(false, Ordering::SeqCst);
 }
 
+/// Ask AniList for the genres, format, totals and search titles of `manga` and store them.
+/// `true` when it had no search titles before. `waiting`: someone is looking at a spinner.
+pub(super) async fn complete_details(state: &AppState, manga: &Manga, waiting: bool) -> Result<bool, String> {
+    let tags = fetch_manga_tags(manga.anilist_id, waiting).await.map_err(|e| e.to_string())?;
+    // A title AniList does not know is marked too, so it is not asked for again.
+    let tags = tags.unwrap_or_default();
+    let mut titles = tags.titles;
+    if titles.is_empty() {
+        titles = std::iter::once(manga.title.clone()).chain(manga.title_native.clone()).collect();
+    }
+    Ok(state.with_db(|db| {
+        db.set_manga_details(manga.id, &tags.genres, tags.format.as_deref())?;
+        db.mark_manga_details_checked(manga.id)?;
+        store_novel_totals(db, manga.id, tags.format.as_deref(), tags.volumes, tags.chapters)?;
+        // Storing titles reopens the misses, so only the first time.
+        if db.manga_search_titles(manga.id)?.is_some() {
+            return Ok(false);
+        }
+        db.set_manga_search_titles(manga.id, &titles)?;
+        Ok(true)
+    })?)
+}
+
 /// Returns the ids that got their search titles in this pass.
 async fn fill_details(state: &AppState) -> Vec<i64> {
     let mut titled = Vec::new();
@@ -460,30 +483,11 @@ async fn fill_details(state: &AppState) -> Vec<i64> {
     };
     let mut failures = 0;
     for manga in missing {
-        match fetch_manga_tags(manga.anilist_id).await {
-            Ok(tags) => {
+        match complete_details(state, &manga, false).await {
+            Ok(first_titles) => {
                 failures = 0;
-                // A title AniList does not know is marked too, so it is not asked for again.
-                let tags = tags.unwrap_or_default();
-                let mut titles = tags.titles;
-                if titles.is_empty() {
-                    titles = std::iter::once(manga.title.clone()).chain(manga.title_native.clone()).collect();
-                }
-                let stored = state.with_db(|db| {
-                    db.set_manga_details(manga.id, &tags.genres, tags.format.as_deref())?;
-                    db.mark_manga_details_checked(manga.id)?;
-                    store_novel_totals(db, manga.id, tags.format.as_deref(), tags.volumes, tags.chapters)?;
-                    // Storing titles reopens the misses, so only the first time.
-                    if db.manga_search_titles(manga.id)?.is_some() {
-                        return Ok(false);
-                    }
-                    db.set_manga_search_titles(manga.id, &titles)?;
-                    Ok(true)
-                });
-                match stored {
-                    Ok(true) => titled.push(manga.id),
-                    Ok(false) => {}
-                    Err(e) => eprintln!("[manga] genres: {}: {e}", manga.id),
+                if first_titles {
+                    titled.push(manga.id);
                 }
             }
             Err(e) => {

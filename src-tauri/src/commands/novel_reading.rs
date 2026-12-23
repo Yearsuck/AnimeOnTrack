@@ -3,26 +3,32 @@
 //! The DB lock is only taken before and after the network calls, never across them.
 
 use super::*;
-use super::manga::{parse_languages, LANGUAGES_SETTING, SOURCE_TIMEOUT};
+use super::manga::{complete_details, parse_languages, LANGUAGES_SETTING, SOURCE_TIMEOUT};
 use crate::db::manga::Manga;
 use crate::db::manga_novels::NovelProgress;
 use crate::db::novel_reading::{merge_chapters, NovelChapterRow};
 use crate::db::SourceLink;
 use crate::novel::cache::{self, NOVEL_CACHE_SUBDIR};
 use crate::novel::kind::NovelKind;
-use crate::novel::source::{is_not_found, ChapterText};
-use std::collections::HashMap;
+use crate::novel::source::{is_not_found, ChapterText, NovelQuery, SourceNovelChapter, TextSection};
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_ID_CHARS: usize = 200;
 /// A title a source did not have is searched there again after this long.
 const RESEARCH_AFTER_SECS: i64 = 7 * 24 * 60 * 60;
 /// The chapter lists are not asked again for a title within this time.
-const REFRESH_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const REFRESH_TTL: Duration = Duration::from_secs(5 * 60);
+/// A chapter list may take a request per volume the first time. Nobody waits for it.
+const LIST_TIMEOUT: Duration = Duration::from_secs(90);
+/// Emitted with the manga id each time a source has answered for it, and at the end.
+const CHAPTERS_EVENT: &str = "novel-chapters";
 
 static LAST_REFRESH: LazyLock<Mutex<HashMap<i64, Instant>>> = LazyLock::new(Default::default);
+/// The titles whose sources are being asked right now.
+static RUNNING: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Default::default);
 /// Most titles the throttle remembers; older stamps are dropped first.
 const MAX_STAMPS: usize = 512;
 
@@ -58,6 +64,11 @@ pub struct NovelCandidate {
 pub struct NovelChapterList {
     pub chapters: Vec<NovelChapterRow>,
     pub read: Vec<String>,
+    /// The counter kept by hand, for a novel followed before it was read here.
+    pub counted: i64,
+    pub counted_unit: String,
+    /// Sources are still being asked: `novel-chapters` tells when there is more.
+    pub refreshing: bool,
 }
 
 /// A chapter ready to read: plain paragraphs only.
@@ -71,6 +82,8 @@ pub struct NovelChapterText {
     /// The chapter's own heading when the text opens with one.
     pub heading: Option<String>,
     pub paragraphs: Vec<String>,
+    /// The chapters inside a text that is a whole volume.
+    pub sections: Vec<TextSection>,
 }
 
 fn clean(text: &str, max_chars: usize, what: &str) -> Result<String, String> {
@@ -97,6 +110,25 @@ fn load_novel(state: &AppState, manga_id: i64) -> Result<Manga, String> {
         return Err(format!("{} is not a light novel", manga.title));
     }
     Ok(manga)
+}
+
+/// [`load_novel`], asking AniList first for what a title that came from an import or from
+/// another computer lacks: without its format it was taken for a manga, and without its
+/// titles it is found almost nowhere.
+async fn load_complete_novel(state: &AppState, manga_id: i64) -> Result<Manga, String> {
+    let (manga, titled) = state.with_db(|db| {
+        Ok((db.get_manga(manga_id)?, db.manga_search_titles(manga_id)?.is_some_and(|t| !t.is_empty())))
+    })?;
+    let manga = manga.ok_or_else(|| format!("manga {manga_id} not found"))?;
+    if manga.format.is_none() || !titled {
+        if let Err(e) = complete_details(state, &manga, true).await {
+            eprintln!("[novel] details of {}: {e}", manga.title);
+            if manga.format.is_none() {
+                return Err(e);
+            }
+        }
+    }
+    load_novel(state, manga_id)
 }
 
 /// What to do with one source for one title.
@@ -141,6 +173,7 @@ impl RefreshGuard {
 
 impl Drop for RefreshGuard {
     fn drop(&mut self) {
+        RUNNING.lock_or_recover().remove(&self.manga_id);
         if !self.keep {
             forget_stamp(self.manga_id);
         }
@@ -172,8 +205,12 @@ fn current_link(db: &crate::db::Db, manga_id: i64, source: &str) -> anyhow::Resu
     Ok(db.novel_source_links(manga_id)?.into_iter().find(|l| l.source == source))
 }
 
-async fn bounded<T>(what: &str, fut: impl std::future::Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
-    tokio::time::timeout(SOURCE_TIMEOUT, fut)
+async fn bounded<T>(
+    what: &str,
+    limit: Duration,
+    fut: impl std::future::Future<Output = anyhow::Result<T>>,
+) -> anyhow::Result<T> {
+    tokio::time::timeout(limit, fut)
         .await
         .map_err(|_| anyhow::anyhow!("{what} did not answer in time"))?
 }
@@ -185,14 +222,14 @@ async fn refresh_source(
     manga: &Manga,
     kind: NovelKind,
     link: Option<SourceLink>,
-    titles: &[String],
+    query: &NovelQuery,
     serves: bool,
 ) -> Outcome {
     let now = chrono::Utc::now().timestamp();
     let id = match plan_source(link.as_ref(), serves, now) {
         Plan::Skip => return Outcome::Skipped,
         Plan::Fetch(id) => id,
-        Plan::Search => match bounded("search", kind.find(titles)).await {
+        Plan::Search => match bounded("search", SOURCE_TIMEOUT, kind.find(query)).await {
             Ok(found) => {
                 let claimed = state.with_db(|db| {
                     let id = found.as_ref().map(|n| n.source_novel_id.as_str());
@@ -220,7 +257,11 @@ async fn refresh_source(
             }
         },
     };
-    match bounded("chapters", kind.chapters(&id)).await {
+    let known = state.with_db(|db| {
+        let rows = db.novel_chapter_rows(manga.id)?.into_iter().filter(|r| r.source == kind.id());
+        Ok(rows.map(source_chapter).collect::<Vec<_>>())
+    });
+    match bounded("chapters", LIST_TIMEOUT, kind.chapters(&id, &known.unwrap_or_default())).await {
         Ok(chapters) => {
             let stored = state.with_db(|db| {
                 if !link_allows(current_link(db, manga.id, kind.id())?.as_ref(), Fetched::Chapters(&id)) {
@@ -248,6 +289,16 @@ async fn refresh_source(
     }
 }
 
+fn source_chapter(row: NovelChapterRow) -> SourceNovelChapter {
+    SourceNovelChapter {
+        source_chapter_id: row.source_chapter_id,
+        number: row.number,
+        title: row.title,
+        volume: row.volume,
+        published_at: row.published_at,
+    }
+}
+
 /// `true` (and the title is stamped) when it may refresh now; `false` while a refresh of it
 /// ran within [`REFRESH_TTL`], so two concurrent calls never both go to the network.
 fn begin_refresh(manga_id: i64) -> Option<RefreshGuard> {
@@ -262,6 +313,7 @@ fn begin_refresh(manga_id: i64) -> Option<RefreshGuard> {
         }
     }
     stamps.insert(manga_id, Instant::now());
+    RUNNING.lock_or_recover().insert(manga_id);
     Some(RefreshGuard { manga_id, keep: false })
 }
 
@@ -274,7 +326,15 @@ fn chapter_list(state: &AppState, manga_id: i64) -> Result<NovelChapterList, Str
         let languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
         let order: Vec<&str> = NovelKind::ALL.iter().map(|k| k.id()).collect();
         let chapters = merge_chapters(db.novel_chapter_rows(manga_id)?, &order, &languages);
-        Ok(NovelChapterList { chapters, read: db.novel_read_numbers(manga_id)? })
+        let refreshing = RUNNING.lock_or_recover().contains(&manga_id);
+        let progress = db.novel_progress(manga_id)?;
+        Ok(NovelChapterList {
+            chapters,
+            read: db.novel_read_numbers(manga_id)?,
+            counted: progress.as_ref().map_or(0, |p| p.read),
+            counted_unit: progress.map_or_else(|| "chapter".into(), |p| p.unit),
+            refreshing,
+        })
     })?)
 }
 
@@ -319,35 +379,101 @@ pub async fn novel_set_source(
     Ok(())
 }
 
-/// Refreshes the chapter lists from the sources (at most every 5 minutes per title) and
-/// returns the merged list: per language the chapters of the first source that has any,
-/// one row per number, in reading order, languages in the reader's order.
+/// The stored list, at once: per language the chapters of the first source that has any,
+/// one row per number, in reading order, languages in the reader's order. The sources are
+/// asked in the background (at most every 5 minutes per title); [`CHAPTERS_EVENT`] is
+/// emitted as each one answers.
 #[tauri::command]
-pub async fn novel_chapters(state: State<'_, AppState>, manga_id: i64) -> Result<NovelChapterList, String> {
-    let manga = load_novel(&state, manga_id)?;
-    let cached = chapter_list(&state, manga_id)?;
-    let Some(guard) = begin_refresh(manga_id) else {
-        return Ok(cached);
-    };
-    let (links, titles, languages) = state.with_db(|db| {
+pub async fn novel_chapters(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manga_id: i64,
+) -> Result<NovelChapterList, String> {
+    let manga = load_complete_novel(&state, manga_id).await?;
+    if let Some(guard) = begin_refresh(manga_id) {
+        tauri::async_runtime::spawn(refresh_all(app, manga, guard));
+    }
+    chapter_list(&state, manga_id)
+}
+
+/// Asks every source about one title, all at the same time.
+async fn refresh_all(app: AppHandle, manga: Manga, guard: RefreshGuard) {
+    let state = app.state::<AppState>();
+    let loaded = state.with_db(|db| {
         Ok((
-            db.novel_source_links(manga_id)?,
-            db.manga_search_titles(manga_id)?,
+            db.novel_source_links(manga.id)?,
+            db.manga_search_titles(manga.id)?,
             parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref()),
         ))
-    })?;
-    let titles = titles
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| std::iter::once(manga.title.clone()).chain(manga.title_native.clone()).collect());
-    let [a, b, c] = NovelKind::ALL;
-    let link_of = |kind: NovelKind| links.iter().find(|l| l.source == kind.id()).cloned();
-    let outcomes = tokio::join!(
-        refresh_source(&state, &manga, a, link_of(a), &titles, a.serves(&languages)),
-        refresh_source(&state, &manga, b, link_of(b), &titles, b.serves(&languages)),
-        refresh_source(&state, &manga, c, link_of(c), &titles, c.serves(&languages)),
-    );
-    guard.finish(&[outcomes.0, outcomes.1, outcomes.2]);
-    chapter_list(&state, manga_id)
+    });
+    let outcomes = match loaded {
+        Ok((links, titles, languages)) => {
+            let titles = titles
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| std::iter::once(manga.title.clone()).chain(manga.title_native.clone()).collect());
+            let shared = std::sync::Arc::new((manga.clone(), NovelQuery::new(manga.anilist_id, titles)));
+            let mut tasks = tokio::task::JoinSet::new();
+            for kind in NovelKind::ALL {
+                let link = links.iter().find(|l| l.source == kind.id()).cloned();
+                let (app, shared, serves) = (app.clone(), shared.clone(), kind.serves(&languages));
+                tasks.spawn(async move {
+                    let outcome =
+                        refresh_source(&app.state::<AppState>(), &shared.0, kind, link, &shared.1, serves).await;
+                    if outcome != Outcome::Skipped {
+                        let _ = app.emit(CHAPTERS_EVENT, shared.0.id);
+                    }
+                    outcome
+                });
+            }
+            tasks.join_all().await
+        }
+        Err(e) => {
+            eprintln!("[novel] {}: {e}", manga.title);
+            Vec::new()
+        }
+    };
+    guard.finish(&outcomes);
+    let _ = app.emit(CHAPTERS_EVENT, manga.id);
+}
+
+/// The text from the disk cache or the site; what else came in the same answer is cached too.
+async fn chapter_text(root: &std::path::Path, kind: NovelKind, chapter_id: &str) -> Result<ChapterText, String> {
+    let read = {
+        let (root, id) = (root.to_path_buf(), chapter_id.to_string());
+        tauri::async_runtime::spawn_blocking(move || cache::read(&root, kind.id(), &id)).await
+    };
+    if let Ok(Some(text)) = read {
+        return Ok(text);
+    }
+    let texts = bounded("chapter", kind.text_timeout(), kind.text(chapter_id)).await.map_err(|e| e.to_string())?;
+    let text = texts.first().map(|(_, text)| text.clone()).ok_or("the source sent no text")?;
+    let root = root.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || {
+        for (id, text) in &texts {
+            if let Err(e) = cache::write(&root, kind.id(), id, text) {
+                eprintln!("[novel] cache {id}: {e}");
+            }
+        }
+    });
+    Ok(text)
+}
+
+/// Gets the chapter after `row` into the cache, so turning to it is instant.
+fn prefetch_next(app: &AppHandle, root: std::path::PathBuf, kind: NovelKind, manga_id: i64, row: &NovelChapterRow) {
+    if !kind.can_prefetch() {
+        return;
+    }
+    let (app, position) = (app.clone(), row.position);
+    tauri::async_runtime::spawn(async move {
+        let rows = app.state::<AppState>().with_db(|db| Ok(db.novel_chapter_rows(manga_id)?)).unwrap_or_default();
+        let next =
+            rows.into_iter().filter(|r| r.source == kind.id() && r.position > position).min_by_key(|r| r.position);
+        if let Some(next) = next {
+            if let Err(e) = chapter_text(&root, kind, &next.source_chapter_id).await {
+                eprintln!("[novel] next chapter {}: {e}", next.number);
+            }
+        }
+    });
 }
 
 /// The text of one chapter (`chapter_id` is a `source_chapter_id` of the list), from the
@@ -367,16 +493,8 @@ pub async fn novel_chapter_text(
     let kind = kind_of(&row.source)?;
     kind.validate_chapter_id(&chapter_id).map_err(|e| e.to_string())?;
     let root = cache_root(&app)?;
-    let text: ChapterText = match cache::read(&root, kind.id(), &chapter_id) {
-        Some(text) => text,
-        None => {
-            let text = bounded("chapter", kind.text(&chapter_id)).await.map_err(|e| e.to_string())?;
-            if let Err(e) = cache::write(&root, kind.id(), &chapter_id, &text) {
-                eprintln!("[novel] cache {chapter_id}: {e}");
-            }
-            text
-        }
-    };
+    let text = chapter_text(&root, kind, &chapter_id).await?;
+    prefetch_next(&app, root, kind, manga_id, &row);
     Ok(NovelChapterText {
         source: row.source,
         language: row.language,
@@ -385,21 +503,28 @@ pub async fn novel_chapter_text(
         volume: row.volume,
         heading: text.heading,
         paragraphs: text.paragraphs,
+        sections: text.sections,
     })
 }
 
 /// Marks the chapter (a number of the list) and every earlier one read, and raises the
-/// novel counter to match (chapters read, or volumes completed in `volume` unit).
+/// novel counter to match (chapters read, or volumes completed in `volume` unit). `language`
+/// is the list being read: each language numbers its chapters its own way.
 #[tauri::command]
 pub async fn novel_mark_read(
     state: State<'_, AppState>,
     manga_id: i64,
     chapter_number: String,
+    language: Option<String>,
 ) -> Result<NovelProgress, String> {
     let number = clean(&chapter_number, 20, "chapter number")?;
     load_novel(&state, manga_id)?;
     Ok(state.with_db(|db| {
-        let languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
+        let mut languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
+        if let Some(language) = language {
+            languages.retain(|l| *l != language);
+            languages.insert(0, language);
+        }
         let order: Vec<&str> = NovelKind::ALL.iter().map(|k| k.id()).collect();
         Ok(db.mark_novel_chapter_read(manga_id, &number, &order, &languages)?)
     })?)
@@ -410,7 +535,7 @@ pub async fn novel_mark_read(
 pub async fn novel_source_search(source: String, query: String) -> Result<Vec<NovelCandidate>, String> {
     let kind = kind_of(&source)?;
     let query = clean(&query, MAX_QUERY_CHARS, "search")?;
-    let found = bounded("source", kind.search(&query)).await.map_err(|e| e.to_string())?;
+    let found = bounded("source", SOURCE_TIMEOUT, kind.search(&query)).await.map_err(|e| e.to_string())?;
     Ok(found.into_iter().map(|n| NovelCandidate { id: n.source_novel_id, title: n.title }).collect())
 }
 
