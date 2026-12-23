@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useT } from "../i18n";
 import { useFormatNumber } from "../lib/formatNumber";
+import { dateFormat, formatDay } from "../lib/intl";
 import type { YearlyActivity } from "../types";
 import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
 import {
@@ -9,22 +10,8 @@ import {
   getHeatmapYearStats,
 } from "./stats/heatmapLayout";
 
-function formatShortDate(iso: string, locale: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
-}
-
-function formatFullDate(iso: string, locale: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(locale, {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
+const SHORT_DAY = { day: "numeric", month: "short" } as const;
+const FULL_DAY = { weekday: "long", year: "numeric", month: "long", day: "numeric" } as const;
 
 /** Where the heatmap reads from: the years with activity (newest first) and one year's days. */
 export interface HeatmapSource {
@@ -164,10 +151,40 @@ export function StatsHeatmap({
       return {
         month: b.month,
         weekIndex: b.weekIndex,
-        label: d.toLocaleDateString(lang, { month: "short" }),
+        label: dateFormat(lang, { month: "short" }).format(d),
       };
     });
   }, [monthBoundaries, year, lang]);
+
+  // A year is 365 labelled cells: kept until the year's data or the language changes.
+  const cells = useMemo(
+    () =>
+      weeks.map((week) =>
+        week.days.map((day, dIdx) => {
+          if (!day) {
+            return (
+              <div
+                key={`empty-${week.weekIndex}-${dIdx}`}
+                className="heatmap-cell empty"
+                aria-hidden="true"
+              />
+            );
+          }
+          const label = `${formatDay(day.date, lang, FULL_DAY)}: ${n(day.count)} ${t(texts.dayUnits)}`;
+          return (
+            <div
+              key={day.date}
+              className={`heatmap-cell level-${day.level}`}
+              role="gridcell"
+              tabIndex={0}
+              title={label}
+              aria-label={label}
+            />
+          );
+        })
+      ),
+    [weeks, lang, n, t, texts]
+  );
 
   if (error) {
     return (
@@ -213,7 +230,7 @@ export function StatsHeatmap({
           <span className="heatmap-summary-stat">
             {yearStats.bestDay
               ? t(texts.bestDay, {
-                  date: formatShortDate(yearStats.bestDay.date, lang),
+                  date: formatDay(yearStats.bestDay.date, lang, SHORT_DAY),
                   count: n(yearStats.bestDay.count),
                 })
               : t("stats.heatmapNoActivity")}
@@ -295,30 +312,7 @@ export function StatsHeatmap({
               role="grid"
               aria-label={t("stats.heatmapAria", { year })}
             >
-              {weeks.map((week) =>
-                week.days.map((day, dIdx) => {
-                  if (!day) {
-                    return (
-                      <div
-                        key={`empty-${week.weekIndex}-${dIdx}`}
-                        className="heatmap-cell empty"
-                        aria-hidden="true"
-                      />
-                    );
-                  }
-                  const label = `${formatFullDate(day.date, lang)}: ${n(day.count)} ${t(texts.dayUnits)}`;
-                  return (
-                    <div
-                      key={day.date}
-                      className={`heatmap-cell level-${day.level}`}
-                      role="gridcell"
-                      tabIndex={0}
-                      title={label}
-                      aria-label={label}
-                    />
-                  );
-                })
-              )}
+              {cells}
             </div>
           </div>
         </div>
