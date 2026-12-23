@@ -179,6 +179,10 @@ export function StorageCard() {
               <span className="storage-usage-val">{formatBytes(report.downloads_bytes, lang)}</span>
             </div>
             <div className="storage-usage-row">
+              <span>{t("storage.usageReading")}</span>
+              <span className="storage-usage-val">{formatBytes(report.reading_bytes, lang)}</span>
+            </div>
+            <div className="storage-usage-row">
               <span>{t("storage.usageDatabase")}</span>
               <span className="storage-usage-val">{formatBytes(report.sqlite_bytes, lang)}</span>
             </div>

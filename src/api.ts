@@ -408,6 +408,8 @@ export interface StorageReport {
   covers_bytes: number;
   logs_bytes: number;
   orphan_bytes: number;
+  /** Downloaded manga and novel chapters. */
+  reading_bytes: number;
 }
 
 export const scanDownloadOrphans = () =>
@@ -502,6 +504,8 @@ export interface Chapter {
   group_name: string | null;
   external_url: string | null;
   published_at: number | null;
+  /** This copy is on disk. */
+  downloaded: boolean;
 }
 
 export interface PendingManga {
@@ -608,6 +612,49 @@ export const mangaChapterPageCount = (source: string, chapterId: string) =>
 // Resolves to the path of the cached image file.
 export const mangaChapterPage = (source: string, chapterId: string, index: number) =>
   invoke<string>("manga_chapter_page", { source, chapterId, index });
+
+export interface ReadingDownload {
+  manga_id: number;
+  number: string;
+  /** The list a novel is read in; "" for manga. */
+  language: string;
+  status: "queued" | "downloaded" | "failed";
+  /** The copy on disk; in a queued row, the preferred one (`source:language`). */
+  source: string | null;
+  source_chapter_id: string | null;
+  copy_language: string | null;
+  bytes: number;
+  error: string | null;
+}
+
+export interface ReadingBatch {
+  queued: number;
+  /** Already on disk or in the queue. */
+  already: number;
+  /** No source has a copy that opens in the app. */
+  unavailable: number;
+}
+
+/** Queue chapters to read offline; `reading-download` events tell how each one goes. */
+export const readingDownload = (
+  mangaId: number,
+  numbers: string[],
+  language: string | null = null,
+  preferred: string | null = null
+) =>
+  announce(invoke<ReadingBatch>("reading_download", { mangaId, numbers, language, preferred }), {
+    media: "manga",
+    kind: "download",
+    id: mangaId,
+  });
+
+/** The downloads of one title, or of all. */
+export const readingDownloads = (mangaId: number | null = null) =>
+  invoke<ReadingDownload[]>("reading_downloads", { mangaId });
+
+/** Cancel or delete those `numbers` of a title, or everything it has. */
+export const readingDownloadDelete = (mangaId: number, numbers: string[] | null = null, language: string | null = null) =>
+  invoke<void>("reading_download_delete", { mangaId, numbers, language });
 
 export interface MangaSourceState {
   source: string;

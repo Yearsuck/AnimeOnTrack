@@ -10,6 +10,7 @@ const row = (number: string, language: string, id: string, external: string | nu
   group_name: null,
   external_url: external,
   published_at: null,
+  downloaded: false,
 });
 
 describe("chapter list", () => {
@@ -34,6 +35,18 @@ describe("chapter list", () => {
     expect(chapterAfter(list, "2")?.number).toBe("10.5");
     expect(chapterAfter(list, "10.5")).toBeUndefined();
     expect(nextUnread([])).toBeUndefined();
+  });
+});
+
+describe("a downloaded copy", () => {
+  const rows = [row("1", "es", "es1"), { ...row("1", "en", "en1"), downloaded: true }];
+  const first = (...args: [string?, boolean?]) => readableRows(rows, "1", ["es", "en"], ...args)[0].source_chapter_id;
+
+  it("opens before any other, unless another is picked in the reader", () => {
+    expect(chapterList(rows, [], ["es", "en"])[0].chapter.source_chapter_id).toBe("en1");
+    expect(first()).toBe("en1");
+    expect(first("mangadex:es")).toBe("en1");
+    expect(first("mangadex:es", true)).toBe("es1");
   });
 });
 
