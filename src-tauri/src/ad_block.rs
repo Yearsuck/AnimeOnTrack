@@ -21,7 +21,7 @@ mod lists;
 #[cfg(target_os = "linux")]
 mod webkit;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 #[cfg(windows)]
 use std::time::Duration;
@@ -308,6 +308,25 @@ fn use_engine(engine: Engine) {
     }
 }
 
+/// Requests refused since the last [`store_blocked_count`].
+static BLOCKED: AtomicU64 = AtomicU64::new(0);
+
+/// Requests refused and not yet added to the stored total.
+pub fn blocked_count() -> u64 {
+    BLOCKED.load(Ordering::Relaxed)
+}
+
+/// Hands the count over to `store`, and takes it back when that fails.
+pub fn store_blocked_count(store: impl FnOnce(u64) -> anyhow::Result<()>) -> anyhow::Result<()> {
+    let count = BLOCKED.swap(0, Ordering::Relaxed);
+    if count == 0 {
+        return Ok(());
+    }
+    store(count).inspect_err(|_| {
+        BLOCKED.fetch_add(count, Ordering::Relaxed);
+    })
+}
+
 /// Checks if the adblock engine blocks the given network request.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn engine_blocks(engine: &Engine, url: &str, source_url: &str, req_type: &str) -> bool {
@@ -552,6 +571,7 @@ mod windows_filter {
             let blocked = super::is_blocked_request(&uri, &page, referer.as_deref(), context.0);
             super::log_request(&uri, &page, referer.as_deref(), context.0, blocked);
             if blocked {
+                super::BLOCKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let response = env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?;
                 args.SetResponse(&response)?;
             }
@@ -657,6 +677,20 @@ mod tests {
         assert_eq!(effective_request_type(1, "https://ads.example/frame.html", page), "subdocument");
         assert_eq!(effective_request_type(6, "https://ads.example/a.js", page), "script");
         assert_eq!(effective_request_type(1, page, &format!("{page}#server-2")), "document");
+    }
+
+    #[test]
+    fn a_count_that_could_not_be_stored_is_kept() {
+        BLOCKED.store(5, Ordering::Relaxed);
+        assert!(store_blocked_count(|_| anyhow::bail!("database busy")).is_err());
+        assert_eq!(blocked_count(), 5);
+        let mut stored = 0;
+        store_blocked_count(|n| {
+            stored = n;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((stored, blocked_count()), (5, 0));
     }
 
     #[test]

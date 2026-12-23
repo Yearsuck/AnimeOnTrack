@@ -145,6 +145,15 @@ impl Db {
         self.set_setting("player_adblock", if adblock { "true" } else { "false" })
     }
 
+    /// Ad and tracker requests refused in the episode windows since the app was installed.
+    pub fn get_ads_blocked(&self) -> Result<u64> {
+        Ok(self.get_setting("ads_blocked")?.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+
+    pub fn add_ads_blocked(&self, count: u64) -> Result<()> {
+        self.set_setting("ads_blocked", &self.get_ads_blocked()?.saturating_add(count).to_string())
+    }
+
 
     /// Record "this series' episode list was actually fetched just now" —
     /// gates the FINISHED_RECHECK interval for followed series absent from
@@ -493,6 +502,17 @@ mod tests {
         assert!(!db.get_player_clean().unwrap());
         db.set_player_clean(true).unwrap();
         assert!(db.get_player_clean().unwrap());
+    }
+
+    #[test]
+    fn blocked_ads_add_up() {
+        let db = Db::open(":memory:").unwrap();
+        assert_eq!(db.get_ads_blocked().unwrap(), 0);
+        db.add_ads_blocked(3).unwrap();
+        db.add_ads_blocked(4).unwrap();
+        assert_eq!(db.get_ads_blocked().unwrap(), 7);
+        db.set_setting("ads_blocked", "broken").unwrap();
+        assert_eq!(db.get_ads_blocked().unwrap(), 0);
     }
 
     #[test]

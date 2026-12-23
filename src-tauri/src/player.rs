@@ -84,6 +84,22 @@ pub fn resolve_target_monitor(
     monitors.first().cloned()
 }
 
+/// Adds what this window refused to the stored total once it closes: writing on each request
+/// would keep the UI thread waiting for the database.
+fn store_blocked_count_on_close(win: &tauri::WebviewWindow) {
+    let app = win.app_handle().clone();
+    win.on_window_event(move |event| {
+        if !matches!(event, tauri::WindowEvent::Destroyed) {
+            return;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<crate::commands::AppState>();
+            let _ = state.with_db(|db| Ok(crate::ad_block::store_blocked_count(|n| db.add_ads_blocked(n))?));
+        });
+    });
+}
+
 /// Opens the URL in a **visible, app-owned** WebView2 window — separate from
 /// the user's browser (app WebView2 windows use the app's own user-data
 /// folder, so a distinct cookie/login store). This is the user-viewing path,
@@ -162,6 +178,7 @@ impl EpisodePlayer for AppWindowPlayer {
             })
             .build()?;
         crate::ad_block::install(&win, &url);
+        store_blocked_count_on_close(&win);
 
         if let Some(m) = selected_monitor {
             let pos = *m.position();

@@ -423,6 +423,7 @@ export interface PlayerSettings {
   fullscreen: boolean;
   clean: boolean;
   adblock: boolean;
+  ads_blocked: number;
 }
 
 export interface ListEntryMeta {

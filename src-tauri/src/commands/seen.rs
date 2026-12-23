@@ -88,7 +88,8 @@ pub async fn get_player_settings(state: State<'_, AppState>) -> Result<crate::mo
         let fullscreen = db.get_player_fullscreen()?;
         let clean = db.get_player_clean()?;
         let adblock = db.get_player_adblock()?;
-        Ok(crate::models::PlayerSettings { monitor, fullscreen, clean, adblock })
+        let ads_blocked = db.get_ads_blocked()?.saturating_add(crate::ad_block::blocked_count());
+        Ok(crate::models::PlayerSettings { monitor, fullscreen, clean, adblock, ads_blocked })
     })?)
 }
 
