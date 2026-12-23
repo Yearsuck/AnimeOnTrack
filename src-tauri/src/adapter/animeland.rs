@@ -95,7 +95,9 @@ impl SiteAdapter for AnimelandAdapter {
             let Some(anchor) = row.select(&a_sel).next() else { continue };
             let Some(href) = anchor.value().attr("href") else { continue };
             let url = abs(href);
-            if out.iter().any(|e| e.url == url) {
+            // A page that is gone redirects to the homepage, whose "most popular" list has the same
+            // shape but links to shows.
+            if !url.contains("-episode-") || out.iter().any(|e| e.url == url) {
                 continue;
             }
             let number = number_in_url(&url).unwrap_or_else(|| slug_from_url(&url));
@@ -199,6 +201,15 @@ mod tests {
         assert_eq!(detail.genres, ["Action", "Comedy", "Shounen"]);
         assert_eq!(detail.kind.as_deref(), Some("TV Series"));
         assert_eq!(detail.synopsis.as_deref(), Some("A spy, an assassin and a telepath pose as a family."));
+    }
+
+    #[test]
+    fn the_homepage_a_missing_show_redirects_to_has_no_episodes() {
+        let html = r#"<main><ol>
+            <li><a href="/anime/one-piece" title="One Piece">One Piece<span>1180</span></a></li>
+            <li><a href="/anime/spy-x-family" title="Spy x Family">Spy x Family<span>12</span></a></li>
+        </ol></main>"#;
+        assert!(AnimelandAdapter.parse_series(html).unwrap().is_empty());
     }
 
     #[test]
