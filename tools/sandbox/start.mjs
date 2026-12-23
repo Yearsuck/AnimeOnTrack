@@ -130,7 +130,7 @@ let xvfb = null;
 if (LINUX && args.has('--headless')) {
   const display = process.env.SANDBOX_DISPLAY ?? ':99';
   xvfb = spawn('Xvfb', [display, '-screen', '0', '1440x900x24'], { stdio: 'ignore' });
-  Object.assign(env, { DISPLAY: display, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: '1' });
+  Object.assign(env, { DISPLAY: display, GDK_BACKEND: 'x11', WEBKIT_DISABLE_DMABUF_RENDERER: process.env.WEBKIT_DISABLE_DMABUF_RENDERER ?? '1' });
   delete env.WAYLAND_DISPLAY;
   // No sound either: nobody sees which window is playing. GStreamer falls back to a fake sink.
   Object.assign(env, {

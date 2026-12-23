@@ -834,6 +834,68 @@ fn apply_backfill_writes(
     Ok(true)
 }
 
+/// What `series-episodes` tells the views: the episodes of a show were read (`None`: they could not be).
+#[derive(Clone, serde::Serialize)]
+struct SeriesEpisodes {
+    series_id: i64,
+    episodes: Option<i64>,
+}
+
+/// Read one show's episode list now, from its own site. Returns how many it has.
+async fn read_series_episodes(app: &AppHandle, series_id: i64) -> Result<i64, String> {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let found = state.with_db(|db| {
+        let row = db.conn.query_row(
+            "SELECT s.slug, s.title, s.url, s.anilist_id, COALESCE(so.site_id, '')
+             FROM series s LEFT JOIN sources so ON so.id = s.source_id WHERE s.id=?1",
+            [series_id],
+            |r| {
+                Ok((
+                    BackfillTarget { id: series_id, slug: r.get(0)?, title: r.get(1)?, url: r.get(2)?, anilist_id: r.get(3)? },
+                    r.get::<_, String>(4)?,
+                ))
+            },
+        )?;
+        let mirrors = load_mirrors(db, &row.1).map_err(AppError::Other)?;
+        Ok((row.0, row.1, mirrors))
+    })?;
+    let (s, site_id, mirrors) = found;
+    // A catalog row has no page on any site until it is linked.
+    let (false, Some(a)) = (s.slug.starts_with("anilist-"), adapter::adapter_for(&site_id)) else { return Ok(0) };
+    let (eps, working_mirror, path, synopsis) = fetch_series_episodes(app, &mirrors, a.as_ref(), &s.url)
+        .await
+        .ok_or_else(|| format!("no se pudo leer la página de {}", s.title))?;
+    state.with_db(|db| {
+        let new_url = format!("{working_mirror}{path}");
+        let new_url = (new_url != s.url).then_some(new_url.as_str());
+        if apply_backfill_writes(db, s.id, s.anilist_id, &s.slug, new_url, &eps).map_err(AppError::Other)? {
+            if let Some(text) = &synopsis {
+                let _ = db.set_series_synopsis(s.id, text);
+            }
+        }
+        Ok(())
+    })?;
+    Ok(eps.len() as i64)
+}
+
+/// Read a show's episodes on demand: the detail page of a show nobody has scanned yet.
+#[tauri::command]
+pub async fn load_series_episodes(app: AppHandle, series_id: i64) -> Result<i64, String> {
+    read_series_episodes(&app, series_id).await
+}
+
+/// Following a show puts its episodes in Pendientes at once instead of at the next refresh.
+pub fn spawn_series_episodes(app: AppHandle, series_id: i64) {
+    tauri::async_runtime::spawn(async move {
+        let read = read_series_episodes(&app, series_id).await;
+        if let Err(e) = &read {
+            eprintln!("[follow] series {series_id}: {e}");
+        }
+        let _ = app.emit("series-episodes", SeriesEpisodes { series_id, episodes: read.ok() });
+    });
+}
+
 /// Try direct image cache download first. Only on Cloudflare bot/WAF blocks (403/503),
 /// fall back to WebView2 canvas grab (`fetch_cover_image`).
 async fn fetch_single_cover_with_fallback(

@@ -6,10 +6,14 @@ import {
   TUTORIAL_SEEN_KEY,
   TUTORIAL_STEPS,
   clampStep,
+  missingPlace,
+  placeCard,
   readTutorialSeen,
   shouldAutoShowTutorial,
   writeTutorialSeen,
+  type Box,
   type KeyValueStore,
+  type TourState,
 } from "./tutorial";
 
 function memoryStore(): KeyValueStore & { data: Map<string, string> } {
@@ -26,25 +30,86 @@ const throwingStore: KeyValueStore = {
   },
 };
 
+const at = (view: string, openSeriesId: number | null = null, practiceId: number | null = null): TourState => ({
+  view,
+  openSeriesId,
+  practiceId,
+});
+const step = (id: string) => TUTORIAL_STEPS.find((s) => s.id === id)!;
+
 describe("TUTORIAL_STEPS", () => {
-  it("tours every tab once, in the order of the top bar after the follow flow", () => {
-    expect(TUTORIAL_STEPS.map((s) => s.target)).toEqual([null, "airing", "pending", "library", "catalog", "stats", "settings"]);
-  });
-
-  it("has unique ids and 7 steps", () => {
-    const ids = TUTORIAL_STEPS.map((s) => s.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(7);
-  });
-
-  it("has its i18n keys in es, en and ca", () => {
-    for (const step of TUTORIAL_STEPS) {
-      for (const key of [step.titleKey, step.bodyKey]) {
-        for (const cat of [es, en, ca] as Record<string, string>[]) {
-          expect(cat[key], key).toBeTruthy();
-        }
+  it("has unique ids and its texts in es, en and ca", () => {
+    expect(new Set(TUTORIAL_STEPS.map((s) => s.id)).size).toBe(TUTORIAL_STEPS.length);
+    for (const s of TUTORIAL_STEPS) {
+      for (const key of [s.titleKey, s.bodyKey]) {
+        for (const cat of [es, en, ca] as Record<string, string>[]) expect(cat[key], key).toBeTruthy();
       }
     }
+  });
+
+  it("goes from following to leaving a show", () => {
+    expect(TUTORIAL_STEPS.map((s) => s.id)).toEqual([
+      "welcome", "follow", "pendingTab", "episodes", "sites", "download", "seen", "openDetail", "drop", "unfollow",
+      "library", "catalog", "finish",
+    ]);
+  });
+
+  it("advances only on the real action", () => {
+    const s = at("airing");
+    expect(step("follow").doneOn!({ kind: "follow", seriesId: 1, followed: true }, s)).toBe(true);
+    expect(step("follow").doneOn!({ kind: "follow", seriesId: 1, followed: false }, s)).toBe(false);
+    expect(step("seen").doneOn!({ kind: "seen", seriesId: 1, seen: false }, s)).toBe(false);
+    expect(step("drop").doneOn!({ kind: "status", seriesId: 1, status: "dropped" }, s)).toBe(true);
+    expect(step("drop").doneOn!({ kind: "status", seriesId: 1, status: "watching" }, s)).toBe(false);
+    expect(step("unfollow").doneOn!({ kind: "follow", seriesId: 1, followed: false }, s)).toBe(true);
+    expect(step("pendingTab").doneWhen!(at("pending"))).toBe(true);
+    expect(step("pendingTab").doneWhen!(at("pending", 4))).toBe(false);
+    expect(step("openDetail").doneWhen!(at("pending", 4))).toBe(true);
+  });
+
+  it("rings the followed show first, and any show without one", () => {
+    expect(step("seen").targets!(at("pending", null, 7))).toEqual(['[data-series="7"] .check', "[data-series] .check"]);
+    expect(step("episodes").targets!(at("pending"))).toEqual(["[data-series]"]);
+  });
+});
+
+describe("missingPlace", () => {
+  it("notices that the user went elsewhere", () => {
+    expect(missingPlace(step("seen"), at("library"))).toBe("view");
+    expect(missingPlace(step("seen"), at("pending", 3))).toBe("view");
+    expect(missingPlace(step("seen"), at("pending"))).toBeNull();
+    expect(missingPlace(step("drop"), at("pending"))).toBe("detail");
+    expect(missingPlace(step("drop"), at("library", 3))).toBeNull();
+    expect(missingPlace(step("finish"), at("stats"))).toBeNull();
+  });
+});
+
+describe("placeCard", () => {
+  const screen = { w: 1000, h: 700 };
+  const card = { w: 340, h: 200 };
+  const overlaps = (t: Box, p: { x: number; y: number }) =>
+    p.x < t.x + t.w && p.x + card.w > t.x && p.y < t.y + t.h && p.y + card.h > t.y;
+
+  it("never covers what has to be pressed", () => {
+    const targets: Box[] = [
+      { x: 60, y: 5, w: 120, h: 40 },
+      { x: 900, y: 640, w: 80, h: 40 },
+      { x: 20, y: 60, w: 400, h: 620 },
+      { x: 600, y: 60, w: 380, h: 620 },
+    ];
+    for (const t of targets) {
+      const p = placeCard(t, card, screen);
+      expect(overlaps(t, p)).toBe(false);
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x + card.w).toBeLessThanOrEqual(screen.w);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.y + card.h).toBeLessThanOrEqual(screen.h);
+    }
+  });
+
+  it("goes to the centre without a target and to the corner when it fills the screen", () => {
+    expect(placeCard(null, card, screen)).toEqual({ x: 330, y: 250 });
+    expect(placeCard({ x: 0, y: 0, w: 1000, h: 700 }, card, screen)).toEqual({ x: 648, y: 488 });
   });
 });
 

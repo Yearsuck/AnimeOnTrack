@@ -5,7 +5,16 @@ import { useT } from "../i18n";
 import { WATCH_STATUSES, parseWatchStatus, watchStatusKey, type WatchStatus } from "../lib/watchStatus";
 
 /** State chips of an anime (same look as the manga detail) plus the "new season airing" chip. */
-export function WatchStateChips({ seriesId, onChanged }: { seriesId: number; onChanged?: () => void }) {
+export function WatchStateChips({
+  seriesId,
+  onChanged,
+  version,
+}: {
+  seriesId: number;
+  onChanged?: (status: WatchStatus) => void;
+  /** Reads the state again when it changes. */
+  version?: number;
+}) {
   const t = useT();
   const [status, setStatus] = useState<WatchStatus | null>(null);
   const [newSeason, setNewSeason] = useState<number | null>(null);
@@ -24,14 +33,14 @@ export function WatchStateChips({ seriesId, onChanged }: { seriesId: number; onC
     return () => {
       alive = false;
     };
-  }, [seriesId]);
+  }, [seriesId, version]);
 
   function change(next: WatchStatus) {
     if (next === status) return;
     const before = status;
     setStatus(next);
     setWatchStatus(seriesId, next).then(
-      () => onChanged?.(),
+      () => onChanged?.(next),
       (err) => {
         console.error("setWatchStatus failed", err);
         setStatus(before);

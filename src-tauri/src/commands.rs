@@ -54,6 +54,7 @@ mod maintenance;
 pub use maintenance::*;
 
 mod fallback;
+pub use fallback::*;
 
 mod download;
 pub use download::*;

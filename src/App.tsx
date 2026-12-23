@@ -287,22 +287,31 @@ export default function App() {
   tutorialOpenRef.current = tutorialOpen;
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
-  // Where the user was when the tour started moving between tabs.
   const viewRef = useRef(view);
   viewRef.current = view;
-  const tourReturnRef = useRef<View | null>(null);
-  const showTourTab = useCallback((tab: string) => {
-    tourReturnRef.current ??= viewRef.current;
-    navigateRef.current(tab as View);
+  const startTutorial = useCallback(() => {
+    changeKind("anime");
+    setTutorialOpen(true);
+  }, []);
+  const showTourTab = useCallback((tab: View) => {
+    if (viewRef.current !== tab || selectedRef.current) navigateRef.current(tab);
   }, []);
   const closeTutorial = useCallback(() => {
     writeTutorialSeen();
     setTutorialOpen(false);
-    // Phone: land on Pendientes after the tour (the device test saw a blank screen there).
-    const back = isMobile ? "pending" : tourReturnRef.current;
-    tourReturnRef.current = null;
-    if (back) navigateRef.current(back);
   }, []);
+  /** Opens a series known only by its id: the detail needs the full row. */
+  const openSeriesById = useCallback(
+    (id: number) => {
+      listLibrary()
+        .then((items) => {
+          const hit = items.find((i) => i.series.id === id);
+          if (hit) void openSeries(hit.series, { morph: false });
+        })
+        .catch((err) => console.error("open series by id failed", err));
+    },
+    [openSeries]
+  );
 
   const refreshBadge = useCallback(async () => {
     try {
@@ -391,6 +400,14 @@ export default function App() {
     };
   }, [onPendingDataChanged]);
 
+  // The episodes of a show just followed are in: Pendientes has it now.
+  useEffect(() => {
+    const unlisten = listen("series-episodes", () => void onPendingDataChanged());
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, [onPendingDataChanged]);
+
   // Several sequels at once arrive as one summary instead of one toast per show.
   useEffect(() => {
     const unlisten = listen<number>("new-seasons", (e) => {
@@ -420,7 +437,7 @@ export default function App() {
   function maybeAutoShowTutorial() {
     if (!shouldAutoShowTutorial({ seen: readTutorialSeen() })) return;
     // Wait for the startup splash overlay to go away.
-    setTimeout(() => setTutorialOpen(true), TUTORIAL_AFTER_SPLASH_MS);
+    setTimeout(startTutorial, TUTORIAL_AFTER_SPLASH_MS);
   }
 
   function maybeNotify(n: number) {
@@ -670,7 +687,7 @@ export default function App() {
             void runCatalogMaintenance();
             // Same once-only rule as the startup path; replayable from Ajustes.
             if (shouldAutoShowTutorial({ seen: readTutorialSeen() })) {
-              setTutorialOpen(true);
+              startTutorial();
             }
           }}
         />
@@ -847,6 +864,7 @@ export default function App() {
               onOpenSeries={openSeries}
               refreshSignal={airingRefreshSignal}
               onChanged={onPendingDataChanged}
+              onGoPending={() => navigate("pending")}
             />
             </ErrorBoundary>
           </div>
@@ -913,15 +931,7 @@ export default function App() {
               <Stats
                 // Covered by the detail: stop rendering and ignore Escape/back.
                 active={view === "stats" && !selected && kind === "anime"}
-                onOpenSeries={(id) => {
-                  // The graph only knows ids; SeriesDetail needs the full row.
-                  listLibrary()
-                    .then((items) => {
-                      const hit = items.find((i) => i.series.id === id);
-                      if (hit) openSeries(hit.series, { morph: false });
-                    })
-                    .catch((err) => console.error("open series from graph failed", err));
-                }}
+                onOpenSeries={openSeriesById}
               />
             </Suspense>
             </div>
@@ -932,7 +942,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <ErrorBoundary name="settings">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
-              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={() => setTutorialOpen(true)} />
+              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={startTutorial} />
             </Suspense>
             </ErrorBoundary>
           </div>
@@ -991,7 +1001,15 @@ export default function App() {
           )}
         </ErrorBoundary>
       )}
-      {tutorialOpen && <Tutorial onClose={closeTutorial} onShowTab={showTourTab} />}
+      {tutorialOpen && (
+        <Tutorial
+          view={view}
+          openSeriesId={selected?.id ?? null}
+          onClose={closeTutorial}
+          onShowTab={showTourTab}
+          onOpenSeries={openSeriesById}
+        />
+      )}
     </div>
   );
 }

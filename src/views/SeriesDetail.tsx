@@ -14,9 +14,11 @@ import {
   getSeriesSiteInfo,
   linkCatalogSeries,
   listEpisodes,
+  loadSeriesEpisodes,
   openEpisode,
   playDownload,
   reclassifySeries,
+  setFollowed,
   setPlayerSettings,
   setSeenCascade,
   setSeriesNote,
@@ -74,6 +76,11 @@ export function SeriesDetail({
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
   const [linking, setLinking] = useState(false);
+  const [reading, setReading] = useState(false);
+  // The row the page was opened with does not change under it.
+  const [followed, setFollowedHere] = useState(series.followed);
+  useEffect(() => setFollowedHere(series.followed), [series.id, series.followed]);
+  const [stateVersion, setStateVersion] = useState(0);
   // Anime metadata (genres/studio/format/episodes/score/cover/AniList url)
   // comes from AniList, not the scraped site — the site only still supplies
   // episode links and the "is it airing" signal (see `listEpisodes` below).
@@ -324,6 +331,18 @@ export function SeriesDetail({
         }
         await load();
         onChanged();
+      } else if (eps.length === 0 && !isUnlinkedCatalogRow(series) && linkTriedRef.current !== series.id) {
+        // Never scanned (not followed yet): read its page now.
+        linkTriedRef.current = series.id;
+        setReading(true);
+        try {
+          await loadSeriesEpisodes(series.id);
+          await load();
+        } catch (err) {
+          console.error("loadSeriesEpisodes failed for", series.id, err);
+        } finally {
+          setReading(false);
+        }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -370,6 +389,13 @@ export function SeriesDetail({
   // Re-following later goes through the existing Airing "+ Seguir" toggle,
   // which still finds the episode rows intact (reclassify never touches
   // episodes/seen).
+  async function follow() {
+    await setFollowed(series.id, true);
+    setFollowedHere(true);
+    setStateVersion((n) => n + 1);
+    onChanged();
+  }
+
   async function unfollow() {
     await reclassifySeries(series.id, "None");
     onChanged();
@@ -544,7 +570,15 @@ export function SeriesDetail({
                 </a>
               )}
             </div>
-            <WatchStateChips seriesId={series.id} onChanged={onChanged} />
+            <WatchStateChips
+              seriesId={series.id}
+              version={stateVersion}
+              onChanged={(status) => {
+                // Any state but Planned follows the show.
+                if (status !== "planned") setFollowedHere(true);
+                onChanged();
+              }}
+            />
             {catalogInfo ? (
               facts.length > 0 && (
                 <dl className="detail-facts">
@@ -595,6 +629,11 @@ export function SeriesDetail({
               onSaved={onChanged}
             />
             <div className="detail-actions">
+              {!followed && !isUnlinkedCatalogRow(series) && (
+                <button className="btn btn-primary" onClick={() => void follow()}>
+                  {t("airing.followBtn")}
+                </button>
+              )}
               {episodes.length > 0 && (
                 <button className="btn" onClick={jumpToCurrent}>
                   {t("seriesDetail.jumpToCurrent")}
@@ -620,8 +659,8 @@ export function SeriesDetail({
                   {t("settings.playerClean")}
                 </button>
               )}
-              {series.followed && (
-                <button className="btn btn-ghost" onClick={unfollow}>
+              {followed && (
+                <button className="btn btn-ghost" data-tour="unfollow" onClick={unfollow}>
                   {t("seriesDetail.unfollow")}
                 </button>
               )}
@@ -713,6 +752,10 @@ export function SeriesDetail({
 
       {linking ? (
         <div className="empty">{t("seriesDetail.linking")}</div>
+      ) : reading ? (
+        <div className="empty" role="status">
+          {t("seriesDetail.readingEpisodes")}
+        </div>
       ) : loading ? (
         <div className="empty">{t("seriesDetail.loadingEpisodes")}</div>
       ) : episodes.length === 0 ? (
