@@ -5,7 +5,6 @@ import {
   getAnimeCatalog,
   getCatalogFacets,
   linkCatalogSeries,
-  startWatching,
   syncAnimeCatalog,
 } from "../api";
 import { useT } from "../i18n";
@@ -16,6 +15,7 @@ import { PosterCard, posterMetaLine, stopCardEvent } from "../components/PosterC
 import { Menu } from "../components/Menu";
 import { ProgressTrack } from "../components/ProgressTrack";
 import { usePresence } from "../lib/usePresence";
+import { decideArgs, startTitle } from "../lib/catalogDecision";
 import { startSeriesSequentially, summarizeStart } from "../lib/startWatchingQueue";
 import type { CatalogAnime, CatalogFacets, CatalogFilter, CatalogSyncProgress } from "../types";
 import type { MessageKey } from "../i18n";
@@ -36,18 +36,6 @@ import "../styles/catalog.css";
 // decide_catalog_card args for a catalog row. CatalogAnime.id is AniList's
 // own numeric id (the catalog PK), which is exactly the anilistId the
 // command keys its synthetic series row on.
-function decideArgs(a: CatalogAnime, decision: "Want" | "Seen") {
-  return {
-    anilistId: a.id,
-    title: a.title,
-    url: a.url,
-    posterUrl: a.cover_url,
-    genres: a.genres,
-    format: a.format ?? "",
-    decision,
-  } as const;
-}
-
 const RESTORE_PAGE_CAP = 4;
 
 // Browse-mode shelves. Module constants so a re-render hands each shelf the
@@ -221,17 +209,7 @@ export function Catalog({
     try {
       const counts = await startSeriesSequentially(
         cards,
-        async (a) => {
-          try {
-            const id = await decideCatalogCard(decideArgs(a, "Want"));
-            const outcome = await startWatching(id);
-            if (outcome.type === "Linked") return "started";
-            if (outcome.type === "AlreadyLinked") return "alreadyStarted";
-            return "notFound";
-          } catch {
-            return "failed";
-          }
-        },
+        startTitle,
         (current, total) => {
           setBatchMsg(t("catalog.starting", { current, total }));
         }

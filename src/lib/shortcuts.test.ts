@@ -117,6 +117,13 @@ describe("shortcutFor", () => {
     expect(shortcutFor(createEvent({ key: "1", altKey: true }))).toBeNull();
   });
 
+  it("opens the quick search with ctrl+k, also from a text field", () => {
+    expect(shortcutFor(createEvent({ key: "k", ctrlKey: true }))).toEqual({ kind: "quick" });
+    expect(shortcutFor(createEvent({ key: "K", metaKey: true, targetIsEditable: true }))).toEqual({ kind: "quick" });
+    expect(shortcutFor(createEvent({ key: "k" }))).toBeNull();
+    expect(shortcutFor(createEvent({ key: "k", ctrlKey: true, altKey: true }))).toBeNull();
+  });
+
   it("returns null when metaKey is pressed", () => {
     expect(shortcutFor(createEvent({ key: "1", metaKey: true }))).toBeNull();
     expect(shortcutFor(createEvent({ key: "r", metaKey: true }))).toBeNull();
@@ -146,11 +153,12 @@ describe("shortcutFor", () => {
   });
 
   it("exports SHORTCUT_ROWS with expected shortcuts and labelKeys", () => {
-    expect(SHORTCUT_ROWS).toHaveLength(5);
+    expect(SHORTCUT_ROWS).toHaveLength(6);
     expect(SHORTCUT_ROWS.map((r) => r.labelKey)).toEqual([
       "shortcuts.nav",
       "shortcuts.refresh",
       "shortcuts.search",
+      "shortcuts.quick",
       "shortcuts.help",
       "shortcuts.escape",
     ]);

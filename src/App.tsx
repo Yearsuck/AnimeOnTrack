@@ -9,6 +9,8 @@ import { BusyLabel } from "./components/BusyLabel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ViewSkeleton } from "./components/ViewSkeleton";
 import { WindowControls } from "./views/WindowControls";
+import type { QuickAction } from "./views/QuickSearch";
+import { useTheme } from "./theme";
 import { ShortcutsOverlay } from "./views/ShortcutsOverlay";
 import { UpdateBanner } from "./views/UpdateBanner";
 import { Tutorial } from "./views/Tutorial";
@@ -65,6 +67,8 @@ const loadLibrary = () => import("./views/Library");
 // The text reader is only needed once a novel is opened.
 const NovelReader = lazy(() => import("./views/NovelReader").then((m) => ({ default: m.NovelReader })));
 const Library = lazy(() => loadLibrary().then((m) => ({ default: m.Library })));
+
+const QuickSearch = lazy(() => import("./views/QuickSearch").then((m) => ({ default: m.QuickSearchHost })));
 
 const loadDescubrir = () => import("./views/Descubrir");
 const Descubrir = lazy(() => loadDescubrir().then((m) => ({ default: m.Descubrir })));
@@ -214,6 +218,12 @@ export default function App() {
   // not in the view, so it survives switching tabs and back.
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Its chunk loads with the first use and stays: it also holds the sheet it opens.
+  const quickUsed = useRef(false);
+  quickUsed.current ||= quickOpen;
+  const closeQuick = useCallback(() => setQuickOpen(false), []);
+  const { theme, setTheme } = useTheme();
   // Manga shares the Pendientes, Biblioteca and Catálogo tabs with anime.
   const [kind, setKind] = useState<MediaKind>(readKind);
   const [mangaId, setMangaIdRaw] = useState<number | null>(null);
@@ -263,6 +273,8 @@ export default function App() {
   const [mangaVersion, setMangaVersion] = useState(0);
   const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
   const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
+  const readingRef = useRef(false);
+  readingRef.current = reading !== null;
   const closeReader = useCallback(() => {
     setReading(null);
     mangaChanged();
@@ -346,6 +358,11 @@ export default function App() {
     await refreshBadge();
     setPendingRefreshSignal((n) => n + 1);
   }, [refreshBadge]);
+  // The quick search follows titles over any screen, the season grid and the library included.
+  const onQuickChanged = useCallback(() => {
+    setAiringRefreshSignal((n) => n + 1);
+    return onPendingDataChanged();
+  }, [onPendingDataChanged]);
 
   // Decide first screen: onboarding if no source yet, else pending (+ refresh-on-open).
   // Guarded against React StrictMode's dev-only double-invoke so we don't hit
@@ -648,6 +665,13 @@ export default function App() {
             });
           });
           break;
+        case "quick":
+          e.preventDefault();
+          if (view !== "loading" && view !== "onboarding" && !tutorialOpenRef.current && !readingRef.current) {
+            setShortcutsOpen(false);
+            setQuickOpen((prev) => !prev);
+          }
+          break;
         case "help":
           e.preventDefault();
           setShortcutsOpen((prev) => !prev);
@@ -776,9 +800,34 @@ export default function App() {
     ),
   };
 
+  const refreshWord = t("common.refresh").replace(/^↻\s*/, "");
+  const quickActions: QuickAction[] = [
+    { id: "pending", label: t("nav.pending"), keys: "1", run: () => navigate("pending") },
+    { id: "airing", label: t("nav.airing"), keys: "2", run: () => navigate("airing") },
+    { id: "library", label: t("nav.library"), keys: "3", run: () => navigate("library") },
+    { id: "catalog", label: t("nav.catalog"), keys: "4", run: () => goCatalogSection("explore") },
+    { id: "discover", label: t("nav.discover"), run: () => goCatalogSection("swipe") },
+    { id: "stats", label: t("nav.stats"), keys: "5", run: () => navigate("stats") },
+    { id: "settings", label: t("nav.settings"), keys: "6", run: () => navigate("settings") },
+    { id: "refresh", label: refreshWord, keys: "R", run: () => void (refreshing || doRefresh()) },
+    {
+      id: "theme",
+      label: t(theme === "dark" ? "quick.light" : "quick.dark"),
+      run: () => setTheme(theme === "dark" ? "light" : "dark"),
+    },
+    { id: "shortcuts", label: t("quick.shortcuts"), keys: "?", run: () => setShortcutsOpen(true) },
+  ];
+  const openQuickSeries = (s: Series) => {
+    setMangaId(null);
+    void openSeries(s, { morph: false });
+  };
+  const openQuickManga = (id: number) => {
+    setSelected(null);
+    setMangaId(id);
+  };
+
   const dragProp = isMobile ? undefined : "";
   const KIND_VIEWS: View[] = ["pending", "library", "catalog", "stats"];
-  const refreshWord = t("common.refresh").replace(/^↻\s*/, "");
 
   // On a narrow desktop window the long labels give way to the short ones (CSS).
   const tab = (id: View, label: string, short?: string) => (
@@ -822,6 +871,12 @@ export default function App() {
           {tab("settings", isMobile ? t("nav.settingsShort") : t("nav.settings"))}
         </div>
         <div className="spacer" data-tauri-drag-region={dragProp} />
+        {!isMobile && (
+          <button type="button" className="btn btn-ghost topbar-quick" onClick={() => setQuickOpen(true)} disabled={tutorial !== null} aria-label={t("quick.title")}>
+            <span aria-hidden="true">⌕</span>
+            <kbd className="shortcuts-key">Ctrl K</kbd>
+          </button>
+        )}
         {/* Anime or manga applies to these tabs only, and not under an open detail; it sits by
             Refresh, so hiding it moves nothing else. */}
         {KIND_VIEWS.includes(view) && !selected && mangaId === null && !reading && (
@@ -905,6 +960,7 @@ export default function App() {
             ) : (
               <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
                 <Library
+                  refreshSignal={airingRefreshSignal}
                   onOpenSeries={openSeries}
                   onGoToListas={() => goCatalogSection("listas")}
                   onGoAiring={() => navigate("airing")}
@@ -1020,6 +1076,18 @@ export default function App() {
           </div>
         )}
       </div>
+      {quickUsed.current && (
+        <Suspense fallback={null}>
+          <QuickSearch
+            open={quickOpen}
+            actions={quickActions}
+            onClose={closeQuick}
+            onOpenSeries={openQuickSeries}
+            onOpenManga={openQuickManga}
+            onChanged={onQuickChanged}
+          />
+        </Suspense>
+      )}
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
       <LaunchHost />

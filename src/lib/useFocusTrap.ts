@@ -44,6 +44,8 @@ export function useFocusTrap(
     target?.focus();
 
     function onKeyDown(e: KeyboardEvent) {
+      // Escape also cancels the text being composed by an input method.
+      if (e.isComposing) return;
       if (e.key === "Escape" && optsRef.current.onEscape) {
         e.preventDefault();
         optsRef.current.onEscape();

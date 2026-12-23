@@ -11,6 +11,7 @@ export type ShortcutAction =
     }
   | { kind: "refresh" }
   | { kind: "search" }
+  | { kind: "quick" }
   | { kind: "help" }
   | { kind: "escape" };
 
@@ -32,6 +33,7 @@ export const SHORTCUT_ROWS: ShortcutRow[] = [
   { keys: "1-6", labelKey: "shortcuts.nav" },
   { keys: "R", labelKey: "shortcuts.refresh" },
   { keys: "/", labelKey: "shortcuts.search" },
+  { keys: "Ctrl K", labelKey: "shortcuts.quick" },
   { keys: "?", labelKey: "shortcuts.help" },
   { keys: "Esc", labelKey: "shortcuts.escape" },
 ];
@@ -61,6 +63,8 @@ export function shortcutFor(e: {
   shiftKey: boolean;
   targetIsEditable: boolean;
 }): ShortcutAction | null {
+  // Before the editable check: it must also open from a search field.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") return { kind: "quick" };
   if (e.targetIsEditable) return null;
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.shiftKey && e.key !== "?") return null;

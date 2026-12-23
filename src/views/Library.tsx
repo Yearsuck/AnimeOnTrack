@@ -312,10 +312,12 @@ const libraryFilterCache = createFilterCache<{
 }>();
 
 export function Library({
+  refreshSignal,
   onOpenSeries,
   onGoToListas,
   onGoAiring,
 }: {
+  refreshSignal?: number;
   onOpenSeries: (s: Series) => void;
   onGoToListas?: () => void;
   onGoAiring?: () => void;
@@ -462,7 +464,7 @@ export function Library({
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshSignal]);
 
   // Option lists are built from the whole library (not the currently
   // filtered subset), so picking one filter never makes the others' option
