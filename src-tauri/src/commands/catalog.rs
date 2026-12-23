@@ -167,22 +167,13 @@ pub struct NextAir {
 /// read first from `anilist_catalog` when an upcoming date is stored, then from
 /// the stored ani.zip episode map, and only then from the catalog date rolled
 /// forward by a week (a RELEASING show whose date just expired, as `list_airing`
-/// does) so an exact map entry is never shadowed by a guess.
+/// does) so an exact map entry is never shadowed by a guess (see `Db::next_air`).
 /// Returns None when no upcoming episodes exist.
 #[tauri::command]
 pub async fn get_next_air(state: State<'_, AppState>, anilist_id: i64) -> Result<Option<NextAir>, String> {
     let now = chrono::Utc::now().timestamp();
-    let next = state.with_db(|db| {
-        Ok(match db.catalog_next_airing(anilist_id, now)? {
-            Some((episode, air_at)) => Some(NextAir { episode, air_at, estimated: false }),
-            None => match db.next_airing_episode(anilist_id, now)? {
-                Some((episode, air_at)) => Some(NextAir { episode, air_at, estimated: false }),
-                None => db
-                    .catalog_next_airing_rolled(anilist_id, now)?
-                    .map(|(episode, air_at, estimated)| NextAir { episode, air_at, estimated }),
-            },
-        })
-    })?;
+    let next = state.with_db(|db| Ok(db.next_air(anilist_id, now)?))?;
+    let next = next.map(|(episode, air_at, estimated)| NextAir { episode, air_at, estimated });
     Ok(next)
 }
 

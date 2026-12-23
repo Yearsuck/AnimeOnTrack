@@ -2154,3 +2154,118 @@ fn merged_pending_statement_count_is_bounded() {
     assert_eq!(res.len(), 50);
     assert!(n <= 12, "statement count must not grow with members, got {n}");
 }
+
+#[test]
+fn list_airing_shows_no_next_episode_once_the_finale_date_has_passed() {
+    // The catalog snapshot predates the last episode: still RELEASING, 12 of 12 announced.
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "https://a", "animeytx").unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let mut anime = crate::db::test_support::catalog_anime(12, "Finale Show", &[]);
+    anime.status = Some("RELEASING".into());
+    anime.episodes = Some(12);
+    anime.next_episode = Some(12);
+    anime.next_airing_at = Some(now - 3600);
+    db.upsert_catalog_anime(&anime, 0).unwrap();
+    // The site's own guess: aired slot plus a week.
+    let sid = db.upsert_series(a, &mk_airing("finale", "Finale Show", Some(now + 7 * 86400 - 3600))).unwrap();
+    db.set_anilist_id(sid, 12).unwrap();
+
+    let listed = db.list_airing(a).unwrap();
+    assert_eq!(listed.len(), 1, "it stays listed");
+    assert_eq!(listed[0].next_episode_at, None, "there is no episode 13");
+}
+
+/// The same show on two sites: a 12-episode catalog entry whose last date has passed, site A
+/// listing 12 episodes and site B already listing a 13th with its own upcoming date.
+fn listed_on_two_sites(status: &str) -> Option<i64> {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "https://a", "animeytx").unwrap();
+    let b = db.upsert_source("TioAnime", "https://b", "tioanime").unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let mut anime = crate::db::test_support::catalog_anime(13, "Two Cours", &[]);
+    anime.status = Some(status.into());
+    anime.episodes = Some(12);
+    anime.next_episode = Some(12);
+    anime.next_airing_at = Some(now - 3600);
+    db.upsert_catalog_anime(&anime, 0).unwrap();
+    for (source, count, next) in [(a, 12, None), (b, 13, Some(now + 2 * 86400))] {
+        let mut row = mk_airing("two-cours", "Two Cours", next);
+        row.site_episode_count = Some(count);
+        let sid = db.upsert_series(source, &row).unwrap();
+        db.set_anilist_id(sid, 13).unwrap();
+    }
+    let listed = db.list_airing(a).unwrap();
+    assert_eq!(listed.len(), 1);
+    listed[0].next_episode_at.map(|at| at - now)
+}
+
+#[test]
+fn list_airing_keeps_the_date_when_any_site_is_past_the_total_at_the_finale() {
+    assert_eq!(listed_on_two_sites("RELEASING"), Some(2 * 86400));
+}
+
+#[test]
+fn list_airing_keeps_the_date_when_any_site_is_past_the_total_of_a_finished_entry() {
+    assert_eq!(listed_on_two_sites("FINISHED"), Some(2 * 86400));
+}
+
+#[test]
+fn list_airing_rolls_an_episode_numbered_past_a_stale_total() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "https://a", "animeytx").unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let mut anime = crate::db::test_support::catalog_anime(14, "Extended Show", &[]);
+    anime.status = Some("RELEASING".into());
+    anime.episodes = Some(12);
+    anime.next_episode = Some(13);
+    anime.next_airing_at = Some(now - 3600);
+    db.upsert_catalog_anime(&anime, 0).unwrap();
+    let sid = db.upsert_series(a, &mk_airing("extended", "Extended Show", None)).unwrap();
+    db.set_anilist_id(sid, 14).unwrap();
+    assert_eq!(db.list_airing(a).unwrap()[0].next_episode_at, Some(now - 3600 + 7 * 86400));
+}
+
+#[test]
+fn list_airing_does_not_read_a_guessed_next_number_as_an_episode_past_the_total() {
+    // animeytx at the finale: episode 12 aired, so its badge says 13 next and its date is a guess.
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "https://a", "animeytx").unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let mut anime = crate::db::test_support::catalog_anime(15, "Guessed Show", &[]);
+    anime.status = Some("RELEASING".into());
+    anime.episodes = Some(12);
+    anime.next_episode = Some(12);
+    anime.next_airing_at = Some(now - 3600);
+    db.upsert_catalog_anime(&anime, 0).unwrap();
+    let mut row = mk_airing("guessed", "Guessed Show", Some(now + 7 * 86400 - 3600));
+    row.site_episode_count = Some(13);
+    row.next_episode_estimated = true;
+    let sid = db.upsert_series(a, &row).unwrap();
+    db.set_anilist_id(sid, 15).unwrap();
+    assert_eq!(db.list_airing(a).unwrap()[0].next_episode_at, None);
+}
+
+#[test]
+fn list_airing_still_counts_down_to_a_finale_the_site_has_not_published_yet() {
+    let shown = |site_date: i64, estimated: bool| {
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "https://a", "animeytx").unwrap();
+        let now = chrono::Utc::now().timestamp();
+        let mut anime = crate::db::test_support::catalog_anime(16, "Late Site", &[]);
+        anime.status = Some("RELEASING".into());
+        anime.episodes = Some(12);
+        anime.next_episode = Some(12);
+        anime.next_airing_at = Some(now - 3600);
+        db.upsert_catalog_anime(&anime, 0).unwrap();
+        let mut row = mk_airing("late", "Late Site", Some(now + site_date));
+        row.site_episode_count = Some(12);
+        row.next_episode_estimated = estimated;
+        let sid = db.upsert_series(a, &row).unwrap();
+        db.set_anilist_id(sid, 16).unwrap();
+        db.list_airing(a).unwrap()[0].next_episode_at.map(|at| at - now)
+    };
+    assert_eq!(shown(2 * 3600, false), Some(2 * 3600), "broadcast an hour ago, on the site in two");
+    assert_eq!(shown(2 * 3600, true), None, "a guessed date is not a promise");
+    assert_eq!(shown(7 * 86400 - 3600, false), None, "a week later there is no episode 13");
+}
