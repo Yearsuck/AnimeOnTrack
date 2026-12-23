@@ -688,13 +688,15 @@ impl Db {
             align: super::episode_align::RowAlign,
             canon_watermark: f64,
         }
+        let ids: Vec<i64> = base_rows.iter().map(|b| b.id).collect();
+        let aligns = self.row_aligns(&ids, now)?;
         let mut rows: Vec<Row> = Vec::with_capacity(base_rows.len());
         for base in base_rows {
             let key = group_keys
                 .get(&base.id)
                 .cloned()
                 .unwrap_or_else(|| canon_key(base.anilist_id, &base.title));
-            let align = self.row_align(base.id, now)?;
+            let align = aligns[&base.id];
             let mut own_watermark = 0.0f64;
             let mut canon_watermark = 0.0f64;
             if let Some(nums) = seen_eps_by_series.get(&base.id) {

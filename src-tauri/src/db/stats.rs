@@ -1526,19 +1526,15 @@ impl Db {
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        let now = chrono::Utc::now().timestamp();
-        let mut aligns: HashMap<i64, super::episode_align::RowAlign> = HashMap::new();
+        let mut ids: Vec<i64> = raw.iter().map(|&(id, _)| id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let aligns = self.row_aligns(&ids, chrono::Utc::now().timestamp())?;
         let mut out: HashMap<i64, Vec<String>> = HashMap::new();
         for (series_id, number) in raw {
-            let align = match aligns.entry(series_id) {
-                std::collections::hash_map::Entry::Occupied(slot) => *slot.get(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    *slot.insert(self.row_align(series_id, now)?)
-                }
-            };
             out.entry(series_id)
                 .or_default()
-                .push(canonical_episode_label(align, &number));
+                .push(canonical_episode_label(aligns[&series_id], &number));
         }
         Ok(out)
     }
@@ -1848,9 +1844,7 @@ impl Db {
 
         let mut stmt = self.conn.prepare(
             "SELECT e.series_id, s.title, e.number, e.seen_at,
-                    DATE(e.seen_at, 'localtime') AS local_day,
-                    CAST(strftime('%H', e.seen_at, 'localtime') AS INTEGER) AS local_hour,
-                    CAST(strftime('%Y', DATE(e.seen_at, 'localtime')) AS INTEGER) AS local_year
+                    datetime(e.seen_at, 'localtime') AS local
              FROM episodes e
              JOIN series s ON s.id = e.series_id
              WHERE e.seen = 1 AND e.seen_at IS NOT NULL
@@ -1870,24 +1864,26 @@ impl Db {
 
         let raw_rows = stmt
             .query_map([pending_only], |r| {
+                // "YYYY-MM-DD HH:MM:SS": one timezone conversion per row, not one per part
+                // (it is the slow part of this query).
+                let local: String = r.get(4)?;
+                let part = |range: std::ops::Range<usize>| local.get(range).unwrap_or_default().to_string();
                 Ok(RawSeen {
                     series_id: r.get(0)?,
                     title: r.get(1)?,
                     number: r.get(2)?,
                     seen_at: r.get(3)?,
-                    local_day: r.get(4)?,
-                    local_hour: r.get(5)?,
-                    local_year: r.get(6)?,
+                    local_day: part(0..10),
+                    local_hour: part(11..13).parse().unwrap_or_default(),
+                    local_year: part(0..4).parse().unwrap_or_default(),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        let mut aligns: HashMap<i64, super::episode_align::RowAlign> = HashMap::new();
-        for r in &raw_rows {
-            if let std::collections::hash_map::Entry::Vacant(slot) = aligns.entry(r.series_id) {
-                slot.insert(self.row_align(r.series_id, now)?);
-            }
-        }
+        let mut ids: Vec<i64> = raw_rows.iter().map(|r| r.series_id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let aligns = self.row_aligns(&ids, now)?;
 
         let mut deduped: HashMap<(String, String), DeduplicatedSeenEpisode> = HashMap::new();
         for r in raw_rows {
