@@ -1,13 +1,21 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-23 (publicada: v0.38.0; nada sin publicar en `develop`). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-23 (publicada: v0.38.1; nada sin publicar en `develop`). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
-- Pasada completa en Windows (la hace el autor en otro ordenador; los fallos salen como 0.38.1).
+- Sin probar en Windows: que el actualizador baje la 0.38.1 y compruebe la firma, el MSI, las otras cinco webs de novelas,
+  tema claro, escalas, idiomas y uso largo. Android, sin probar nada de esto.
+- Fallos menores y webs caídas: en la descripción de la #311. Entre ellos, en modo manga la insignia de Pendientes cuenta
+  anime, y MangaTaro y Atsumaru numeran distinto e inflan los pendientes.
 
 ## Publicado
-- Última versión: **v0.38.0** (2026-12-23, #308):
+- Última versión: **v0.38.1** (2026-12-23, #308, #310 y #311). La 0.38.0 se retiró a los pocos minutos y quedó en borrador.
+  - **Arreglos de la pasada en Windows (#311)**: Pendientes se entera de que una descarga acabó, «Elegir web» vuelve a
+    preguntar a las webs con lista antigua, la barra de servidores no tapa el vídeo de GogoAnime, AnimeLand no guarda
+    episodios de otras series y las portadas de Aniwaves cargan. En Windows también: instalador y actualización desde la
+    0.37.0 sin perder datos, primer arranque sin conexión, novelas en español e inglés.
+  - **CI (#310)**: unos 2 min en Linux y 3 en Windows con caché (antes 9 y 11 en frío).
   - **Novelas**: siete webs de texto (LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon, TuNovelaLigera, SkyNovels); en
     Pendientes salen con el mismo bloque que anime y manga, con «Leer».
   - **Manga**: diez fuentes consultadas a la vez y un emparejador que tolera variantes del título; de 60 títulos populares se
@@ -20,7 +28,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   - **Linux**: los botones de servidor del reproductor limpio funcionan, los desplegables siguen el tema y la app ya no se
     cae al abrir una ficha con el renderizado por software.
   - **Sitios**: AnimeLand y Aniwaves vuelven a leerse; JKAnime lista todas las series en emisión.
-  - Sin verificar: Windows y Android con todo esto, tema claro a 960 px en todas las pantallas, el recorrido en móvil, el
+  - Sin verificar: Android, tema claro a 960 px en todas las pantallas, el recorrido en móvil, el
     `<select>` de servidores de AnimeFenix, MonosChinos en el reproductor limpio.
   - MangaDex: se piden también los títulos «erotica» (Berserk, Vagabond), decisión del autor; «pornographic» no.
   - Plan: `docs/superpowers/plans/2026-12-22-manga-novels-speed-parity.md`.
