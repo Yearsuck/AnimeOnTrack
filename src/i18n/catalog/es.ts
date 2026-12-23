@@ -1067,6 +1067,7 @@ export const es = {
   "tutorial.manga.reader.body": "Desliza, usa las flechas o toca los lados para avanzar. En «{settings}» eliges páginas o tira vertical y de qué web salen.",
   "tutorial.manga.closeReader.title": "Vuelve cuando quieras",
   "tutorial.manga.closeReader.body": "Al terminar un capítulo se marca como leído y pasas al siguiente; si lo dejas a medias, sigues por esa página. Ciérralo con ‹.",
+  "tutorial.manga.download.body": "En la flecha de al lado, «Descargar» guarda el capítulo para leerlo sin conexión. Se borra solo cuando lo marcas como leído.",
   "tutorial.manga.seen.title": "Márcalo como leído",
   "tutorial.manga.seen.body": "Si ya lo leíste en otro sitio, pulsa ✓. También marca los anteriores.",
   "tutorial.manga.openDetail.body": "Pulsa el título. Dentro están la sinopsis, todos los capítulos, tu nota y las webs.",

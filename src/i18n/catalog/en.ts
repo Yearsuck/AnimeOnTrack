@@ -1048,6 +1048,7 @@ export const en: Messages = {
   "tutorial.manga.reader.body": "Scroll, use the arrow keys or tap the sides to move on. In “{settings}” you choose pages or a vertical strip, and which site they come from.",
   "tutorial.manga.closeReader.title": "Come back any time",
   "tutorial.manga.closeReader.body": "Finishing a chapter marks it as read and takes you to the next one; if you leave halfway, you continue from that page. Close it with ‹.",
+  "tutorial.manga.download.body": "Under the arrow next to it, “Download” keeps the chapter to read offline. It is deleted once you mark it as read.",
   "tutorial.manga.seen.title": "Mark it as read",
   "tutorial.manga.seen.body": "If you already read it elsewhere, press ✓. It marks the earlier ones too.",
   "tutorial.manga.openDetail.body": "Press the title. Inside are the synopsis, every chapter, your score and the sites.",

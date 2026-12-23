@@ -1063,6 +1063,7 @@ export const ca: Messages = {
   "tutorial.manga.reader.body": "Llisca, fes servir les fletxes o toca els costats per avançar. A «{settings}» tries pàgines o tira vertical i de quina web surten.",
   "tutorial.manga.closeReader.title": "Torna quan vulguis",
   "tutorial.manga.closeReader.body": "En acabar un capítol es marca com a llegit i passes al següent; si el deixes a mitges, continues per aquella pàgina. Tanca'l amb ‹.",
+  "tutorial.manga.download.body": "A la fletxa del costat, «Descarregar» desa el capítol per llegir-lo sense connexió. S'esborra sol quan el marques com a llegit.",
   "tutorial.manga.seen.title": "Marca'l com a llegit",
   "tutorial.manga.seen.body": "Si ja l'has llegit en un altre lloc, prem ✓. També marca els anteriors.",
   "tutorial.manga.openDetail.body": "Prem el títol. A dins hi ha la sinopsi, tots els capítols, la teva nota i les webs.",
