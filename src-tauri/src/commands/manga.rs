@@ -716,6 +716,12 @@ pub async fn manga_pending(state: State<'_, AppState>) -> Result<Vec<PendingMang
     })?)
 }
 
+/// Chapters left to read, for the badge of Pendientes.
+#[tauri::command]
+pub async fn manga_pending_count(state: State<'_, AppState>) -> Result<i64, String> {
+    Ok(manga_pending(state).await?.iter().map(|p| p.unread).sum())
+}
+
 #[tauri::command]
 pub async fn manga_chapters(state: State<'_, AppState>, manga_id: i64) -> Result<MangaChapters, String> {
     Ok(state.with_db(|db| {

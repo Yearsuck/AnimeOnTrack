@@ -590,6 +590,9 @@ export const mangaLibrary = () => invoke<MangaLibraryItem[]>("manga_library");
 
 export const mangaPending = () => invoke<PendingManga[]>("manga_pending");
 
+/** Chapters left to read, for the badge of Pendientes. */
+export const mangaPendingCount = () => invoke<number>("manga_pending_count");
+
 export const mangaChapters = (mangaId: number) =>
   invoke<MangaChapters>("manga_chapters", { mangaId });
 

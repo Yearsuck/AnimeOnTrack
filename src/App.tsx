@@ -34,6 +34,7 @@ import {
   hasSource,
   refresh,
   rescanAiring,
+  mangaPendingCount,
   pendingCount,
   maybeSyncCatalogIncremental,
   linkSeriesToCatalog,
@@ -334,9 +335,13 @@ export default function App() {
     [openSeries]
   );
 
+  const kindRef = useRef(kind);
+  kindRef.current = kind;
   const refreshBadge = useCallback(async () => {
     try {
-      const n = await pendingCount();
+      const asked = kindRef.current;
+      const n = await (asked === "manga" ? mangaPendingCount() : pendingCount());
+      if (kindRef.current !== asked) return;
       popOk.current = countLoaded.current;
       countLoaded.current = true;
       setPending(n);
@@ -344,6 +349,13 @@ export default function App() {
       /* no source yet */
     }
   }, []);
+  // The badge counts what this mode's Pendientes lists. Changing mode is not news: no pop.
+  useEffect(() => {
+    countLoaded.current = false;
+  }, [kind]);
+  useEffect(() => {
+    void refreshBadge();
+  }, [kind, mangaVersion, refreshBadge]);
 
   // The `onChanged` every view should get: the badge and the Pendientes list
   // are two views of the same data, so they always move together. Passing
