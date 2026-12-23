@@ -132,6 +132,11 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 
 ## Key Features
 
+### 🧭 A tour done on the real app
+The first run asks one question (Spanish or English subtitles) and finds a working site by itself. Then a tour rings the real buttons and waits until you press them: follow a show, see its episodes in Pending, choose which site to watch on, download an episode, mark it seen, drop it or unfollow it. The first time you switch to Manga a second tour does the same with a title and the reader. Leave at any point; both can be replayed from Settings.
+
+Following a show reads its episodes at once, so it reaches Pending in a second or two instead of at the next refresh. In Pending, the arrow next to **Watch** downloads that episode or looks for it on the other sites.
+
 ### 📖 Manga: follow and read in the app
 Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru, MangaTaro, Weeb Central, Mangapill and MangaKatana (English), Manga-Oni, ManhwaWeb, LectorTMO and InManga (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. Pending lists every chapter left per title: mark one read (the earlier ones follow, with an Undo for a few seconds) or catch up with the whole title. Chapters that are only published on an official site open there. The **Chapter sources** panel of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a name neither AniList nor MangaDex knows may not be found. Following a title answers at once and its chapters appear as each source responds; if a source gives no pages for a chapter, the reader goes on with the next one and says so, and its settings let you pick the source. Each chapter shows its source, and its scanlation group when the source names one.
 
@@ -246,7 +251,7 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 
 1. Navigate to the [**Releases Page**](https://github.com/Yearsuck/AnimeOnTrack/releases/latest).
 2. Download the installer for your system: `AnimeOnTrack_*_x64-setup.exe` or `.msi` (Windows), `.deb` or `.AppImage` (Linux).
-3. Run it. On first launch, select your preferred streaming site in **Settings** and initiate your initial library scan.
+3. Run it. On first launch choose your subtitle language; the app picks a working site and shows what is airing. The site can be changed later in **Settings**.
 
 > [!NOTE]
 > **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker uses a shorter host list, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.

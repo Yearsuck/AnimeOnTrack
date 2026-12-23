@@ -3278,9 +3278,6 @@ select.settings-select {
 .pending-catchup {
   align-self: flex-start;
 }
-.pending-catchup {
-  min-height: 44px;
-}
 @media (max-width: 560px) {
   .pending-block {
     gap: var(--sp-3);

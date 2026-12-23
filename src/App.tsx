@@ -295,25 +295,32 @@ export default function App() {
     setKind(next);
     writeKind(next);
   }
-  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorial, setTutorial] = useState<{ tour: MediaKind; from?: number } | null>(null);
   // Read by a refresh that finishes mid-tour: the tour owns the visible tab then.
-  const tutorialOpenRef = useRef(tutorialOpen);
-  tutorialOpenRef.current = tutorialOpen;
+  const tutorialOpenRef = useRef(tutorial !== null);
+  tutorialOpenRef.current = tutorial !== null;
+  /** The user's own switch: the first time in manga, its tour. */
+  function switchKind(next: MediaKind) {
+    changeKind(next);
+    if (next === "manga" && !tutorial && shouldAutoShowTutorial({ seen: readTutorialSeen("manga") })) startTutorial("manga");
+  }
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   const viewRef = useRef(view);
   viewRef.current = view;
-  const startTutorial = useCallback(() => {
-    changeKind("anime");
-    setTutorialOpen(true);
+  const startTutorial = useCallback((tour: MediaKind = "anime") => {
+    // The manga one shows the switch itself.
+    if (tour === "anime") changeKind("anime");
+    setTutorial({ tour });
   }, []);
-  const showTourTab = useCallback((tab: View) => {
-    if (viewRef.current !== tab || selectedRef.current) navigateRef.current(tab);
+  const showTourTab = useCallback((tab: View, media?: MediaKind) => {
+    if (media) changeKind(media);
+    if (viewRef.current !== tab || selectedRef.current || mangaIdRef.current !== null) navigateRef.current(tab);
   }, []);
-  const closeTutorial = useCallback(() => {
-    writeTutorialSeen();
-    setTutorialOpen(false);
-  }, []);
+  const closeTutorial = (then: { tour: MediaKind; from?: number } | null = null) => {
+    if (tutorial) writeTutorialSeen(tutorial.tour);
+    setTutorial(then);
+  };
   /** Opens a series known only by its id: the detail needs the full row. */
   const openSeriesById = useCallback(
     (id: number) => {
@@ -449,9 +456,9 @@ export default function App() {
   // Everyone who has not seen the tutorial gets it once, existing users
   // updating from a build without it included.
   function maybeAutoShowTutorial() {
-    if (!shouldAutoShowTutorial({ seen: readTutorialSeen() })) return;
+    if (!shouldAutoShowTutorial({ seen: readTutorialSeen("anime") })) return;
     // Wait for the startup splash overlay to go away.
-    setTimeout(startTutorial, TUTORIAL_AFTER_SPLASH_MS);
+    setTimeout(() => startTutorial(), TUTORIAL_AFTER_SPLASH_MS);
   }
 
   function maybeNotify(n: number) {
@@ -700,7 +707,7 @@ export default function App() {
             setView("airing");
             void runCatalogMaintenance();
             // Same once-only rule as the startup path; replayable from Ajustes.
-            if (shouldAutoShowTutorial({ seen: readTutorialSeen() })) {
+            if (shouldAutoShowTutorial({ seen: readTutorialSeen("anime") })) {
               startTutorial();
             }
           }}
@@ -818,7 +825,7 @@ export default function App() {
         {/* Anime or manga applies to these tabs only, and not under an open detail; it sits by
             Refresh, so hiding it moves nothing else. */}
         {KIND_VIEWS.includes(view) && !selected && mangaId === null && !reading && (
-          <MediaKindSwitch value={kind} onChange={changeKind} />
+          <MediaKindSwitch value={kind} onChange={switchKind} />
         )}
         {/* Where the bar is short of room the words hide and the icon or spinner stays (CSS). */}
         <button
@@ -1027,13 +1034,20 @@ export default function App() {
           )}
         </ErrorBoundary>
       )}
-      {tutorialOpen && (
+      {tutorial && (
         <Tutorial
+          key={tutorial.tour}
+          tour={tutorial.tour}
+          from={tutorial.from}
           view={view}
-          openSeriesId={selected?.id ?? null}
-          onClose={closeTutorial}
+          media={kind}
+          openId={tutorial.tour === "manga" ? mangaId : (selected?.id ?? null)}
+          reading={reading !== null}
+          onClose={() => closeTutorial()}
           onShowTab={showTourTab}
-          onOpenSeries={openSeriesById}
+          onOpen={tutorial.tour === "manga" ? setMangaId : openSeriesById}
+          onCloseReader={closeReader}
+          onOther={() => closeTutorial({ tour: "manga", from: 1 })}
         />
       )}
     </div>

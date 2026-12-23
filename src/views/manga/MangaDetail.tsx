@@ -397,7 +397,7 @@ export function MangaDetail({
                     {t("common.refresh")}
                   </button>
                 )}
-                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
+                <button type="button" className="btn btn-ghost" data-tour="unfollow" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
                   {t("manga.unfollow")}
                 </button>
               </div>
@@ -450,7 +450,7 @@ export function MangaDetail({
       {animeSheet.element}
 
       {manga && !novel && (
-        <section className="dl-panel">
+        <section className="dl-panel" data-tour="manga-sources">
           <div className="dl-panel-head">
             <h3 className="section-title">{t("manga.sources.title")}</h3>
             <span className="dl-panel-status">

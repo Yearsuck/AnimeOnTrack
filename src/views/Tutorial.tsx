@@ -1,33 +1,51 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { setWatchStatus } from "../api";
+import { mangaPending, mangaSetStatus, mangaSources, setWatchStatus } from "../api";
 import { useT, type MessageKey } from "../i18n";
 import { isMobile } from "../lib/platform";
 import {
   OPEN_MENU,
-  TUTORIAL_STEPS,
-  clampStep,
+  TOURS,
   missingPlace,
   placeCard,
+  stepBefore,
   type Box,
   type TourState,
   type TourView,
 } from "../lib/tutorial";
-import { onUserAction } from "../lib/userActions";
+import { onUserAction, type Media } from "../lib/userActions";
 import { watchStatusKey } from "../lib/watchStatus";
 import "../styles/tutorial.css";
 
 const PAD = 6;
 /** Lists load, menus open and rows fold away: the ring follows by looking again this often. */
 const TRACK_MS = 120;
+/** A page that is still loading pushes the element away: it is brought back during this long. */
+const SETTLE_MS = 3000;
 
 interface TutorialProps {
+  tour: Media;
+  /** Step to start at: a tour that follows another one skips its welcome. */
+  from?: number;
   view: string;
-  openSeriesId: number | null;
+  media: Media;
+  /** The open detail page: a series id, or the AniList id of a manga. */
+  openId: number | null;
+  reading: boolean;
   onClose: () => void;
-  onShowTab: (tab: TourView) => void;
-  /** Opens the detail page of a series of the user. */
-  onOpenSeries: (seriesId: number) => void;
+  /** `media`: the mode to leave the tab in. */
+  onShowTab: (tab: TourView, media?: Media) => void;
+  onOpen: (openId: number) => void;
+  onCloseReader: () => void;
+  /** Go on with the other tour. */
+  onOther: () => void;
+}
+
+interface Practice {
+  id: number;
+  /** What its detail page opens by. */
+  openId: number;
+  title: string | null;
 }
 
 function boxOf(selectors: string[]): { el: HTMLElement; box: Box } | null {
@@ -49,12 +67,14 @@ const sameBox = (a: Box | null, b: Box | null) =>
  * First-run tour done on the real app: each step rings something and waits until the user really
  * does it. The app stays usable; only the card and the ring are drawn over it.
  */
-export function Tutorial({ view, openSeriesId, onClose, onShowTab, onOpenSeries }: TutorialProps) {
+export function Tutorial(props: TutorialProps) {
+  const { tour, view, media, openId, reading, onClose, onShowTab, onOpen, onCloseReader, onOther } = props;
   const t = useT();
-  const [index, setIndex] = useState(0);
-  const [practiceId, setPracticeId] = useState<number | null>(null);
-  const [practiceTitle, setPracticeTitle] = useState<string | null>(null);
-  /** Episodes found per followed series; null when its page could not be read. */
+  const steps = TOURS[tour];
+  const [index, setIndex] = useState(props.from ?? 0);
+  const [practice, setPractice] = useState<Practice | null>(null);
+  const practiceId = practice?.id ?? null;
+  /** Episodes or chapters found per followed title; null when there are none. */
   const [arrived, setArrived] = useState<Record<number, number | null>>({});
   const [box, setBox] = useState<Box | null>(null);
   /** The open menu: the card keeps clear of all of it, not only of the ringed entry. */
@@ -64,37 +84,39 @@ export function Tutorial({ view, openSeriesId, onClose, onShowTab, onOpenSeries 
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
 
-  const step = TUTORIAL_STEPS[index];
-  const total = TUTORIAL_STEPS.length;
+  const step = steps[index];
+  const total = steps.length;
   const last = index === total - 1;
-  const state: TourState = { view, openSeriesId, practiceId };
+  const state: TourState = { view, media, openId, reading, practiceId };
   const stateRef = useRef(state);
   stateRef.current = state;
-  const missing = missingPlace(step, state);
+  const missing = missingPlace(step, state, tour);
 
-  const next = useCallback(() => setIndex((i) => clampStep(i + 1)), []);
-  const back = useCallback(() => setIndex((i) => clampStep(i - 1)), []);
+  const next = useCallback(() => setIndex((i) => Math.min(i + 1, steps.length - 1)), [steps]);
+  const back = useCallback(() => setIndex((i) => stepBefore(steps, i, stateRef.current)), [steps]);
 
   useEffect(() => {
-    if (step.goes && step.view) onShowTab(step.view);
-  }, [step, onShowTab]);
+    if (step.goes && step.view) onShowTab(step.view, step.anyMedia ? undefined : tour);
+  }, [step, tour, onShowTab]);
 
   useEffect(
     () =>
       onUserAction((action) => {
+        if (action.media !== tour) return;
         if (action.kind === "follow" && action.followed) {
-          setPracticeId(action.seriesId);
-          setPracticeTitle(titleOnCard(action.seriesId));
+          const { id, manga } = action;
+          setPractice({ id, openId: manga?.anilist_id ?? id, title: manga?.title ?? titleOnCard(id) });
         }
         if (step.doneOn?.(action, stateRef.current)) next();
       }),
-    [step, next]
+    [step, tour, next]
   );
 
   const reached = step.doneWhen?.(state) ?? false;
   useEffect(() => {
     if (reached) next();
-  }, [reached, next]);
+    // `index`: two steps in a row can be done already.
+  }, [reached, index, next]);
 
   useEffect(() => {
     const unlisten = listen<{ series_id: number; episodes: number | null }>("series-episodes", (e) =>
@@ -103,14 +125,33 @@ export function Tutorial({ view, openSeriesId, onClose, onShowTab, onOpenSeries 
     return () => void unlisten.then((off) => off()).catch(() => {});
   }, []);
 
-  // The ring follows its element; the element is brought into view once per step.
+  // A manga's chapters come in source by source: there are none only once nobody is being asked.
   useEffect(() => {
-    let shown = false;
+    if (tour !== "manga" || practiceId === null) return;
+    let live = true;
+    const look = () =>
+      Promise.all([mangaSources(practiceId), mangaPending()]).then(([sources, pending]) => {
+        if (!live) return;
+        const found = pending.find((p) => p.manga.id === practiceId)?.unread ?? 0;
+        if (found > 0 || !sources.some((s) => s.asking)) setArrived((all) => ({ ...all, [practiceId]: found || null }));
+      }, console.error);
+    void look();
+    const unlisten = listen("manga-refreshed", look);
+    return () => {
+      live = false;
+      void unlisten.then((off) => off()).catch(() => {});
+    };
+  }, [tour, practiceId]);
+
+  // The ring follows its element, which is brought into view until the page settles or the user scrolls.
+  useEffect(() => {
+    let settled = Number.POSITIVE_INFINITY;
+    const userScrolls = () => (settled = 0);
     const track = () => {
       const s = stateRef.current;
-      const found = missingPlace(step, s) || !step.targets ? null : boxOf(step.targets(s));
-      if (found && !shown) {
-        shown = true;
+      const found = missingPlace(step, s, tour) || !step.targets ? null : boxOf(step.targets(s));
+      if (found && settled === Number.POSITIVE_INFINITY) settled = performance.now() + SETTLE_MS;
+      if (found && performance.now() < settled) {
         const { box: b } = found;
         if (b.y < 0 || b.y + b.h > window.innerHeight) {
           found.el.scrollIntoView({ block: b.h > window.innerHeight * 0.6 ? "start" : "center" });
@@ -124,12 +165,16 @@ export function Tutorial({ view, openSeriesId, onClose, onShowTab, onOpenSeries 
     const timer = setInterval(track, TRACK_MS);
     window.addEventListener("scroll", track, true);
     window.addEventListener("resize", track);
+    window.addEventListener("wheel", userScrolls, { passive: true });
+    window.addEventListener("touchmove", userScrolls, { passive: true });
     return () => {
       clearInterval(timer);
       window.removeEventListener("scroll", track, true);
       window.removeEventListener("resize", track);
+      window.removeEventListener("wheel", userScrolls);
+      window.removeEventListener("touchmove", userScrolls);
     };
-  }, [step]);
+  }, [step, tour]);
 
   const waiting = step.id === "episodes" && practiceId !== null && !(practiceId in arrived);
   const none = step.id === "episodes" && practiceId !== null && practiceId in arrived && !arrived[practiceId];
@@ -143,46 +188,67 @@ export function Tutorial({ view, openSeriesId, onClose, onShowTab, onOpenSeries 
   }, [box, menu, index, missing, waiting, none]);
 
   // Steps the user only reads take the focus; on the others it must stay in the app.
-  const reads = !step.doneOn && !step.doneWhen;
+  const reads = step.reads || (!step.doneOn && !step.doneWhen);
   useEffect(() => {
     if (reads) primaryRef.current?.focus({ preventScroll: true });
     else if (cardRef.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   }, [index, reads]);
 
-  const title = practiceTitle ?? t("tutorial.yourSeries");
+  const title = practice?.title ?? t("tutorial.yourSeries");
   const titleKey = step.id === "pendingTab" && practiceId === null ? "tutorial.pendingTab.titleSkipped" : step.titleKey;
   let bodyKey: MessageKey = step.bodyKey;
   if (missing === "view") bodyKey = "tutorial.lostView";
   else if (missing === "detail") bodyKey = "tutorial.lostDetail";
-  else if (waiting) bodyKey = "tutorial.episodes.waiting";
-  else if (none) bodyKey = "tutorial.episodes.none";
+  else if (waiting) bodyKey = tour === "manga" ? "tutorial.manga.episodes.waiting" : "tutorial.episodes.waiting";
+  else if (none) bodyKey = tour === "manga" ? "tutorial.manga.episodes.none" : "tutorial.episodes.none";
   else if (step.id === "pendingTab" && practiceId === null) bodyKey = "tutorial.pendingTab.bodySkipped";
   else if (step.id === "sites" && menuOpen) bodyKey = "tutorial.sites.open";
   else if (step.id === "catalog" && isMobile) bodyKey = "tutorial.catalog.bodyMobile";
-  const body = t(bodyKey, { title, dropped: t(watchStatusKey("dropped")), paused: t(watchStatusKey("paused")) });
+  const states =
+    tour === "manga"
+      ? { dropped: t("manga.status.dropped"), paused: t("manga.status.paused") }
+      : { dropped: t(watchStatusKey("dropped")), paused: t(watchStatusKey("paused")) };
+  const body = t(bodyKey, { title, start: t("mangaCat.startReading"), settings: t("reader.settings"), ...states });
 
   async function keep() {
-    if (openSeriesId !== null) await setWatchStatus(openSeriesId, "watching").catch(console.error);
+    if (tour === "manga") {
+      if (practiceId !== null) await mangaSetStatus(practiceId, "reading").catch(console.error);
+    } else if (openId !== null) await setWatchStatus(openId, "watching").catch(console.error);
     next();
+  }
+
+  /** Nothing to open: every step on a detail page would be empty. */
+  function pastDetail() {
+    setIndex((i) => steps.findIndex((s, at) => at > i && !s.detail));
   }
 
   /** Skipping a step that only moves to another place still goes there, or the next one has nothing to show. */
   function skip() {
-    if (step.id === "pendingTab") onShowTab("pending");
-    else if (step.id === "openDetail" && practiceId !== null) onOpenSeries(practiceId);
+    if (step.id === "mode") onShowTab("catalog", tour);
+    else if (step.id === "closeReader") onCloseReader();
+    else if (step.id === "pendingTab") onShowTab("pending", tour);
+    else if (step.id === "openDetail") {
+      const first = step.targets && boxOf(step.targets(state))?.el;
+      if (practice) onOpen(practice.openId);
+      else if (first) first.click();
+      else return pastDetail();
+    } else if (missing === "detail") return pastDetail();
     next();
   }
 
   let primary: { label: MessageKey; onClick: () => void; quiet?: boolean };
   if (missing === "view" && step.view) {
     const target = step.view;
-    primary = { label: "tutorial.takeMe", onClick: () => onShowTab(target) };
-  } else if (missing === "detail" && practiceId !== null) {
-    primary = { label: "tutorial.openIt", onClick: () => onOpenSeries(practiceId) };
-  } else if (index === 0) primary = { label: "tutorial.begin", onClick: next };
-  else if (last) primary = { label: "tutorial.start", onClick: onClose };
-  else if (none) primary = { label: "tutorial.followAnother", onClick: () => setIndex(TUTORIAL_STEPS.findIndex((s) => s.id === "follow")) };
-  else if (step.id === "unfollow") primary = { label: "tutorial.keep", onClick: () => void keep() };
+    primary = { label: "tutorial.takeMe", onClick: () => onShowTab(target, tour) };
+  } else if (missing === "detail" && practice) {
+    primary = { label: "tutorial.openIt", onClick: () => onOpen(practice.openId) };
+  } else if (missing === "detail") primary = { label: "tutorial.skipStep", onClick: skip, quiet: true };
+  else if (index === 0) primary = { label: "tutorial.begin", onClick: next };
+  else if (last) {
+    primary = tour === "anime" ? { label: "tutorial.goManga", onClick: onOther } : { label: "tutorial.manga.start", onClick: onClose };
+  }
+  else if (none) primary = { label: tour === "manga" ? "tutorial.manga.followAnother" : "tutorial.followAnother", onClick: () => setIndex(steps.findIndex((s) => s.id === "follow")) };
+  else if (step.id === "unfollow") primary = { label: tour === "manga" ? "tutorial.manga.keep" : "tutorial.keep", onClick: () => void keep() };
   else if (reads) primary = { label: "tutorial.next", onClick: next };
   else primary = { label: "tutorial.skipStep", onClick: skip, quiet: true };
 
@@ -236,6 +302,11 @@ export function Tutorial({ view, openSeriesId, onClose, onShowTab, onOpenSeries 
               {t("tutorial.back")}
             </button>
           )}
+          {last && tour === "anime" && (
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              {t("tutorial.start")}
+            </button>
+          )}
           {index === 0 && (
             <button type="button" className="btn btn-ghost" onClick={onClose}>
               {t("tutorial.skip")}
@@ -252,7 +323,7 @@ export function Tutorial({ view, openSeriesId, onClose, onShowTab, onOpenSeries 
               {t(primary.label)}
             </button>
           )}
-          {(none || missing !== null) && (
+          {(none || (missing !== null && !primary.quiet)) && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={next}>
               {t("tutorial.skipStep")}
             </button>

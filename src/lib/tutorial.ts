@@ -1,13 +1,17 @@
 import type { MessageKey } from "../i18n";
-import type { UserAction } from "./userActions";
+import type { Media, UserAction } from "./userActions";
 
 export type TourView = "airing" | "pending" | "library" | "catalog";
 
 export interface TourState {
   view: string;
-  /** Series whose detail page is open. */
-  openSeriesId: number | null;
-  /** The series followed during the tour; every later step uses it. */
+  /** Mode the app is in. */
+  media: Media;
+  /** Title whose detail page is open. */
+  openId: number | null;
+  /** The manga reader is open. */
+  reading: boolean;
+  /** The title followed during the tour; every later step uses it. */
   practiceId: number | null;
 }
 
@@ -19,8 +23,12 @@ export interface TutorialStep {
   view?: TourView;
   /** The step takes the user to `view` itself instead of asking for the click. */
   goes?: boolean;
-  /** It happens on the series' detail page. */
+  /** It happens on the title's detail page. */
   detail?: boolean;
+  /** Fine in either mode (it is where the mode gets changed). */
+  anyMedia?: boolean;
+  /** Only to read: "Next" goes on, even when `doneWhen` could do it too. */
+  reads?: boolean;
   /** What to ring, best first: the first selector found on screen wins. */
   targets?: (state: TourState) => string[];
   /** The real action that completes the step. Without `doneOn` / `doneWhen`, "Next" does. */
@@ -28,14 +36,15 @@ export interface TutorialStep {
   doneWhen?: (state: TourState) => boolean;
 }
 
-/** Selectors inside the practice series' block, else inside the first block of the list. */
+/** Selectors inside the practice title' block, else inside the first block of the list. */
 const inBlock = (inner: string) => (s: TourState) => [
   ...(s.practiceId === null ? [] : [`[data-series="${s.practiceId}"] ${inner}`.trim()]),
   `[data-series] ${inner}`.trim(),
 ];
+const atPending = (s: TourState) => s.view === "pending" && s.openId === null;
 export const OPEN_MENU = ".menu-list[data-state=open]";
 
-export const TUTORIAL_STEPS: readonly TutorialStep[] = [
+const ANIME_STEPS: readonly TutorialStep[] = [
   { id: "welcome", titleKey: "tutorial.welcome.title", bodyKey: "tutorial.welcome.body" },
   {
     id: "follow",
@@ -51,7 +60,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     titleKey: "tutorial.pendingTab.title",
     bodyKey: "tutorial.pendingTab.body",
     targets: () => ['[data-tour="pending"]'],
-    doneWhen: (s) => s.view === "pending" && s.openSeriesId === null,
+    doneWhen: atPending,
   },
   {
     id: "episodes",
@@ -89,7 +98,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     bodyKey: "tutorial.openDetail.body",
     view: "pending",
     targets: inBlock(".pending-head"),
-    doneWhen: (s) => s.openSeriesId !== null,
+    doneWhen: (s) => s.openId !== null,
   },
   {
     id: "drop",
@@ -126,10 +135,114 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   { id: "finish", titleKey: "tutorial.finish.title", bodyKey: "tutorial.finish.body" },
 ];
 
+const MANGA_STEPS: readonly TutorialStep[] = [
+  { id: "welcome", titleKey: "tutorial.manga.welcome.title", bodyKey: "tutorial.manga.welcome.body" },
+  {
+    id: "mode",
+    titleKey: "tutorial.manga.mode.title",
+    bodyKey: "tutorial.manga.mode.body",
+    view: "catalog",
+    goes: true,
+    anyMedia: true,
+    targets: () => ['[data-tour="kind-manga"]'],
+    doneWhen: (s) => s.media === "manga",
+  },
+  {
+    id: "follow",
+    titleKey: "tutorial.manga.follow.title",
+    bodyKey: "tutorial.manga.follow.body",
+    view: "catalog",
+    goes: true,
+    // Already following the featured one: ring the list to pick another from.
+    targets: () => [".cat-hero-actions .btn-primary:not(:disabled)", ".cat-hero-rail"],
+    doneOn: (a) => a.kind === "follow" && a.followed,
+  },
+  {
+    id: "pendingTab",
+    titleKey: "tutorial.manga.pendingTab.title",
+    bodyKey: "tutorial.manga.pendingTab.body",
+    targets: () => ['[data-tour="pending"]'],
+    doneWhen: atPending,
+  },
+  {
+    id: "episodes",
+    titleKey: "tutorial.manga.episodes.title",
+    bodyKey: "tutorial.manga.episodes.body",
+    view: "pending",
+    targets: inBlock(""),
+  },
+  {
+    id: "read",
+    titleKey: "tutorial.manga.read.title",
+    bodyKey: "tutorial.manga.read.body",
+    view: "pending",
+    targets: inBlock(".ep-actions .btn"),
+    doneWhen: (s) => s.reading,
+  },
+  {
+    id: "reader",
+    titleKey: "tutorial.manga.reader.title",
+    bodyKey: "tutorial.manga.reader.body",
+    targets: () => [".reader-top:not(.reader-hidden) [aria-expanded]"],
+    reads: true,
+    doneWhen: (s) => !s.reading,
+  },
+  {
+    id: "closeReader",
+    titleKey: "tutorial.manga.closeReader.title",
+    bodyKey: "tutorial.manga.closeReader.body",
+    targets: () => [".reader-top:not(.reader-hidden) .btn"],
+    doneWhen: (s) => !s.reading,
+  },
+  {
+    id: "seen",
+    titleKey: "tutorial.manga.seen.title",
+    bodyKey: "tutorial.manga.seen.body",
+    view: "pending",
+    targets: inBlock(".check"),
+    doneOn: (a) => a.kind === "seen" && a.seen,
+  },
+  {
+    id: "openDetail",
+    titleKey: "tutorial.openDetail.title",
+    bodyKey: "tutorial.manga.openDetail.body",
+    view: "pending",
+    targets: inBlock(".pending-head"),
+    doneWhen: (s) => s.openId !== null,
+  },
+  {
+    id: "sources",
+    titleKey: "tutorial.manga.sources.title",
+    bodyKey: "tutorial.manga.sources.body",
+    detail: true,
+    targets: () => ['[data-tour="manga-sources"]'],
+  },
+  {
+    id: "drop",
+    titleKey: "tutorial.drop.title",
+    bodyKey: "tutorial.manga.drop.body",
+    detail: true,
+    targets: () => [".detail-hero .md-status"],
+    doneOn: (a) => a.kind === "status" && a.status !== "reading",
+  },
+  {
+    id: "unfollow",
+    titleKey: "tutorial.manga.unfollow.title",
+    bodyKey: "tutorial.manga.unfollow.body",
+    detail: true,
+    targets: () => ['[data-tour="unfollow"]'],
+    doneOn: (a) => a.kind === "follow" && !a.followed,
+  },
+  { id: "finish", titleKey: "tutorial.finish.title", bodyKey: "tutorial.manga.finish.body" },
+];
+
+export const TOURS: Record<Media, readonly TutorialStep[]> = { anime: ANIME_STEPS, manga: MANGA_STEPS };
+
 /** Where the user has to be for `step`, when they are somewhere else. */
-export function missingPlace(step: TutorialStep, s: TourState): "view" | "detail" | null {
-  if (step.detail) return s.openSeriesId === null ? "detail" : null;
-  if (step.view && (s.view !== step.view || s.openSeriesId !== null)) return "view";
+export function missingPlace(step: TutorialStep, s: TourState, tour: Media): "view" | "detail" | null {
+  if (step.detail) return s.openId === null ? "detail" : null;
+  if (!step.view) return null;
+  if (s.view !== step.view || s.openId !== null || (s.media !== tour && !step.anyMedia)) return "view";
   return null;
 }
 
@@ -158,9 +271,9 @@ export function placeCard(
   const x = Math.min(Math.max(EDGE, target.x + target.w / 2 - card.w / 2), maxX);
   const y = Math.min(Math.max(EDGE, target.y), maxY);
   const below = target.y + target.h + GAP;
-  if (below <= maxY) return { x, y: below };
+  if (below <= maxY) return { x, y: Math.max(EDGE, below) };
   const above = target.y - GAP - card.h;
-  if (above >= EDGE) return { x, y: above };
+  if (above >= EDGE) return { x, y: Math.min(above, maxY) };
   const right = target.x + target.w + GAP;
   if (right <= maxX) return { x: right, y };
   const left = target.x - GAP - card.w;
@@ -168,7 +281,14 @@ export function placeCard(
   return { x: maxX, y: maxY };
 }
 
-export const TUTORIAL_SEEN_KEY = "aot.tutorial.seen";
+/** The step before `index`, past those that would complete themselves right away. */
+export function stepBefore(steps: readonly TutorialStep[], index: number, s: TourState): number {
+  let i = index - 1;
+  while (i > 0 && steps[i].doneWhen?.(s)) i--;
+  return Math.max(0, i);
+}
+
+const SEEN_KEYS: Record<Media, string> = { anime: "aot.tutorial.seen", manga: "aot.tutorial.manga.seen" };
 
 /** Minimal Storage surface so tests can pass a fake (or a throwing one). */
 export interface KeyValueStore {
@@ -184,17 +304,17 @@ function defaultStore(): KeyValueStore | null {
   }
 }
 
-export function readTutorialSeen(store: KeyValueStore | null = defaultStore()): boolean {
+export function readTutorialSeen(tour: Media, store: KeyValueStore | null = defaultStore()): boolean {
   try {
-    return store?.getItem(TUTORIAL_SEEN_KEY) === "1";
+    return store?.getItem(SEEN_KEYS[tour]) === "1";
   } catch {
     return false;
   }
 }
 
-export function writeTutorialSeen(store: KeyValueStore | null = defaultStore()): void {
+export function writeTutorialSeen(tour: Media, store: KeyValueStore | null = defaultStore()): void {
   try {
-    store?.setItem(TUTORIAL_SEEN_KEY, "1");
+    store?.setItem(SEEN_KEYS[tour], "1");
   } catch {
     /* storage unavailable: the tutorial just may show again next first-run */
   }
@@ -203,7 +323,8 @@ export function writeTutorialSeen(store: KeyValueStore | null = defaultStore()):
 /**
  * Auto-show rule: everyone who has not seen the tutorial yet gets it once,
  * including users who update from a build that predates it. The marker is
- * written when it closes; Ajustes can replay it any time.
+ * written when it closes; Ajustes can replay it any time. The manga tour follows
+ * the same rule the first time the user switches to manga.
  */
 export function shouldAutoShowTutorial(opts: { seen: boolean }): boolean {
   return !opts.seen;
@@ -211,7 +332,3 @@ export function shouldAutoShowTutorial(opts: { seen: boolean }): boolean {
 
 /** Wait this long after launch so the tutorial never opens over the splash. */
 export const TUTORIAL_AFTER_SPLASH_MS = 1700;
-
-export function clampStep(index: number): number {
-  return Math.min(Math.max(0, index), TUTORIAL_STEPS.length - 1);
-}

@@ -190,7 +190,7 @@ export function MangaPendingList({
                 ),
               }))}
               catchUp={{
-                label: t("pending.catchUp"),
+                label: t("manga.home.catchUp"),
                 aria: t("manga.home.catchUpLabel", { title: manga.title, count: unread }),
                 onClick: () =>
                   void mark(

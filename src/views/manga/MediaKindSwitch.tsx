@@ -28,6 +28,7 @@ export function MediaKindSwitch({ value, onChange }: { value: MediaKind; onChang
         <button
           key={kind}
           type="button"
+          data-tour={`kind-${kind}`}
           aria-pressed={value === kind}
           className={`seg-btn${value === kind ? " active" : ""}`}
           onClick={() => onChange(kind)}

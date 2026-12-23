@@ -59,7 +59,7 @@ export const hasSource = () => invoke<boolean>("has_source");
 export const listAiringSeason = () => invoke<AiringItem[]>("list_airing_season");
 
 export const setFollowed = (seriesId: number, followed: boolean) =>
-  announce(invoke<void>("set_followed", { seriesId, followed }), { kind: "follow", seriesId, followed });
+  announce(invoke<void>("set_followed", { seriesId, followed }), { media: "anime", kind: "follow", id: seriesId, followed });
 
 /** Reads a show's episodes from its site now; how many it has. */
 export const loadSeriesEpisodes = (seriesId: number) => invoke<number>("load_series_episodes", { seriesId });
@@ -72,7 +72,7 @@ export interface WatchState {
 
 /** Sets the state on every site's row of the show; null goes back to derived. */
 export const setWatchStatus = (seriesId: number, status: string | null) =>
-  announce(invoke<void>("set_watch_status", { seriesId, status }), { kind: "status", seriesId, status });
+  announce(invoke<void>("set_watch_status", { seriesId, status }), { media: "anime", kind: "status", id: seriesId, status });
 
 export const getWatchState = (seriesId: number) => invoke<WatchState>("get_watch_state", { seriesId });
 
@@ -119,7 +119,7 @@ export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });
 
 export const setSeenCascade = (seriesId: number, number: string, seen: boolean, fromPending = false) =>
-  announce(invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending }), { kind: "seen", seriesId, seen });
+  announce(invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending }), { media: "anime", kind: "seen", id: seriesId, seen });
 
 export const listEpisodes = (seriesId: number) =>
   invoke<Episode[]>("list_episodes", { seriesId });
@@ -238,7 +238,7 @@ export const setBacklogStatus = (seriesId: number, status: "want" | "discarded" 
 // followed/backlog_status/watched_externally then applies `to`. Pure-local,
 // never scrapes, never touches episodes/seen rows.
 export const reclassifySeries = (seriesId: number, to: Classification) =>
-  announce(invoke<void>("reclassify_series", { seriesId, to }), { kind: "follow", seriesId, followed: false });
+  announce(invoke<void>("reclassify_series", { seriesId, to }), { media: "anime", kind: "follow", id: seriesId, followed: false });
 
 export const listWatchedExternally = () =>
   invoke<Series[]>("list_watched_externally");
@@ -349,7 +349,7 @@ export const setGoogleCredentials = (clientId: string, clientSecret: string) =>
 
 // Offline downloads
 export const downloadEpisode = (episodeId: number) =>
-  announce(invoke<void>("download_episode", { episodeId }), { kind: "download", episodeId });
+  announce(invoke<void>("download_episode", { episodeId }), { media: "anime", kind: "download", id: episodeId });
 
 export const downloadPending = (seriesId: number) =>
   invoke<DownloadBatch>("download_pending", { seriesId });
@@ -566,13 +566,19 @@ export const mangaFollow = (
   lastRead: string | null = null,
   status: string | null = null,
   known: CatalogManga | null = null
-) => invoke<Manga>("manga_follow", { anilistId, lastRead, status, known });
+) =>
+  announce(invoke<Manga>("manga_follow", { anilistId, lastRead, status, known }), (manga) =>
+    // A planned title has no chapters yet: to whoever listens it only got a state.
+    status === "planned"
+      ? { media: "manga", kind: "status", id: manga.id, status }
+      : { media: "manga", kind: "follow", id: manga.id, followed: true, manga }
+  );
 
 export const mangaSetStatus = (mangaId: number, status: string) =>
-  invoke<void>("manga_set_status", { mangaId, status });
+  announce(invoke<void>("manga_set_status", { mangaId, status }), { media: "manga", kind: "status", id: mangaId, status });
 
 export const mangaUnfollow = (mangaId: number) =>
-  invoke<void>("manga_unfollow", { mangaId });
+  announce(invoke<void>("manga_unfollow", { mangaId }), { media: "manga", kind: "follow", id: mangaId, followed: false });
 
 export const mangaListFollowed = () => invoke<Manga[]>("manga_list_followed");
 
@@ -588,7 +594,7 @@ export const mangaRefresh = (mangaId: number) =>
   invoke<number>("manga_refresh", { mangaId });
 
 export const mangaSetRead = (mangaId: number, number: string, read: boolean) =>
-  invoke<void>("manga_set_read", { mangaId, number, read });
+  announce(invoke<void>("manga_set_read", { mangaId, number, read }), { media: "manga", kind: "seen", id: mangaId, seen: read });
 
 export const mangaSetPage = (mangaId: number, number: string, page: number) =>
   invoke<void>("manga_set_page", { mangaId, number, page });
