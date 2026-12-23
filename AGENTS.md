@@ -145,7 +145,20 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from ten sites
 - What is searched for is `Wanted` (`wanted()` in `commands/manga.rs`): `manga.search_titles` (AniList: English, romaji, synonyms, native), the stored title, country and year from the cached detail page, and, before the first search, MangaDex's names of the same id (`MangaSource::names`), which bring most Spanish titles. A title without `search_titles` (import, sync) asks AniList first (`complete_details`). A miss is searched again after 7 days, or 10 minutes when the user presses Refresh.
 - `ask_sources` asks every source in a task of its own (`JoinSet`; trait futures are `Send`) and stores each answer as it comes. `Claim`/`ASKING` keep one question per title and source in flight and feed `MangaSourceState.asking`. `manga_follow` returns at once and checks behind; a check the user asked for emits `manga-refreshed` per source.
 - Requests of the site adapters go through `http::Site` (client, 2 requests/s per site, retries, 12 MB cap). `Pace::Reader` (page lists) jumps the background queue and gives up sooner.
+- A chapter starts loading before it is opened: `lib/warmChapter.ts` (`warmOnIntent`, on every Read button) gets its page count
+  and first pages when the pointer rests on it. The cache is trimmed every 25 MB written, not on every page.
 - The reader (`views/manga/MangaReader.tsx`) opens the best row of `readableRows` and, when a copy gives no page list or no first image (`onUnavailable`), goes on with the next one and says so. A row with `external_url` never beats a readable one. In automatic mode, pages 2.4 times taller than wide switch to the vertical strip whatever the country says: `manga.country` can be NULL, and a 720x4000 slice fitted to the window height is unreadable.
+- **Offline chapters** (manga and novels): table `reading_downloads` (`db/reading_downloads.rs`, one row per title, number and
+  `language`, which is '' for manga and the list language for novels), queue and worker in `commands/reading_downloads.rs`,
+  files in `$APPDATA/manga_downloads` (same folder layout as the cache; asset scope of its own) and `novel_downloads`, never
+  evicted and never under `downloads/` (the orphan scan walks it). Two titles at a time, one chapter each, three pages at once;
+  a chapter is built in `<name>.part` and renamed when whole, so a final folder is always complete. The copy is chosen by
+  `copies()`, the same order as `readableRows` (keep them in step). Three failures in a row fail the rest of the title's queue.
+  At startup `reconcile` drops rows without files and files without a row. `chapter_page`, `chapter_page_count` and
+  `chapter_text` look there before the cache and the site; `manga_chapters` flags the copy on disk (`downloaded`) and adds it
+  when its source no longer lists it. Commands that mark chapters read go through `releasing_read`: the row leaves at once, the
+  files move to the cache ten minutes later, because the reader may still have them open. In the frontend
+  `lib/readingDownloads.ts` is the only store (rows subscribe to their own chapter), `components/downloads/` is shared with anime.
 - MangaDex's acceptable use policy: own User-Agent, credit MangaDex and the groups, no hotlinking (pages are downloaded to `$APPDATA/manga_cache`, 500 MB, least recently read first), report each image fetch to MangaDex@Home (never for other sources), 5 requests/s and 40/min for `/at-home/`.
 - The chapter check runs detached from `refresh` and emits `manga-refreshed`. Failures are per source: one source failing never backs off a title that another answered, three consecutive failures skip that source for the rest of the run, and the title counts as checked when any source answered.
 - Page images carry each source's `Referer`. MangaDex caches pages in `<chapter id>/`, the other sources in `<source>-<hash>/`. Chapter numbers of every source except MangaDex go through `canonical_number`.
