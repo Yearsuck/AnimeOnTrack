@@ -208,7 +208,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 
 ### 🛡️ Ad-Free Clean Player & Pop-Up Blocking
 * **Distraction-Free Playback**: Dedicated viewer window mode isolates the video stream and server switcher, stripping menus, banners, and third-party page clutter (`clean_player.rs`).
-* **Comprehensive Ad & Tracker Shield**: A curated blocklist of ad, pop-under, and tracker hosts is enforced at the network layer, and transparent click-hijack layers are neutralized (`ad_block.rs`).
+* **Comprehensive Ad & Tracker Shield**: EasyList, EasyPrivacy, the uBlock lists and a curated host list are enforced at the network layer, inside the embedded players too (Windows). The lists update themselves every few days, pop-ups are answered with a dummy window so a click goes to the player, and transparent click-hijack layers are neutralized (`ad_block.rs`). Settings shows how many requests were blocked.
 
 ### 🔄 Signed In-App Updates
 * **One-Click Auto-Updates**: Checks GitHub for newer releases in the background with manual "Check now" controls in Settings (`UpdateBanner.tsx`).
@@ -258,7 +258,7 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 3. Run it. On first launch choose your subtitle language; the app picks a working site and shows what is airing. The site can be changed later in **Settings**.
 
 > [!NOTE]
-> **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker uses a shorter host list, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.
+> **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker only gets new filter lists with app updates, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.
 > **macOS** installers are no longer published (since 0.37.0): the scraper is not ported yet (see [`docs/cross-platform-porting.md`](docs/cross-platform-porting.md)).
 
 ### Prerequisites
@@ -459,7 +459,7 @@ AnimeOnTrack/
 ## Previous release: v0.35.0
 
 * **Linux works**: the `.deb` and AppImage can now scan sites and detect new episodes (earlier Linux builds opened but could not get past setup). The episode viewer blocks ad hosts, and the packages bring the video plugins it needs.
-* **Known limits on Linux**: the ad blocker uses a shorter list than on Windows, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
+* **Known limits on Linux**: the ad blocker only gets new filter lists with app updates, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
 * **Known broken site (every system)**: AnimoraTV's server is failing, so its scans return an error.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
