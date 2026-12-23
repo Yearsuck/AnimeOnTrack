@@ -752,11 +752,8 @@ impl Db {
     pub fn get_tag_cards(&self, limit: usize) -> Result<Vec<crate::models::GenreCard>> {
         self.taste_cards(
             |db, groups| {
-                let mut map = HashMap::new();
-                for id in groups.iter().flat_map(|g| g.member_ids.iter().copied()) {
-                    map.insert(id, db.stats_tags(id)?);
-                }
-                Ok(map)
+                let ids: Vec<i64> = groups.iter().flat_map(|g| g.member_ids.iter().copied()).collect();
+                db.stats_tags_batch(&ids)
             },
             Some(limit),
         )
@@ -824,7 +821,7 @@ impl Db {
     /// genres mapped through `stats_genre_label` (unmapped site labels
     /// dropped). Same precedence as the `series_effective_genres` view minus
     /// its AniList tags, which stay in that view for Descubrir's affinity but
-    /// read as a hairball of 15+ "genres" per show here (see `stats_tags`).
+    /// read as a hairball of 15+ "genres" per show here (see `stats_tags_batch`).
     /// Returns id -> sorted, de-duplicated genres (every requested id present,
     /// possibly empty).
     /// Also backs the Biblioteca genre filter, so the library and the stats
@@ -870,19 +867,24 @@ impl Db {
         Ok(map)
     }
 
-    /// AniList tags (rank >= `STATS_TAG_MIN_RANK`) of one linked series row.
-    fn stats_tags(&self, series_id: i64) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT DISTINCT ct.tag
-             FROM series s
-             JOIN anilist_catalog_tags ct ON ct.anilist_id = s.anilist_id
-             WHERE s.id = ?1 AND ct.rank >= ?2
-             ORDER BY ct.tag",
-        )?;
-        let rows = stmt
-            .query_map((series_id, STATS_TAG_MIN_RANK), |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+    /// AniList tags (rank >= `STATS_TAG_MIN_RANK`) of many series rows, in chunks like
+    /// `stats_genres_for_groups`. Unlinked rows have no entry.
+    fn stats_tags_batch(&self, series_ids: &[i64]) -> Result<HashMap<i64, Vec<String>>> {
+        let mut map: HashMap<i64, Vec<String>> = HashMap::new();
+        for chunk in series_ids.chunks(450) {
+            let ids = chunk.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT s.id, ct.tag
+                 FROM series s
+                 JOIN anilist_catalog_tags ct ON ct.anilist_id = s.anilist_id
+                 WHERE s.id IN ({ids}) AND ct.rank >= ?1"
+            ))?;
+            for row in stmt.query_map([STATS_TAG_MIN_RANK], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+                let (id, tag) = row?;
+                map.entry(id).or_default().push(tag);
+            }
+        }
+        Ok(map)
     }
 
     /// Show count per `kind` ("TV"/"OVA"/...) over followed and "Ya lo vi"
