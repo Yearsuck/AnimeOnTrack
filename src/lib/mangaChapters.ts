@@ -19,8 +19,11 @@ export const SOURCE_NAMES: Record<string, string> = {
   mangataro: "MangaTaro",
   weebcentral: "Weeb Central",
   mangapill: "Mangapill",
+  mangakatana: "MangaKatana",
   mangaoni: "Manga-Oni",
   manhwaweb: "ManhwaWeb",
+  lectortmo: "LectorTMO",
+  inmanga: "InManga",
 };
 const SOURCE_ORDER = Object.keys(SOURCE_NAMES);
 
@@ -36,6 +39,18 @@ function rank(c: Chapter, languages: string[]): number {
     (source < 0 ? SOURCE_ORDER.length : source)
   );
 }
+
+/**
+ * Every row of one chapter that opens in the app, best first: the order the reader falls back
+ * through when a source gives no pages. `preferred` (the source the user picked) goes first.
+ */
+export function readableRows(chapters: Chapter[], number: string, languages: string[], preferred?: string | null): Chapter[] {
+  const score = (c: Chapter) => rank(c, languages) - (preferred && rowSource(c) === preferred ? 100_000 : 0);
+  return chapters.filter((c) => c.number === number && !c.external_url).sort((a, b) => score(a) - score(b));
+}
+
+/** What a picked source is remembered by: a site can carry more than one language. */
+export const rowSource = (c: Chapter): string => `${c.source}:${c.language}`;
 
 /** Newest first. */
 export function chapterList(chapters: Chapter[], read: string[], languages: string[]): ChapterEntry[] {

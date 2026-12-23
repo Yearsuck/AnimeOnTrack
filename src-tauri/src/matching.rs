@@ -373,7 +373,7 @@ impl CatalogIndex {
     }
 }
 
-fn levenshtein(a: &str, b: &str) -> usize {
+pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     let (n, m) = (a.len(), b.len());
@@ -797,7 +797,7 @@ pub fn best_match(queries: &[&str], candidates: &[TitleCandidate]) -> Option<Mat
 /// Fold romanization differences between AniList titles and scraped site titles:
 /// maps "ou" -> "o" (e.g. "koukou" -> "kokou" / "koko") and collapses consecutive
 /// duplicate letters (e.g. "haikyuu" -> "haikyu"). Char-safe, never slices byte indices.
-fn fold_romanization(s: &str) -> String {
+pub(crate) fn fold_romanization(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut step1 = String::with_capacity(chars.len());
     let mut i = 0;

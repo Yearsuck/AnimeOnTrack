@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Chapter } from "../api";
-import { chapterAfter, chapterList, nextUnread } from "./mangaChapters";
+import { chapterAfter, chapterList, nextUnread, readableRows } from "./mangaChapters";
 
 const row = (number: string, language: string, id: string, external: string | null = null): Chapter => ({
   number,
@@ -57,5 +57,18 @@ describe("rows of one chapter from several sources", () => {
     expect(pick(en, ["en"])).toBe("mangadex-en");
     expect(pick(en.slice(0, 2), ["en"])).toBe("atsumaru-en");
     expect(pick([from("manhwaweb", "es"), from("mangaoni", "es")], ["es"])).toBe("mangaoni-es");
+  });
+
+  it("lists what the reader can fall back to: same language first, links out never", () => {
+    const rows = [
+      from("mangadex", "en", "https://example.com"),
+      from("weebcentral", "en"),
+      from("atsumaru", "en"),
+      from("mangaoni", "es"),
+    ];
+    const ids = (preferred?: string) => readableRows(rows, "1", ["es", "en"], preferred).map((c) => c.source_chapter_id);
+    expect(ids()).toEqual(["mangaoni-es", "atsumaru-en", "weebcentral-en"]);
+    expect(ids("weebcentral:en")).toEqual(["weebcentral-en", "mangaoni-es", "atsumaru-en"]);
+    expect(readableRows(rows, "2", ["es"])).toEqual([]);
   });
 });

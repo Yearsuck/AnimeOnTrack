@@ -202,6 +202,39 @@
   min-height: 44px;
 }
 
+.reader-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.reader-sources .seg-btn {
+  min-height: 44px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+}
+
+.reader-detail {
+  max-width: 60ch;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.reader-notice {
+  position: absolute;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-round);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+}
+
 .reader-toggle {
   display: flex;
   align-items: center;

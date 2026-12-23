@@ -13,6 +13,11 @@ export function readerMode(country: string | null): ReaderMode {
   return country === "KR" || country === "CN" ? "strip" : "paged-rtl";
 }
 
+/** A page this much taller than wide is a slice of a vertical strip: fitted to the screen it is unreadable. */
+const STRIP_RATIO = 2.4;
+
+export const isStripPage = (width: number, height: number): boolean => width > 0 && height / width >= STRIP_RATIO;
+
 /** Page step of a key in paged mode; null for keys the reader does not use. */
 export function keyStep(key: string, direction: "rtl" | "ltr" = "rtl"): PageStep | null {
   const forward = direction === "rtl" ? "ArrowLeft" : "ArrowRight";
@@ -48,10 +53,16 @@ export function clampPage(index: number, count: number): number {
   return Math.max(0, Math.min(index, count - 1));
 }
 
-export function preloadIndices(index: number, count: number, ahead = 2): number[] {
+export function preloadIndices(index: number, count: number, ahead = 4): number[] {
   const out: number[] = [];
   for (let i = index + 1; i <= index + ahead && i < count; i++) out.push(i);
   return out;
+}
+
+/** The page of another source's copy of the chapter that is about as far in. */
+export function samePlace(page: number, count: number, otherCount: number): number {
+  if (count <= 1 || page <= 0) return 0;
+  return clampPage(Math.round((page / (count - 1)) * (otherCount - 1)), otherCount);
 }
 
 /** Returns true once: the first time the last page of a non-empty chapter is shown. */

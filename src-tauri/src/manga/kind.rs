@@ -4,35 +4,44 @@
 use anyhow::Result;
 
 use super::atsumaru::AtsumaruSource;
+use super::inmanga::InManga;
+use super::lectortmo::LectorTmo;
 use super::mangadex::MangaDex;
+use super::mangakatana::MangaKatana;
 use super::mangaoni::MangaOni;
 use super::mangataro::MangaTaroSource;
 use super::mangapill::Mangapill;
 use super::manhwaweb::ManhwaWeb;
 use super::weebcentral::WeebCentral;
-use super::source::{MangaSource, PageList, SourceChapter, SourceManga};
+use super::source::{Candidate, MangaSource, PageList, SourceChapter, SourceManga, Wanted};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourceKind {
     MangaDex,
     Atsumaru,
     MangaTaro,
     WeebCentral,
     Mangapill,
+    MangaKatana,
     MangaOni,
     ManhwaWeb,
+    LectorTmo,
+    InManga,
 }
 
 impl SourceKind {
     /// In order of preference when two sources carry the same chapter and language.
-    pub const ALL: [SourceKind; 7] = [
+    pub const ALL: [SourceKind; 10] = [
         Self::MangaDex,
         Self::Atsumaru,
         Self::MangaTaro,
         Self::WeebCentral,
         Self::Mangapill,
+        Self::MangaKatana,
         Self::MangaOni,
         Self::ManhwaWeb,
+        Self::LectorTmo,
+        Self::InManga,
     ];
 
     pub fn parse(id: &str) -> Option<Self> {
@@ -43,8 +52,8 @@ impl SourceKind {
     pub fn serves(self, languages: &[String]) -> bool {
         let only = match self {
             Self::MangaDex => return true,
-            Self::Atsumaru | Self::MangaTaro | Self::WeebCentral | Self::Mangapill => "en",
-            Self::MangaOni | Self::ManhwaWeb => "es",
+            Self::Atsumaru | Self::MangaTaro | Self::WeebCentral | Self::Mangapill | Self::MangaKatana => "en",
+            Self::MangaOni | Self::ManhwaWeb | Self::LectorTmo | Self::InManga => "es",
         };
         languages.iter().any(|language| language == only)
     }
@@ -57,8 +66,11 @@ impl SourceKind {
             Self::MangaTaro => super::mangataro::validate_id(id),
             Self::WeebCentral => super::weebcentral::validate_series_id(id),
             Self::Mangapill => super::mangapill::validate_series_id(id),
+            Self::MangaKatana => super::mangakatana::validate_series_id(id),
             Self::MangaOni => super::mangaoni::validate_series_id(id),
             Self::ManhwaWeb => super::manhwaweb::validate_series_id(id),
+            Self::LectorTmo => super::lectortmo::validate_series_id(id),
+            Self::InManga => super::inmanga::validate_series_id(id),
         }
     }
 
@@ -70,8 +82,11 @@ impl SourceKind {
             Self::MangaTaro => super::mangataro::image_referer(),
             Self::WeebCentral => super::weebcentral::image_referer(),
             Self::Mangapill => super::mangapill::image_referer(),
+            Self::MangaKatana => super::mangakatana::image_referer(),
             Self::MangaOni => super::mangaoni::image_referer(),
             Self::ManhwaWeb => super::manhwaweb::image_referer(),
+            Self::LectorTmo => super::lectortmo::image_referer(),
+            Self::InManga => super::inmanga::image_referer(),
         }
     }
 }
@@ -107,6 +122,18 @@ macro_rules! dispatch {
                 let $source = ManhwaWeb::new();
                 $call
             }
+            SourceKind::MangaKatana => {
+                let $source = MangaKatana;
+                $call
+            }
+            SourceKind::LectorTmo => {
+                let $source = LectorTmo;
+                $call
+            }
+            SourceKind::InManga => {
+                let $source = InManga;
+                $call
+            }
         }
     };
 }
@@ -119,17 +146,32 @@ impl MangaSource for SourceKind {
             Self::MangaTaro => "mangataro",
             Self::WeebCentral => "weebcentral",
             Self::Mangapill => "mangapill",
+            Self::MangaKatana => "mangakatana",
             Self::MangaOni => "mangaoni",
             Self::ManhwaWeb => "manhwaweb",
+            Self::LectorTmo => "lectortmo",
+            Self::InManga => "inmanga",
         }
     }
 
-    async fn find_by_anilist_id(&self, anilist_id: i64, titles: &[String]) -> Result<Option<SourceManga>> {
-        dispatch!(self, source => source.find_by_anilist_id(anilist_id, titles).await)
+    fn is_spanish(&self) -> bool {
+        dispatch!(self, source => source.is_spanish())
     }
 
-    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
-        dispatch!(self, source => source.search(query).await)
+    async fn names(&self, wanted: &Wanted) -> Result<Vec<(String, String)>> {
+        dispatch!(self, source => source.names(wanted).await)
+    }
+
+    async fn find(&self, wanted: &Wanted) -> Result<Option<SourceManga>> {
+        dispatch!(self, source => source.find(wanted).await)
+    }
+
+    async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
+        dispatch!(self, source => source.candidates(query).await)
+    }
+
+    async fn describe(&self, source_manga_id: &str) -> Result<Option<Candidate>> {
+        dispatch!(self, source => source.describe(source_manga_id).await)
     }
 
     async fn chapters(&self, source_manga_id: &str, languages: &[String]) -> Result<Vec<SourceChapter>> {

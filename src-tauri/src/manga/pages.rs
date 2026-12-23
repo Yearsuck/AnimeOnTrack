@@ -32,6 +32,9 @@ static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(PAGE_TIMEOUT)
+        // A host that is down must fail fast: the reader is waiting to try another source.
+        .connect_timeout(Duration::from_secs(6))
+        .read_timeout(Duration::from_secs(10))
         .dns_resolver(crate::safe_dns::PublicResolver::shared())
         // reqwest adds a Referer on redirects unless told not to. One set on the
         // request itself (see `page_request`) is still carried across hops.
@@ -273,6 +276,14 @@ async fn download(url: &str, options: PageOptions) -> Result<(Vec<u8>, &'static 
     result.map(|ext| (bytes, ext))
 }
 
+/// How many pages a chapter has and the size of its first image, without the cache.
+#[cfg(test)]
+pub(super) async fn probe(source: SourceKind, chapter_id: &str) -> Result<(usize, usize)> {
+    let urls = page_list(&source, chapter_id).await?;
+    let (bytes, _) = download(&urls[0], PageOptions::of(source)).await?;
+    Ok((urls.len(), bytes.len()))
+}
+
 async fn fetch_image(
     url: &str,
     referer: Option<&str>,
@@ -369,7 +380,7 @@ fn evict(root: &Path, cap: u64, keep: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manga::source::{SourceChapter, SourceManga};
+    use crate::manga::source::{Candidate, SourceChapter};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::SystemTime;
 
@@ -401,11 +412,7 @@ mod tests {
             "fake"
         }
 
-        async fn find_by_anilist_id(&self, _: i64, _: &[String]) -> Result<Option<SourceManga>> {
-            Ok(None)
-        }
-
-        async fn search(&self, _: &str) -> Result<Vec<SourceManga>> {
+        async fn candidates(&self, _: &str) -> Result<Vec<Candidate>> {
             Ok(Vec::new())
         }
 

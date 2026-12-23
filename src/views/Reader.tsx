@@ -9,6 +9,7 @@ import {
   MAX_ZOOM,
   createFinishTracker,
   createPageCache,
+  isStripPage,
   keyStep,
   nearPages,
   preloadIndices,
@@ -26,7 +27,8 @@ export interface ReaderProps {
   country: string | null;
   /** Preferences are remembered under this key (one per manga). */
   prefsKey: string;
-  initialPage: number;
+  /** Page to open at, given how many there are. */
+  initialPage: (count: number) => number;
   loadPageCount: () => Promise<number>;
   /** Resolves to an <img> src. */
   loadPage: (index: number) => Promise<string>;
@@ -36,28 +38,47 @@ export interface ReaderProps {
   /** Absent on the last available chapter. */
   nextNumber?: string;
   onNext?: () => void;
+  /** Identifies the copy of the chapter being shown: another one starts from a clean state. */
+  copyKey?: string;
+  /** Said over the first pages, e.g. that another source is being shown. */
+  notice?: string | null;
+  /** The chapter's sources, when there is more than one to pick from. */
+  sources?: { id: string; label: string }[];
+  sourceId?: string;
+  onPickSource?: (id: string) => void;
+  /** This copy gives no pages. Returns true when another one takes over. `page` is where the reader was. */
+  onUnavailable?: (error: unknown, page: number, count: number) => boolean;
+  /** The reader is close to the end: get the next chapter ready. */
+  onNearEnd?: () => void;
 }
+
+/** From this many pages before the end, the next chapter is fetched. */
+const NEAR_END = 5;
 
 const DOUBLE_TAP_MS = 280;
 const DOUBLE_TAP_ZOOM = 2.4;
 
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err ?? ""));
+
 /** Full-screen chapter reader. Another chapter starts from a clean state. */
 export function Reader(props: ReaderProps) {
-  return <ChapterReader key={JSON.stringify([props.prefsKey, props.number])} {...props} />;
+  return <ChapterReader key={JSON.stringify([props.prefsKey, props.number, props.copyKey ?? null])} {...props} />;
 }
 
 function ChapterReader(props: ReaderProps) {
   const { title, number, country, nextNumber, onNext, onClose } = props;
   const t = useT();
   const [prefs, setPrefs] = useState(() => loadPrefs(localStorage, props.prefsKey));
-  const mode = resolveMode(prefs, country);
+  /** The pages turned out to be slices of a vertical strip. */
+  const [tall, setTall] = useState(false);
+  const mode = resolveMode(prefs, country, tall);
   const { direction } = prefs;
   // The host may pass new function identities on every render.
   const propsRef = useRef(props);
   propsRef.current = props;
 
   const [count, setCount] = useState<number | null>(null);
-  const [countFailed, setCountFailed] = useState(false);
+  const [countError, setCountError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   /** Page on screen. In paged mode, `count` is the end-of-chapter card. */
   const [current, setCurrent] = useState(0);
@@ -67,6 +88,10 @@ function ChapterReader(props: ReaderProps) {
   const [pages, setPages] = useState<ReadonlyMap<number, string | null>>(new Map());
   /** Pages whose image is actually on screen. */
   const [shown, setShown] = useState<ReadonlySet<number>>(new Set());
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  /** Why each failed page failed. */
+  const pageErrors = useRef(new Map<number, string>());
   const [cache] = useState(() => createPageCache((i) => propsRef.current.loadPage(i)));
   const [finishes] = useState(createFinishTracker);
   const [chrome, setChrome] = useState(true);
@@ -78,6 +103,7 @@ function ChapterReader(props: ReaderProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const reported = useRef<number | null>(null);
+  const nearEnd = useRef(false);
   const pointer = useRef<{ x: number; y: number; at: number; panX: number; panY: number } | null>(null);
   const suppressClick = useRef(false);
   const lastTap = useRef(0);
@@ -92,16 +118,16 @@ function ChapterReader(props: ReaderProps) {
 
   useEffect(() => {
     let cancelled = false;
-    setCountFailed(false);
+    setCountError(null);
     propsRef.current.loadPageCount().then(
       (n) => {
         if (cancelled) return;
-        setCurrent(clampPage(propsRef.current.initialPage, n));
+        setCurrent(clampPage(propsRef.current.initialPage(n), n));
         setCount(n);
       },
       (err) => {
         console.error("reader: page count failed", err);
-        if (!cancelled) setCountFailed(true);
+        if (!cancelled && !propsRef.current.onUnavailable?.(err, 0, 0)) setCountError(errorText(err));
       }
     );
     return () => {
@@ -109,7 +135,16 @@ function ChapterReader(props: ReaderProps) {
     };
   }, [attempt]);
 
-  const setPage = useCallback((index: number, src: string | null) => {
+  const countRef = useRef(count);
+  countRef.current = count;
+  const setPage = useCallback((index: number, src: string | null, error?: unknown) => {
+    if (src === null) {
+      pageErrors.current.set(index, errorText(error));
+      // Nothing of this copy has been seen yet and the page wanted is missing: it is no good.
+      const wanted = index === clampPage(currentRef.current, countRef.current ?? 1);
+      const total = countRef.current ?? 0;
+      if (wanted && !shownRef.current.size && propsRef.current.onUnavailable?.(error, index, total)) return;
+    }
     setPages((prev) => new Map(prev).set(index, src));
   }, []);
 
@@ -117,12 +152,14 @@ function ChapterReader(props: ReaderProps) {
     (index: number) => {
       cache.get(index).then(
         (src) => {
-          new Image().src = src; // warm the browser cache for preloaded pages
+          const warm = new Image(); // decoded before it is needed
+          warm.onload = () => isStripPage(warm.naturalWidth, warm.naturalHeight) && setTall(true);
+          warm.src = src;
           setPage(index, src);
         },
         (err) => {
           console.error("reader: page failed", index, err);
-          setPage(index, null);
+          setPage(index, null, err);
         }
       );
     },
@@ -152,11 +189,16 @@ function ChapterReader(props: ReaderProps) {
     const page = clampPage(current, count);
     for (const i of [page, ...preloadIndices(page, count)]) request(i);
     if (page > 0) request(page - 1);
+    // Not before the page on screen is there: it must not compete with the next chapter.
+    if (page >= count - NEAR_END && shown.has(page) && !nearEnd.current) {
+      nearEnd.current = true;
+      propsRef.current.onNearEnd?.();
+    }
     if (reported.current !== page) {
       reported.current = page;
       propsRef.current.onPageChange(page);
     }
-  }, [count, current, request]);
+  }, [count, current, request, shown]);
 
   useEffect(() => {
     if (!count) return;
@@ -372,13 +414,19 @@ function ChapterReader(props: ReaderProps) {
     savePrefs(localStorage, props.prefsKey, merged);
   }
 
-  function failure(message: string, retry: () => void) {
+  function failure(message: string, detail: string | undefined, retry: () => void) {
     return (
       <div className="reader-state" role="alert">
         <p>{message}</p>
+        {detail && <p className="reader-detail">{detail}</p>}
         <button type="button" className="btn btn-primary reader-button" onClick={retry}>
           {t("reader.retry")}
         </button>
+        {!!props.sources && props.sources.length > 1 && (
+          <button type="button" className="btn btn-ghost reader-button" onClick={() => setSettings(true)}>
+            {t("reader.otherSource")}
+          </button>
+        )}
       </div>
     );
   }
@@ -392,7 +440,7 @@ function ChapterReader(props: ReaderProps) {
 
   function page(index: number) {
     const src = pages.get(index);
-    if (src === null) return failure(t("reader.pageError"), () => retryPage(index));
+    if (src === null) return failure(t("reader.pageError"), pageErrors.current.get(index), () => retryPage(index));
     if (src === undefined) return loading;
     return (
       <img
@@ -401,7 +449,7 @@ function ChapterReader(props: ReaderProps) {
         alt={t("reader.pageAlt", { page: index + 1 })}
         draggable={false}
         onLoad={() => setShown((prev) => (prev.has(index) ? prev : new Set(prev).add(index)))}
-        onError={() => setPage(index, null)}
+        onError={() => setPage(index, null, t("reader.badImage"))}
       />
     );
   }
@@ -445,7 +493,7 @@ function ChapterReader(props: ReaderProps) {
   }
 
   function content() {
-    if (countFailed) return failure(t("reader.error"), () => setAttempt((n) => n + 1));
+    if (countError !== null) return failure(t("reader.error"), countError, () => setAttempt((n) => n + 1));
     if (count === null) return loading;
     if (count <= 0) return <div className="reader-state">{t("reader.empty")}</div>;
     if (mode === "paged") return track(count);
@@ -527,6 +575,11 @@ function ChapterReader(props: ReaderProps) {
       >
         {content()}
       </div>
+      {props.notice && bars && !settings && (
+        <p className="reader-notice" role="status">
+          {props.notice}
+        </p>
+      )}
       {!!count && (
         <footer className={`reader-bar reader-bottom${bars ? "" : " reader-hidden"}`}>
           <input
@@ -559,6 +612,27 @@ function ChapterReader(props: ReaderProps) {
                 <div className="seg reader-seg">
                   {option("direction", "rtl", t("reader.rtl"))}
                   {option("direction", "ltr", t("reader.ltr"))}
+                </div>
+              </>
+            )}
+            {!!props.sources && props.sources.length > 1 && (
+              <>
+                <div className="reader-chapter">{t("reader.source")}</div>
+                <div className="reader-sources">
+                  {props.sources.map((source) => (
+                    <button
+                      key={source.id}
+                      type="button"
+                      className={`seg-btn${source.id === props.sourceId ? " active" : ""}`}
+                      aria-pressed={source.id === props.sourceId}
+                      onClick={() => {
+                        setSettings(false);
+                        props.onPickSource?.(source.id);
+                      }}
+                    >
+                      {source.label}
+                    </button>
+                  ))}
                 </div>
               </>
             )}

@@ -29,7 +29,7 @@ pub(super) async fn fill_novel_totals(state: &AppState) {
         return;
     };
     for manga in novels {
-        match fetch_manga_tags(manga.anilist_id).await {
+        match fetch_manga_tags(manga.anilist_id, false).await {
             Ok(tags) => {
                 let tags = tags.unwrap_or_default();
                 let stored = state.with_db(|db| {

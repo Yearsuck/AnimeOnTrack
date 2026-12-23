@@ -9,6 +9,8 @@ export interface ReaderPrefs {
   mode: ModeChoice;
   direction: Direction;
   animate: boolean;
+  /** Chapter source picked by hand (`source:language`), a property of the work like the mode. */
+  source?: string | null;
 }
 
 export const DEFAULT_PREFS: ReaderPrefs = { mode: "auto", direction: "rtl", animate: true };
@@ -19,11 +21,12 @@ type Store = Pick<Storage, "getItem" | "setItem">;
 
 function parse(raw: unknown): Partial<ReaderPrefs> {
   if (!raw || typeof raw !== "object") return {};
-  const { mode, direction, animate } = raw as Record<string, unknown>;
+  const { mode, direction, animate, source } = raw as Record<string, unknown>;
   const out: Partial<ReaderPrefs> = {};
   if (mode === "auto" || mode === "paged" || mode === "strip") out.mode = mode;
   if (direction === "rtl" || direction === "ltr") out.direction = direction;
   if (typeof animate === "boolean") out.animate = animate;
+  if (typeof source === "string") out.source = source;
   return out;
 }
 
@@ -40,8 +43,9 @@ function readAll(store: Store): Record<string, unknown> {
 export function loadPrefs(store: Store, mangaKey: string): ReaderPrefs {
   const all = readAll(store);
   const last = parse(all.last);
-  // Mode is a property of the work, so another manga's never carries over.
+  // Mode and source are properties of the work, so another manga's never carry over.
   delete last.mode;
+  delete last.source;
   return { ...DEFAULT_PREFS, ...last, ...parse(all[mangaKey]) };
 }
 
@@ -53,7 +57,9 @@ export function savePrefs(store: Store, mangaKey: string, prefs: ReaderPrefs): v
   }
 }
 
-export function resolveMode(prefs: ReaderPrefs, country: string | null): "paged" | "strip" {
+/** `tall`: the pages themselves are vertical strips, whatever the country says (or when it is unknown). */
+export function resolveMode(prefs: ReaderPrefs, country: string | null, tall = false): "paged" | "strip" {
   if (prefs.mode !== "auto") return prefs.mode;
+  if (tall) return "strip";
   return readerMode(country) === "strip" ? "strip" : "paged";
 }
