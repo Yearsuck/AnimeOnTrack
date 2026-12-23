@@ -446,9 +446,11 @@ mod has_source_tests {
 }
 
 #[tauri::command]
-pub async fn list_airing(state: State<'_, AppState>) -> Result<Vec<Series>, String> {
+pub async fn list_airing(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = get_source_id(&state)?;
-    Ok(state.with_db(|db| Ok(db.list_airing(src)?))?)
+    let now = chrono::Utc::now().timestamp();
+    let json = state.with_db(|db| state.read_memo.json("airing", db, src, now, || Ok(db.list_airing(src)?)))?;
+    Ok(tauri::ipc::Response::new(json))
 }
 
 /// Cached value when `version` matches the stored key.
@@ -492,8 +494,13 @@ fn meta_cache_put<M>(
 /// The lock covers only the reads: normalising ~22k catalog titles into the
 /// lookup maps runs after it is released, off the async runtime.
 #[tauri::command]
-pub async fn list_airing_season(state: State<'_, AppState>) -> Result<Vec<AiringItem>, String> {
+pub async fn list_airing_season(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = get_source_id(&state)?;
+    let now = chrono::Utc::now().timestamp();
+    let ticket = match state.with_db(|db| state.read_memo.find("airing_season", db, src, now))? {
+        Ok(json) => return Ok(tauri::ipc::Response::new(json)),
+        Err(ticket) => ticket,
+    };
     let (series, rolled, first_dates, version, cached, banners_and_scores) = {
         state.with_db(|db| {
             let (series, rolled) = db.list_airing_with_rolled(src)?;
@@ -523,7 +530,7 @@ pub async fn list_airing_season(state: State<'_, AppState>) -> Result<Vec<Airing
             built
         }
     };
-    Ok(series
+    let items: Vec<AiringItem> = series
         .into_iter()
         .map(|mut s| {
             let scraped = first_dates
@@ -557,7 +564,8 @@ pub async fn list_airing_season(state: State<'_, AppState>) -> Result<Vec<Airing
                 next_episode_estimated,
             }
         })
-        .collect())
+        .collect();
+    Ok(tauri::ipc::Response::new(state.read_memo.store(ticket, &items)?))
 }
 
 /// Retrieve or fetch on-demand the wide banner URL for a series from AniList.

@@ -19,18 +19,21 @@ pub async fn list_library(state: State<'_, AppState>) -> Result<tauri::ipc::Resp
 pub async fn list_pending(
     state: State<'_, AppState>,
     sort: Option<String>,
-) -> Result<Vec<PendingGroup>, String> {
-    let sort = match sort.as_deref() {
-        Some("remaining_desc") => crate::db::PendingSort::RemainingDesc,
-        _ => crate::db::PendingSort::RemainingAsc,
+) -> Result<tauri::ipc::Response, String> {
+    let (name, sort) = match sort.as_deref() {
+        Some("remaining_desc") => ("pending_desc", crate::db::PendingSort::RemainingDesc),
+        _ => ("pending_asc", crate::db::PendingSort::RemainingAsc),
     };
     let src = state.source_id.lock_or_recover().unwrap_or(0);
-    let rows = state.with_db(|db| {
-        let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
-        let priority = db.get_site_priority(&known)?;
-        Ok(db.list_pending(src, sort, &priority)?)
+    let now = chrono::Utc::now().timestamp();
+    let json = state.with_db(|db| {
+        state.read_memo.json(name, db, src, now, || {
+            let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
+            let priority = db.get_site_priority(&known)?;
+            Ok(group_pending(db.list_pending(src, sort, &priority)?))
+        })
     })?;
-    Ok(group_pending(rows))
+    Ok(tauri::ipc::Response::new(json))
 }
 
 #[derive(serde::Serialize)]
@@ -55,13 +58,17 @@ fn group_pending(rows: Vec<(Series, Episode)>) -> Vec<PendingGroup> {
 }
 
 #[tauri::command]
-pub async fn pending_count(state: State<'_, AppState>) -> Result<i64, String> {
+pub async fn pending_count(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = state.source_id.lock_or_recover().unwrap_or(0);
-    Ok(state.with_db(|db| {
-        let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
-        let priority = db.get_site_priority(&known)?;
-        Ok(db.pending_count(src, &priority)?)
-    })?)
+    let now = chrono::Utc::now().timestamp();
+    let json = state.with_db(|db| {
+        state.read_memo.json("pending_count", db, src, now, || {
+            let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
+            let priority = db.get_site_priority(&known)?;
+            Ok(db.pending_count(src, &priority)?)
+        })
+    })?;
+    Ok(tauri::ipc::Response::new(json))
 }
 
 /// Series with the given backlog status ('want' or 'discarded'), for the

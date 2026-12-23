@@ -211,7 +211,8 @@ quality term are untouched. Writes bump `total_changes()`, so `read_memo.rs` dro
 
 ### Read memo
 
-`read_memo.rs` keeps the last JSON of `list_library`, `get_watch_summary` and `get_watch_insights` until
+`read_memo.rs` keeps the last JSON of the heavy reads (`list_library`, `list_pending`, `pending_count`, `list_airing`,
+`list_airing_season`, the watch summary and insights, manga and score statistics) until
 `total_changes()` moves, the minute changes or the scope differs. It relies on the app writing through the single
 `state.db` connection: a second writing connection would serve stale answers.
 
