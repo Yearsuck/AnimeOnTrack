@@ -561,7 +561,7 @@ export default function App() {
   }
   useEffect(() => {
     const target = scrollPositions.current[view];
-    if (target === undefined) return;
+    if (!target) return;
     // The incoming tab's data (Pending/Library/Catalog...) often fetches and
     // renders after this effect first fires, growing the panel past what it
     // was on the previous paint — a one-shot scroll here would just get
@@ -570,11 +570,19 @@ export default function App() {
     // frame count: a Tauri IPC round-trip for a long list can easily take
     // longer than a handful of animation frames.
     const deadline = performance.now() + 5000;
+    // Whoever starts scrolling, clicking or typing meanwhile decides where the page is.
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+    };
+    const INPUTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    // On capture: the Enter that chose this tab in the quick search is still on its way up.
+    INPUTS.forEach((name) => window.addEventListener(name, stop, { passive: true, capture: true }));
     let lastHeight = -1;
     let stableFrames = 0;
     const tick = () => {
       const el = panelRef.current;
-      if (!el) return;
+      if (!el || stopped) return;
       el.scrollTop = target;
       const h = el.scrollHeight;
       stableFrames = h === lastHeight ? stableFrames + 1 : 0;
@@ -582,6 +590,10 @@ export default function App() {
       if (stableFrames < 6 && performance.now() < deadline) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    return () => {
+      stop();
+      INPUTS.forEach((name) => window.removeEventListener(name, stop, { capture: true }));
+    };
   }, [view]);
 
   // After Settings.tsx switches the active site (and scans its airing

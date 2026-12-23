@@ -13,6 +13,11 @@ export function genreMark(state: GenreFilterState, genre: string): GenreMark {
   return state.excluded.has(genre) ? "exclude" : "neutral";
 }
 
+/** The filter as text, to tell two states apart (`JSON.stringify` prints any `Set` as `{}`). */
+export function genreKey(state: GenreFilterState): string {
+  return `+${[...state.included].join()}-${[...state.excluded].join()}`;
+}
+
 /** off -> include -> exclude -> off */
 export function cycleGenre(state: GenreFilterState, genre: string): GenreFilterState {
   const included = new Set(state.included);

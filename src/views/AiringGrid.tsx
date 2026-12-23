@@ -6,6 +6,7 @@ import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallbac
 import { countdown } from "../lib/airCountdown";
 import type { AiringItem, CatalogSyncProgress, Series } from "../types";
 import { isMobile } from "../lib/platform";
+import { GradualGrid } from "../components/GradualGrid";
 import { CoverImage } from "../components/PosterCard";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
 import { AiringSpotlight } from "./AiringSpotlight";
@@ -520,7 +521,7 @@ export function AiringGrid({
           })()}
         </div>
       ) : (
-        <div className="grid">
+        <GradualGrid resetKey={[viewMode, sort, debouncedQuery, onlyFollowed].join("|")}>
           {filtered.map((it) => (
             <AiringCard
               key={it.series.id}
@@ -531,7 +532,7 @@ export function AiringGrid({
               onToggle={toggle}
             />
           ))}
-        </div>
+        </GradualGrid>
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
