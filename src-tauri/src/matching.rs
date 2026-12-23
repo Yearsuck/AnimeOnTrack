@@ -319,7 +319,7 @@ impl CatalogIndex {
             }
             for pos in seen {
                 let (cand_norm, id, pop) = &self.fuzzy_titles[pos as usize];
-                let s = score(&qn, cand_norm);
+                let s = link_score(&qn, cand_norm);
                 if s < FUZZY_LINK_THRESHOLD {
                     continue;
                 }
@@ -781,6 +781,17 @@ fn score(query_norm: &str, candidate_norm: &str) -> f64 {
     } else {
         base
     }
+}
+
+/// `score` as far as `fuzzy_lookup` cares: exact from `FUZZY_LINK_THRESHOLD` up, 0 below it.
+/// The linking pass scores thousands of candidates per unlinked title and the edit distance is
+/// the slow part, so it is skipped when even a perfect one could not reach the threshold.
+fn link_score(query_norm: &str, candidate_norm: &str) -> f64 {
+    let best_blend = jaccard(query_norm, candidate_norm) * 0.6 + 0.4;
+    if best_blend < FUZZY_LINK_THRESHOLD && !same_franchise(query_norm, candidate_norm) {
+        return 0.0;
+    }
+    score(query_norm, candidate_norm)
 }
 
 /// Best candidate for any of `queries` (try romaji, then english — callers
@@ -2644,5 +2655,32 @@ mod tests {
             Some(2)
         );
         assert_eq!(trailing_bare_digit_season("Steins;Gate 0"), None);
+    }
+}
+
+#[cfg(test)]
+mod link_score_tests {
+    use super::*;
+
+    #[test]
+    fn link_score_agrees_with_score_from_the_threshold_up() {
+        let titles = [
+            "Attack on Titan", "Attack on Titan Season 2", "Attack on Titan The Final Season",
+            "Shingeki no Kyojin", "Steins;Gate", "Steins;Gate 0", "Overlord III", "Overlord",
+            "JoJo no Kimyou na Bouken: Steel Ball Run", "Steel Ball Run: JoJo no Kimyou na Bouken",
+            "Hell Mode Yarikomizuki no Gamer", "Hell Mode Yarikomizuki no Gamer Temporada 2",
+            "One Piece", "One Piece Fan Letter", "Fruits Basket (2019)", "Fruits Basket",
+        ];
+        for a in titles {
+            for b in titles {
+                let (a, b) = (normalize_title(a), normalize_title(b));
+                let (full, short) = (score(&a, &b), link_score(&a, &b));
+                if full >= FUZZY_LINK_THRESHOLD {
+                    assert_eq!(full, short, "{a} / {b}");
+                } else {
+                    assert!(short < FUZZY_LINK_THRESHOLD, "{a} / {b}");
+                }
+            }
+        }
     }
 }
