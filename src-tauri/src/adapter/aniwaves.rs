@@ -12,19 +12,23 @@ pub struct AniwavesAdapter;
 // engine: server-rendered Qwik behind Cloudflare, with new ids and paths.
 // Old `/watch/<slug>-<id>` URLs answer 404 there.
 //
-// - Airing listing: `/search?status=currently_airing&sortby=field_update`.
-//   Listing and search share one card: `div.group` holding `h3 a[href^=/title/]`,
-//   an `img`, an "Ep N" badge (latest episode) and the type in `span.ml-auto`.
-// - Series page `/title/<id>-<slug>`: label spans ("Type:") followed by the
-//   value, genres as `a[href^=/genre/]`, synopsis in `.limit-html-p`.
-// - Episodes: the page only renders 50 of them, so `episode_fetch_script` asks
-//   the same GraphQL endpoint the page's range picker uses (`POST /z2/`). The
+// Rebuilt again in late 2026: `/title/...` paths redirect to `/watch/<id>-<slug>` (series) and
+// `/watch/<id>-<slug>/ep-<episode id>`. Fixtures captured 2026-12-23.
+//
+// - Airing listing: `/search?status=currently_airing&sortby=field_update`. Listing and search
+//   share one card: `a[href^=/watch/]` holding an `img` (its `alt` is the title), a "CC N"
+//   badge (latest subbed episode) and the type in the last `span`.
+// - Series page: `h1`, "Type:" label, genres as `a[href^=/search?genres=]`, synopsis in the
+//   paragraph after the `h1`.
+// - Episodes: the page only renders the last 30, so they come from the GraphQL endpoint the
+//   page uses (`POST /z2/`), natively in `page_fetch` or through `episode_fetch_script`. The
 //   server caps the first page at 60 and the rest at 120.
 //   `date_create` is the site's import date, not the air date, so it is ignored.
-// - Search: `/search?word=<query>`; an empty result renders `<p>No results</p>`.
+// - Search: `/search?keyword=<query>`; an empty result says "No results found".
 const BASE: &str = "https://aniwaves.pro";
-const CARD: &str = "div.group";
-const CARD_LINK: &str = "h3 a[href^='/title/']";
+const CARD: &str = "a[href^='/watch/']";
+/// The episode list of a series, one page of it.
+pub const EPISODES_QUERY: &str = "query get_q01($select: AnimesEpisodesList_Select){get_q01(select:$select){paging{total pages} items{data{ep_index ep_sub_index epPath}}}}";
 
 /// Posters live on an image CDN, so an absolute http(s) cover keeps its host.
 fn cover_abs(src: &str) -> String {
@@ -59,7 +63,7 @@ fn abs(path: &str) -> Option<String> {
 /// partial list is never returned.
 const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
     try {
-        var m = location.pathname.match(/^\/title\/(\d+)/);
+        var m = location.pathname.match(/^\/(?:title|watch)\/(\d+)/);
         if (!m) return '{}';
         var query = 'query get_q01($select: AnimesEpisodesList_Select){get_q01(select:$select){paging{total pages} items{data{ep_index ep_sub_index epPath}}}}';
         var items = [];
@@ -81,24 +85,17 @@ const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
     }
 })()"#;
 
-/// Title, absolute URL and poster of a listing/search card; `None` for the
-/// other `div.group` elements on the page.
+/// Title, absolute URL and poster of a listing/search card; `None` for the other links to a
+/// series on the page.
 fn card_info(card: ElementRef) -> Option<(String, String, Option<String>)> {
-    let link_sel = Selector::parse(CARD_LINK).unwrap();
-    let img_sel = Selector::parse("img").unwrap();
-    let link = card.select(&link_sel).next()?;
-    let url = abs(link.value().attr("href")?.trim())?;
-    let title = link.text().collect::<String>().trim().to_string();
+    let img_sel = Selector::parse("img[alt]").unwrap();
+    let url = abs(card.value().attr("href")?.trim())?;
+    let img = card.select(&img_sel).next()?;
+    let title = img.value().attr("alt")?.trim().to_string();
     if title.is_empty() {
         return None;
     }
-    let cover = card
-        .select(&img_sel)
-        .next()
-        .and_then(|i| i.value().attr("src"))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(cover_abs);
+    let cover = img.value().attr("src").map(str::trim).filter(|s| !s.is_empty()).map(cover_abs);
     Some((title, url, cover))
 }
 
@@ -128,7 +125,7 @@ impl SiteAdapter for AniwavesAdapter {
             };
             let site_episode_count = card
                 .select(&span_sel)
-                .find_map(|s| s.text().collect::<String>().trim().strip_prefix("Ep ")?.parse::<i64>().ok());
+                .find_map(|s| s.text().collect::<String>().trim().strip_prefix("CC ")?.parse::<i64>().ok());
             out.push(Series {
                 id: 0,
                 slug: slug_from_url(&url),
@@ -182,26 +179,25 @@ impl SiteAdapter for AniwavesAdapter {
 
     fn parse_series_detail(&self, html: &str) -> Result<SeriesDetail> {
         let doc = Html::parse_document(html);
-        let genre_sel = Selector::parse("a[href^='/genre/']").unwrap();
+        let genre_sel = Selector::parse("a[href^='/search?genres=']").unwrap();
+        let label_sel = Selector::parse("div").unwrap();
         let span_sel = Selector::parse("span").unwrap();
-        let synopsis_sel = Selector::parse(".limit-html-p").unwrap();
+        let synopsis_sel = Selector::parse("h1 ~ p").unwrap();
 
-        // The info box is rendered twice (desktop and mobile), hence the dedup.
         let mut genres = Vec::new();
         for a in doc.select(&genre_sel) {
-            let name = a.text().collect::<String>().trim().to_string();
+            // The site writes them in lower case.
+            let name = a.text().collect::<String>();
+            let mut chars = name.trim().chars();
+            let name: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
             if !name.is_empty() && !genres.contains(&name) {
                 genres.push(name);
             }
         }
-
         let kind = doc
-            .select(&span_sel)
-            .find(|s| s.text().collect::<String>().trim() == "Type:")
-            .and_then(|label| label.next_siblings().find_map(ElementRef::wrap))
-            .map(|value| value.text().collect::<String>().trim().to_string())
-            .filter(|s| !s.is_empty());
-
+            .select(&label_sel)
+            .find(|d| d.text().next().is_some_and(|t| t.trim() == "Type:"))
+            .and_then(|d| text_of(d, &span_sel));
         let synopsis = doc
             .select(&synopsis_sel)
             .next()
@@ -213,14 +209,13 @@ impl SiteAdapter for AniwavesAdapter {
 
     fn search_url(&self, base_url: &str, query: &str) -> String {
         let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
-        format!("{}/search?word={encoded}", base_url.trim_end_matches('/'))
+        format!("{}/search?keyword={encoded}", base_url.trim_end_matches('/'))
     }
 
     fn parse_search_results(&self, html: &str) -> Result<Vec<FinishedCard>> {
         let doc = Html::parse_document(html);
         let card_sel = Selector::parse(CARD).unwrap();
-        let kind_sel = Selector::parse("span.ml-auto").unwrap();
-        let p_sel = Selector::parse("p").unwrap();
+        let kind_sel = Selector::parse("span").unwrap();
 
         let mut out = Vec::new();
         for card in doc.select(&card_sel) {
@@ -231,12 +226,12 @@ impl SiteAdapter for AniwavesAdapter {
                 title,
                 url,
                 poster_url,
-                kind: text_of(card, &kind_sel).unwrap_or_default(),
+                kind: card.select(&kind_sel).last().map(|k| k.text().collect::<String>().trim().to_string()).unwrap_or_default(),
                 matched_genre: None,
             });
         }
-        if out.is_empty() && !doc.select(&p_sel).any(|p| p.text().collect::<String>().trim() == "No results") {
-            return Err(anyhow!("no cards and no \"No results\"; not a recognizable search page"));
+        if out.is_empty() && !html.contains("No results found") {
+            return Err(anyhow!("no cards and no \"No results found\"; not a recognizable search page"));
         }
         Ok(out)
     }
@@ -255,7 +250,7 @@ mod tests {
         let a = AniwavesAdapter;
         assert_eq!(
             a.search_url("https://aniwaves.pro/", "Shingeki no Kyojin"),
-            "https://aniwaves.pro/search?word=Shingeki+no+Kyojin"
+            "https://aniwaves.pro/search?keyword=Shingeki+no+Kyojin"
         );
     }
 
@@ -281,12 +276,11 @@ mod tests {
         let html = include_str!("../../tests/fixtures/aniwaves_updated.html");
         let out = AniwavesAdapter.parse_airing(html).unwrap();
         assert_eq!(out.len(), 3);
-        assert_eq!(out[0].slug, "97989-red-river");
-        assert_eq!(out[0].title, "Red River");
-        assert_eq!(out[0].url, "https://aniwaves.pro/title/97989-red-river");
-        assert!(out[0].cover_url.as_deref().unwrap().starts_with("https://s4.anilist.co/"));
-        assert_eq!(out[0].site_episode_count, Some(23));
-        assert_eq!(out[1].site_episode_count, Some(151));
+        assert_eq!(out[1].slug, "98551-dark-machine-the-animation");
+        assert_eq!(out[1].title, "DARK MACHINE: The Animation");
+        assert_eq!(out[1].url, "https://aniwaves.pro/watch/98551-dark-machine-the-animation");
+        assert!(out[1].cover_url.as_deref().unwrap().starts_with("https://aniwaves.pro/media/"));
+        assert_eq!(out[1].site_episode_count, Some(11));
         assert!(out.iter().all(|s| s.is_airing && s.next_episode_at.is_none()));
     }
 
@@ -295,9 +289,9 @@ mod tests {
         let html = include_str!("../../tests/fixtures/aniwaves_search_hits.html");
         let out = AniwavesAdapter.parse_search_results(html).unwrap();
         assert_eq!(out.len(), 2);
-        assert_eq!(out[0].title, "Haikyuu!! the Movie: The Winner and the Loser");
-        assert_eq!(out[0].url, "https://aniwaves.pro/title/97695-haikyuu-the-movie-the-winner-and-the-loser");
-        assert_eq!(out[0].kind, "Movie");
+        assert_eq!(out[0].title, "Black Clover 2nd Season");
+        assert_eq!(out[0].url, "https://aniwaves.pro/watch/98981-black-clover-2nd-season");
+        assert_eq!(out[0].kind, "TV");
         assert!(out[0].poster_url.is_some());
     }
 
@@ -337,12 +331,9 @@ mod tests {
     fn parses_series_detail_fixture() {
         let html = include_str!("../../tests/fixtures/aniwaves_series.html");
         let d = AniwavesAdapter.parse_series_detail(html).unwrap();
-        assert_eq!(
-            d.genres,
-            vec!["Adventure", "Shounen", "Mystery", "Psychological", "Police", "Detective", "Comedy"]
-        );
+        assert_eq!(d.genres, ["Action", "Fantasy", "Adventure", "Comedy", "Shounen"]);
         assert_eq!(d.kind.as_deref(), Some("TV"));
-        assert!(d.synopsis.unwrap().starts_with("Kudo Shinichi"));
+        assert!(d.synopsis.unwrap().starts_with("As tyranny"));
     }
 
     #[test]

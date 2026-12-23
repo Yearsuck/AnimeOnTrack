@@ -91,8 +91,6 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 
 ## Abierto
 - **Sin arreglar, sitios** (vistos el 2026-12-20, fallan en cualquier sistema):
-  - Aniwaves: la web cambió de maquetación (tarjetas `a.group` con enlaces `/watch/`); el adaptador no encaja.
-  - AnimeLand: la web cambió (ya no existe `.new_added`); el adaptador no encaja.
   - AnimoraTV: `www.animoratv.com` devuelve un error TLS, también con `curl`; la app lo muestra como página que no
     llegó a estar lista.
 - **Linux, limitaciones**: el bloqueador usa solo `BLOCKED_HOSTS` (sin EasyList), las descargas no pasan por

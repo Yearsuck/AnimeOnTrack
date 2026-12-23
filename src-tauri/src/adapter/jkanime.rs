@@ -146,6 +146,38 @@ const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
     return JSON.stringify(all);
 })()"#;
 
+/// The directory page as the server sends it: the cards are drawn by a script from
+/// `var animes = {"data":[{title, url, image, ...}]}`, so without a browser the
+/// containers are empty and the data is here.
+fn listed_in_script(html: &str) -> Option<Vec<Series>> {
+    let (_, json) = html.split_once("var animes = ")?;
+    let page = serde_json::Deserializer::from_str(json).into_iter::<serde_json::Value>().next()?.ok()?;
+    let text = |item: &serde_json::Value, key: &str| {
+        item.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(String::from)
+    };
+    let items = page.get("data")?.as_array()?;
+    Some(
+        items
+            .iter()
+            .filter_map(|item| {
+                let url = text(item, "url")?;
+                Some(Series {
+                    id: 0,
+                    slug: slug_from_url(&url),
+                    title: text(item, "title")?,
+                    url,
+                    cover_url: text(item, "image"),
+                    is_airing: true,
+                    followed: false,
+                    next_episode_at: None,
+                    site_episode_count: None,
+                    next_episode_estimated: false,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// `style="background-image: url(...)"` -> the URL inside. No `regex` crate
 /// dependency in this codebase yet, and one string search doesn't justify
 /// adding it.
@@ -165,20 +197,17 @@ impl SiteAdapter for JkanimeAdapter {
         format!("{}/directorio/?estado=emision", base_url.trim_end_matches('/'))
     }
 
-    /// JKanime's directorio carries the page in the path: `/directorio/N/?...`
-    /// (page 1 is the bare `/directorio/?...`). The scan walks pages until one
-    /// is empty; a wrong guess degrades to single-page via the "no new series"
-    /// stop.
+    /// The page goes in `p`. `/directorio/N/?...` answers page 1 again, which left
+    /// the listing at 30 of its 65 series (checked live 2026-12-23).
     fn airing_page_url(&self, base_url: &str, page: u32) -> Option<String> {
-        let base = base_url.trim_end_matches('/');
-        Some(if page <= 1 {
-            format!("{base}/directorio/?estado=emision")
-        } else {
-            format!("{base}/directorio/{page}/?estado=emision")
-        })
+        let first = self.airing_url(base_url);
+        Some(if page <= 1 { first } else { format!("{first}&p={page}") })
     }
 
     fn parse_airing(&self, html: &str) -> Result<Vec<Series>> {
+        if let Some(listed) = listed_in_script(html) {
+            return Ok(listed);
+        }
         let doc = Html::parse_document(html);
         let card_sel = Selector::parse(CARD).unwrap();
         let a_sel = Selector::parse("a").unwrap();
@@ -379,6 +408,30 @@ mod tests {
         assert_eq!(first.slug, "yami-shibai-17");
         assert_eq!(first.title, "Yami Shibai 17");
         assert!(first.cover_url.as_deref().unwrap().contains("yami-shibai-17.jpg"));
+    }
+
+    #[test]
+    fn reads_the_listing_of_a_page_whose_script_has_not_run() {
+        let html = r#"<div class="row page_directorio"></div><script>
+            var animes = {"current_page":1,"data":[
+                {"title":"Demons\u2019 Crest","url":"https:\/\/jkanime.net\/demons-crest\/","image":"https:\/\/cdn.jkdesa.com\/a.jpg"},
+                {"title":"No link"}],"last_page":3};
+            var mode = 1;</script>"#;
+        let out = JkanimeAdapter.parse_airing(html).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].slug.as_str(), out[0].title.as_str()), ("demons-crest", "Demons\u{2019} Crest"));
+        assert_eq!(out[0].cover_url.as_deref(), Some("https://cdn.jkdesa.com/a.jpg"));
+        assert!(out[0].is_airing);
+        let past_the_end = r#"<script>var animes = {"current_page":9,"data":[]};</script>"#;
+        assert!(JkanimeAdapter.parse_airing(past_the_end).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_listing_page_goes_in_the_p_parameter() {
+        let a = JkanimeAdapter;
+        let base = "https://jkanime.net/";
+        assert_eq!(a.airing_page_url(base, 1), Some(a.airing_url(base)));
+        assert_eq!(a.airing_page_url(base, 2).as_deref(), Some("https://jkanime.net/directorio/?estado=emision&p=2"));
     }
 
     #[test]

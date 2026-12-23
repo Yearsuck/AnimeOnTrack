@@ -74,13 +74,12 @@ pub const SELECTORS: &[SiteSelectors] = &[
         dynamic: false,
         anchor: "",
     },
-    // No stored episode fixture: selectors are a best guess, the generic
-    // fallback (largest iframe/video) is what normally does the work.
+    // The second toolbar holds the episode and server pickers.
     SiteSelectors {
         site: "animeland",
-        players: &["#player", ".player", "#video-player", "iframe[src*='embed'] <"],
-        switchers: &[".servers", "#servers"],
-        dynamic: true,
+        players: &["#video_frame <", ".video_container"],
+        switchers: &[".video_container + .tools"],
+        dynamic: false,
         anchor: "",
     },
     // Player and servers are rendered by JS after load (the fixture has only
@@ -694,20 +693,6 @@ mod tests {
             jk.select(&sel("#video_box")).next().is_some(),
             "jkanime #video_box must match fixture"
         );
-
-        let animeland_p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join("animeland_series.html");
-        let bytes = std::fs::read(animeland_p).expect("animeland_series.html");
-        let doc = Html::parse_document(&String::from_utf8_lossy(&bytes));
-        assert!(
-            doc.select(&sel(".video_wrapper_container")).next().is_some(),
-            "animeland .video_wrapper_container must match fixture"
-        );
-        assert!(
-            doc.select(&sel(".video_wrapper")).next().is_some(),
-            "animeland .video_wrapper must match fixture"
-        );
     }
 
     #[test]
@@ -730,31 +715,6 @@ mod tests {
         assert!(s.contains("#video-container"));
         assert_eq!(s.matches('{').count(), s.matches('}').count(), "unbalanced braces");
         assert!(!s.contains("await ") && !s.contains("Promise"), "script must be synchronous");
-    }
-
-    #[test]
-    fn animeland_players_do_not_match_synopsis_container() {
-        let animeland = SELECTORS
-            .iter()
-            .find(|r| r.site == "animeland")
-            .expect("animeland row");
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join("animeland_series.html");
-        let bytes = std::fs::read(p).expect("animeland_series.html");
-        let doc = Html::parse_document(&String::from_utf8_lossy(&bytes));
-
-        for s in animeland.players {
-            assert!(
-                !s.contains(".video_wrapper_container") && !s.contains(".video_wrapper"),
-                "animeland players should not contain synopsis container selector: {s}"
-            );
-            let s_sel = sel(s);
-            assert!(
-                doc.select(&s_sel).next().is_none(),
-                "animeland player selector {s:?} unexpectedly matched element in animeland_series.html"
-            );
-        }
     }
 
     #[test]

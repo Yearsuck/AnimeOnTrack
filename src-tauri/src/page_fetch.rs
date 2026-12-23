@@ -235,9 +235,17 @@ enum EpisodeApi {
     Jkanime { prefix: String, token: String },
     /// MonosChinos: `GET <url>` describes the pages.
     MonosChinos { url: String },
+    /// Aniwaves: a GraphQL page of the list by the id in the page's own URL.
+    Aniwaves { url: String, id: String },
 }
 
 fn episode_api(html: &str, base: &url::Url) -> Option<EpisodeApi> {
+    if base.host_str().is_some_and(|h| h.contains("aniwaves")) {
+        let mut path = base.path_segments()?;
+        let series = path.next().filter(|s| matches!(*s, "watch" | "title")).and_then(|_| path.next())?;
+        let id: String = series.chars().take_while(char::is_ascii_digit).collect();
+        return (!id.is_empty()).then(|| Some(EpisodeApi::Aniwaves { url: base.join("/z2/").ok()?.into(), id }))?;
+    }
     if let Some(at) = html.find("/ajax/episodes/") {
         let start = html[..at].rfind(['\'', '"', '`'])? + 1;
         let id: String = html[at + "/ajax/episodes/".len()..].chars().take_while(char::is_ascii_digit).collect();
@@ -318,6 +326,31 @@ async fn episode_list(html: &str, page: &url::Url, cookies: &str) -> Result<Opti
             let slug = page.path().trim_matches('/');
             let origin = page.origin().ascii_serialization();
             Ok(Some(serde_json::Value::Array(jkanime_items(all, &origin, slug)).to_string()))
+        }
+        Some(EpisodeApi::Aniwaves { url, id }) => {
+            let fetch = |n: u64| {
+                let body = serde_json::json!({
+                    "query": crate::adapter::aniwaves::EPISODES_QUERY,
+                    "variables": { "select": { "ani_id": id, "page": n, "init": 120, "size": 120 } },
+                });
+                json_of(CLIENT.post(&url).json(&body), page, cookies)
+            };
+            let first = fetch(1).await?;
+            let Some(last) = first.pointer("/data/get_q01/paging/pages").and_then(|p| p.as_u64()) else {
+                return Ok(None);
+            };
+            let mut all = vec![first];
+            if last > 1 {
+                all.extend(all_pages(2..=last.min(MAX_EPISODE_PAGES), fetch).await?);
+            }
+            let mut items = Vec::new();
+            for mut page in all {
+                match page.pointer_mut("/data/get_q01/items").and_then(|i| i.as_array_mut()) {
+                    Some(list) => items.append(list),
+                    None => bail!("a page of the episode list has no items"),
+                }
+            }
+            Ok(Some(serde_json::json!({ "data": { "get_q01": { "items": items } } }).to_string()))
         }
         Some(EpisodeApi::MonosChinos { url }) => {
             let index = json_of(CLIENT.get(&url), page, cookies).await?;

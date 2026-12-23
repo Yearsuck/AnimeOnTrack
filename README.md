@@ -428,7 +428,7 @@ AnimeOnTrack/
 
 * **Linux works**: the `.deb` and AppImage can now scan sites and detect new episodes (earlier Linux builds opened but could not get past setup). The episode viewer blocks ad hosts, and the packages bring the video plugins it needs.
 * **Known limits on Linux**: the ad blocker uses a shorter list than on Windows, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
-* **Known broken sites (every system)**: Aniwaves and AnimeLand changed their pages and AnimoraTV's server is failing, so scans of those three return an error.
+* **Known broken site (every system)**: AnimoraTV's server is failing, so its scans return an error.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
