@@ -121,6 +121,7 @@ export const ca: Messages = {
   "onboarding.address": "Adreça",
   "onboarding.trying": "Buscant estrenes a {site}…",
   "onboarding.allFailed": "No hem pogut obrir cap d'aquestes webs. Comprova la connexió o tria'n una altra.",
+  "onboarding.otherFailed": "No hem pogut obrir aquesta web. Comprova la connexió i l'adreça, o tria'n una altra.",
   "onboarding.subtitle": "Busquem les estrenes en una web d'aquest idioma. La podràs canviar a Ajustos.",
 
   // Settings.tsx

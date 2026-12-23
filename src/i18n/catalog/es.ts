@@ -125,6 +125,7 @@ export const es = {
   "onboarding.address": "Dirección",
   "onboarding.trying": "Buscando estrenos en {site}…",
   "onboarding.allFailed": "No hemos podido abrir ninguna de estas webs. Comprueba la conexión o elige otra.",
+  "onboarding.otherFailed": "No hemos podido abrir esta web. Comprueba la conexión y la dirección, o elige otra.",
   "onboarding.subtitle": "Buscamos los estrenos en una web de ese idioma. Podrás cambiarla en Ajustes.",
 
   // Settings.tsx

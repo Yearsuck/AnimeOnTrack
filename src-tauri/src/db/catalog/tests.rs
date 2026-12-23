@@ -3672,3 +3672,74 @@ fn catalog_anime_by_id_returns_the_row_with_genres_or_none() {
     assert_eq!(genres, vec!["Action".to_string(), "Drama".to_string()]);
     assert!(db.catalog_anime_by_id(43).unwrap().is_none(), "an id the catalog lacks is None, not an error");
 }
+
+#[test]
+fn next_air_is_none_once_every_episode_is_out() {
+    let db = Db::open(":memory:").unwrap();
+    let now = 1_000_000;
+
+    // Finished on AniList, but the stored episode map still holds a future date.
+    let mut done = catalog_anime(1, "Done", &[]);
+    done.status = Some("FINISHED".into());
+    db.upsert_catalog_anime(&done, 0).unwrap();
+    db.conn
+        .execute("INSERT INTO anilist_episode_map (anilist_id, episode, season, air_at) VALUES (1, 13, 1, ?1)", [now + 3600])
+        .unwrap();
+    assert_eq!(db.next_air(1, now).unwrap(), None);
+
+    // The finale aired after the last sync: nothing to roll forward to.
+    let mut finale = catalog_anime(2, "Finale", &[]);
+    finale.status = Some("RELEASING".into());
+    finale.episodes = Some(12);
+    finale.next_episode = Some(12);
+    finale.next_airing_at = Some(now - 3600);
+    db.upsert_catalog_anime(&finale, 1).unwrap();
+    assert_eq!(db.next_air(2, now).unwrap(), None);
+
+    // One episode before the finale still rolls to it.
+    finale.next_episode = Some(11);
+    db.upsert_catalog_anime(&finale, 1).unwrap();
+    assert_eq!(db.next_air(2, now).unwrap(), Some((12, now - 3600 + 7 * 86400, true)));
+}
+
+#[test]
+fn next_air_rolls_an_episode_numbered_past_a_stale_total() {
+    let db = Db::open(":memory:").unwrap();
+    let now = 1_000_000;
+    let mut a = catalog_anime(1, "Extended", &[]);
+    a.status = Some("RELEASING".into());
+    a.episodes = Some(12);
+    a.next_episode = Some(13);
+    a.next_airing_at = Some(now - 3600);
+    db.upsert_catalog_anime(&a, 0).unwrap();
+    assert_eq!(db.next_air(1, now).unwrap(), Some((14, now - 3600 + 7 * 86400, true)));
+}
+
+#[test]
+fn next_air_follows_a_site_that_is_already_past_the_total() {
+    let db = Db::open(":memory:").unwrap();
+    let source = db.upsert_source("AnimeYT", "https://a", "animeytx").unwrap();
+    let now = 1_000_000;
+    let mut a = catalog_anime(1, "Split Cour", &[]);
+    a.status = Some("FINISHED".into());
+    a.episodes = Some(12);
+    a.next_episode = Some(12);
+    a.next_airing_at = Some(now - 3600);
+    db.upsert_catalog_anime(&a, 0).unwrap();
+    let row = crate::models::Series {
+        id: 0, slug: "split".into(), title: "Split Cour".into(), url: "u".into(), cover_url: None,
+        is_airing: true, followed: false, next_episode_at: None, site_episode_count: Some(14),
+        next_episode_estimated: false,
+    };
+    let sid = db.upsert_series(source, &row).unwrap();
+    db.set_anilist_id(sid, 1).unwrap();
+    db.conn
+        .execute("INSERT INTO anilist_episode_map (anilist_id, episode, season, air_at) VALUES (1, 14, 1, ?1)", [now + 3600])
+        .unwrap();
+    assert_eq!(db.next_air(1, now).unwrap(), Some((14, now + 3600, false)), "finished, but the site is past it");
+
+    // Same override for the finale of an entry the catalog still calls RELEASING.
+    db.conn.execute("DELETE FROM anilist_episode_map", []).unwrap();
+    db.conn.execute("UPDATE anilist_catalog SET status = 'RELEASING' WHERE id = 1", []).unwrap();
+    assert_eq!(db.next_air(1, now).unwrap(), Some((13, now - 3600 + 7 * 86400, true)));
+}

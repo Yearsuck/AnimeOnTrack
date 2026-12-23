@@ -588,6 +588,14 @@ textarea.input {
 .search .input {
   padding-left: 34px;
 }
+/* The airing toolbar holds more controls than fit beside the search at 1280px, and a flexible
+   search gave up its width (placeholder cut off, gone at the minimum window). Wrap instead. */
+.airing-toolbar {
+  flex-wrap: wrap;
+}
+.airing-toolbar .search {
+  min-width: 220px;
+}
 .search .icon {
   position: absolute;
   left: 11px;
