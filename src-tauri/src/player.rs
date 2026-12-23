@@ -118,7 +118,7 @@ impl EpisodePlayer for AppWindowPlayer {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let label = format!("viewer-{nanos}");
-        let url = episode
+        let url: tauri::Url = episode
             .url
             .parse()
             .map_err(|_| anyhow!("bad url: {}", episode.url))?;
@@ -126,10 +126,17 @@ impl EpisodePlayer for AppWindowPlayer {
         let monitors = app.available_monitors().unwrap_or_default();
         let selected_monitor = resolve_target_monitor(app, &monitors, target_monitor);
 
-        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url));
+        let first = if crate::ad_block::NAVIGATES_ON_INSTALL {
+            "about:blank".parse().map_err(|_| anyhow!("bad blank url"))?
+        } else {
+            url.clone()
+        };
+        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(first));
         if clean {
             builder = builder.initialization_script(crate::clean_player::GUARD_SCRIPT);
         }
+        let page = episode.url.clone();
+        let left_blank = std::sync::atomic::AtomicBool::new(false);
         let win = builder
             .title("AnimeOnTrack")
             .inner_size(1280.0, 800.0)
@@ -140,9 +147,17 @@ impl EpisodePlayer for AppWindowPlayer {
             .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
             // A navigation to a known ad host is cancelled instead of replacing
             // the video page (e.g. ad scripts attempting `location.href = ...`).
-            .on_navigation(|url| !crate::ad_block::is_blocked_url(url.as_str()))
+            .on_navigation(move |to| {
+                use std::sync::atomic::Ordering;
+                if crate::ad_block::NAVIGATES_ON_INSTALL && to.as_str() == "about:blank" {
+                    // The page the window starts on is in its history: going back must not reach it.
+                    return !left_blank.load(Ordering::Relaxed);
+                }
+                left_blank.store(true, Ordering::Relaxed);
+                !crate::ad_block::is_blocked_navigation(to, Some(&page))
+            })
             .build()?;
-        crate::ad_block::install(&win);
+        crate::ad_block::install(&win, &url);
 
         if let Some(m) = selected_monitor {
             let pos = *m.position();

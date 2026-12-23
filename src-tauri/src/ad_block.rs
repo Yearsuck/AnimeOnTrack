@@ -196,14 +196,6 @@ pub fn is_allowed_host(host: &str) -> bool {
         .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
 }
 
-/// Whether the request URL (as WebView2 reports it) must be cancelled by the host blocklist.
-pub fn is_blocked_url(url: &str) -> bool {
-    match url::Url::parse(url) {
-        Ok(u) => u.host_str().map(is_blocked_host).unwrap_or(false),
-        Err(_) => false,
-    }
-}
-
 /// Maps WebView2 `COREWEBVIEW2_WEB_RESOURCE_CONTEXT` integer values to adblock request type strings.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn request_type_for_context(ctx: i32) -> &'static str {
@@ -330,21 +322,56 @@ pub fn decide(host: &str, engine_result: bool) -> bool {
     engine_result
 }
 
+/// `url` without its fragment: a navigation reports it, the request it makes does not.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn without_fragment(url: &str) -> &str {
+    url.split('#').next().unwrap_or(url)
+}
+
 /// Request type handed to the engine. WebView2's DOCUMENT context covers the main
 /// frame and iframes alike, while the filter lists only treat iframes as
-/// `subdocument` (a common ad vector), so a document whose page differs from the
-/// request is one.
+/// `subdocument` (a common ad vector), so a document that is not the page the
+/// window is navigating to is one.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn effective_request_type(resource_context: i32, url: &str, source: &str) -> &'static str {
+fn effective_request_type(resource_context: i32, url: &str, page: &str) -> &'static str {
     match request_type_for_context(resource_context) {
-        "document" if source != url => "subdocument",
+        "document" if without_fragment(url) != without_fragment(page) => "subdocument",
         other => other,
     }
 }
 
-/// Whether a request should be blocked based on host lists and the adblock engine.
+/// The document a request is judged against. Requests of an embedded player belong to its
+/// iframe, whose address only shows in the `Referer`; the page itself is the fallback. A host on
+/// the throwaway domains `aot.txt` refuses to third parties gets the benefit of the doubt then: a
+/// player that hides its address would lose its own scripts.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn is_blocked_request(url: &str, source_url: Option<&str>, resource_context: i32) -> bool {
+fn request_source<'a>(url: &'a url::Url, referer: Option<&'a str>, page: &'a str) -> &'a str {
+    const THROWAWAY: &[&str] = &[".cfd", ".cyou", ".rest"];
+    match referer {
+        Some(r) if r.starts_with("http://") || r.starts_with("https://") => r,
+        _ if url.host_str().is_some_and(|h| THROWAWAY.iter().any(|end| h.ends_with(end))) => url.as_str(),
+        _ => page,
+    }
+}
+
+/// Whether a request carries the video itself (or its subtitles). The filter lists never decide
+/// on these: a wrong match there stops the episode, while an ad clip let through is only an ad.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_playback(url: &url::Url, resource_context: i32) -> bool {
+    const EXTENSIONS: &[&str] = &[
+        "m3u8", "mpd", "ts", "m4s", "mp4", "m4v", "m4a", "aac", "webm", "mkv", "key", "vtt", "srt", "ass",
+    ];
+    if request_type_for_context(resource_context) == "media" {
+        return true;
+    }
+    let path = url.path().to_ascii_lowercase();
+    path.rsplit_once('.').is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
+}
+
+/// Whether a request should be blocked based on host lists and the adblock engine. `page` is
+/// the address of the window's main frame, `referer` the header of the request.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn is_blocked_request(url: &str, page: &str, referer: Option<&str>, resource_context: i32) -> bool {
     let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
@@ -360,7 +387,16 @@ pub fn is_blocked_request(url: &str, source_url: Option<&str>, resource_context:
     if is_blocked_host(host) {
         return true;
     }
-    if is_allowed_host(host) || !ENGINE_ENABLED.load(Ordering::Relaxed) {
+    if is_allowed_host(host) || is_playback(&parsed, resource_context) {
+        return false;
+    }
+    let req_type = effective_request_type(resource_context, url, page);
+    decide(host, engine_verdict(url, request_source(&parsed, referer, page), req_type))
+}
+
+/// Asks the shared engine; `false` while it is not ready, is busy or the user turned it off.
+fn engine_verdict(url: &str, source: &str, req_type: &str) -> bool {
+    if !ENGINE_ENABLED.load(Ordering::Relaxed) {
         return false;
     }
     let Some(engine_lock) = ENGINE.get() else {
@@ -370,92 +406,60 @@ pub fn is_blocked_request(url: &str, source_url: Option<&str>, resource_context:
     let Ok(engine) = engine_lock.try_lock() else {
         return false;
     };
-
-    let source = source_url.unwrap_or(url);
-    let req_type = effective_request_type(resource_context, url, source);
     // A panic inside the engine must not unwind through the COM callback.
-    let blocked_by_engine = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         engine_blocks(&engine, url, source, req_type)
     }))
-    .unwrap_or(false);
-
-    decide(host, blocked_by_engine)
+    .unwrap_or(false)
 }
 
+/// Whether the window may leave `page` for `url`. Ad scripts that cannot open a pop-up send the
+/// whole window to the ad instead; the lists have no rule type for that, so the address is
+/// judged as if the page had embedded it.
+pub fn is_blocked_navigation(url: &url::Url, page: Option<&str>) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    if is_blocked_host(host) {
+        return true;
+    }
+    match page {
+        Some(page) if !is_allowed_host(host) => engine_verdict(url.as_str(), page, "subdocument"),
+        _ => false,
+    }
+}
+
+/// Whether a viewer window must be created blank and sent to its page by [`install`]: WebView2
+/// only reports the requests of iframes when the filter was there before the navigation.
+pub const NAVIGATES_ON_INSTALL: bool = cfg!(windows);
+
 /// Starts blocking ad requests in this window: on Windows every request goes
-/// through the host list and the filter engine (WebView2); on Linux WebKitGTK
-/// gets the same lists compiled into content filters (`webkit`). No-op elsewhere. Failures are
-/// swallowed: an ad blocker that cannot install must never stop the page from
-/// opening.
-pub fn install(win: &tauri::WebviewWindow) {
+/// through the host list and the filter engine (WebView2), and the window is then sent to
+/// `url`; on Linux WebKitGTK gets the same lists compiled into content filters (`webkit`).
+/// No-op elsewhere. Failures are swallowed: an ad blocker that cannot install must never
+/// stop the page from opening.
+pub fn install(win: &tauri::WebviewWindow, url: &url::Url) {
     #[cfg(windows)]
     {
-        let _ = win.with_webview(|platform| unsafe {
-            use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_2, COREWEBVIEW2_WEB_RESOURCE_CONTEXT,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-            };
-            use webview2_com::WebResourceRequestedEventHandler;
-            use windows::core::{w, Interface};
-
+        let target = url.to_string();
+        let queued = win.with_webview(move |platform| unsafe {
             let Ok(core) = platform.controller().CoreWebView2() else {
                 return;
             };
-            let Ok(core2) = core.cast::<ICoreWebView2_2>() else {
-                return;
-            };
-            let Ok(env) = core2.Environment() else {
-                return;
-            };
-            if core
-                .AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
-                .is_err()
-            {
-                return;
+            if let Err(e) = windows_filter::register(&core) {
+                eprintln!("[ad_block] request filter: {e}");
             }
-            let core_for_handler = core.clone();
-            let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
-                let Some(args) = args else {
-                    return Ok(());
-                };
-                let request = args.Request()?;
-                let mut uri = windows::core::PWSTR::null();
-                request.Uri(&mut uri)?;
-                let uri = webview2_com::take_pwstr(uri);
-
-                let source = {
-                    let mut pwstr = windows::core::PWSTR::null();
-                    if core_for_handler.Source(&mut pwstr).is_ok() && !pwstr.is_null() {
-                        let s = webview2_com::take_pwstr(pwstr);
-                        if s.is_empty() {
-                            None
-                        } else {
-                            Some(s)
-                        }
-                    } else {
-                        None
-                    }
-                };
-
-                let mut raw_ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT(0);
-                let ctx = if args.ResourceContext(&mut raw_ctx).is_ok() {
-                    raw_ctx.0
-                } else {
-                    0
-                };
-
-                if is_blocked_request(&uri, source.as_deref(), ctx) {
-                    let response = env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?;
-                    args.SetResponse(&response)?;
-                }
-                Ok(())
-            }));
-            let mut token = 0i64;
-            let _ = core.add_WebResourceRequested(&handler, &mut token);
+            if let Err(e) = core.Navigate(&windows::core::HSTRING::from(target)) {
+                eprintln!("[ad_block] first navigation: {e}");
+            }
         });
+        if queued.is_err() {
+            let _ = win.navigate(url.clone());
+        }
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = url;
         let Some(store_dir) = webkit::store_dir(win) else {
             return;
         };
@@ -463,7 +467,112 @@ pub fn install(win: &tauri::WebviewWindow) {
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        let _ = win;
+        let _ = (win, url);
+    }
+}
+
+#[cfg(windows)]
+mod windows_filter {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2, ICoreWebView2HttpRequestHeaders, ICoreWebView2_2, ICoreWebView2_22,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+    };
+    use webview2_com::{take_pwstr, NavigationStartingEventHandler, WebResourceRequestedEventHandler};
+    use windows::core::{w, Interface, Result, PWSTR};
+
+    unsafe fn referer(headers: &ICoreWebView2HttpRequestHeaders) -> Option<String> {
+        let mut value = PWSTR::null();
+        headers.GetHeader(w!("Referer"), &mut value).ok()?;
+        Some(take_pwstr(value)).filter(|v| !v.is_empty())
+    }
+
+    /// Must run on the window's own thread, before its first real navigation.
+    pub unsafe fn register(core: &ICoreWebView2) -> Result<()> {
+        let env = core.cast::<ICoreWebView2_2>()?.Environment()?;
+
+        // `Source` still names the previous page while the new one is being requested.
+        let page = Rc::new(RefCell::new(String::new()));
+        let mut token = 0i64;
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new({
+                let page = page.clone();
+                move |_, args| {
+                    if let Some(args) = args {
+                        // Refused by the window's own rule (it runs first): the page stays.
+                        let mut cancelled = windows::core::BOOL::default();
+                        args.Cancel(&mut cancelled)?;
+                        if cancelled.as_bool() {
+                            return Ok(());
+                        }
+                        let mut uri = PWSTR::null();
+                        args.Uri(&mut uri)?;
+                        *page.borrow_mut() = take_pwstr(uri);
+                    }
+                    Ok(())
+                }
+            })),
+            &mut token,
+        )?;
+
+        // The plain filter only reports the main frame and iframes of the same site, and every
+        // embedded player is an iframe of another one: its ads were never checked.
+        match core.cast::<ICoreWebView2_22>() {
+            Ok(core22) => core22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                w!("*"),
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            )?,
+            Err(_) => core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
+        }
+
+        let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let request = args.Request()?;
+            let mut uri = PWSTR::null();
+            request.Uri(&mut uri)?;
+            let uri = take_pwstr(uri);
+            let referer = request.Headers().ok().and_then(|h| referer(&h));
+            let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT(0);
+            let _ = args.ResourceContext(&mut context);
+
+            let page = page.borrow();
+            let blocked = super::is_blocked_request(&uri, &page, referer.as_deref(), context.0);
+            super::log_request(&uri, &page, referer.as_deref(), context.0, blocked);
+            if blocked {
+                let response = env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?;
+                args.SetResponse(&response)?;
+            }
+            Ok(())
+        }));
+        core.add_WebResourceRequested(&handler, &mut token)
+    }
+}
+
+/// With `AOT_ADBLOCK_LOG=<file>` every request of the viewer windows is written there with the
+/// decision taken, to find out why an ad got through or a player stopped.
+#[cfg(windows)]
+fn log_request(url: &str, page: &str, referer: Option<&str>, resource_context: i32, blocked: bool) {
+    use std::io::Write;
+    static LOG: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
+    let file = LOG.get_or_init(|| {
+        let path = std::env::var_os("AOT_ADBLOCK_LOG")?;
+        std::fs::OpenOptions::new().create(true).append(true).open(path).ok().map(Mutex::new)
+    });
+    if let Some(Ok(mut file)) = file.as_ref().map(|f| f.lock()) {
+        let _ = writeln!(
+            file,
+            "{}\t{}\t{}\t{}",
+            if blocked { "BLOCK" } else { "pass" },
+            effective_request_type(resource_context, url, page),
+            referer.unwrap_or("-"),
+            url
+        );
     }
 }
 
@@ -528,11 +637,10 @@ mod tests {
     }
 
     #[test]
-    fn url_matching_uses_the_host_only() {
-        assert!(is_blocked_url("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"));
-        assert!(!is_blocked_url("https://animeyt.cc/tv/x/?ref=doubleclick.net"));
-        assert!(!is_blocked_url("not a url"));
-        assert!(!is_blocked_url("data:text/plain,hello"));
+    fn matching_uses_the_host_only() {
+        let blocked = |u: &str| is_blocked_request(u, "https://site.example/", None, 6);
+        assert!(blocked("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"));
+        assert!(!blocked("https://animeyt.cc/tv/x/?ref=doubleclick.net"));
     }
 
     #[test]
@@ -541,6 +649,56 @@ mod tests {
         assert_eq!(effective_request_type(1, page, page), "document");
         assert_eq!(effective_request_type(1, "https://ads.example/frame.html", page), "subdocument");
         assert_eq!(effective_request_type(6, "https://ads.example/a.js", page), "script");
+        assert_eq!(effective_request_type(1, page, &format!("{page}#server-2")), "document");
+    }
+
+    #[test]
+    fn a_request_is_judged_against_the_frame_that_made_it() {
+        let page = "https://site.example/ver/x";
+        let player = "https://player.example/";
+        let script = url::Url::parse("https://cdn.example/a.js").unwrap();
+        assert_eq!(request_source(&script, Some(player), page), player);
+        assert_eq!(request_source(&script, None, page), page);
+        assert_eq!(request_source(&script, Some("about:client"), page), page);
+
+        // An unknown asker on a throwaway domain may be that very site.
+        let own = url::Url::parse("https://player.cyou/player.js").unwrap();
+        assert_eq!(request_source(&own, None, page), own.as_str());
+        assert_eq!(request_source(&own, Some(player), page), player);
+
+        // A first-party rule of the player's own site only holds inside its iframe.
+        let engine = build_engine("||cdn.example^$script,domain=player.example");
+        let ad = "https://cdn.example/a.js";
+        assert!(engine_blocks(&engine, ad, request_source(&script, Some(player), page), "script"));
+        assert!(!engine_blocks(&engine, ad, request_source(&script, None, page), "script"));
+    }
+
+    #[test]
+    fn the_lists_never_decide_on_the_video() {
+        let parse = |u: &str| url::Url::parse(u).unwrap();
+        for u in [
+            "https://cdn.example/hls/master.m3u8?t=1",
+            "https://cdn.example/hls/seg-1.ts",
+            "https://cdn.example/v/VIDEO.MP4",
+            "https://cdn.example/key.key",
+            "https://cdn.example/subs/es.vtt",
+        ] {
+            assert!(is_playback(&parse(u), 7), "{u}");
+        }
+        // The media context counts whatever the address looks like.
+        assert!(is_playback(&parse("https://cdn.example/stream/abc"), 4));
+        assert!(!is_playback(&parse("https://cdn.example/player.js"), 6));
+        assert!(!is_playback(&parse("https://cdn.example/m3u8"), 7));
+        // A known ad host is still refused, video or not.
+        assert!(is_blocked_request("https://x.exoclick.com/ad.mp4", "https://site.example/", None, 4));
+    }
+
+    #[test]
+    fn the_window_never_leaves_for_an_ad_host() {
+        let to = |u: &str| is_blocked_navigation(&url::Url::parse(u).unwrap(), Some("https://site.example/ver/x"));
+        assert!(to("https://www.popads.net/x"));
+        assert!(!to("https://jkanime.net/one-piece/2/"));
+        assert!(!to("about:blank"));
     }
 
     #[test]
@@ -655,9 +813,9 @@ mod tests {
 
     #[test]
     fn is_blocked_request_rejects_non_http_schemes() {
-        assert!(!is_blocked_request("data:text/plain,hello", None, 1));
-        assert!(!is_blocked_request("javascript:alert(1)", None, 6));
-        assert!(!is_blocked_request("not-a-valid-url", None, 1));
+        assert!(!is_blocked_request("data:text/plain,hello", "", None, 1));
+        assert!(!is_blocked_request("javascript:alert(1)", "", None, 6));
+        assert!(!is_blocked_request("not-a-valid-url", "", None, 1));
     }
 
     #[test]
