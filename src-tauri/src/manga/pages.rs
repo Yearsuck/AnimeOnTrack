@@ -216,7 +216,7 @@ fn page_ext(content_type: &str, bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\xff\xd8\xff") {
         Some("jpg")
     } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {

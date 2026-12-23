@@ -1,8 +1,8 @@
-// Run with: node --test tools/sandbox
+// Run with: node --test "tools/sandbox/*.test.mjs"
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { stripCloudSettings } from './sanitize.mjs';
+import { forgetDownloads, stripCloudSettings } from './sanitize.mjs';
 
 test('strips only the Google Drive / backup / sync settings', () => {
   const db = new DatabaseSync(':memory:');
@@ -24,5 +24,15 @@ test('is a no-op on a DB without cloud settings', () => {
   db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
   db.prepare('INSERT INTO settings VALUES (?, ?)').run('active_site_id', 'tioanime');
   assert.equal(stripCloudSettings(db), 0);
+  db.close();
+});
+
+test('forgets the downloaded files and keeps the episodes', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE episodes (id INTEGER, seen INTEGER, download_path TEXT, download_status TEXT)');
+  db.exec("INSERT INTO episodes VALUES (1, 1, 'C:/real/a.mp4', 'done'), (2, 0, NULL, 'failed'), (3, 1, NULL, NULL)");
+  assert.equal(forgetDownloads(db), 2);
+  const rows = db.prepare('SELECT seen, download_path p, download_status s FROM episodes ORDER BY id').all();
+  assert.deepEqual(rows.map((r) => [r.seen, r.p, r.s]), [[1, null, null], [0, null, null], [1, null, null]]);
   db.close();
 });

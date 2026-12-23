@@ -89,13 +89,15 @@ impl DownloadError {
     /// Anything a real browser session could plausibly get past qualifies —
     /// Cloudflare challenges, 404/429/5xx from hotlink or rate protection, an
     /// HTML interstitial served with a 200, network errors. Not worth it:
-    /// a URL we refuse on safety grounds, an oversized payload, or a local
-    /// disk error (a browser would hit the same wall).
+    /// a URL we refuse on safety grounds, an oversized payload, a local
+    /// disk error (a browser would hit the same wall), or a body with a generic
+    /// binary type, which a browser downloads instead of showing.
     pub fn should_fallback_to_webview(&self) -> bool {
-        !matches!(
-            self,
-            Self::InvalidUrl(_) | Self::TooLarge(_) | Self::Io(_) | Self::UnsafeRedirect
-        )
+        match self {
+            Self::InvalidUrl(_) | Self::TooLarge(_) | Self::Io(_) | Self::UnsafeRedirect => false,
+            Self::InvalidContentType(ct) => !is_generic_binary_content_type(ct),
+            _ => true,
+        }
     }
 }
 
@@ -124,6 +126,25 @@ pub fn extension_from_content_type(content_type: &str) -> Option<&'static str> {
 pub fn is_valid_image_content_type(content_type: &str) -> bool {
     let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     mime.starts_with("image/")
+}
+
+/// A type that says nothing about the content. aniwaves.pro serves every cover as
+/// `application/octet-stream`, so the bytes have to tell whether it is an image.
+fn is_generic_binary_content_type(content_type: &str) -> bool {
+    let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    matches!(mime.as_str(), "application/octet-stream" | "binary/octet-stream")
+}
+
+/// Extension for a downloaded cover, or `None` when it is not an image.
+fn cover_extension(content_type: &str, image_url: &str, bytes: &[u8]) -> Option<&'static str> {
+    if is_generic_binary_content_type(content_type) {
+        return crate::manga::pages::sniff_image(bytes);
+    }
+    Some(
+        extension_from_content_type(content_type)
+            .or_else(|| extension_from_url_path(image_url))
+            .unwrap_or("jpg"),
+    )
 }
 
 /// Inspect the URL's path segment for a recognized image extension.
@@ -356,14 +377,9 @@ pub async fn fetch_and_cache_cover_to_dir(
         .unwrap_or("")
         .to_string();
 
-    if !is_valid_image_content_type(&content_type) {
+    if !is_valid_image_content_type(&content_type) && !is_generic_binary_content_type(&content_type) {
         return Err(DownloadError::InvalidContentType(content_type));
     }
-
-    // Determine target file extension
-    let ext = extension_from_content_type(&content_type)
-        .or_else(|| extension_from_url_path(image_url))
-        .unwrap_or("jpg");
 
     // Early Content-Length check if available
     if let Some(cl) = resp.content_length() {
@@ -389,6 +405,10 @@ pub async fn fetch_and_cache_cover_to_dir(
     if bytes.is_empty() {
         return Err(DownloadError::Other("downloaded cover is 0 bytes".to_string()));
     }
+
+    let Some(ext) = cover_extension(&content_type, image_url, &bytes) else {
+        return Err(DownloadError::InvalidContentType(content_type));
+    };
 
     if is_placeholder_image(&bytes) {
         return Err(DownloadError::Other("downloaded cover is a placeholder (too small)".to_string()));
@@ -459,6 +479,23 @@ mod tests {
         assert!(!DownloadError::TooLarge(10_000_000).should_fallback_to_webview());
         assert!(!DownloadError::Io(std::io::Error::other("disk")).should_fallback_to_webview());
         assert!(!DownloadError::UnsafeRedirect.should_fallback_to_webview());
+        // A browser would download it instead of showing it.
+        assert!(!DownloadError::InvalidContentType("application/octet-stream".into()).should_fallback_to_webview());
+        assert!(!DownloadError::InvalidContentType("Binary/Octet-Stream; charset=binary".into()).should_fallback_to_webview());
+    }
+
+    #[test]
+    fn a_cover_with_a_generic_type_is_recognised_by_its_bytes() {
+        let url = "https://aniwaves.pro/media/acv/4e6/cover.jpeg";
+        let generic = "application/octet-stream";
+        assert_eq!(cover_extension(generic, url, b"\xFF\xD8\xFF\xE0\0\x10JFIF"), Some("jpg"));
+        assert_eq!(cover_extension(generic, url, b"RIFF\x10\0\0\0WEBPVP8 "), Some("webp"));
+        // The extension in the URL is not proof of anything.
+        assert_eq!(cover_extension(generic, url, b"MZ\x90\0"), None);
+        assert_eq!(cover_extension(generic, url, b"<!DOCTYPE html>"), None);
+        // A declared image type still decides on its own.
+        assert_eq!(cover_extension("image/png", url, b""), Some("png"));
+        assert_eq!(cover_extension("image/x-unknown", url, b""), Some("jpg"));
     }
 
     #[test]

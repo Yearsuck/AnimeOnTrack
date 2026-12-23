@@ -411,8 +411,12 @@ async fn find_on_site(
 /// Longest the "choose site" menu waits for one site.
 const ON_DEMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
-/// The show of `episode_id` and the sites it could also be on: those without episodes of it
-/// that did not already miss it in the last days.
+/// How long a site's stored list of a show is trusted when it lacks the episode: only the active
+/// site is refreshed, so the lists of the others get old.
+const STALE_LIST_SECS: i64 = 30 * 60;
+
+/// The show of `episode_id` and the sites it could also be on: those that do not have the
+/// episode, unless their list was just read or they already missed the show in the last days.
 fn sites_to_ask(
     db: &crate::db::Db,
     episode_id: i64,
@@ -432,7 +436,11 @@ fn sites_to_ask(
     };
     let Some(canon_key) = db.canonical_group_keys()?.remove(&series_id) else { return Ok(None) };
     let mut anilist_id = None;
-    let mut taken: Vec<String> = Vec::new();
+    let mut taken: Vec<String> = crate::commands::seen::assemble_episode_sources(db, episode_id)
+        .map_err(anyhow::Error::msg)?
+        .into_iter()
+        .map(|s| s.site_id)
+        .collect();
     for id in db.canonical_series_ids(series_id)? {
         let (al, site, episodes): (Option<i64>, Option<String>, bool) = db.conn.query_row(
             "SELECT s.anilist_id, so.site_id, EXISTS(SELECT 1 FROM episodes e WHERE e.series_id = s.id)
@@ -442,7 +450,9 @@ fn sites_to_ask(
         )?;
         anilist_id = anilist_id.or(al);
         if let (Some(site), true) = (site, episodes) {
-            taken.push(site);
+            if db.last_checked_age_secs(id)?.is_some_and(|age| age < STALE_LIST_SECS) {
+                taken.push(site);
+            }
         }
     }
     let all = crate::adapter::all_sites();
@@ -745,7 +755,7 @@ mod tests {
             id
         };
         let first = add("tioanime", "a", true);
-        add("jkanime", "b", true);
+        let second = add("jkanime", "b", true);
         add("animeflv", "c", false);
         let episode: i64 =
             db.conn.query_row("SELECT id FROM episodes WHERE series_id=?1", [first], |r| r.get(0)).unwrap();
@@ -761,6 +771,17 @@ mod tests {
         db.record_episode_fallback_site_miss(&key, "gogoanime", 1_000).unwrap();
         assert!(!ids(&db, 1_001).contains(&"gogoanime"));
         assert!(sites_to_ask(&db, 999_999, "tioanime", 0).unwrap().is_none());
+
+        // An episode only one site has: the other list may be old, so it is read again, once.
+        db.conn.execute("INSERT INTO episodes (series_id, number, url) VALUES (?1, '2', 'a2')", [first]).unwrap();
+        let newer = db.conn.last_insert_rowid();
+        let asks_jkanime = || {
+            let (_, sites) = sites_to_ask(&db, newer, "tioanime", 1_000).unwrap().unwrap();
+            sites.iter().any(|s| s.id == "jkanime")
+        };
+        assert!(asks_jkanime());
+        db.set_last_checked_at(second).unwrap();
+        assert!(!asks_jkanime());
     }
 
     #[test]
