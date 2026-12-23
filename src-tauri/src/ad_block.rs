@@ -8,7 +8,8 @@
 //!    but `notdoubleclick.net` is not). Hits on this list are always blocked.
 //! 2. Open-source filter lists (EasyList, EasyList Spanish, EasyPrivacy,
 //!    uBlock filters/annoyances) parsed and evaluated via Brave's `adblock`
-//!    engine using rules bundled at compile time (`filters/lists.txt.gz`).
+//!    engine. A copy travels with the app and a fresher one is downloaded every few days
+//!    (`lists`).
 //!
 //! An explicit `ALLOWED_HOSTS` registry protects streaming sites, catalog APIs,
 //! and known video CDNs so the filter engine can never break media playback or
@@ -16,11 +17,14 @@
 //! The scraper's hidden windows deliberately do NOT use this: they must see
 //! the page exactly as a browser would for Cloudflare to pass.
 
+mod lists;
 #[cfg(target_os = "linux")]
 mod webkit;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
+#[cfg(windows)]
+use std::time::Duration;
 
 use adblock::{
     lists::{FilterSet, ParseOptions},
@@ -231,12 +235,6 @@ pub fn build_engine(rules: &str) -> Engine {
     Engine::new_with_filter_set(set)
 }
 
-/// Decompresses gzipped filter rules and builds an adblock engine. Returns None on error.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-pub fn build_engine_from_gz_bytes(bytes: &[u8]) -> Option<Engine> {
-    Some(build_engine(&unzip(bytes)?))
-}
-
 fn unzip(bytes: &[u8]) -> Option<String> {
     use std::io::Read;
     let mut text = String::new();
@@ -247,10 +245,10 @@ fn unzip(bytes: &[u8]) -> Option<String> {
 /// The bundled gzipped ABP-syntax filter lists.
 const BUNDLED_GZ: &[u8] = include_bytes!("../filters/lists.txt.gz");
 
-/// Builds the engine using the bundled gzipped ABP-syntax filter lists.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-pub fn build_bundled_engine() -> Option<Engine> {
-    build_engine_from_gz_bytes(BUNDLED_GZ)
+/// Builds the engine from the public rules plus the app's own.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn engine_from(public_rules: &str) -> Engine {
+    build_engine(&lists::with_own_rules(public_rules))
 }
 
 /// Gets the filter lists ready in the background: the engine that answers each request on
@@ -260,17 +258,55 @@ pub fn init_engine_in_background(app: tauri::AppHandle) {
     webkit::prepare_in_background(app);
 }
 
-/// Gets the filter lists ready in the background: the engine that answers each request on
-/// Windows, the compiled content filter on Linux.
-#[cfg(not(target_os = "linux"))]
-pub fn init_engine_in_background(_app: tauri::AppHandle) {
-    let _ = std::thread::Builder::new()
-        .name("adblock-engine".to_string())
-        .spawn(|| {
-            if let Some(engine) = build_bundled_engine() {
-                let _ = ENGINE.set(Mutex::new(engine));
+/// Nothing to prepare: episodes open in the system browser there.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn init_engine_in_background(_app: tauri::AppHandle) {}
+
+/// Gets the engine ready in the background and keeps its lists fresh while the app runs.
+#[cfg(windows)]
+pub fn init_engine_in_background(app: tauri::AppHandle) {
+    use tauri::Manager;
+    const FIRST_CHECK: Duration = Duration::from_secs(45);
+    const CHECK_EVERY: Duration = Duration::from_secs(12 * 3600);
+
+    let Ok(data_dir) = app.path().app_data_dir() else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        let dir = data_dir.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            if let Some(rules) = lists::current(&dir) {
+                use_engine(engine_from(&rules));
             }
-        });
+        })
+        .await;
+        // Startup has its own requests to make first.
+        tokio::time::sleep(FIRST_CHECK).await;
+        loop {
+            if ENGINE_ENABLED.load(Ordering::Relaxed) {
+                match lists::refresh(&data_dir).await {
+                    Ok(Some(rules)) => {
+                        let _ = tauri::async_runtime::spawn_blocking(move || use_engine(engine_from(&rules))).await;
+                        crate::file_log::info("[ad_block] filter lists updated");
+                    }
+                    Ok(None) => {}
+                    Err(e) => crate::file_log::warn(&format!("[ad_block] filter lists not updated: {e}")),
+                }
+            }
+            tokio::time::sleep(CHECK_EVERY).await;
+        }
+    });
+}
+
+/// Puts `engine` to work, also in the viewer windows already open.
+#[cfg(windows)]
+fn use_engine(engine: Engine) {
+    if let Err(engine) = ENGINE.set(Mutex::new(engine)) {
+        let engine = engine.into_inner().unwrap_or_else(|e| e.into_inner());
+        // The old one is dropped after the lock is free: requests skip the engine meanwhile.
+        let old = std::mem::replace(&mut *ENGINE.get().expect("just seen set").lock().unwrap_or_else(|e| e.into_inner()), engine);
+        drop(old);
+    }
 }
 
 /// Checks if the adblock engine blocks the given network request.
@@ -596,7 +632,7 @@ mod tests {
 
     #[test]
     fn bundled_engine_blocks_known_ad_and_permits_allowed_embed() {
-        let engine = build_bundled_engine().expect("bundled engine should load successfully");
+        let engine = engine_from(&unzip(BUNDLED_GZ).unwrap());
         assert!(engine_blocks(
             &engine,
             "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
@@ -612,9 +648,9 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_gz_returns_none_without_panic() {
-        assert!(build_engine_from_gz_bytes(&[0, 1, 2]).is_none());
-        assert!(build_engine_from_gz_bytes(&[]).is_none());
+    fn corrupt_gz_is_no_list() {
+        assert!(unzip(&[0, 1, 2]).is_none());
+        assert!(unzip(&[]).is_none());
     }
 
     #[test]

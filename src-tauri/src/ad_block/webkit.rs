@@ -46,6 +46,7 @@ fn lists_json(lists: &str) -> Option<String> {
 fn lists_id() -> String {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
+    hash.update(super::lists::with_own_rules(""));
     hash.update(BUNDLED_GZ);
     for host in ALLOWED_HOSTS {
         hash.update(host);
@@ -183,7 +184,8 @@ mod platform {
             for old in list_files(&dir) {
                 let _ = std::fs::remove_file(old);
             }
-            let Some(json) = super::super::unzip(BUNDLED_GZ).and_then(|lists| lists_json(&lists)) else { return };
+            let lists = super::super::unzip(BUNDLED_GZ).map(|lists| super::super::lists::with_own_rules(&lists));
+            let Some(json) = lists.and_then(|lists| lists_json(&lists)) else { return };
             let _ = app.run_on_main_thread(move || save(&dir, &lists_id(), json, None));
         };
         let _ = std::thread::Builder::new().name("adblock-lists".to_string()).spawn(work);
@@ -215,7 +217,7 @@ mod tests {
 
     #[test]
     fn the_bundled_lists_fit_in_one_filter() {
-        let json = lists_json(&super::super::unzip(BUNDLED_GZ).unwrap()).unwrap();
+        let json = lists_json(&super::super::lists::with_own_rules(&super::super::unzip(BUNDLED_GZ).unwrap())).unwrap();
         let rules = json.matches("\"trigger\"").count();
         assert!((50_000..=MAX_RULES).contains(&rules), "{rules}");
     }
