@@ -49,6 +49,7 @@ import { useT } from "./i18n";
 import type { Series, SyncReport } from "./types";
 import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
+import { runCatalogMaintenance, type MaintenanceSteps } from "./lib/catalogMaintenance";
 import { useIdlePreload } from "./lib/useIdlePreload";
 import type { Manga } from "./api";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
@@ -117,33 +118,13 @@ type View =
   | "catalog"
   | "settings";
 
-/**
- * Fire-and-forget catalog maintenance, none of which blocks the UI.
- * Deliberately sequential, not Promise.all: the two AniList-facing
- * steps are each paced at ~28.6 req/min against a 30/min cap, so
- * overlapping them would just earn 429s.
- * Also called right after Onboarding: a brand-new install never reaches the startup call
- * (hasSource is false first), so without this the catalog would not start syncing until the
- * next launch and "Esta temporada" would stay empty.
- */
-async function runCatalogMaintenance() {
-  // Backfills anilist_catalog.start_date so "Esta temporada" can
-  // resolve unfollowed airing shows too. Throttled server-side.
-  await maybeSyncCatalogIncremental().catch(() => {});
-  // Refills the columns that predate the first full catalog crawl
-  // (duration, romaji, studio...). Self-throttling: once no rows are
-  // stale it returns immediately, and an interrupted run simply picks
-  // up where it left off on the next launch.
-  await backfillCatalogMetadata().catch(() => {});
-  // Local and instant, but it needs the backfilled romaji titles to
-  // match well, so it goes right after the backfill.
-  await linkSeriesToCatalog().catch(() => {});
-  // Paced AniList refresh of airing/recent statuses (~20s of
-  // requests, once per 45 min): last so it never delays the linking.
-  await refreshCatalogStatus().catch(() => {});
-  // Last: ~1 request per unlinked title, so it never delays the steps above.
-  await linkUnlinkedViaAnilist().catch(() => {});
-}
+const MAINTENANCE_STEPS: MaintenanceSteps = {
+  syncCatalog: maybeSyncCatalogIncremental,
+  backfill: backfillCatalogMetadata,
+  link: linkSeriesToCatalog,
+  refreshStatus: refreshCatalogStatus,
+  linkViaAnilist: linkUnlinkedViaAnilist,
+};
 
 /** One history entry per manga page opened from a related title: system back returns to the previous page. */
 function MangaBackStep({ onBack }: { onBack: () => void }) {
@@ -389,7 +370,7 @@ export default function App() {
         // Pending is already mounted by now (it's the first screen), so it has
         // fetched the *pre*-refresh list — reload it, not just the badge.
         await onPendingDataChanged();
-        void runCatalogMaintenance();
+        void runCatalogMaintenance(MAINTENANCE_STEPS, onPendingDataChanged);
       } catch (e) {
         console.error("startup failed", e);
         setView("onboarding");
@@ -717,7 +698,13 @@ export default function App() {
           onDone={async () => {
             await refreshBadge();
             setView("airing");
-            void runCatalogMaintenance();
+            // A brand-new install never reaches the startup call (hasSource is false first), so
+            // without this the catalog would not sync until the next launch.
+            // The airing grid is the screen being shown: it needs the covers too.
+            void runCatalogMaintenance(MAINTENANCE_STEPS, async () => {
+              setAiringRefreshSignal((n) => n + 1);
+              await onPendingDataChanged();
+            });
             // Same once-only rule as the startup path; replayable from Ajustes.
             if (shouldAutoShowTutorial({ seen: readTutorialSeen("anime") })) {
               startTutorial();
