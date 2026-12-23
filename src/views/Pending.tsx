@@ -10,6 +10,7 @@ import { PendingBlock, PendingSort } from "../components/PendingBlock";
 import { PendingSkeleton } from "../components/Skeletons";
 import { CheckMark } from "../components/CheckMark";
 import { watchTarget } from "../lib/watchTarget";
+import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downloadEvents";
 import { collapseAway } from "../lib/collapseAway";
 import { catchUp, undoCatchUp } from "../lib/catchUp";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
@@ -138,7 +139,9 @@ export function Pending({
 
   const load = useCallback(async () => {
     try {
-      setGroups(await listPending(sort));
+      const fresh = await listPending(sort);
+      setGroups(fresh);
+      return fresh;
     } finally {
       setLoaded(true);
     }
@@ -150,6 +153,25 @@ export function Pending({
     // job is to be a dependency, same as in AiringGrid.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, refreshSignal]);
+
+  // A finished download changes what "Watch" does (the file instead of the site) and is
+  // reported by the backend, not by anything done on this screen.
+  useEffect(() => {
+    let cancelled = false;
+    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
+      if (cancelled || !isDownloadOver(payload)) return;
+      load()
+        .then((fresh) => {
+          if (cancelled || isDownloading(fresh)) return;
+          setQueueMsg(payload.status === "failed" ? t("download.failed") : null);
+        })
+        .catch((e) => console.error("listPending failed after a download:", e));
+    });
+    return () => {
+      cancelled = true;
+      void unlisten.then((off) => off()).catch(() => {});
+    };
+  }, [load, t]);
 
   async function watch(series: Series, episode: Episode, origin: Element) {
     setPlayError(null);

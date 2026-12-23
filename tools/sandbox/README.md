@@ -23,8 +23,9 @@ which the sandbox's narrowed asset scope refuses, so those covers show as placeh
 The `google_*`, `gdrive_*` and `backup_*` settings (OAuth client, tokens, remembered backup file id,
 "changed since last backup" signature). On startup the app runs an opportunistic Google Drive backup;
 with those present, a sandbox could upload **sandbox data over your real cloud backup**, or restore from
-it. They are stripped by `sanitize.mjs` (`node --test tools/sandbox` covers it), and the tool refuses to
-copy at all if `node:sqlite` is unavailable. Scans still hit the real sites from your IP.
+it. They are stripped by `sanitize.mjs` (`node --test "tools/sandbox/*.test.mjs"` covers it), and the tool refuses to
+copy at all if `node:sqlite` is unavailable. The paths of downloaded episodes are cleared too: they point
+into the real downloads folder. Scans still hit the real sites from your IP.
 
 ## Quick start
 
@@ -85,6 +86,10 @@ running with it.
   (hardcoded: re-check it if Tauri changes its defaults).
 - Stale `msedgewebview2.exe` processes from a previous run share the profile and keep port 9222. Stop
   only the ones whose command line contains `com.animeontrack.sandbox`.
+- **Microsoft Defender can kill the app because of the debug port.** Seen on 2026-12-23 as
+  `Behavior:Win32/LummaStealer.CER!MTB` (Defender events 1116/1117): the process disappears with exit code
+  0 and no `panic.log`, which looks like a crash of the app. Check those events and retry without the port
+  before looking for a bug.
 - To click UI without CDP (to rule CDP out), use Windows UI Automation on the app window.
 - The UI-hang watchdog (`src-tauri/src/ui_watchdog.rs`) relaunches a frozen app; set `AOT_NO_WATCHDOG=1`
   when you suspend threads or attach a debugger on purpose.

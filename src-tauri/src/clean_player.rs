@@ -361,9 +361,9 @@ try{
     var i,l;
     var st=document.getElementById('aot-style'); if(st) st.parentNode.removeChild(st);
     var bar=document.getElementById('aot-bar'); if(bar) bar.parentNode.removeChild(bar);
-    l=document.querySelectorAll('.aot-keep,.aot-player,.aot-sw,.aot-main,[data-aot-hide],[data-aot-sw]');
+    l=document.querySelectorAll('.aot-keep,.aot-player,.aot-sw,.aot-main,.aot-wrap,[data-aot-hide],[data-aot-sw]');
     for(i=0;i<l.length;i++){
-      l[i].classList.remove('aot-keep','aot-player','aot-sw','aot-main'); l[i].removeAttribute('data-aot-hide');
+      l[i].classList.remove('aot-keep','aot-player','aot-sw','aot-main','aot-wrap'); l[i].removeAttribute('data-aot-hide');
       if(l[i].getAttribute('data-aot-sw')){ l[i].style.cssText=l[i].getAttribute('data-aot-css')||''; l[i].removeAttribute('data-aot-sw'); l[i].removeAttribute('data-aot-css'); }
     }
     document.documentElement.style.removeProperty('--aot-sw');
@@ -373,6 +373,7 @@ try{
     +'[data-aot-hide]{display:none!important}'
     +'.aot-keep{transform:none!important;filter:none!important;backdrop-filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important}'
     +'.aot-player{position:fixed!important;top:'+BAR+'px!important;left:0!important;right:0!important;bottom:var(--aot-sw,0px)!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;float:none!important;aspect-ratio:auto!important;display:block!important;overflow:hidden!important;background:#000!important;z-index:2147483000!important;transform:none!important}'
+    +'.aot-wrap{position:static!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important}'
     +'.aot-sw,.aot-sw *{pointer-events:auto!important}'
     +'.aot-main:not(.aot-player){position:absolute!important;top:0!important;left:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border:0!important;display:block!important}'
     +'#aot-bar{position:fixed;top:0;left:0;right:0;height:'+BAR+'px;box-sizing:border-box;padding:0 14px;background:#0d0d10;color:#e8e8ee;font:600 13px/'+BAR+'px system-ui,Segoe UI,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2147483647;border-bottom:1px solid #26262c;pointer-events:none}';
@@ -488,7 +489,12 @@ try{
     markChain(player.parentElement,'aot-keep');
     player.classList.add('aot-player');
     var media=pickMedia(player); S.media=media;
-    if(media&&media!==player) media.classList.add('aot-main');
+    if(media&&media!==player){
+      media.classList.add('aot-main');
+      // A 16:9 box between the player and the video (Gogoanime) is taller than a wide window, and
+      // the server bar covered the controls and subtitles: size the video by the player instead.
+      for(var w=media.parentElement;w&&w!==player;w=w.parentElement) w.classList.add('aot-wrap');
+    }
     dockSwitchers(player);
     hideSiblings();
     killOverlays(player);
@@ -715,6 +721,13 @@ mod tests {
         assert!(s.contains("#video-container"));
         assert_eq!(s.matches('{').count(), s.matches('}').count(), "unbalanced braces");
         assert!(!s.contains("await ") && !s.contains("Promise"), "script must be synchronous");
+    }
+
+    #[test]
+    fn boxes_around_the_video_do_not_size_it() {
+        assert!(CLEAN_SCRIPT.contains(".aot-wrap{position:static!important"));
+        assert!(CLEAN_SCRIPT.contains("w.classList.add('aot-wrap')"), "wrappers must be marked");
+        assert!(CLEAN_SCRIPT.contains("'aot-main','aot-wrap')"), "undo must clear the mark");
     }
 
     #[test]

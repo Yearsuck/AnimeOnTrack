@@ -17,7 +17,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, constants, homedir, setPriority } from 'node:os';
 import { join } from 'node:path';
-import { stripCloudSettings } from './sanitize.mjs';
+import { forgetDownloads, stripCloudSettings } from './sanitize.mjs';
 
 const args = new Set(process.argv.slice(2));
 // `--empty` is a first-run simulation with its own data dir, so it never clobbers the copied-data sandbox.
@@ -62,6 +62,7 @@ async function copyRealDbSanitised() {
       // Drops the Google Drive credentials/state so the sandbox can never back up over, or
       // restore from, the real cloud copy (see sanitize.mjs).
       removed = stripCloudSettings(copy);
+      forgetDownloads(copy);
     } finally { copy.close(); }
     renameSync(partial, sandboxDb);
     console.log(`[sandbox] copied ${realDb} -> ${sandboxDb} (read-only snapshot; removed ${removed} cloud-backup setting(s))`);
