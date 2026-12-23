@@ -127,8 +127,19 @@ fn is_challenge_title(html: &str) -> bool {
         .any(|t| title.contains(t))
 }
 
+/// The machine has no route out (cable out, Wi-Fi off). A refused connection is not this: that
+/// server is there, and the browser may still get through.
+fn is_network_down(error: &(dyn std::error::Error + 'static)) -> bool {
+    use std::io::ErrorKind;
+    std::iter::successors(Some(error), |e| e.source()).any(|e| {
+        e.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(io.kind(), ErrorKind::NetworkUnreachable | ErrorKind::HostUnreachable | ErrorKind::NetworkDown)
+        })
+    })
+}
+
 fn unreachable(e: &reqwest::Error) -> bool {
-    if e.is_timeout() {
+    if e.is_timeout() || is_network_down(e) {
         return true;
     }
     // A failed TLS handshake is left to the browser, which accepts older servers.
@@ -401,6 +412,29 @@ fn jkanime_items(pages: Vec<serde_json::Value>, origin: &str, slug: &str) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_without_network_does_not_need_the_browser_to_say_so() {
+        #[derive(Debug)]
+        struct Connect(std::io::Error);
+        impl std::fmt::Display for Connect {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("client error (Connect)")
+            }
+        }
+        impl std::error::Error for Connect {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        use std::io::ErrorKind;
+        let connect = |kind| Connect(std::io::Error::from(kind));
+        assert!(is_network_down(&connect(ErrorKind::NetworkUnreachable)));
+        assert!(is_network_down(&connect(ErrorKind::HostUnreachable)));
+        // A server that is there and says no is still worth the browser.
+        assert!(!is_network_down(&connect(ErrorKind::ConnectionRefused)));
+        assert!(!is_network_down(&connect(ErrorKind::InvalidData)));
+    }
 
     #[tokio::test]
     async fn requests_to_one_host_are_spaced() {

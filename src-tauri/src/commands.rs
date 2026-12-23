@@ -117,6 +117,31 @@ fn emit_refresh_failed(app: &AppHandle) {
     );
 }
 
+#[derive(Debug, PartialEq)]
+enum ScanEnd {
+    Done,
+    Failed,
+}
+
+/// The terminal event an airing scan owes the progress widget. A chained one owes none.
+fn scan_end(ok: bool, chained: bool) -> Option<ScanEnd> {
+    (!chained).then_some(if ok { ScanEnd::Done } else { ScanEnd::Failed })
+}
+
+/// Whether a `scan_airing` owes no final event: a failed attempt with another site to try. A
+/// success always ends the widget, since no further scan follows it.
+fn scan_airing_chained(ok: bool, has_fallback: bool) -> bool {
+    has_fallback && !ok
+}
+
+fn emit_scan_end(app: &AppHandle, ok: bool, chained: bool) {
+    match scan_end(ok, chained) {
+        Some(ScanEnd::Done) => emit_refresh_progress(app, 0, 0, "Completado", true),
+        Some(ScanEnd::Failed) => emit_refresh_failed(app),
+        None => {}
+    }
+}
+
 pub struct AppState {
     pub db: Mutex<Db>,
     pub source_id: Mutex<Option<i64>>,
@@ -562,6 +587,21 @@ pub async fn restore_latest(app: AppHandle, state: State<'_, AppState>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_scan_ends_the_progress_widget_unless_a_refresh_follows() {
+        assert_eq!(scan_end(true, false), Some(ScanEnd::Done));
+        assert_eq!(scan_end(false, false), Some(ScanEnd::Failed));
+        assert_eq!(scan_end(true, true), None);
+        assert_eq!(scan_end(false, true), None);
+    }
+
+    #[test]
+    fn a_first_run_attempt_with_a_fallback_stays_quiet_only_when_it_fails() {
+        assert_eq!(scan_end(false, scan_airing_chained(false, true)), None);
+        assert_eq!(scan_end(false, scan_airing_chained(false, false)), Some(ScanEnd::Failed));
+        assert_eq!(scan_end(true, scan_airing_chained(true, true)), Some(ScanEnd::Done));
+    }
 
     #[test]
     fn push_history_keeps_most_recent_at_front_and_caps_at_five() {

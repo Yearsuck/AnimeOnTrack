@@ -369,11 +369,13 @@ async fn scan_airing_via_mirrors(
 /// then scan the airing list trying every configured mirror in order. Always
 /// scans the currently-active site (`state.active_site_id`) — after a
 /// Settings site switch, that's already been updated before this is called.
+/// `chained` is set when the caller tries another site if this one fails.
 #[tauri::command]
 pub async fn scan_airing(
     app: AppHandle,
     state: State<'_, AppState>,
     base_url: String,
+    chained: Option<bool>,
 ) -> Result<Vec<Series>, String> {
     let _keep_alive = crate::scraper_engine::keep_alive::scan_keep_alive(&app);
     let site_id = get_active_site_id(&state);
@@ -381,11 +383,9 @@ pub async fn scan_airing(
     let existing = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
     let mirrors = with_mirror(existing, &base_url);
     let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
-    // A failed scan sends no `done`: that would show a success check. The widget's
-    // inactivity watchdog hides it.
-    if result.is_ok() {
-        emit_refresh_progress(&app, 0, 0, "Completado", true);
-    }
+    // A failed scan (offline, site down) must end the widget now, not leave it at 0 % until its
+    // inactivity watchdog.
+    emit_scan_end(&app, result.is_ok(), scan_airing_chained(result.is_ok(), chained.unwrap_or(false)));
     result
 }
 
@@ -404,9 +404,7 @@ pub async fn rescan_airing(
     let a = get_active_adapter(&state)?;
     let mirrors = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
     let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
-    if result.is_ok() && !chained.unwrap_or(false) {
-        emit_refresh_progress(&app, 0, 0, "Completado", true);
-    }
+    emit_scan_end(&app, result.is_ok(), chained.unwrap_or(false));
     result
 }
 
