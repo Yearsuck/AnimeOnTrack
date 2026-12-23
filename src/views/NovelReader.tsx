@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   novelChapterText,
-  novelChapters,
   novelMarkRead,
   type Manga,
-  type NovelChapterList,
   type NovelChapterText,
 } from "../api";
 import { useT } from "../i18n";
@@ -24,6 +22,7 @@ import {
 } from "../lib/novelReaderPrefs";
 import { handledKey, lookupState, mayRemember, scrollKeyCounts, shouldAutoMark } from "../lib/novelReaderGate";
 import { useFocusTrap } from "../lib/useFocusTrap";
+import { useNovelChapters } from "../lib/useNovelChapters";
 import "../styles/reader.css";
 import "../styles/novel-reader.css";
 
@@ -42,8 +41,7 @@ export function NovelReader({
   onChanged: () => void;
 }) {
   const t = useT();
-  const [list, setList] = useState<NovelChapterList | null>(null);
-  const [listFailed, setListFailed] = useState(false);
+  const { list, setList, failed: listFailed, load: reloadList, entries, language } = useNovelChapters(manga.id);
   const [current, setCurrent] = useState(number);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -66,28 +64,13 @@ export function NovelReader({
   useBackLayer(settings, () => setSettings(false));
   useFocusTrap(true, rootRef, { initialFocus: () => stageRef.current });
 
-  useEffect(() => {
-    let cancelled = false;
-    setListFailed(false);
-    novelChapters(manga.id).then(
-      (data) => !cancelled && setList(data),
-      (err) => {
-        console.error("novel reader: chapters failed", err);
-        if (!cancelled) setListFailed(true);
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [manga.id, attempt]);
-
-  const entries = useMemo(() => (list ? novelEntries(list) : []), [list]);
   const entry = entries.find((e) => e.number === current);
   const prev = entryBefore(entries, current);
   const next = entryAfter(entries, current);
   const chapterId = entry?.chapter.source_chapter_id;
   const listLoaded = list !== null;
-  const lookup = lookupState(listLoaded, listFailed, !!entry);
+  // Not found only once every source has answered.
+  const lookup = lookupState(listLoaded && (!!entry || !list.refreshing), listFailed, !!entry);
 
   // Depends on the chapter, not on the list object: marking read replaces the list.
   useEffect(() => {
@@ -161,9 +144,9 @@ export function NovelReader({
     (chapterNumber: string) => {
       if (sent.current.has(chapterNumber)) return;
       sent.current.add(chapterNumber);
-      novelMarkRead(manga.id, chapterNumber).then(
+      novelMarkRead(manga.id, chapterNumber, language).then(
         () => {
-          setList((l) => (l ? { ...l, read: markedThrough(novelEntries(l), chapterNumber).filter((e) => e.read).map((e) => e.number) } : l));
+          setList((l) => (l ? { ...l, read: markedThrough(novelEntries(l, language), chapterNumber).filter((e) => e.read).map((e) => e.number) } : l));
           setMarkErrorFor((f) => (f === chapterNumber ? null : f));
           onChangedRef.current();
         },
@@ -174,7 +157,7 @@ export function NovelReader({
         }
       );
     },
-    [manga.id]
+    [manga.id, language, setList]
   );
 
   function onScroll() {
@@ -257,6 +240,7 @@ export function NovelReader({
   }
 
   const text = ready && load.state === "ready" ? load.text : null;
+  const titles = new Map(text?.sections.map((section) => [section.start, section.title]));
   const isRead = !!entry?.read;
   const heading = text?.heading ?? text?.title ?? entry?.chapter.title ?? null;
   const style = {
@@ -292,7 +276,10 @@ export function NovelReader({
       return (
         <div className="reader-state" role="alert">
           <p>{t("reader.error")}</p>
-          <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="btn btn-primary" onClick={() => {
+              if (listFailed) void reloadList();
+              setAttempt((n) => n + 1);
+            }}>
             {t("reader.retry")}
           </button>
         </div>
@@ -310,10 +297,29 @@ export function NovelReader({
       <article className="novel-text-column">
         {heading && <h1 className="novel-heading">{heading}</h1>}
         {!text.paragraphs.length && <p className="novel-empty">{t("novel.empty")}</p>}
+        {text.sections.length > 1 && (
+          <nav className="novel-toc" aria-label={t("novel.contents")}>
+            {text.sections.map((section) => (
+              <button
+                key={section.start}
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => document.getElementById(`novel-section-${section.start}`)?.scrollIntoView()}
+              >
+                {section.title}
+              </button>
+            ))}
+          </nav>
+        )}
         {text.paragraphs.map((p, i) => (
-          <p key={i} className="novel-paragraph">
-            {p}
-          </p>
+          <Fragment key={i}>
+            {titles.has(i) && (
+              <h2 id={`novel-section-${i}`} className="novel-section-title">
+                {titles.get(i)}
+              </h2>
+            )}
+            <p className="novel-paragraph">{p}</p>
+          </Fragment>
         ))}
         <footer className="novel-end">
           <p className="novel-credit">{t("novel.credit", { source: novelSourceName(text.source) })}</p>

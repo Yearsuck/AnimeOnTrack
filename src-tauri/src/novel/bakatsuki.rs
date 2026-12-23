@@ -19,13 +19,12 @@ use serde_json::Value;
 
 use super::net::{build_client, send_text, Pacer};
 use super::source::{
-    search_terms, status_error, ChapterText, NovelSource, SourceNovel, SourceNovelChapter, MAX_CANDIDATES,
+    status_error, ChapterText, NamedText, NovelQuery, NovelSource, SourceNovel, SourceNovelChapter, MAX_CANDIDATES,
 };
 use super::text::extract;
-use crate::manga::title_match::find_exact;
 
 const API: &str = "https://www.baka-tsuki.org/project/api.php";
-const MAX_SEARCH_TITLES: usize = 2;
+const MAX_QUERIES: usize = 3;
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| build_client("Baka-Tsuki"));
 static PACER: Pacer = Pacer::new(Duration::from_millis(700));
@@ -192,17 +191,16 @@ impl NovelSource for BakaTsuki {
         "bakatsuki"
     }
 
-    async fn find(&self, titles: &[String]) -> Result<Option<SourceNovel>> {
-        for term in search_terms(titles, MAX_SEARCH_TITLES) {
+    async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
+        for term in query.queries(MAX_QUERIES) {
             let json = api_get(&format!(
                 "action=query&list=search&srnamespace=0&srlimit=10&srsearch={}",
-                urlencoding::encode(term)
+                urlencoding::encode(&term)
             ))
             .await?;
             let found = parse_search(&json.to_string())?;
-            let names: Vec<&str> = found.iter().map(|n| n.title.as_str()).collect();
-            if let Some(i) = find_exact(titles, &names) {
-                return Ok(Some(found[i].clone()));
+            if let Some(novel) = query.pick(&found).into_iter().next() {
+                return Ok(Some(novel));
             }
         }
         Ok(None)
@@ -219,7 +217,7 @@ impl NovelSource for BakaTsuki {
         Ok(found)
     }
 
-    async fn chapters(&self, source_novel_id: &str) -> Result<Vec<SourceNovelChapter>> {
+    async fn chapters(&self, source_novel_id: &str, _: &[SourceNovelChapter]) -> Result<Vec<SourceNovelChapter>> {
         if !valid_id(source_novel_id) {
             bail!("invalid Baka-Tsuki page");
         }
@@ -231,7 +229,7 @@ impl NovelSource for BakaTsuki {
         Ok(parse_chapters(&parse_wikitext(&json.to_string())?))
     }
 
-    async fn text(&self, source_chapter_id: &str) -> Result<ChapterText> {
+    async fn text(&self, source_chapter_id: &str) -> Result<Vec<NamedText>> {
         if !valid_id(source_chapter_id) {
             bail!("invalid Baka-Tsuki page");
         }
@@ -240,7 +238,7 @@ impl NovelSource for BakaTsuki {
             urlencoding::encode(source_chapter_id)
         ))
         .await?;
-        parse_text(&json.to_string())
+        Ok(vec![(source_chapter_id.to_string(), parse_text(&json.to_string())?)])
     }
 }
 
@@ -259,7 +257,7 @@ mod tests {
         assert!(!found.is_empty());
         assert!(found.iter().any(|n| n.title == "Hyouka"));
         assert!(found.iter().all(|n| n.source_novel_id == n.title));
-        assert_eq!(find_exact(&["Hyouka".to_string()], &found.iter().map(|n| n.title.as_str()).collect::<Vec<_>>()).map(|i| found[i].title.as_str()), Some("Hyouka"));
+        assert_eq!(NovelQuery::new(0, vec!["Hyouka".into()]).pick(&found)[0].title, "Hyouka");
     }
 
     #[test]
@@ -334,10 +332,10 @@ mod tests {
     #[ignore = "live network"]
     async fn live_hyouka() {
         let s = BakaTsuki;
-        let n = s.find(&["Hyouka".to_string()]).await.unwrap().expect("found");
-        let ch = s.chapters(&n.source_novel_id).await.unwrap();
+        let n = s.find(&NovelQuery::new(0, vec!["Hyouka".into()])).await.unwrap().expect("found");
+        let ch = s.chapters(&n.source_novel_id, &[]).await.unwrap();
         println!("{} chapters, first {:?}", ch.len(), ch.first());
-        let t = s.text(&ch[0].source_chapter_id).await.unwrap();
+        let (_, t) = s.text(&ch[0].source_chapter_id).await.unwrap().remove(0);
         println!("{:?} {} paragraphs", t.heading, t.paragraphs.len());
         assert!(!t.paragraphs.is_empty());
     }

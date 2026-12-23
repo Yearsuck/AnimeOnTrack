@@ -165,6 +165,34 @@ pub fn hidden_classes(html: &str) -> Vec<String> {
     found
 }
 
+/// Pages of a book that hold no story text.
+pub fn is_front_matter(title: &str) -> bool {
+    let t = title.to_lowercase();
+    const WHOLE: &[&str] = &["cover", "insert", "inserts", "contents", "toc", "credits", "map", "maps", "navigation"];
+    const PART: &[&str] = &[
+        "color insert", "illustration", "title page", "copyright", "table of contents", "gallery", "newsletter",
+        "about the author", "color page", "start of content", "landmarks",
+    ];
+    WHOLE.contains(&t.as_str()) || PART.iter().any(|w| t.contains(w))
+}
+
+/// `paragraph` is the heading again, whole or its "Chapter 1:" part.
+pub fn repeats_heading(heading: Option<&str>, paragraph: &str) -> bool {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let (Some(heading), p) = (heading.map(plain), plain(paragraph)) else { return false };
+    paragraph.chars().count() <= 200 && (p.is_empty() || heading == p || (p.len() > 3 && heading.starts_with(&p)) || (p.len() > 5 && heading.ends_with(&p)))
+}
+
+/// "Volume 4.5" and "Vol. 4.5: Title" give "4.5".
+pub fn volume_number(name: &str) -> Option<String> {
+    let lower = name.to_lowercase();
+    let at = lower.rfind("vol")?;
+    let rest = lower[at..].trim_start_matches(|c: char| c.is_alphabetic() || c == '.' || c.is_whitespace());
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let digits = digits.trim_end_matches('.');
+    (!digits.is_empty()).then(|| digits.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

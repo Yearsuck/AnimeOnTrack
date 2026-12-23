@@ -18,12 +18,14 @@ pub struct MangaTags {
 }
 
 /// Genres, format and titles for a manga; `None` when AniList has no such title.
-pub async fn fetch_manga_tags(id: i64) -> Result<Option<MangaTags>> {
+/// `waiting`: someone is looking at a spinner for it.
+pub async fn fetch_manga_tags(id: i64, waiting: bool) -> Result<Option<MangaTags>> {
     let body = serde_json::json!({
         "query": "query ($id: Int) { Media(id: $id, type: MANGA) { genres format volumes chapters title { romaji english native } synonyms } }",
         "variables": { "id": id },
     });
-    match post_graphql_as(body, &format!("manga genres {id}"), Priority::Background).await {
+    let priority = if waiting { Priority::Interactive } else { Priority::Background };
+    match post_graphql_as(body, &format!("manga genres {id}"), priority).await {
         Ok((data, _)) => Ok(parse_tags(&data)),
         Err(e) if e.to_string().contains("Not Found") => Ok(None),
         Err(e) => Err(e),
