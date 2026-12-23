@@ -20,8 +20,21 @@ import type { SeriesGraphNode } from "../../types";
 export const OTHER_GENRES_KEY = "__other_genres__";
 const OTHER_GENRES_COLOR = "#a0a9b4";
 
-export type GraphKind = "TV" | "MOVIE" | "OVA" | "ONA" | "SPECIAL" | "OTHER";
-export const GRAPH_KINDS: GraphKind[] = ["TV", "MOVIE", "OVA", "ONA", "SPECIAL", "OTHER"];
+/** Anime formats, then the manga ones. */
+export const GRAPH_KINDS = [
+  "TV",
+  "MOVIE",
+  "OVA",
+  "ONA",
+  "SPECIAL",
+  "MANGA",
+  "MANHWA",
+  "MANHUA",
+  "NOVEL",
+  "ONE_SHOT",
+  "OTHER",
+] as const;
+export type GraphKind = (typeof GRAPH_KINDS)[number];
 
 /** series.kind is scraped free text ("Pelicula", "4K", null...): fold it into a small fixed set. */
 export function normalizeKind(raw: string | null | undefined): GraphKind {
@@ -29,10 +42,7 @@ export function normalizeKind(raw: string | null | undefined): GraphKind {
   const upper = raw.trim().toUpperCase();
   if (upper === "PELICULA" || upper === "PELÍCULA") return "MOVIE";
   if (upper === "TV_SHORT") return "TV";
-  if (upper === "TV" || upper === "MOVIE" || upper === "OVA" || upper === "ONA" || upper === "SPECIAL") {
-    return upper;
-  }
-  return "OTHER";
+  return GRAPH_KINDS.find((kind) => kind === upper) ?? "OTHER";
 }
 
 export interface Hub {

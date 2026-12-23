@@ -187,7 +187,7 @@ fn stats_genre_label(raw: String, from_anilist: bool) -> Option<String> {
 const CARD_COVERS: usize = 3;
 
 /// One show's contribution to a ranked card: display title, cover, weight.
-type CardShow = (String, Option<String>, i64);
+pub(super) type CardShow = (String, Option<String>, i64);
 
 /// Turn per-label show lists into ranked cards (by watched episodes, then
 /// name), truncated to `limit`. Covers are picked so the biggest show does not
@@ -196,7 +196,7 @@ type CardShow = (String, Option<String>, i64);
 /// each card shows the shows most characteristic of it rather than the same
 /// One Piece / Pokémon on every card. If every show of a card leads elsewhere
 /// the card falls back to its top show, so a card is never cover-less.
-fn rank_cards(
+pub(super) fn rank_cards(
     by_label: HashMap<String, Vec<CardShow>>,
     corpus_episodes: i64,
     limit: Option<usize>,

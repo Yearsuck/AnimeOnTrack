@@ -736,6 +736,19 @@ impl Db {
         ensure_column(&self.conn, "series", "user_note", "TEXT")?;
         ensure_column(&self.conn, "manga", "user_score", "REAL")?;
         ensure_column(&self.conn, "manga", "user_note", "TEXT")?;
+        // What the statistics show and only AniList knows (db/manga_facts.rs), filled in the
+        // background. `tags` and `authors` are JSON arrays of names; `chapters_total` is
+        // AniList's count for a finished title. NULL = not asked yet, or AniList has none.
+        ensure_column(&self.conn, "manga", "tags", "TEXT")?;
+        ensure_column(&self.conn, "manga", "authors", "TEXT")?;
+        ensure_column(&self.conn, "manga", "start_year", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "popularity", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "chapters_total", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "facts_checked_at", "TEXT")?;
+        // Reading activity per day (statistics) without scanning every read mark.
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_manga_progress_user_read ON manga_progress(read_at) WHERE via='user';",
+        )?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
@@ -852,6 +865,8 @@ mod settings;
 mod episodes;
 pub(crate) mod manga;
 pub(crate) mod manga_novels;
+mod manga_facts;
+pub use manga_facts::MangaFacts;
 mod manga_sources;
 pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;

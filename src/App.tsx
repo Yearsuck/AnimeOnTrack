@@ -55,7 +55,6 @@ import { MangaDetail } from "./views/manga/MangaDetail";
 import { MangaPendingList } from "./views/manga/MangaPending";
 import { MangaLibraryView } from "./views/manga/MangaLibraryView";
 import { MangaCatalogView } from "./views/manga/MangaCatalogView";
-import { MangaStatsView } from "./views/manga/MangaStatsView";
 import { MangaReader } from "./views/manga/MangaReader";
 import { mangaFormat } from "./lib/mangaFormat";
 import "./styles/manga.css";
@@ -75,6 +74,8 @@ const Catalog = lazy(() => loadCatalog().then((m) => ({ default: m.Catalog })));
 // until Estadísticas is first visited.
 const loadStats = () => import("./views/Stats");
 const Stats = lazy(() => loadStats().then((m) => ({ default: m.Stats })));
+const loadMangaStats = () => import("./views/manga/MangaStatsView");
+const MangaStatsView = lazy(() => loadMangaStats().then((m) => ({ default: m.MangaStatsView })));
 
 const loadSettings = () => import("./views/Settings");
 const Settings = lazy(() => loadSettings().then((m) => ({ default: m.Settings })));
@@ -93,6 +94,7 @@ const IDLE_VIEW_PRELOADERS = [
   loadCatalog,
   loadDescubrir,
   loadStats,
+  loadMangaStats,
   loadSettings,
   loadSeriesDetail,
 ] as const;
@@ -224,7 +226,8 @@ export default function App() {
   // Once visited it stays mounted (hidden via CSS, not unmounted) so
   // switching tabs and back doesn't rebuild the renderer or re-scramble the
   // layout. Lazy: only mounts on first visit, not eagerly at app start.
-  const [statsVisited, setStatsVisited] = useState(false);
+  // Anime and manga have their own page, each mounted from its own first visit.
+  const [statsVisited, setStatsVisited] = useState<Record<MediaKind, boolean>>({ anime: false, manga: false });
   // Catálogo's active sub-section (Explorar / Descubrir / Listas). Kept here,
   // not in the view, so it survives switching tabs and back.
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
@@ -465,8 +468,8 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (view === "stats") setStatsVisited(true);
-  }, [view]);
+    if (view === "stats") setStatsVisited((v) => (v[kind] ? v : { ...v, [kind]: true }));
+  }, [view, kind]);
 
   // Every tab besides Stats fully unmounts on switch (see the render below),
   // which used to reset its scroll to the top — annoying on long lists
@@ -548,7 +551,7 @@ export default function App() {
   // Landing on "airing" gives an immediate, visible confirmation that the
   // switch worked (the whole point of the live-verification requirement).
   async function onSiteChanged() {
-    setStatsVisited(false);
+    setStatsVisited((v) => ({ ...v, anime: false }));
     setAiringRefreshSignal((n) => n + 1);
     await onPendingDataChanged();
     navigate("airing");
@@ -691,7 +694,7 @@ export default function App() {
   const preloadTab = (id: View) => {
     if (id === "library") void loadLibrary();
     else if (id === "catalog") preloadCatalogSection(catalogSection);
-    else if (id === "stats") void loadStats();
+    else if (id === "stats") void (kind === "manga" ? loadMangaStats() : loadStats());
     else if (id === "settings") void loadSettings();
   };
 
@@ -904,11 +907,22 @@ export default function App() {
             </ErrorBoundary>
           </div>
         )}
-        {statsVisited && (
-          <div className="view-panel view-enter" hidden={view !== "stats"}>
-            <ErrorBoundary name="stats" resetKey={kind}>
-            {kind === "manga" && <MangaStatsView version={mangaVersion} />}
-            <div hidden={kind === "manga"}>
+        {statsVisited.manga && (
+          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "manga"}>
+            <ErrorBoundary name="manga-stats">
+            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
+              <MangaStatsView
+                active={view === "stats" && kind === "manga" && mangaId === null && !reading}
+                version={mangaVersion}
+                onOpen={setMangaId}
+              />
+            </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
+        {statsVisited.anime && (
+          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "anime"}>
+            <ErrorBoundary name="stats">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Stats
                 // Covered by the detail: stop rendering and ignore Escape/back.
@@ -924,7 +938,6 @@ export default function App() {
                 }}
               />
             </Suspense>
-            </div>
             </ErrorBoundary>
           </div>
         )}

@@ -5,11 +5,14 @@ import type {
   Series,
   AiringItem,
   BingeRecord,
+  DayCount,
   Episode,
   EpisodeSource,
   PendingGroup,
   LibraryItem,
   GenreStat,
+  EraCount,
+  TitleCount,
   TypeStat,
   WatchSummary,
   WatchInsights,
@@ -593,41 +596,69 @@ export const mangaSources = (mangaId: number) =>
 export const mangaSetSource = (mangaId: number, source: string, enabled: boolean) =>
   invoke<void>("manga_set_source", { mangaId, source, enabled });
 
-export interface MangaStatCount {
-  name: string;
-  count: number;
+/** A novel counted in volumes has `volumes`; every other title has `chapters`. */
+export interface MangaGraphNode extends SeriesGraphNode {
+  chapters: number;
+  volumes: number;
 }
 
-export interface MangaStatDay {
-  date: string;
-  count: number;
-}
-
-export interface MangaStatTop {
-  title: string;
-  count: number;
-}
-
+/** `Db::manga_stats`: what counts and what does not is explained in db/manga_stats.rs. */
 export interface MangaStats {
   chapters_read: number;
-  /** Light novels, apart from `chapters_read`. */
-  novel_volumes_read: number;
-  novel_chapters_read: number;
-  series_in_progress: number;
+  /** The part of `chapters_read` with no known reading day. */
+  chapters_before: number;
+  chapters_total: number;
+  titles_read: number;
+  titles_without_data: number;
+  /** Estimated, light novels included. */
+  minutes_read: number;
+  minutes_before: number;
+  /** Light novels, apart from the chapter figures. */
+  novels: {
+    titles: number;
+    reading: number;
+    volumes: number;
+    chapters: number;
+    minutes: number;
+    volumes_30d: number;
+    chapters_30d: number;
+  };
   library_size: number;
-  unread_total: number;
-  caught_up_pct: number;
+  titles_with_unread: number;
+  backlog_chapters: number;
+  backlog_minutes: number;
+  avg_chapters_per_title: number;
+  funnel: Record<"reading" | "planned" | "completed" | "paused" | "dropped", number>;
+  publishing: number;
+  finished: number;
+  top_titles: TitleCount[];
+  top_authors: TitleCount[];
+  eras: EraCount[];
+  marks_by_day: DayCount[];
+  marks_tracked_since: string | null;
+  record: BingeRecord;
+  hours: HourCount[];
+  avg_completion_days: number | null;
   streak_current: number;
   streak_best: number;
-  per_day: MangaStatDay[];
-  genres: MangaStatCount[];
-  formats: MangaStatCount[];
-  top: MangaStatTop[];
+  popularity_median: number | null;
+  dusty: DustyEntry[];
+  genres: GenreCard[];
+  tags: GenreCard[];
+  kinds: TypeStat[];
+  /** `id` is the AniList id. */
+  graph: MangaGraphNode[];
 }
 
-/** `days` null = everything (the per-day series then spans 182 days). */
-export const mangaStats = (days: number | null = null) =>
-  invoke<MangaStats>("manga_stats", { days });
+export const mangaStats = () => invoke<MangaStats>("manga_stats");
+
+export const mangaActivityYears = () => invoke<number[]>("manga_activity_years");
+
+export const mangaYearlyActivity = (year: number) =>
+  invoke<YearlyActivity>("manga_yearly_activity", { year });
+
+/** Asks AniList for the tags, authors and years the statistics lack; returns how many titles were asked for. */
+export const fillMangaFacts = () => invoke<number>("fill_manga_facts");
 
 export type NovelUnit = "volume" | "chapter";
 
