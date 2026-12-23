@@ -1,3 +1,4 @@
+import { announce } from "./lib/userActions";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AnimeExtras,
@@ -58,7 +59,10 @@ export const hasSource = () => invoke<boolean>("has_source");
 export const listAiringSeason = () => invoke<AiringItem[]>("list_airing_season");
 
 export const setFollowed = (seriesId: number, followed: boolean) =>
-  invoke<void>("set_followed", { seriesId, followed });
+  announce(invoke<void>("set_followed", { seriesId, followed }), { kind: "follow", seriesId, followed });
+
+/** Reads a show's episodes from its site now; how many it has. */
+export const loadSeriesEpisodes = (seriesId: number) => invoke<number>("load_series_episodes", { seriesId });
 
 /** Watch state of an anime: effective (explicit or derived) plus the "new season airing" sequel id. */
 export interface WatchState {
@@ -68,7 +72,7 @@ export interface WatchState {
 
 /** Sets the state on every site's row of the show; null goes back to derived. */
 export const setWatchStatus = (seriesId: number, status: string | null) =>
-  invoke<void>("set_watch_status", { seriesId, status });
+  announce(invoke<void>("set_watch_status", { seriesId, status }), { kind: "status", seriesId, status });
 
 export const getWatchState = (seriesId: number) => invoke<WatchState>("get_watch_state", { seriesId });
 
@@ -94,6 +98,10 @@ export const openEpisode = (
 export const episodeSources = (episodeId: number) =>
   invoke<EpisodeSource[]>("episode_sources", { episodeId });
 
+/** Asks the other sites for the episode's show; `episode-sources` (episode id) fires as each has it. */
+export const findEpisodeSources = (episodeId: number) =>
+  invoke<EpisodeSource[]>("find_episode_sources", { episodeId });
+
 export const listMonitors = () => invoke<MonitorOption[]>("list_monitors");
 
 export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settings");
@@ -111,7 +119,7 @@ export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });
 
 export const setSeenCascade = (seriesId: number, number: string, seen: boolean, fromPending = false) =>
-  invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending });
+  announce(invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending }), { kind: "seen", seriesId, seen });
 
 export const listEpisodes = (seriesId: number) =>
   invoke<Episode[]>("list_episodes", { seriesId });
@@ -230,7 +238,7 @@ export const setBacklogStatus = (seriesId: number, status: "want" | "discarded" 
 // followed/backlog_status/watched_externally then applies `to`. Pure-local,
 // never scrapes, never touches episodes/seen rows.
 export const reclassifySeries = (seriesId: number, to: Classification) =>
-  invoke<void>("reclassify_series", { seriesId, to });
+  announce(invoke<void>("reclassify_series", { seriesId, to }), { kind: "follow", seriesId, followed: false });
 
 export const listWatchedExternally = () =>
   invoke<Series[]>("list_watched_externally");
@@ -341,7 +349,7 @@ export const setGoogleCredentials = (clientId: string, clientSecret: string) =>
 
 // Offline downloads
 export const downloadEpisode = (episodeId: number) =>
-  invoke<void>("download_episode", { episodeId });
+  announce(invoke<void>("download_episode", { episodeId }), { kind: "download", episodeId });
 
 export const downloadPending = (seriesId: number) =>
   invoke<DownloadBatch>("download_pending", { seriesId });

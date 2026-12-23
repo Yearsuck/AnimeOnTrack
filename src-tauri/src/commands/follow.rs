@@ -101,6 +101,7 @@ pub fn plan_carryover(
 
 #[tauri::command]
 pub async fn set_followed(
+    app: AppHandle,
     state: State<'_, AppState>,
     series_id: i64,
     followed: bool,
@@ -111,6 +112,9 @@ pub async fn set_followed(
         db.set_followed_canonical(series_id, followed)?;
         Ok(())
     })?;
+    if followed {
+        crate::commands::scan::spawn_series_episodes(app, series_id);
+    }
     Ok(())
 }
 
@@ -127,14 +131,18 @@ pub struct WatchState {
 /// Anything but Planned follows the show; unfollowing clears the state.
 #[tauri::command]
 pub async fn set_watch_status(
+    app: AppHandle,
     state: State<'_, AppState>,
     series_id: i64,
     status: Option<String>,
 ) -> Result<(), String> {
-    state.with_db(|db| {
+    let unread = state.with_db(|db| {
         db.set_watch_status_canonical(series_id, status.as_deref())?;
-        Ok(())
+        Ok(status.as_deref() == Some("watching") && db.list_series_episodes(series_id)?.is_empty())
     })?;
+    if unread {
+        crate::commands::scan::spawn_series_episodes(app, series_id);
+    }
     Ok(())
 }
 

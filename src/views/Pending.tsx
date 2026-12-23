@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { downloadAllPending, episodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
+import { listen } from "@tauri-apps/api/event";
+import { downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
@@ -74,6 +75,9 @@ export function Pending({
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
   const [failedSources, setFailedSources] = useState<Set<number>>(new Set());
+  // Episodes whose show is being looked up on the other sites.
+  const [searching, setSearching] = useState<Set<number>>(new Set());
+  const asked = useRef(new Set<number>());
 
   // Asked on every open (a local query): a refresh may have added a site. What
   // was fetched before stays on screen meanwhile.
@@ -86,11 +90,50 @@ export function Pending({
     episodeSources(episodeId)
       .then((sources) => {
         setSourcesCache((prev) => new Map(prev).set(episodeId, sources));
+        if (sources.length <= 1) askOtherSites(episodeId);
       })
       .catch((e) => {
         console.error("episodeSources failed:", e);
         setFailedSources((prev) => new Set(prev).add(episodeId));
       });
+  }
+
+  // Only one site known: ask the rest, once per visit to this screen.
+  function askOtherSites(episodeId: number) {
+    if (asked.current.has(episodeId)) return;
+    asked.current.add(episodeId);
+    setSearching((prev) => new Set(prev).add(episodeId));
+    findEpisodeSources(episodeId)
+      .then((sources) => setSourcesCache((prev) => new Map(prev).set(episodeId, sources)))
+      .catch((e) => console.error("findEpisodeSources failed:", e))
+      .finally(() =>
+        setSearching((prev) => {
+          const next = new Set(prev);
+          next.delete(episodeId);
+          return next;
+        })
+      );
+  }
+
+  useEffect(() => {
+    const unlisten = listen<number>("episode-sources", ({ payload: id }) => {
+      episodeSources(id)
+        .then((sources) => setSourcesCache((prev) => new Map(prev).set(id, sources)))
+        .catch(() => {});
+    });
+    return () => void unlisten.then((off) => off()).catch(() => {});
+  }, []);
+
+  async function download(series: Series, episode: Episode) {
+    setPlayError(null);
+    try {
+      await downloadEpisode(episode.id);
+      setQueueMsg(t("pending.downloading", { title: series.title, number: episode.number }));
+      await load();
+    } catch (e) {
+      console.error("downloadEpisode failed", e);
+      setPlayError(String(e).includes("METERED_DATA_DISABLED") ? t("download.meteredBlocked") : t("download.batchError"));
+    }
   }
 
   const load = useCallback(async () => {
@@ -248,33 +291,52 @@ export function Pending({
                 ? t("pending.sourcesError")
                 : !epSources
                   ? t("common.loading")
+                  : searching.has(episode.id)
+                  ? t("pending.searchingSites")
                   : epSources.length <= 1
                   ? t("pending.noSources")
                   : undefined
             }
-            items={(epSources ?? []).map((s) => ({
-              label: s.site_name,
-              hint: s.site_id === activeSiteId ? t("pending.mainSite") : undefined,
-              icon: (
-                <span
-                  className="ep-host-mark"
-                  aria-hidden="true"
-                  style={{ "--host-hue": siteHue(s.site_id) } as React.CSSProperties}
-                >
-                  {siteMonogram(s.site_name)}
-                </span>
-              ),
-              // The menu item is gone by the time the launch overlay
-              // starts, so it grows from the row's Watch button.
-              onSelect: () =>
-                launchEpisode({
-                  url: s.url,
-                  origin: document.querySelector(`[data-ep="${episode.id}"]`) ?? document.body,
-                  title: series.title,
-                  episode: episode.number,
-                  cover: resolveCoverUrl(series.cover_url),
-                }),
-            }))}
+            items={[
+              // First: the list of sites grows while it is open.
+              ...(episode.download_status == null
+                ? [
+                    {
+                      id: "download",
+                      label: t("pending.download"),
+                      icon: (
+                        <span className="ep-host-mark ep-download-mark" aria-hidden="true">
+                          ⬇
+                        </span>
+                      ),
+                      onSelect: () => void download(series, episode),
+                    },
+                  ]
+                : []),
+              ...(epSources ?? []).map((s) => ({
+                label: s.site_name,
+                hint: s.site_id === activeSiteId ? t("pending.mainSite") : undefined,
+                icon: (
+                  <span
+                    className="ep-host-mark"
+                    aria-hidden="true"
+                    style={{ "--host-hue": siteHue(s.site_id) } as React.CSSProperties}
+                  >
+                    {siteMonogram(s.site_name)}
+                  </span>
+                ),
+                // The menu item is gone by the time the launch overlay
+                // starts, so it grows from the row's Watch button.
+                onSelect: () =>
+                  launchEpisode({
+                    url: s.url,
+                    origin: document.querySelector(`[data-ep="${episode.id}"]`) ?? document.body,
+                    title: series.title,
+                    episode: episode.number,
+                    cover: resolveCoverUrl(series.cover_url),
+                  }),
+              })),
+            ]}
           />
         </div>
         <button

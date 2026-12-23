@@ -1595,9 +1595,23 @@ button.ep-title:focus-visible {
   color: var(--muted);
   margin: 0 0 var(--sp-6);
 }
+.onboard-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-3);
+}
+.onboard-other {
+  margin-top: var(--sp-6);
+  color: var(--muted);
+}
+.onboard-other summary {
+  cursor: pointer;
+}
 .onboard-form {
   display: flex;
   gap: var(--sp-2);
+  margin-top: var(--sp-3);
 }
 .onboard-note {
   margin-top: var(--sp-4);
@@ -3240,6 +3254,10 @@ select.settings-select {
   font-size: 10px;
   font-weight: var(--fw-semibold);
   letter-spacing: 0.02em;
+}
+.ep-download-mark {
+  background: var(--surface-3);
+  color: var(--text);
 }
 .menu-item-hint {
   margin-left: auto;
