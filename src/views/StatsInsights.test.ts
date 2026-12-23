@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
-  formatMinutes,
   formatTimeWatched,
   formatTimeWatchedHelp,
   formatEpisodesWatchedNote,
   formatPopularityPercentile,
 } from "./StatsInsights";
+import { formatMinutes } from "./stats/formatMinutes";
 
 const t = ((k: string, p?: Record<string, string | number>) => {
   if (k === "stats.minutesUnit") return `${p!.minutes} min`;

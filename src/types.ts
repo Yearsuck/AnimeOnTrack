@@ -113,8 +113,10 @@ export interface GenreCardSeries {
 export interface GenreCard {
   /** The genre, or the AniList tag for `getTagCards`. */
   genre: string;
-  /** Watched episodes across every show carrying this label. */
+  /** Watched episodes (manga: chapters read) across every show carrying this label. */
   count: number;
+  /** Manga only: novel volumes read, for novels counted in volumes. */
+  volumes?: number;
   show_count: number;
   /** count / watched episodes of the whole taste corpus, 0-1 (labels overlap). */
   share: number;

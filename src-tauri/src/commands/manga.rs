@@ -409,6 +409,8 @@ pub(crate) fn spawn_manga_refresh(app: AppHandle, force: bool) {
 fn spawn_manga_details_fill(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         fill_missing_details(&app.state::<AppState>()).await;
+        // Failures are logged there; the next refresh tries again.
+        let _ = fill_facts(&app.state::<AppState>()).await;
         let _ = app.emit("manga-refreshed", ());
     });
 }
