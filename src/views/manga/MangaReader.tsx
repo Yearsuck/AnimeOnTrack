@@ -24,6 +24,7 @@ import {
 } from "../../lib/mangaChapters";
 import { samePlace } from "../../lib/reader";
 import { loadPrefs, savePrefs } from "../../lib/readerPrefs";
+import { warmCopy } from "../../lib/warmChapter";
 import { Reader } from "../Reader";
 import "../../styles/reader.css";
 
@@ -32,9 +33,6 @@ interface Loaded {
   read: string[];
   languages: string[];
 }
-
-/** Pages of the next chapter fetched while the current one ends. */
-const NEXT_PAGES = 3;
 
 const label = (c: Chapter) => `${c.language.toUpperCase()} · ${sourceName(c.source)}`;
 
@@ -122,13 +120,8 @@ export function MangaReader({
     prefetched.current = next.number;
     const target = readableRows(data.chapters, next.number, data.languages, preferred, picked)[0];
     if (!target) return;
-    const { source, source_chapter_id: id } = target;
-    mangaChapterPageCount(source, id)
-      .then((count) =>
-        Promise.all(Array.from({ length: Math.min(count, NEXT_PAGES) }, (_, i) => mangaChapterPage(source, id, i)))
-      )
-      // Only a head start: opening the chapter asks again and reports what fails.
-      .catch((err) => console.warn("manga reader: next chapter not ready", err));
+    // Only a head start: opening the chapter asks again and reports what fails.
+    warmCopy(target).catch((err) => console.warn("manga reader: next chapter not ready", err));
   }
 
   // Chapters that live only on an official site open there instead, however they were chosen.

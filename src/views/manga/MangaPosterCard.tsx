@@ -7,6 +7,7 @@ import { mangaFormat } from "../../lib/mangaFormat";
 import { novelLibraryText } from "../../lib/mangaNovel";
 import { mangaPill, mangaProgressCounts } from "../../lib/mangaPill";
 import { readOutOfTotal } from "../../lib/mangaLibrary";
+import { warmOnIntent } from "../../lib/warmChapter";
 
 /**
  * A manga in Mi biblioteca, drawn like the anime card: "Cap N" / "Vol N" pill, overflow menu,
@@ -66,7 +67,7 @@ export function MangaPosterCard({
       }
       action={
         !novel && item.next_number ? (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => onRead(manga, item.next_number!)}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => onRead(manga, item.next_number!)} {...warmOnIntent(manga, item.next_number)}>
             {t("manga.home.readNext", { number: item.next_number })}
           </button>
         ) : undefined

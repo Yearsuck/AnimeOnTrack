@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   mangaChapters,
   mangaGetLanguages,
@@ -23,6 +23,7 @@ import {
   useReadingItem,
   useReadingSummary,
 } from "../../lib/readingDownloads";
+import { warmOnIntent } from "../../lib/warmChapter";
 
 type Title = Pick<Manga, "id" | "anilist_id">;
 
@@ -243,6 +244,7 @@ export function ChapterTileActions({
     onRead();
   }
 
+  const warm = useMemo(() => (language ? {} : warmOnIntent(manga, number)), [manga, number, language]);
   const discard = () => void remove(manga.id, [number], language);
   const file: MenuItem =
     state === "downloaded"
@@ -258,7 +260,7 @@ export function ChapterTileActions({
 
   return (
     <div className="split">
-      <button type="button" className="btn btn-sm split-main" aria-label={t("manga.home.readNext", { number })} onClick={onRead}>
+      <button type="button" className="btn btn-sm split-main" aria-label={t("manga.home.readNext", { number })} onClick={onRead} {...warm}>
         {t("manga.read")}
       </button>
       <Menu

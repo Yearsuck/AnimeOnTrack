@@ -40,6 +40,7 @@ import { mangaFormat } from "../../lib/mangaFormat";
 import { mangaFormatText } from "../../lib/mangaCard";
 import { initials, resolveCoverUrl } from "../../lib/posterFallback";
 import { arrivedViaMorph } from "../../lib/viewTransition";
+import { warmOnIntent } from "../../lib/warmChapter";
 import "../../styles/manga-home.css";
 import { sheetForAnilistId, useAnimeSheet } from "../AnimeSheet";
 import { SeriesAbout } from "../SeriesInfo";
@@ -394,7 +395,12 @@ export function MangaDetail({
             {manga ? (
               <div className="detail-actions">
                 {next && (
-                  <button type="button" className="btn btn-primary" onClick={() => open(next)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => open(next)}
+                    {...(novel || next.chapter.external_url ? {} : warmOnIntent(manga, next.number))}
+                  >
                     {t("manga.continue", { number: next.number })}
                   </button>
                 )}
@@ -611,7 +617,12 @@ export function MangaDetail({
                   {!entry.chapter.external_url && (
                     <ChapterDownloadControl manga={manga} number={entry.number} onDownload={download} />
                   )}
-                  <button type="button" className="btn" onClick={() => open(entry)}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => open(entry)}
+                    {...(entry.chapter.external_url ? {} : warmOnIntent(manga, entry.number))}
+                  >
                     {t("manga.read")}
                   </button>
                   <button
