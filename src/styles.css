@@ -3401,6 +3401,24 @@ select.settings-select {
 }
 
 /* ---------- Airing ---------- */
+/* A second row before squeezing: at the narrow end the title and every label broke in two and the
+   search box had no room to type. */
+html:not([data-platform="mobile"]) .airing-toolbar {
+  flex-wrap: wrap;
+  row-gap: var(--sp-2);
+}
+html:not([data-platform="mobile"]) .airing-toolbar > :not(.search):not(.spacer) {
+  flex: none;
+  white-space: nowrap;
+}
+.airing-sort {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+html:not([data-platform="mobile"]) .airing-toolbar .search {
+  min-width: 200px;
+}
 .airing-note {
   margin-top: 0;
   font-size: var(--fs-sm);

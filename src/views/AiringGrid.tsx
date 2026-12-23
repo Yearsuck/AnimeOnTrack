@@ -449,22 +449,24 @@ export function AiringGrid({
         >
           {t("airing.followingFilter", { count: followedCount })}
         </button>
-        <span className="muted text-sm">{t("airing.sortLabel")}</span>
-        <div className="seg">
-          <button
-            type="button"
-            className={`seg-btn${sort === "release" ? " active" : ""}`}
-            onClick={() => setSort("release")}
-          >
-            {t("airing.sortRelease")}
-          </button>
-          <button
-            type="button"
-            className={`seg-btn${sort === "score" ? " active" : ""}`}
-            onClick={() => setSort("score")}
-          >
-            {t("airing.sortScore")}
-          </button>
+        <div className="airing-sort">
+          <span className="muted text-sm">{t("airing.sortLabel")}</span>
+          <div className="seg">
+            <button
+              type="button"
+              className={`seg-btn${sort === "release" ? " active" : ""}`}
+              onClick={() => setSort("release")}
+            >
+              {t("airing.sortRelease")}
+            </button>
+            <button
+              type="button"
+              className={`seg-btn${sort === "score" ? " active" : ""}`}
+              onClick={() => setSort("score")}
+            >
+              {t("airing.sortScore")}
+            </button>
+          </div>
         </div>
         <div className="spacer" />
         {!isMobile && <span className="muted">{t("common.seriesCount", { count: filtered.length })}</span>}
