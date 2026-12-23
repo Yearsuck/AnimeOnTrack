@@ -535,6 +535,20 @@ select.input {
   outline: none;
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
+/* WebKitGTK paints a native select white in both themes: draw it here instead. */
+select.input {
+  appearance: none;
+  padding-right: var(--sp-6);
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 15px center, right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color-scheme: dark;
+}
+[data-theme="light"] select.input {
+  color-scheme: light;
+}
 /* A textarea can't be a single line, so it keeps vertical padding and its own
    line height. */
 textarea.input {
@@ -2293,8 +2307,6 @@ body:has(.update-banner) .scan-widget {
   align-items: flex-end;
   /* Faint track so quiet days still read as "a day", not a gap. */
   background: linear-gradient(var(--surface-2), var(--surface-2)) bottom / 100% 2px no-repeat;
-  overflow: hidden;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   cursor: default;
 }
 .dayact-fill {
