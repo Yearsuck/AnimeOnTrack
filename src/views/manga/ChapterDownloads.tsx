@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   mangaChapters,
   mangaGetLanguages,
@@ -48,6 +48,13 @@ export type Download = (titles: TitleChapters[], quiet?: boolean) => Promise<voi
 export function useDownloadMessage() {
   const t = useT();
   const [message, setMessage] = useState<string | null>(null);
+  // "5 in the queue" is over once nothing is.
+  const { active } = useReadingSummary();
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current > 0 && active === 0) setMessage(null);
+    wasActive.current = active;
+  }, [active]);
 
   const download: Download = async (titles, quiet = false) => {
     setMessage(null);
