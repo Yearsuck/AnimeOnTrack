@@ -55,6 +55,9 @@ export interface ReaderProps {
 /** From this many pages before the end, the next chapter is fetched. */
 const NEAR_END = 5;
 
+/** Pages kept ready ahead of the one being read. */
+const PRELOAD = 6;
+
 const DOUBLE_TAP_MS = 280;
 const DOUBLE_TAP_ZOOM = 2.4;
 
@@ -187,7 +190,8 @@ function ChapterReader(props: ReaderProps) {
   useEffect(() => {
     if (!count) return;
     const page = clampPage(current, count);
-    for (const i of [page, ...preloadIndices(page, count)]) request(i);
+    // The page on screen has the connection to itself; once it is there, a longer head start.
+    for (const i of [page, ...preloadIndices(page, count, shown.has(page) ? PRELOAD : 1)]) request(i);
     if (page > 0) request(page - 1);
     // Not before the page on screen is there: it must not compete with the next chapter.
     if (page >= count - NEAR_END && shown.has(page) && !nearEnd.current) {

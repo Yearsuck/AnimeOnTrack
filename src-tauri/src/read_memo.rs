@@ -1,4 +1,4 @@
-//! Last answer of the heavy read commands (library, stats), kept until the data
+//! Last answer of the heavy read commands (library, Pending, airing, stats), kept until the data
 //! changes. The key is SQLite's `total_changes()` (the app writes through one
 //! connection, so any write bumps it), a caller-chosen scope, and the current
 //! minute, because these answers also depend on the clock (what has aired).
@@ -23,7 +23,32 @@ pub struct ReadMemo {
     slots: Mutex<HashMap<&'static str, (Key, String)>>,
 }
 
+/// Room for an answer being worked out, as of the data it was read from.
+pub struct Ticket(&'static str, Key);
+
+fn key(db: &Db, scope: i64, now: i64) -> Result<Key, AppError> {
+    let changes = db.conn.query_row("SELECT total_changes()", [], |r| r.get(0))?;
+    Ok(Key { changes, minute: now.div_euclid(60), scope })
+}
+
 impl ReadMemo {
+    /// For an answer finished after the db lock is released: the one kept, or the ticket to
+    /// [`store`](Self::store) it with. Call it with the lock held, before reading.
+    pub fn find(&self, name: &'static str, db: &Db, scope: i64, now: i64) -> Result<Result<String, Ticket>, AppError> {
+        let key = key(db, scope, now)?;
+        let slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(match slots.get(name) {
+            Some((k, json)) if *k == key => Ok(json.clone()),
+            _ => Err(Ticket(name, key)),
+        })
+    }
+
+    pub fn store<T: Serialize>(&self, Ticket(name, key): Ticket, answer: &T) -> Result<String, AppError> {
+        let json = serde_json::to_string(answer).map_err(|e| AppError::Internal(e.to_string()))?;
+        self.slots.lock().unwrap_or_else(|e| e.into_inner()).insert(name, (key, json.clone()));
+        Ok(json)
+    }
+
     /// The JSON of `compute()`, from memory when nothing was written since.
     /// Call it with the db lock held, so no write can slip in between.
     pub fn json<T: Serialize>(
@@ -34,18 +59,14 @@ impl ReadMemo {
         now: i64,
         compute: impl FnOnce() -> Result<T, AppError>,
     ) -> Result<String, AppError> {
-        let key = |db: &Db| -> Result<Key, AppError> {
-            let changes = db.conn.query_row("SELECT total_changes()", [], |r| r.get(0))?;
-            Ok(Key { changes, minute: now.div_euclid(60), scope })
-        };
-        let before = key(db)?;
+        let before = key(db, scope, now)?;
         let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, json)) = slots.get(name).filter(|(k, _)| *k == before) {
             return Ok(json.clone());
         }
         let json = serde_json::to_string(&compute()?).map_err(|e| AppError::Internal(e.to_string()))?;
         // Keyed after computing: a read that had to write must not miss next time.
-        slots.insert(name, (key(db)?, json.clone()));
+        slots.insert(name, (key(db, scope, now)?, json.clone()));
         Ok(json)
     }
 }
@@ -61,6 +82,20 @@ mod tests {
             Ok(runs.get())
         })
         .unwrap()
+    }
+
+    #[test]
+    fn an_answer_finished_later_counts_for_the_data_it_was_read_from() {
+        let db = Db::open(":memory:").unwrap();
+        let memo = ReadMemo::default();
+        let Err(ticket) = memo.find("y", &db, 1, 60).unwrap() else { panic!("nothing kept yet") };
+        assert_eq!(memo.store(ticket, &7).unwrap(), "7");
+        assert_eq!(memo.find("y", &db, 1, 61).unwrap().ok().as_deref(), Some("7"));
+        assert!(memo.find("y", &db, 2, 61).unwrap().is_err(), "another scope");
+        let Err(ticket) = memo.find("z", &db, 1, 60).unwrap() else { panic!("nothing kept yet") };
+        db.set_setting("k", "v").unwrap();
+        memo.store(ticket, &8).unwrap();
+        assert!(memo.find("z", &db, 1, 60).unwrap().is_err(), "written to meanwhile");
     }
 
     #[test]

@@ -17,6 +17,8 @@ pub struct StorageReport {
     pub covers_bytes: u64,
     pub logs_bytes: u64,
     pub orphan_bytes: u64,
+    /// Downloaded manga and novel chapters.
+    pub reading_bytes: u64,
 }
 
 /// Whether `p` is an in-flight `.part` file (any case).
@@ -243,6 +245,10 @@ pub fn compute_storage_report(app_data_dir: &Path, tracked: &Tracked) -> Storage
     let covers_dir = app_data_dir.join("covers");
     let downloads_bytes = dir_size_recursive(&downloads_dir);
     let covers_bytes = dir_size_recursive(&covers_dir);
+    let reading_bytes = [crate::manga::pages::MANGA_DOWNLOADS_SUBDIR, crate::novel::cache::NOVEL_DOWNLOADS_SUBDIR]
+        .iter()
+        .map(|dir| dir_size_recursive(&app_data_dir.join(dir)))
+        .sum();
     let sqlite_bytes = sqlite_size_bytes(app_data_dir);
     let logs_bytes = logs_size_bytes(app_data_dir);
     let orphans = scan_orphans_in_dir(&downloads_dir, tracked);
@@ -254,6 +260,7 @@ pub fn compute_storage_report(app_data_dir: &Path, tracked: &Tracked) -> Storage
         covers_bytes,
         logs_bytes,
         orphan_bytes,
+        reading_bytes,
     }
 }
 

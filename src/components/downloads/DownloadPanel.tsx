@@ -1,0 +1,74 @@
+import { useState, type ReactNode } from "react";
+import { useT } from "../../i18n";
+
+/** "Descargas offline" of a title, anime or manga: what there is, what to add, and clear it all. */
+export function DownloadPanel({
+  downloaded,
+  active,
+  failed,
+  children,
+  hint,
+  message,
+  onDeleteAll,
+}: {
+  downloaded: number;
+  active: number;
+  failed: number;
+  /** The buttons that download. */
+  children: ReactNode;
+  hint: string;
+  message?: string | null;
+  onDeleteAll: () => Promise<unknown>;
+}) {
+  const t = useT();
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const status = [
+    downloaded > 0 && t("download.statusDownloaded", { count: downloaded }),
+    active > 0 && t("download.statusActive", { count: active }),
+    failed > 0 && t("download.statusFailed", { count: failed }),
+  ].filter(Boolean);
+
+  async function deleteAll() {
+    setDeleting(true);
+    try {
+      await onDeleteAll();
+    } finally {
+      setDeleting(false);
+      setConfirming(false);
+    }
+  }
+
+  return (
+    <section className="dl-panel" data-tour="downloads">
+      <div className="dl-panel-head">
+        <h3 className="section-title">{t("download.panelTitle")}</h3>
+        <span className="dl-panel-status">{status.length ? status.join(" · ") : t("download.panelEmpty")}</span>
+      </div>
+      <div className="dl-panel-actions">
+        {children}
+        {downloaded + active + failed > 0 &&
+          (confirming ? (
+            <>
+              <button type="button" className="btn btn-danger" disabled={deleting} onClick={() => void deleteAll()}>
+                {t("download.deleteAllYes")}
+              </button>
+              <button type="button" className="btn btn-ghost" disabled={deleting} onClick={() => setConfirming(false)}>
+                {t("download.deleteAllNo")}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn" onClick={() => setConfirming(true)}>
+              {t("download.deleteAll", { count: downloaded + active + failed })}
+            </button>
+          ))}
+      </div>
+      <p className="dl-panel-hint">{hint}</p>
+      {message && (
+        <p className="dl-panel-msg" role="status">
+          {message}
+        </p>
+      )}
+    </section>
+  );
+}

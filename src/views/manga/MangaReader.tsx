@@ -24,6 +24,7 @@ import {
 } from "../../lib/mangaChapters";
 import { samePlace } from "../../lib/reader";
 import { loadPrefs, savePrefs } from "../../lib/readerPrefs";
+import { warmCopy } from "../../lib/warmChapter";
 import { Reader } from "../Reader";
 import "../../styles/reader.css";
 
@@ -32,9 +33,6 @@ interface Loaded {
   read: string[];
   languages: string[];
 }
-
-/** Pages of the next chapter fetched while the current one ends. */
-const NEXT_PAGES = 3;
 
 const label = (c: Chapter) => `${c.language.toUpperCase()} · ${sourceName(c.source)}`;
 
@@ -58,6 +56,8 @@ export function MangaReader({
   /** Chapter on screen and the page it opens at; changes only once both are known. */
   const [at, setAt] = useState<{ number: string; page: number } | null>(null);
   const [preferred, setPreferred] = useState(() => loadPrefs(localStorage, prefsKey).source ?? null);
+  /** The source was picked just now: it opens even over a downloaded copy. */
+  const [picked, setPicked] = useState(false);
   /** Rows of the current chapter that gave no pages. */
   const [failed, setFailed] = useState<readonly string[]>([]);
   /** Where the reader was in the copy that was left, to go on from there in the next one. */
@@ -100,8 +100,8 @@ export function MangaReader({
   const entry = list?.find((c) => c.number === current);
   const next = list ? chapterAfter(list, current) : undefined;
   const rows = useMemo(
-    () => (data ? readableRows(data.chapters, current, data.languages, preferred) : []),
-    [data, current, preferred]
+    () => (data ? readableRows(data.chapters, current, data.languages, preferred, picked) : []),
+    [data, current, preferred, picked]
   );
   // When every copy failed, the last one stays on screen with its error.
   const row = rows.find((r) => !failed.includes(r.source_chapter_id)) ?? rows[rows.length - 1];
@@ -118,15 +118,10 @@ export function MangaReader({
   function prefetchNext() {
     if (!data || !next || prefetched.current === next.number) return;
     prefetched.current = next.number;
-    const target = readableRows(data.chapters, next.number, data.languages, preferred)[0];
+    const target = readableRows(data.chapters, next.number, data.languages, preferred, picked)[0];
     if (!target) return;
-    const { source, source_chapter_id: id } = target;
-    mangaChapterPageCount(source, id)
-      .then((count) =>
-        Promise.all(Array.from({ length: Math.min(count, NEXT_PAGES) }, (_, i) => mangaChapterPage(source, id, i)))
-      )
-      // Only a head start: opening the chapter asks again and reports what fails.
-      .catch((err) => console.warn("manga reader: next chapter not ready", err));
+    // Only a head start: opening the chapter asks again and reports what fails.
+    warmCopy(target).catch((err) => console.warn("manga reader: next chapter not ready", err));
   }
 
   // Chapters that live only on an official site open there instead, however they were chosen.
@@ -177,13 +172,17 @@ export function MangaReader({
       onNext={next ? () => show(next.number) : undefined}
       onNearEnd={prefetchNext}
       notice={fallen ? t("reader.fellBack", { name: label(row) }) : null}
-      sources={sources.map((r) => ({ id: rowSource(r), label: label(r) }))}
+      sources={sources.map((r) => ({
+        id: rowSource(r),
+        label: r.downloaded ? `${label(r)} · ${t("download.downloaded")}` : label(r),
+      }))}
       sourceId={rowSource(row)}
       onPickSource={(id) => {
         if (id === rowSource(row)) return;
         savePrefs(localStorage, prefsKey, { ...loadPrefs(localStorage, prefsKey), source: id });
         setFailed([]);
         setPreferred(id);
+        setPicked(true);
       }}
       onUnavailable={(err, page, count) => {
         console.error(`manga reader: ${source} gave no pages for chapter ${current}`, err);

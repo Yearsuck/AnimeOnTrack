@@ -1,16 +1,21 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-23 (publicada: v0.38.1; nada sin publicar en `develop`). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-23 (publicada: v0.39.0; nada sin publicar en `develop`). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
-- Sin probar en Windows: que el actualizador baje la 0.38.1 y compruebe la firma, el MSI, las otras cinco webs de novelas,
+- Sin probar en Windows ni Android: los capítulos para leer sin conexión. El paso de descarga del recorrido de manga solo tiene test.
+- Sin probar en Windows: que el actualizador baje la versión nueva y compruebe la firma, el MSI, las otras cinco webs de novelas,
   tema claro, escalas, idiomas y uso largo. Android, sin probar nada de esto.
-- Fallos menores y webs caídas: en la descripción de la #311. Entre ellos, en modo manga la insignia de Pendientes cuenta
-  anime, y MangaTaro y Atsumaru numeran distinto e inflan los pendientes.
+- Fallos menores y webs caídas: en la descripción de la #311. Entre ellos, MangaTaro y Atsumaru numeran distinto e inflan los
+  pendientes.
 
 ## Publicado
-- Última versión: **v0.38.1** (2026-12-23, #308, #310 y #311). La 0.38.0 se retiró a los pocos minutos y quedó en borrador.
+- Última versión: **v0.39.0** (2026-12-23, #313): capítulos de manga, manhwa y novelas para leer sin conexión (ficha,
+  Pendientes, ajustes), lecturas repetidas de Pendientes y En emisión desde memoria (15 ms a 1 ms), un capítulo que ya está en
+  disco se abre sin preguntar a su web, y la insignia de Pendientes cuenta capítulos en modo manga. Probado en Linux con
+  descargas reales y la red cortada. Plan: `docs/superpowers/plans/2026-12-23-offline-reading-and-speed.md`.
+- Antes: **v0.38.1** (2026-12-23, #308, #310 y #311). La 0.38.0 se retiró a los pocos minutos; su borrador está borrado.
   - **Arreglos de la pasada en Windows (#311)**: Pendientes se entera de que una descarga acabó, «Elegir web» vuelve a
     preguntar a las webs con lista antigua, la barra de servidores no tapa el vídeo de GogoAnime, AnimeLand no guarda
     episodios de otras series y las portadas de Aniwaves cargan. En Windows también: instalador y actualización desde la

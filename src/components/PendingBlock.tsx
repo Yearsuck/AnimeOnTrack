@@ -10,6 +10,8 @@ export interface PendingTile {
   key: string | number;
   label: string;
   actions: ReactNode;
+  /** Its download, next to the label. */
+  tag?: ReactNode;
   /** Folds away while it is being marked. */
   removing?: boolean;
 }
@@ -112,7 +114,10 @@ export function PendingBlock({
             >
               <div className="ep-item-content">
                 <div className="ep-row">
-                  <span className="ep-label">{tile.label}</span>
+                  <span className="ep-label">
+                    {tile.label}
+                    {tile.tag}
+                  </span>
                   <div className="ep-actions">{tile.actions}</div>
                 </div>
               </div>

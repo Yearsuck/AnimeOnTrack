@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.38.1) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.39.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,7 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0381">What's New in v0.38.1</a></li>
+    <li><a href="#whats-new-in-v0390">What's New in v0.39.0</a></li>
     <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
     <li><a href="#previous-release-v0360">Previous release: v0.36.0</a></li>
     <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
@@ -143,9 +143,10 @@ Search AniList, follow a title and say which chapter you are on; new chapters sh
 
 Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and the same filters as anime (format, publication status, genres to include or exclude), plus a selection mode to change several titles at once. The manga Catalog shows a featured title, rails (popular, manhwa, manhua, new releases, light novels), genre browsing, AniList search and the filter drawer of the anime catalogue (status, genres, format, score, dates, order). The manga Statistics page works like the anime one, with the same three tabs: a summary (chapters read, estimated reading time, completion, titles, a yearly heatmap and the last 30 days, your library by state, top titles and authors, decades, record, streak, reading hours, popularity and titles you left half-read), a 3D graph of your titles by genre, and ranked genre and tag cards with the split by type (manga, manhwa, manhua, novel). Times are estimates, since reading speed is not measured. Light novels are read in the app from LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon (English), TuNovelaLigera and SkyNovels (Spanish), and have a progress counter: "Volume 7 of 23" (or "Chapter 120 of 300" for web novels), a +1 button with Undo, a number you can type and a switch between volumes and chapters. Reaching the total offers to mark the title Completed, novels you are reading appear in Pending, and Statistics count novel volumes and chapters apart from manga chapters.
 
-### 💾 Offline Episode Downloads & Auto-Cleanup
+### 💾 Offline Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
-* **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and episode downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
+* **Manga, manhwa and light novels too**: download one chapter, the next 5, 10, 25 or 50, or everything left of a title, and from Pending the next few of every title at once. Downloaded chapters open first in the reader and need no connection; if a source fails, the next one is tried, and an interrupted chapter goes on from the pages it has. They are removed once read, like episodes (Settings turns it off).
+* **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
 * **Six download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, and MonosChinos, through Mp4upload, YourUpload, Mediafire, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
 * **Quarantine before a file is kept**: every download is a `.part` until it is a real, well-formed video container (MP4, MPEG-TS or Matroska, checked end to end, with no Windows executable hidden inside; the extension comes from the bytes, never the URL; HLS segments are checked one by one) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
 * **Auto-Delete on Seen**: the local file is removed once the episode is marked watched.
@@ -411,6 +412,14 @@ AnimeOnTrack/
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ---
+
+## What's New in v0.39.0
+
+* **Read offline**: download manga, manhwa and light novel chapters, one by one, the next few or everything left of a title. If a site fails the next one is tried, the queue goes on after a restart, and chapters are removed once read (you can turn that off).
+* **Pick the site from Pending** for manga too: the arrow next to **Read** lists the sites that have the chapter.
+* **Faster**: chapters already on disk open at once without asking their site, new ones start loading when the pointer rests on **Read**, and Pending and Airing answer from memory when nothing has changed.
+* **Fixes**: in manga mode the Pending badge counts chapters instead of anime episodes, and followed shows that have finished no longer count down to a next episode.
+* **Known limits**: offline chapters were tested on Linux only.
 
 ## What's New in v0.38.1
 
