@@ -8,12 +8,12 @@ import { resolveCoverUrl } from "../lib/posterFallback";
 import { DownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
 import { Menu } from "../components/Menu";
-import { PendingBlock, PendingSort } from "../components/PendingBlock";
+import { PendingBlock, PendingList, PendingSort, pendingPlace } from "../components/PendingBlock";
 import { PendingSkeleton } from "../components/Skeletons";
 import { CheckMark } from "../components/CheckMark";
 import { watchTarget } from "../lib/watchTarget";
 import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downloadEvents";
-import { collapseAway } from "../lib/collapseAway";
+import { fadeAway } from "../lib/fadeAway";
 import { catchUp, undoCatchUp } from "../lib/catchUp";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
 
@@ -215,7 +215,7 @@ export function Pending({
       group && group.episodes[group.episodes.length - 1]?.id === episode.id
         ? document.querySelector<HTMLElement>(`[data-series="${group.series.id}"]`)
         : null;
-    const fold = block ? collapseAway(block, REMOVE_MS) : null;
+    const fold = block ? fadeAway(block, REMOVE_MS) : null;
     try {
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
@@ -419,28 +419,30 @@ export function Pending({
         </div>
       ) : (
         // Keyed by series id, not by title: two distinct `series` rows can carry the same title.
-        groups.map(({ series, episodes: eps }) => (
-          <PendingBlock
-            key={series.id}
-            id={series.id}
-            title={series.title}
-            coverUrl={series.cover_url}
-            count={t(eps.length === 1 ? "pending.new" : "pending.newPlural", { count: eps.length })}
-            onOpen={() => onOpenSeries(series)}
-            tiles={eps.map((episode) => ({
-              key: episode.id,
-              label: t("common.episodeNumber", { number: episode.number }),
-              removing: removing.has(episode.id),
-              tag: <DownloadTag state={episode.download_status ?? "none"} />,
-              actions: tileActions(series, episode),
-            }))}
-            catchUp={{
-              label: t("pending.catchUp"),
-              aria: t("pending.catchUpLabel", { title: series.title, count: eps.length }),
-              onClick: () => void catchUpSeries(series, eps),
-            }}
-          />
-        ))
+        <PendingList order={groups.map((g) => pendingPlace(g.series.id, g.episodes.length))}>
+          {groups.map(({ series, episodes: eps }) => (
+            <PendingBlock
+              key={series.id}
+              id={series.id}
+              title={series.title}
+              coverUrl={series.cover_url}
+              count={t(eps.length === 1 ? "pending.new" : "pending.newPlural", { count: eps.length })}
+              onOpen={() => onOpenSeries(series)}
+              tiles={eps.map((episode) => ({
+                key: episode.id,
+                label: t("common.episodeNumber", { number: episode.number }),
+                removing: removing.has(episode.id),
+                tag: <DownloadTag state={episode.download_status ?? "none"} />,
+                actions: tileActions(series, episode),
+              }))}
+              catchUp={{
+                label: t("pending.catchUp"),
+                aria: t("pending.catchUpLabel", { title: series.title, count: eps.length }),
+                onClick: () => void catchUpSeries(series, eps),
+              }}
+            />
+          ))}
+        </PendingList>
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>

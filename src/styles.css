@@ -3119,6 +3119,30 @@ select.settings-select {
     display: none;
   }
 }
+.pending-list {
+  display: grid;
+  gap: var(--sp-4);
+}
+.pending-list > .pending-block {
+  margin-bottom: 0;
+}
+/* One or two episodes left leave most of a full row empty: those titles go two to a row. `dense`
+   fills the gap an odd one would leave before a wide block. */
+@media (min-width: 900px) {
+  .pending-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+  }
+  .pending-list > .pending-block:not(.compact) {
+    grid-column: 1 / -1;
+  }
+  .compact .pending-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 .pending-block {
   display: flex;
   align-items: stretch;
