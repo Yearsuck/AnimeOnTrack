@@ -62,8 +62,71 @@ impl Pacer {
 /// Send what `make` builds (GET or POST), retrying 429, 5xx and read errors.
 /// A 404 becomes a [`super::source::NotFound`].
 pub async fn send_text(site: &str, pacer: &Pacer, make: impl Fn() -> reqwest::RequestBuilder) -> Result<String> {
+    send(site, pacer, make, |resp| read_capped(resp, MAX_BODY_BYTES)).await
+}
+
+/// [`send_text`] that stops downloading once `marker` has arrived: a table of contents at the
+/// top of a page that holds a whole volume.
+pub async fn send_text_until(
+    site: &str,
+    pacer: &Pacer,
+    make: impl Fn() -> reqwest::RequestBuilder,
+    marker: &str,
+) -> Result<String> {
+    send(site, pacer, make, |resp| read_until(resp, marker)).await
+}
+
+async fn read_until(mut resp: reqwest::Response, marker: &str) -> std::result::Result<String, BodyError> {
+    let marker = marker.as_bytes();
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(BodyError::Read)? {
+        let from = bytes.len().saturating_sub(marker.len());
+        bytes.extend_from_slice(&chunk);
+        if bytes[from..].windows(marker.len()).any(|w| w == marker) {
+            break;
+        }
+        if bytes.len() > MAX_BODY_BYTES {
+            return Err(BodyError::TooLarge(bytes.len()));
+        }
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The longest `Retry-After` waited for; a longer one is told to the user.
+const MAX_WAIT: Duration = Duration::from_secs(10);
+
+fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
+    resp.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse().ok().map(Duration::from_secs)
+}
+
+/// A binary body of at most `cap` bytes.
+pub async fn read_bytes(mut resp: reqwest::Response, cap: usize) -> std::result::Result<Vec<u8>, BodyError> {
+    let expected = resp.content_length().unwrap_or(0) as usize;
+    if expected > cap {
+        return Err(BodyError::TooLarge(expected));
+    }
+    let mut bytes = Vec::with_capacity(expected);
+    while let Some(chunk) = resp.chunk().await.map_err(BodyError::Read)? {
+        if bytes.len() + chunk.len() > cap {
+            return Err(BodyError::TooLarge(bytes.len() + chunk.len()));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+/// The request loop behind every fetch: paced, retried, `read` turns the answer into a value.
+pub async fn send<T, F>(
+    site: &str,
+    pacer: &Pacer,
+    make: impl Fn() -> reqwest::RequestBuilder,
+    read: impl Fn(reqwest::Response) -> F,
+) -> Result<T>
+where
+    F: std::future::Future<Output = std::result::Result<T, BodyError>>,
+{
     enum E {
-        Retry(anyhow::Error),
+        Retry(anyhow::Error, Option<Duration>),
         Fatal(anyhow::Error),
     }
     let policy = RetryPolicy {
@@ -77,24 +140,45 @@ pub async fn send_text(site: &str, pacer: &Pacer, make: impl Fn() -> reqwest::Re
         policy,
         || async {
             pacer.wait().await;
-            let resp = make().send().await.map_err(|e| E::Retry(anyhow!("{site} request failed: {e}")))?;
+            let resp = make().send().await.map_err(|e| E::Retry(anyhow!("{site} request failed: {e}"), None))?;
             let status = resp.status();
             if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-                return Err(E::Retry(anyhow!("{site} HTTP {status}")));
+                let wait = retry_after(&resp);
+                return match wait {
+                    Some(w) if w > MAX_WAIT => {
+                        Err(E::Fatal(anyhow!("{site} asks to wait {} seconds: try again later", w.as_secs())))
+                    }
+                    _ => Err(E::Retry(anyhow!("{site} HTTP {status}"), wait)),
+                };
             }
             if !status.is_success() {
                 return Err(E::Fatal(status_error(status, format!("{site} HTTP {status}"))));
             }
-            read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
-                BodyError::Read(_) => E::Retry(anyhow!("failed reading {site} response: {e}")),
+            read(resp).await.map_err(|e| match e {
+                BodyError::Read(_) => E::Retry(anyhow!("failed reading {site} response: {e}"), None),
                 BodyError::TooLarge(_) => E::Fatal(anyhow!("{site} {e}")),
             })
         },
-        |e| matches!(e, E::Retry(_)),
-        |_| None,
+        |e| matches!(e, E::Retry(..)),
+        |e| match e {
+            E::Retry(_, wait) => *wait,
+            E::Fatal(_) => None,
+        },
     )
     .await;
     result.map_err(|e| match e {
-        E::Retry(err) | E::Fatal(err) => err,
+        E::Retry(err, _) | E::Fatal(err) => err,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_marked_read_stops_at_the_marker_or_the_end() {
+        let body = |s: &str| reqwest::Response::from(tauri::http::Response::new(s.as_bytes().to_vec()));
+        assert!(read_until(body("<nav>toc</nav><main>"), "</nav>").await.unwrap().contains("toc</nav>"));
+        assert_eq!(read_until(body("no marker"), "</nav>").await.unwrap(), "no marker");
+    }
 }

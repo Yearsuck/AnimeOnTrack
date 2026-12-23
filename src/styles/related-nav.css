@@ -37,35 +37,3 @@
     z-index: 10;
   }
 }
-
-.related-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  width: 100%;
-  min-height: 44px;
-  padding: var(--sp-2) var(--sp-3);
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
-}
-
-.related-link:hover {
-  background: var(--surface-3);
-}
-
-.related-link:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.related-link-arrow {
-  flex: none;
-  color: var(--muted);
-}

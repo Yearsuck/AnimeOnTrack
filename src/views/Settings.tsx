@@ -10,6 +10,7 @@ import { LibraryExportCard } from "./settings/LibraryExportCard";
 import { BackupCard } from "./settings/BackupCard";
 import { SyncCard } from "./settings/SyncCard";
 import { StorageCard } from "./settings/StorageCard";
+import type { MediaKind } from "./manga/MediaKindSwitch";
 import { MaintenanceSection } from "./settings/MaintenanceSection";
 import { UninstallCard } from "./settings/UninstallCard";
 import { isMobile, showDesktopOnlySettings, uninstallAvailable } from "../lib/platform";
@@ -44,7 +45,7 @@ export function Settings({
   onReplayTutorial,
 }: {
   onSiteChanged?: (site: SiteSummary) => void;
-  onReplayTutorial?: () => void;
+  onReplayTutorial?: (tour: MediaKind) => void;
 }) {
   const t = useT();
   const [activeTab, setActiveTab] = useState<SettingsTab>(getInitialTab);

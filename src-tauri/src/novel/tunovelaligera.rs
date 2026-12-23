@@ -18,14 +18,13 @@ use scraper::{ElementRef, Html, Selector};
 
 use super::net::{build_client, send_text, Pacer};
 use super::source::{
-    search_terms, ChapterText, NovelSource, SourceNovel, SourceNovelChapter, MAX_CANDIDATES,
+    ChapterText, NamedText, NovelQuery, NovelSource, SourceNovel, SourceNovelChapter, MAX_CANDIDATES,
 };
 use super::text::{collapse, extract, hidden_classes};
 use crate::dates::parse_spanish_date;
-use crate::manga::title_match::find_exact;
 
 const BASE: &str = "https://tunovelaligera.com";
-const MAX_SEARCH_TITLES: usize = 2;
+const MAX_QUERIES: usize = 3;
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| build_client("TuNovelaLigera"));
 static PACER: Pacer = Pacer::new(Duration::from_millis(1000));
@@ -72,18 +71,6 @@ fn parse_search(html: &str) -> Vec<SourceNovel> {
             (!title.is_empty()).then_some(SourceNovel { source_novel_id: slug, title })
         })
         .collect()
-}
-
-/// "Overlord LN" is the novel "Overlord": the site tags light novels with a trailing LN.
-fn without_ln(title: &str) -> String {
-    let t = title.trim();
-    let lower = t.to_lowercase();
-    for suffix in [" (ln)", " ln"] {
-        if let (true, Some(head)) = (lower.ends_with(suffix), t.get(..t.len().saturating_sub(suffix.len()))) {
-            return head.trim_end().to_string();
-        }
-    }
-    t.to_string()
 }
 
 fn volume_label(text: &str) -> Option<String> {
@@ -162,13 +149,12 @@ impl NovelSource for TuNovelaLigera {
         "tunovelaligera"
     }
 
-    async fn find(&self, titles: &[String]) -> Result<Option<SourceNovel>> {
-        for term in search_terms(titles, MAX_SEARCH_TITLES) {
-            let url = format!("{BASE}/?s={}&post_type=wp-manga", urlencoding::encode(term));
+    async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
+        for term in query.queries(MAX_QUERIES) {
+            let url = format!("{BASE}/?s={}&post_type=wp-manga", urlencoding::encode(&term));
             let found = parse_search(&send_text("TuNovelaLigera", &PACER, || CLIENT.get(&url)).await?);
-            let names: Vec<String> = found.iter().map(|n| without_ln(&n.title)).collect();
-            if let Some(i) = find_exact(titles, &names) {
-                return Ok(Some(found[i].clone()));
+            if let Some(novel) = query.pick(&found).into_iter().next() {
+                return Ok(Some(novel));
             }
         }
         Ok(None)
@@ -181,7 +167,7 @@ impl NovelSource for TuNovelaLigera {
         Ok(found)
     }
 
-    async fn chapters(&self, source_novel_id: &str) -> Result<Vec<SourceNovelChapter>> {
+    async fn chapters(&self, source_novel_id: &str, _: &[SourceNovelChapter]) -> Result<Vec<SourceNovelChapter>> {
         if !valid_novel_id(source_novel_id) {
             bail!("invalid TuNovelaLigera novel id");
         }
@@ -190,12 +176,13 @@ impl NovelSource for TuNovelaLigera {
         Ok(parse_chapters(&html))
     }
 
-    async fn text(&self, source_chapter_id: &str) -> Result<ChapterText> {
+    async fn text(&self, source_chapter_id: &str) -> Result<Vec<NamedText>> {
         if !valid_chapter_id(source_chapter_id) {
             bail!("invalid TuNovelaLigera chapter id");
         }
         let url = format!("{BASE}/novelas/{source_chapter_id}/");
-        parse_text(&send_text("TuNovelaLigera", &PACER, || CLIENT.get(&url)).await?)
+        let text = parse_text(&send_text("TuNovelaLigera", &PACER, || CLIENT.get(&url)).await?)?;
+        Ok(vec![(source_chapter_id.to_string(), text)])
     }
 }
 
@@ -217,11 +204,10 @@ mod tests {
 
     #[test]
     fn a_trailing_ln_tag_does_not_stop_an_exact_match() {
-        let names: Vec<String> = parse_search(SEARCH).iter().map(|n| without_ln(&n.title)).collect();
-        assert_eq!(find_exact(&["Overlord".to_string()], &names), Some(1));
-        assert_eq!(find_exact(&["Silver".to_string()], &names), None);
-        assert_eq!(without_ln("Gate (LN)"), "Gate");
-        assert_eq!(without_ln("Online"), "Online");
+        let found = parse_search(SEARCH);
+        let pick = |t: &str| NovelQuery::new(0, vec![t.into()]).pick(&found);
+        assert_eq!(pick("Overlord")[0].title, "Overlord LN");
+        assert!(pick("Silver").is_empty());
     }
 
     #[test]
@@ -279,10 +265,10 @@ mod tests {
     #[ignore = "live network"]
     async fn live_overlord() {
         let s = TuNovelaLigera;
-        let n = s.find(&["Overlord".to_string()]).await.unwrap().expect("found");
-        let ch = s.chapters(&n.source_novel_id).await.unwrap();
+        let n = s.find(&NovelQuery::new(0, vec!["Overlord".into()])).await.unwrap().expect("found");
+        let ch = s.chapters(&n.source_novel_id, &[]).await.unwrap();
         println!("{} chapters, first {:?}", ch.len(), ch.first());
-        let t = s.text(&ch[0].source_chapter_id).await.unwrap();
+        let (_, t) = s.text(&ch[0].source_chapter_id).await.unwrap().remove(0);
         assert!(!t.paragraphs.is_empty());
     }
 }

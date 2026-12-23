@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { openEpisode } from "../api";
-import { useLang, useT, type MessageKey } from "../i18n";
+import type { RelatedItem } from "../components/detail/RelatedRow";
+import { useLang, useT } from "../i18n";
 import {
   hasSpoilers,
   initialSynopsisSource,
@@ -8,7 +8,6 @@ import {
   type DescParagraph,
   type SynopsisSource,
 } from "../lib/anilistDescription";
-import { initials, resolveCoverUrl } from "../lib/posterFallback";
 import type { CatalogTag, RelatedAnime, Series } from "../types";
 
 // The series detail view's "about" panel (synopsis + tags) and its
@@ -169,100 +168,24 @@ export function SeriesAbout({
   );
 }
 
-const RELATION_KEYS: Record<string, MessageKey> = {
-  PREQUEL: "seriesDetail.relation.PREQUEL",
-  SEQUEL: "seriesDetail.relation.SEQUEL",
-  PARENT: "seriesDetail.relation.PARENT",
-  SIDE_STORY: "seriesDetail.relation.SIDE_STORY",
-  SPIN_OFF: "seriesDetail.relation.SPIN_OFF",
-  ALTERNATIVE: "seriesDetail.relation.ALTERNATIVE",
-  SUMMARY: "seriesDetail.relation.SUMMARY",
-  COMPILATION: "seriesDetail.relation.COMPILATION",
-  CONTAINS: "seriesDetail.relation.CONTAINS",
-  CHARACTER: "seriesDetail.relation.CHARACTER",
-};
-
-function RelatedCard({
-  item,
-  onOpenSeries,
-  onOpenRelated,
-}: {
-  item: RelatedAnime;
-  onOpenSeries?: (s: Series) => void;
-  onOpenRelated?: (item: RelatedAnime) => void;
-}) {
-  const t = useT();
-  const cover = resolveCoverUrl(item.cover_url);
-  const [failed, setFailed] = useState<string | null>(null);
-  const relation = t(RELATION_KEYS[item.relation_type] ?? "seriesDetail.relation.OTHER");
-  const inApp = (item.series != null && onOpenSeries != null) || onOpenRelated != null;
-  const meta = [item.format, item.year].filter((v) => v != null && v !== "").join(" ");
-
-  function open() {
-    if (item.series && onOpenSeries) {
-      onOpenSeries(item.series);
-      return;
-    }
-    if (onOpenRelated) {
-      onOpenRelated(item);
-      return;
-    }
-    openEpisode(item.url).catch((err) => console.error("openEpisode failed for", item.url, err));
-  }
-
-  return (
-    <li className="related-card">
-      <button
-        type="button"
-        className="related-card-btn"
-        onClick={open}
-        title={inApp ? item.title : `${item.title}. ${t("seriesDetail.related.opensAniList")}`}
-      >
-        <span className="related-cover">
-          {cover && failed !== cover ? (
-            <img src={cover} alt="" loading="lazy" onError={() => setFailed(cover)} />
-          ) : (
-            <span className="related-cover-fallback" aria-hidden="true">
-              {initials(item.title)}
-            </span>
-          )}
-          {(item.followed || item.watched) && (
-            <span className={`related-badge${item.watched ? " watched" : ""}`}>
-              {item.watched ? t("seriesDetail.related.watched") : t("seriesDetail.related.followed")}
-            </span>
-          )}
-        </span>
-        <span className="related-relation">{relation}</span>
-        <span className="related-title">{item.title}</span>
-        {meta && <span className="related-meta">{meta}</span>}
-      </button>
-    </li>
-  );
-}
-
-export function RelatedRow({
-  items,
-  onOpenSeries,
-  onOpenRelated,
-}: {
-  items: RelatedAnime[];
-  /** A title the user has a row for opens that row. */
-  onOpenSeries?: (s: Series) => void;
-  /** Any other title opens in the app (the anime sheet) instead of AniList's page. */
-  onOpenRelated?: (item: RelatedAnime) => void;
-}) {
-  const t = useT();
-  if (items.length === 0) return null;
-  return (
-    <section className="detail-related" aria-labelledby="detail-related-title">
-      <h3 id="detail-related-title" className="section-title">
-        {t("seriesDetail.related")}
-      </h3>
-      <ul className="related-row">
-        {items.map((item) => (
-          <RelatedCard key={item.anilist_id} item={item} onOpenSeries={onOpenSeries} onOpenRelated={onOpenRelated} />
-        ))}
-      </ul>
-    </section>
-  );
+/** The related titles of an anime as cards; a title the user has a row for opens that row. */
+export function relatedAnimeItems(
+  t: ReturnType<typeof useT>,
+  items: RelatedAnime[],
+  onOpenRelated: (item: RelatedAnime) => void,
+  onOpenSeries?: (s: Series) => void
+): RelatedItem[] {
+  return items.map((item) => ({
+    key: String(item.anilist_id),
+    title: item.title,
+    coverUrl: item.cover_url,
+    relation: item.relation_type,
+    meta: [item.format, item.year].filter((v) => v != null && v !== "").join(" "),
+    badge: item.watched
+      ? { text: t("seriesDetail.related.watched"), done: true }
+      : item.followed
+        ? { text: t("seriesDetail.related.followed") }
+        : null,
+    onOpen: () => (item.series && onOpenSeries ? onOpenSeries(item.series) : onOpenRelated(item)),
+  }));
 }

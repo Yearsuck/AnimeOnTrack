@@ -1,6 +1,7 @@
 import type { MangaLibraryItem } from "../api";
 import { mangaFormat, type MangaFormat } from "./mangaFormat";
 import { MANGA_STATUSES, normalizeStatus, type MangaStatus } from "./mangaHome";
+import { matchesGenres, genreFilterCount, NO_GENRES, type GenreFilterState } from "./genreFilter";
 import { readFraction } from "./mangaProgress";
 import { byScore } from "./userScore";
 
@@ -14,18 +15,35 @@ export const MANGA_SORTS: readonly MangaSort[] = ["recent", "title", "unread", "
 export interface MangaLibraryFilters {
   query: string;
   format: MangaFormat | "all";
-  genre: string;
+  genres: GenreFilterState;
+  /** The anime library's airing / finished filter. */
+  publication: "all" | "releasing" | "finished";
   onlyNew: boolean;
 }
 
-export const NO_FILTERS: MangaLibraryFilters = { query: "", format: "all", genre: "all", onlyNew: false };
+export const NO_FILTERS: MangaLibraryFilters = {
+  query: "",
+  format: "all",
+  genres: NO_GENRES,
+  publication: "all",
+  onlyNew: false,
+};
+
+/** Hiatus and announced titles still have chapters to come, as in the anime library. */
+const isOver = (status: string | null) => status === "FINISHED" || status === "CANCELLED";
 
 export function statusOf(item: MangaLibraryItem): MangaStatus {
   return normalizeStatus(item.manga.reading_status);
 }
 
 export function filtersActive(f: MangaLibraryFilters): boolean {
-  return f.query.trim() !== "" || f.format !== "all" || f.genre !== "all" || f.onlyNew;
+  return (
+    f.query.trim() !== "" ||
+    f.format !== "all" ||
+    f.publication !== "all" ||
+    f.onlyNew ||
+    genreFilterCount(f.genres) > 0
+  );
 }
 
 /** Everything except the status tab, so tab counts never promise rows the grid will not show. */
@@ -35,7 +53,8 @@ export function applyFilters(items: MangaLibraryItem[], f: MangaLibraryFilters):
     const m = it.manga;
     if (q && !`${m.title} ${m.title_native ?? ""}`.toLowerCase().includes(q)) return false;
     if (f.format !== "all" && mangaFormat(m.country, m.format) !== f.format) return false;
-    if (f.genre !== "all" && !(m.genres ?? []).includes(f.genre)) return false;
+    if (!matchesGenres(f.genres, m.genres ?? [])) return false;
+    if (f.publication !== "all" && isOver(m.status) !== (f.publication === "finished")) return false;
     if (f.onlyNew && it.unread <= 0) return false;
     return true;
   });
@@ -88,14 +107,6 @@ export function genreOptions(items: MangaLibraryItem[]): string[] {
   const set = new Set<string>();
   for (const it of items) for (const g of it.manga.genres ?? []) set.add(g);
   return [...set].sort((a, b) => a.localeCompare(b));
-}
-
-/** Caps the chip row but keeps the active genre visible. */
-export function visibleGenres(all: string[], active: string, showAll: boolean, cap = 12): string[] {
-  if (showAll || all.length <= cap) return all;
-  const head = all.slice(0, cap);
-  if (active !== "all" && !head.includes(active) && all.includes(active)) return [...head.slice(0, cap - 1), active];
-  return head;
 }
 
 export function readOutOfTotal(item: MangaLibraryItem): string {

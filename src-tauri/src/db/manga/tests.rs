@@ -317,6 +317,7 @@ fn progress_counts_use_only_the_chosen_languages() {
 
     let pending = db.pending_manga(&es).unwrap();
     assert_eq!((pending[0].read_count, pending[0].total), (2, 3));
+    assert_eq!(pending[0].numbers, [pending[0].next_number.clone()]);
 
     let item = &db.manga_library(&es).unwrap()[0];
     assert_eq!((item.read_count, item.total, item.unread), (2, 3, 1), "the mark on 0.5 (en) does not count");

@@ -165,6 +165,20 @@ impl Db {
         Ok(())
     }
 
+    /// Search every miss again, once per matcher `version`: a better matcher can find what an
+    /// older one did not.
+    pub fn reopen_manga_misses(&self, version: i64) -> Result<()> {
+        const DONE: &str = "manga_matcher_version";
+        if self.get_setting(DONE)?.is_some_and(|v| v.parse::<i64>().is_ok_and(|v| v >= version)) {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        self.conn.execute("UPDATE manga_source_links SET searched_at=NULL WHERE source_manga_id IS NULL", [])?;
+        self.set_setting(DONE, &version.to_string())?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The titles AniList knows a manga by; `None` when they have not been fetched.
     pub fn manga_search_titles(&self, manga_id: i64) -> Result<Option<Vec<String>>> {
         let json: Option<Option<String>> = self
@@ -338,6 +352,18 @@ mod tests {
         let (db, id) = db_with_manga();
         assert!(db.set_manual_source_match(id, "mangadex", "dex-1", 5).unwrap());
         assert_eq!(db.get_manga(id).unwrap().unwrap().mangadex_id.as_deref(), Some("dex-1"));
+    }
+
+    #[test]
+    fn a_new_matcher_reopens_misses_once() {
+        let (db, id) = db_with_manga();
+        let searched = || db.manga_source_links(id).unwrap()[0].searched_at;
+        db.save_manga_source_match(id, "atsumaru", None, 10).unwrap();
+        db.reopen_manga_misses(2).unwrap();
+        assert_eq!(searched(), None);
+        db.save_manga_source_match(id, "atsumaru", None, 20).unwrap();
+        db.reopen_manga_misses(2).unwrap();
+        assert_eq!(searched(), Some(20));
     }
 
     #[test]

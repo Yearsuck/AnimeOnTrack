@@ -1,6 +1,8 @@
 name: CI
 
-# Validate every push and PR to the long-lived branches.
+# Validate every PR to the long-lived branches, and every push to develop.
+#
+# A push to main is not run: it only ever receives develop, already checked.
 #
 # The Rust job runs on Windows (WebView2) and Linux (WebKitGTK), the two
 # platforms where the app works. macOS is not built: its scraper is a stub (see
@@ -11,9 +13,11 @@ name: CI
 # dtolnay/rust-toolchain@stable caveat.
 on:
   push:
-    branches: [main, develop]
+    branches: [develop]
+    paths-ignore: ["**.md"]
   pull_request:
     branches: [main, develop]
+    paths-ignore: ["**.md"]
 
 # Cancel an in-progress run when a newer commit is pushed to the same ref.
 concurrency:
@@ -24,6 +28,10 @@ jobs:
   backend:
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      # Nobody attaches a debugger here, and symbols cost compile, link and cache time.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     strategy:
       # Don't let one OS failing cancel the others — we want to see both.
       fail-fast: false
@@ -43,21 +51,20 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev \
             libgtk-3-dev \
-            librsvg2-dev \
-            libayatana-appindicator3-dev \
-            patchelf \
-            build-essential \
-            file
+            librsvg2-dev
 
       # Caches ~/.cargo and target/ keyed on Cargo.lock + OS so a green run is a
-      # couple of minutes rather than a full cold compile every time.
+      # couple of minutes rather than a full cold compile every time. Only develop
+      # saves: PRs read its cache, and one copy per PR (3 GB) overran GitHub's 10 GB
+      # limit, which evicted the shared one.
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # `--all-targets` also covers the binary, which `cargo test --lib` skips.
       - name: Clippy (deny warnings)

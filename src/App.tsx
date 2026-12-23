@@ -55,7 +55,6 @@ import { MangaDetail } from "./views/manga/MangaDetail";
 import { MangaPendingList } from "./views/manga/MangaPending";
 import { MangaLibraryView } from "./views/manga/MangaLibraryView";
 import { MangaCatalogView } from "./views/manga/MangaCatalogView";
-import { MangaStatsView } from "./views/manga/MangaStatsView";
 import { MangaReader } from "./views/manga/MangaReader";
 import { mangaFormat } from "./lib/mangaFormat";
 import "./styles/manga.css";
@@ -75,6 +74,8 @@ const Catalog = lazy(() => loadCatalog().then((m) => ({ default: m.Catalog })));
 // until Estadísticas is first visited.
 const loadStats = () => import("./views/Stats");
 const Stats = lazy(() => loadStats().then((m) => ({ default: m.Stats })));
+const loadMangaStats = () => import("./views/manga/MangaStatsView");
+const MangaStatsView = lazy(() => loadMangaStats().then((m) => ({ default: m.MangaStatsView })));
 
 const loadSettings = () => import("./views/Settings");
 const Settings = lazy(() => loadSettings().then((m) => ({ default: m.Settings })));
@@ -93,6 +94,7 @@ const IDLE_VIEW_PRELOADERS = [
   loadCatalog,
   loadDescubrir,
   loadStats,
+  loadMangaStats,
   loadSettings,
   loadSeriesDetail,
 ] as const;
@@ -224,7 +226,8 @@ export default function App() {
   // Once visited it stays mounted (hidden via CSS, not unmounted) so
   // switching tabs and back doesn't rebuild the renderer or re-scramble the
   // layout. Lazy: only mounts on first visit, not eagerly at app start.
-  const [statsVisited, setStatsVisited] = useState(false);
+  // Anime and manga have their own page, each mounted from its own first visit.
+  const [statsVisited, setStatsVisited] = useState<Record<MediaKind, boolean>>({ anime: false, manga: false });
   // Catálogo's active sub-section (Explorar / Descubrir / Listas). Kept here,
   // not in the view, so it survives switching tabs and back.
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
@@ -249,11 +252,23 @@ export default function App() {
     if (cur !== null) setMangaTrail((tr) => [...tr, cur]);
     setMangaIdRaw(id);
   }, []);
+  /** Open from a card: the poster grows into the detail's cover, as for an anime. */
+  const mangaOpenerRef = useRef<Element | null>(null);
+  const openManga = useCallback(
+    (id: number) => {
+      const from = posterOfLastInteraction();
+      mangaOpenerRef.current = from;
+      transitionTo(() => setMangaId(id), { from, opens: true });
+    },
+    [setMangaId]
+  );
   /** Back from a manga page: to the one it was opened from, else out of the page. */
   const mangaBack = useCallback(() => {
     const tr = mangaTrailRef.current;
     if (tr.length === 0) {
-      setMangaIdRaw(null);
+      const opener = mangaOpenerRef.current;
+      mangaOpenerRef.current = null;
+      transitionTo(() => setMangaIdRaw(null), { findTo: () => (opener?.isConnected ? opener : null) });
       return;
     }
     const rest = tr.slice(0, -1);
@@ -264,7 +279,6 @@ export default function App() {
   }, []);
   const [reading, setReading] = useState<{ manga: Manga; number: string } | null>(null);
   const [mangaVersion, setMangaVersion] = useState(0);
-  const [mangaQuery, setMangaQuery] = useState("");
   const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
   const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
   const closeReader = useCallback(() => {
@@ -281,28 +295,44 @@ export default function App() {
     setKind(next);
     writeKind(next);
   }
-  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorial, setTutorial] = useState<{ tour: MediaKind; from?: number } | null>(null);
   // Read by a refresh that finishes mid-tour: the tour owns the visible tab then.
-  const tutorialOpenRef = useRef(tutorialOpen);
-  tutorialOpenRef.current = tutorialOpen;
+  const tutorialOpenRef = useRef(tutorial !== null);
+  tutorialOpenRef.current = tutorial !== null;
+  /** The user's own switch: the first time in manga, its tour. */
+  function switchKind(next: MediaKind) {
+    changeKind(next);
+    if (next === "manga" && !tutorial && shouldAutoShowTutorial({ seen: readTutorialSeen("manga") })) startTutorial("manga");
+  }
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
-  // Where the user was when the tour started moving between tabs.
   const viewRef = useRef(view);
   viewRef.current = view;
-  const tourReturnRef = useRef<View | null>(null);
-  const showTourTab = useCallback((tab: string) => {
-    tourReturnRef.current ??= viewRef.current;
-    navigateRef.current(tab as View);
+  const startTutorial = useCallback((tour: MediaKind = "anime") => {
+    // The manga one shows the switch itself.
+    if (tour === "anime") changeKind("anime");
+    setTutorial({ tour });
   }, []);
-  const closeTutorial = useCallback(() => {
-    writeTutorialSeen();
-    setTutorialOpen(false);
-    // Phone: land on Pendientes after the tour (the device test saw a blank screen there).
-    const back = isMobile ? "pending" : tourReturnRef.current;
-    tourReturnRef.current = null;
-    if (back) navigateRef.current(back);
+  const showTourTab = useCallback((tab: View, media?: MediaKind) => {
+    if (media) changeKind(media);
+    if (viewRef.current !== tab || selectedRef.current || mangaIdRef.current !== null) navigateRef.current(tab);
   }, []);
+  const closeTutorial = (then: { tour: MediaKind; from?: number } | null = null) => {
+    if (tutorial) writeTutorialSeen(tutorial.tour);
+    setTutorial(then);
+  };
+  /** Opens a series known only by its id: the detail needs the full row. */
+  const openSeriesById = useCallback(
+    (id: number) => {
+      listLibrary()
+        .then((items) => {
+          const hit = items.find((i) => i.series.id === id);
+          if (hit) void openSeries(hit.series, { morph: false });
+        })
+        .catch((err) => console.error("open series by id failed", err));
+    },
+    [openSeries]
+  );
 
   const refreshBadge = useCallback(async () => {
     try {
@@ -391,6 +421,14 @@ export default function App() {
     };
   }, [onPendingDataChanged]);
 
+  // The episodes of a show just followed are in: Pendientes has it now.
+  useEffect(() => {
+    const unlisten = listen("series-episodes", () => void onPendingDataChanged());
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, [onPendingDataChanged]);
+
   // Several sequels at once arrive as one summary instead of one toast per show.
   useEffect(() => {
     const unlisten = listen<number>("new-seasons", (e) => {
@@ -418,9 +456,9 @@ export default function App() {
   // Everyone who has not seen the tutorial gets it once, existing users
   // updating from a build without it included.
   function maybeAutoShowTutorial() {
-    if (!shouldAutoShowTutorial({ seen: readTutorialSeen() })) return;
+    if (!shouldAutoShowTutorial({ seen: readTutorialSeen("anime") })) return;
     // Wait for the startup splash overlay to go away.
-    setTimeout(() => setTutorialOpen(true), TUTORIAL_AFTER_SPLASH_MS);
+    setTimeout(() => startTutorial(), TUTORIAL_AFTER_SPLASH_MS);
   }
 
   function maybeNotify(n: number) {
@@ -465,8 +503,8 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (view === "stats") setStatsVisited(true);
-  }, [view]);
+    if (view === "stats") setStatsVisited((v) => (v[kind] ? v : { ...v, [kind]: true }));
+  }, [view, kind]);
 
   // Every tab besides Stats fully unmounts on switch (see the render below),
   // which used to reset its scroll to the top — annoying on long lists
@@ -548,7 +586,7 @@ export default function App() {
   // Landing on "airing" gives an immediate, visible confirmation that the
   // switch worked (the whole point of the live-verification requirement).
   async function onSiteChanged() {
-    setStatsVisited(false);
+    setStatsVisited((v) => ({ ...v, anime: false }));
     setAiringRefreshSignal((n) => n + 1);
     await onPendingDataChanged();
     navigate("airing");
@@ -669,8 +707,8 @@ export default function App() {
             setView("airing");
             void runCatalogMaintenance();
             // Same once-only rule as the startup path; replayable from Ajustes.
-            if (shouldAutoShowTutorial({ seen: readTutorialSeen() })) {
-              setTutorialOpen(true);
+            if (shouldAutoShowTutorial({ seen: readTutorialSeen("anime") })) {
+              startTutorial();
             }
           }}
         />
@@ -691,7 +729,7 @@ export default function App() {
   const preloadTab = (id: View) => {
     if (id === "library") void loadLibrary();
     else if (id === "catalog") preloadCatalogSection(catalogSection);
-    else if (id === "stats") void loadStats();
+    else if (id === "stats") void (kind === "manga" ? loadMangaStats() : loadStats());
     else if (id === "settings") void loadSettings();
   };
 
@@ -787,7 +825,7 @@ export default function App() {
         {/* Anime or manga applies to these tabs only, and not under an open detail; it sits by
             Refresh, so hiding it moves nothing else. */}
         {KIND_VIEWS.includes(view) && !selected && mangaId === null && !reading && (
-          <MediaKindSwitch value={kind} onChange={changeKind} />
+          <MediaKindSwitch value={kind} onChange={switchKind} />
         )}
         {/* Where the bar is short of room the words hide and the icon or spinner stays (CSS). */}
         <button
@@ -825,9 +863,10 @@ export default function App() {
             {kind === "manga" ? (
               <MangaPendingList
                 version={mangaVersion}
-                onOpen={setMangaId}
+                onOpen={openManga}
                 onRead={readManga}
                 onSearch={() => navigate("catalog")}
+                onChanged={mangaChanged}
               />
             ) : (
             <Pending
@@ -847,6 +886,7 @@ export default function App() {
               onOpenSeries={openSeries}
               refreshSignal={airingRefreshSignal}
               onChanged={onPendingDataChanged}
+              onGoPending={() => navigate("pending")}
             />
             </ErrorBoundary>
           </div>
@@ -857,7 +897,8 @@ export default function App() {
             {kind === "manga" ? (
               <MangaLibraryView
                 version={mangaVersion}
-                onOpen={setMangaId}
+                onOpen={openManga}
+                onRead={readManga}
                 onSearch={() => navigate("catalog")}
                 onChanged={mangaChanged}
               />
@@ -877,7 +918,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <ErrorBoundary name="catalog" resetKey={kind}>
             {kind === "manga" ? (
-              <MangaCatalogView version={mangaVersion} query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} onChanged={mangaChanged} />
+              <MangaCatalogView version={mangaVersion} onOpen={openManga} onChanged={mangaChanged} />
             ) : (
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               {(() => {
@@ -904,27 +945,29 @@ export default function App() {
             </ErrorBoundary>
           </div>
         )}
-        {statsVisited && (
-          <div className="view-panel view-enter" hidden={view !== "stats"}>
-            <ErrorBoundary name="stats" resetKey={kind}>
-            {kind === "manga" && <MangaStatsView version={mangaVersion} />}
-            <div hidden={kind === "manga"}>
+        {statsVisited.manga && (
+          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "manga"}>
+            <ErrorBoundary name="manga-stats">
+            <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
+              <MangaStatsView
+                active={view === "stats" && kind === "manga" && mangaId === null && !reading}
+                version={mangaVersion}
+                onOpen={setMangaId}
+              />
+            </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
+        {statsVisited.anime && (
+          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "anime"}>
+            <ErrorBoundary name="stats">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Stats
                 // Covered by the detail: stop rendering and ignore Escape/back.
                 active={view === "stats" && !selected && kind === "anime"}
-                onOpenSeries={(id) => {
-                  // The graph only knows ids; SeriesDetail needs the full row.
-                  listLibrary()
-                    .then((items) => {
-                      const hit = items.find((i) => i.series.id === id);
-                      if (hit) openSeries(hit.series, { morph: false });
-                    })
-                    .catch((err) => console.error("open series from graph failed", err));
-                }}
+                onOpenSeries={openSeriesById}
               />
             </Suspense>
-            </div>
             </ErrorBoundary>
           </div>
         )}
@@ -932,7 +975,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <ErrorBoundary name="settings">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
-              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={() => setTutorialOpen(true)} />
+              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={startTutorial} />
             </Suspense>
             </ErrorBoundary>
           </div>
@@ -991,7 +1034,22 @@ export default function App() {
           )}
         </ErrorBoundary>
       )}
-      {tutorialOpen && <Tutorial onClose={closeTutorial} onShowTab={showTourTab} />}
+      {tutorial && (
+        <Tutorial
+          key={tutorial.tour}
+          tour={tutorial.tour}
+          from={tutorial.from}
+          view={view}
+          media={kind}
+          openId={tutorial.tour === "manga" ? mangaId : (selected?.id ?? null)}
+          reading={reading !== null}
+          onClose={() => closeTutorial()}
+          onShowTab={showTourTab}
+          onOpen={tutorial.tour === "manga" ? setMangaId : openSeriesById}
+          onCloseReader={closeReader}
+          onOther={() => closeTutorial({ tour: "manga", from: 1 })}
+        />
+      )}
     </div>
   );
 }

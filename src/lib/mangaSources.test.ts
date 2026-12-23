@@ -10,6 +10,7 @@ const base: MangaSourceState = {
   searched: true,
   serves: true,
   manual: false,
+  asking: false,
 };
 
 describe("sourceLabel", () => {
@@ -21,6 +22,11 @@ describe("sourceLabel", () => {
     expect(sourceLabel({ ...base, searched: false })).toBe("notSearched");
     expect(sourceLabel({ ...base, searched: false, serves: false })).toBe("notForLanguages");
     expect(sourceLabel({ ...base, serves: false })).toBe("notForLanguages");
+  });
+
+  it("says searching while the source is being asked, whatever it answered before", () => {
+    expect(sourceLabel({ ...base, asking: true, failed: true })).toBe("searching");
+    expect(sourceLabel({ ...base, asking: true, blocked: true })).toBe("unlinked");
   });
 
   it("keeps unlinked, failed and found first", () => {

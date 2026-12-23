@@ -26,6 +26,7 @@ mod library_export;
 mod matching;
 mod metered_data;
 mod models;
+mod page_fetch;
 mod player;
 mod read_memo;
 mod recommend;
@@ -120,6 +121,24 @@ fn install_panic_log(dir: &std::path::Path) {
     }));
 }
 
+/// Whether the user turned off WebKitGTK's GPU path, as is common on virtual machines and some
+/// NVIDIA setups.
+#[cfg(target_os = "linux")]
+fn software_rendering(var: impl Fn(&str) -> Option<String>) -> bool {
+    ["WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_DISABLE_COMPOSITING_MODE"]
+        .iter()
+        .any(|name| var(name).is_some_and(|v| !v.is_empty() && v != "0"))
+}
+
+/// Without the GPU path WebKitGTK's web process segfaults in a view transition (seen on 2.50 when
+/// opening a series), which leaves a blank window. The frontend already works without the API.
+#[cfg(target_os = "linux")]
+fn no_view_transitions<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("no-view-transitions")
+        .js_init_script("delete Document.prototype.startViewTransition;".to_string())
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -130,6 +149,12 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
+    #[cfg(target_os = "linux")]
+    let builder = if software_rendering(|name| std::env::var(name).ok()) {
+        builder.plugin(no_view_transitions())
+    } else {
+        builder
+    };
     // The scraper's Android backend (see scraper_engine::android).
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_webfetch::init());
@@ -275,13 +300,15 @@ pub fn run() {
             }
 
             anizip::spawn_sync(app.handle().clone());
-            ad_block::init_engine_in_background();
+            ad_block::init_engine_in_background(app.handle().clone());
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::scan_airing,
             commands::list_airing,
+            commands::load_series_episodes,
+            commands::find_episode_sources,
             commands::has_source,
             commands::list_airing_season,
             commands::get_series_banner,
@@ -400,6 +427,7 @@ pub fn run() {
             commands::manga_search,
             commands::manga_detail,
             commands::manga_browse,
+            commands::manga_catalog_page,
             commands::manga_genres,
             commands::manga_follow,
             commands::manga_unfollow,
@@ -421,6 +449,9 @@ pub fn run() {
             commands::manga_get_languages,
             commands::manga_set_languages,
             commands::manga_stats,
+            commands::manga_activity_years,
+            commands::manga_yearly_activity,
+            commands::fill_manga_facts,
             commands::set_series_score,
             commands::set_series_note,
             commands::get_series_review,
@@ -443,4 +474,21 @@ pub fn run() {
         ])
         .run(context)
         .expect("error while running tauri application");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod rendering_tests {
+    use super::software_rendering;
+
+    #[test]
+    fn the_gpu_path_counts_as_off_only_when_a_variable_turns_it_off() {
+        let with = |name: &'static str, value: &'static str| {
+            software_rendering(move |n| (n == name).then(|| value.to_string()))
+        };
+        assert!(with("WEBKIT_DISABLE_DMABUF_RENDERER", "1"));
+        assert!(with("WEBKIT_DISABLE_COMPOSITING_MODE", "1"));
+        assert!(!with("WEBKIT_DISABLE_DMABUF_RENDERER", "0"));
+        assert!(!with("WEBKIT_DISABLE_DMABUF_RENDERER", ""));
+        assert!(!with("OTHER", "1"));
+    }
 }

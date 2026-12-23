@@ -12,6 +12,9 @@ const FORMAT_KEYS: Record<string, MessageKey> = {
   ONA: "format.ONA",
   SPECIAL: "format.SPECIAL",
   MUSIC: "format.MUSIC",
+  MANGA: "manga.format.manga",
+  NOVEL: "manga.format.novel",
+  ONE_SHOT: "manga.format.oneshot",
 };
 
 /** The catalog key for a raw format code, or null when it is not a known one. */

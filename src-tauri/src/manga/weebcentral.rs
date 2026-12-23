@@ -4,32 +4,24 @@
 //! Search is `GET /search/data?text=<q>&...` (a list of `article`s linking to
 //! `/series/<ULID>/<Slug>`), the chapter list is the fragment `/series/<ULID>/full-chapter-list`
 //! and the page images are the fragment `/chapters/<ULID>/images`. The image host answers
-//! without a `Referer`, see [`image_referer`]. A hit is accepted only through [`find_exact`]
-//! against the AniList titles.
+//! without a `Referer`, see [`image_referer`]. Hits go through
+//! `title_match::pick`; the other names and the year are only on the series page.
 //!
-//! Only rows labelled `Chapter <number>` are read. Rows such as `S2 - Chapter 32` (a season
+//! Only rows labelled `Chapter <number>` are read, or, in a series that has none, those of its
+//! own word for it (`Episode 139`, `No. 12`, `# 7`). Rows such as `S2 - Chapter 32` (a season
 //! counter that restarts at 1, so the number collides with another row) and `Prologue 16`
 //! are skipped: a wrong number would put chapters under the wrong progress.
 
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
-
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use scraper::{Html, Selector};
 
-use super::http::{read_capped, BodyError, MAX_BODY_BYTES};
+use super::http::{Pace, Site};
 use super::kind::canonical_number;
-use super::source::{status_error, MAX_CANDIDATES, MangaSource, PageList, SourceChapter, SourceManga};
-use super::title_match::find_exact;
-use crate::retry::{retry_with_hint, RetryPolicy};
+use super::source::{Candidate, MangaSource, PageList, SourceChapter};
 use crate::scraper_engine::is_safe_external_url;
 
 const SITE: &str = "https://weebcentral.com";
 const SERIES_PREFIX: &str = "https://weebcentral.com/series/";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const MIN_GAP: Duration = Duration::from_millis(500);
-const MAX_SEARCH_TITLES: usize = 2;
-const USER_AGENT: &str = concat!("AnimeOnTrack/", env!("CARGO_PKG_VERSION"));
 const SEARCH_QUERY: &str = "sort=Best+Match&order=Descending&official=Any&display_mode=Minimal+Display";
 
 /// The image host (hot.planeptune.us) answers without a `Referer`.
@@ -37,81 +29,7 @@ pub fn image_referer() -> Option<&'static str> {
     None
 }
 
-static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(REQUEST_TIMEOUT)
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
-        .build()
-        .expect("failed to build reqwest client for Weeb Central")
-});
-
-static NEXT_SLOT: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// Keeps requests at least `MIN_GAP` apart (2 per second at most).
-async fn acquire_slot() {
-    let wait = {
-        let mut next = NEXT_SLOT.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        let at = next.map_or(now, |n| n.max(now));
-        *next = Some(at + MIN_GAP);
-        at.saturating_duration_since(now)
-    };
-    if !wait.is_zero() {
-        tokio::time::sleep(wait).await;
-    }
-}
-
-async fn get_text(url: &str) -> Result<String> {
-    enum E {
-        Retry(anyhow::Error),
-        Fatal(anyhow::Error),
-    }
-    let policy = RetryPolicy {
-        max_attempts: 3,
-        base: Duration::from_secs(1),
-        factor: 2.0,
-        max_delay: Duration::from_secs(10),
-        jitter: 0.2,
-    };
-    let result = retry_with_hint(
-        policy,
-        || async {
-            acquire_slot().await;
-            let resp = HTTP_CLIENT
-                .get(url)
-                .send()
-                .await
-                .map_err(|e| E::Retry(anyhow!("Weeb Central request failed: {e}")))?;
-            let status = resp.status();
-            if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
-                return Err(E::Retry(anyhow!("Weeb Central HTTP {status}")));
-            }
-            if !status.is_success() {
-                return Err(E::Fatal(status_error(status, format!("Weeb Central HTTP {status}"))));
-            }
-            read_capped(resp, MAX_BODY_BYTES).await.map_err(|e| match e {
-                BodyError::Read(_) => E::Retry(anyhow!("failed reading Weeb Central response: {e}")),
-                BodyError::TooLarge(_) => E::Fatal(anyhow!("Weeb Central {e}")),
-            })
-        },
-        |e| matches!(e, E::Retry(_)),
-        |_| None,
-    )
-    .await;
-    result.map_err(|e| match e {
-        E::Retry(err) | E::Fatal(err) => err,
-    })
-}
+static HTTP: Site = Site::new("Weeb Central");
 
 /// A series or chapter id: a 26 character ULID.
 fn valid_id(s: &str) -> bool {
@@ -124,17 +42,18 @@ pub(crate) fn validate_series_id(id: &str) -> Result<()> {
 }
 
 /// Every `(series id, title)` of a search answer, in the site's order.
-fn parse_search(html: &str) -> Vec<SourceManga> {
+fn parse_search(html: &str) -> Vec<Candidate> {
     let doc = Html::parse_fragment(html);
     let article = Selector::parse("article").expect("static selector");
     let link = Selector::parse("a[href]").expect("static selector");
     let heading = Selector::parse("h2").expect("static selector");
-    let mut out: Vec<SourceManga> = Vec::new();
+    let fact = Selector::parse("section > div").expect("static selector");
+    let mut out: Vec<Candidate> = Vec::new();
     for card in doc.select(&article) {
         let Some(href) = card.select(&link).find_map(|a| a.value().attr("href")) else { continue };
         let Some(rest) = href.strip_prefix(SERIES_PREFIX) else { continue };
         let id = rest.split('/').next().unwrap_or("");
-        if !valid_id(id) || out.iter().any(|m| m.source_manga_id == id) {
+        if !valid_id(id) || out.iter().any(|m| m.id == id) {
             continue;
         }
         let title = card
@@ -145,18 +64,62 @@ fn parse_search(html: &str) -> Vec<SourceManga> {
         if title.is_empty() {
             continue;
         }
-        out.push(SourceManga { source_manga_id: id.to_string(), title });
+        // "Manhwa", "2018" and the status, one `div` each.
+        let facts: Vec<String> = card.select(&fact).map(|d| d.text().collect::<String>().trim().to_string()).collect();
+        let year = facts.iter().find_map(|f| f.parse().ok().filter(|y| (1900..2100).contains(y)));
+        let kind = facts.into_iter().find(|f| f.starts_with("Man") || f.contains("Novel"));
+        out.push(Candidate { id: id.to_string(), title, kind, year, ..Default::default() });
     }
     out
 }
 
-/// "200" or "350.5" out of a `Chapter <number>` label; anything else is `None`.
-fn label_number(label: &str) -> Option<String> {
-    let n = label.trim().strip_prefix("Chapter ")?.trim();
+/// Names, year and type from the series page: `li`s headed by a `strong` label.
+fn parse_series(html: &str, id: &str) -> Option<Candidate> {
+    let doc = Html::parse_document(html);
+    let row = Selector::parse("li").expect("static selector");
+    let label = Selector::parse("strong").expect("static selector");
+    let name = Selector::parse("ul li").expect("static selector");
+    let value = Selector::parse("span, a").expect("static selector");
+    let heading = Selector::parse("h1").expect("static selector");
+    let text = |e: scraper::ElementRef| e.text().collect::<String>().trim().to_string();
+    let title = doc.select(&heading).map(text).find(|t| !t.is_empty())?;
+    let mut out = Candidate { id: id.to_string(), title, ..Default::default() };
+    for li in doc.select(&row) {
+        let Some(head) = li.select(&label).next().map(text) else { continue };
+        let first = || li.select(&value).next().map(text);
+        if head.starts_with("Associated Name") {
+            out.alt_titles = li.select(&name).map(text).filter(|t| !t.is_empty()).collect();
+        } else if head.starts_with("Released") {
+            out.year = first().and_then(|y| y.parse().ok());
+        } else if head.starts_with("Type") {
+            out.kind = first();
+        }
+    }
+    Some(out)
+}
+
+/// Words that count something else than chapters.
+const NOT_CHAPTERS: [&str; 6] = ["Volume", "Vol.", "Season", "Prologue", "Epilogue", "Special"];
+
+/// `("Chapter", "350.5")` out of `Chapter 350.5`; `None` for anything longer or not numbered.
+fn label_parts(label: &str) -> Option<(&str, String)> {
+    let (word, n) = label.trim().split_once(' ')?;
+    if NOT_CHAPTERS.contains(&word) || word.chars().any(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let n = n.trim();
     let mut parts = n.splitn(2, '.');
     let whole = parts.next()?;
     let frac_ok = parts.next().is_none_or(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()));
-    (!whole.is_empty() && whole.bytes().all(|b| b.is_ascii_digit()) && frac_ok).then(|| n.to_string())
+    (!whole.is_empty() && whole.bytes().all(|b| b.is_ascii_digit()) && frac_ok).then(|| (word, n.to_string()))
+}
+
+/// What this series calls a chapter: "Chapter" when it is used at all, else its commonest word.
+fn chapter_word(labels: &[String]) -> String {
+    let words: Vec<&str> = labels.iter().filter_map(|l| label_parts(l)).map(|(word, _)| word).collect();
+    let count = |word: &str| words.iter().filter(|w| **w == word).count();
+    let commonest = words.iter().copied().max_by_key(|word| count(word)).unwrap_or("Chapter");
+    if words.contains(&"Chapter") { "Chapter" } else { commonest }.to_string()
 }
 
 /// One chapter per number, newest first as the site lists them.
@@ -165,6 +128,10 @@ fn parse_chapters(html: &str) -> Vec<SourceChapter> {
     let row = Selector::parse("a[href^=\"/chapters/\"]").expect("static selector");
     let label = Selector::parse("span.grow > span").expect("static selector");
     let time = Selector::parse("time[datetime]").expect("static selector");
+    let text_of = |s: scraper::ElementRef| s.text().collect::<String>();
+    let labels: Vec<String> = doc.select(&row).filter_map(|a| a.select(&label).next().map(text_of)).collect();
+    let word = chapter_word(&labels);
+    let mut seen = std::collections::HashSet::new();
     let mut out: Vec<SourceChapter> = Vec::new();
     for a in doc.select(&row) {
         let id = a.value().attr("href").and_then(|h| h.strip_prefix("/chapters/")).unwrap_or("");
@@ -174,11 +141,11 @@ fn parse_chapters(html: &str) -> Vec<SourceChapter> {
         let Some(number) = a
             .select(&label)
             .next()
-            .and_then(|s| label_number(&s.text().collect::<String>()))
+            .and_then(|s| label_parts(&text_of(s)).filter(|(w, _)| *w == word).map(|(_, n)| n))
         else {
             continue;
         };
-        if out.iter().any(|c| canonical_number(&c.number) == canonical_number(&number)) {
+        if !seen.insert(canonical_number(&number)) {
             continue;
         }
         let published_at = a
@@ -210,8 +177,23 @@ fn parse_pages(html: &str) -> Vec<String> {
         .collect()
 }
 
+/// The search finds nothing for a query with punctuation in it, whatever the title says:
+/// hyphens and colons become spaces, and of a title cut by an apostrophe the longest run stays
+/// ("A Returner's Magic Should Be Special" is found by "Magic Should Be Special").
+fn plain_query(query: &str) -> String {
+    let runs = query.split(['\'', '\u{2019}', '\u{2018}', '`']).enumerate().map(|(i, run)| {
+        let spaced: String = run.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+        let words: Vec<&str> = spaced.split_whitespace().collect();
+        // The "s", "t" or "m" left by the apostrophe, and an article after it.
+        let is_scrap = |w: &&&str| i > 0 && (w.len() == 1 || w.eq_ignore_ascii_case("the"));
+        let skip = words.iter().take_while(is_scrap).count();
+        words[skip.min(words.len().saturating_sub(1))..].join(" ")
+    });
+    runs.max_by_key(|run| run.chars().count()).unwrap_or_default()
+}
+
 fn search_url(query: &str) -> String {
-    format!("{SITE}/search/data?text={}&{SEARCH_QUERY}", urlencoding::encode(query.trim()))
+    format!("{SITE}/search/data?text={}&{SEARCH_QUERY}", urlencoding::encode(&plain_query(query)))
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -228,34 +210,14 @@ impl MangaSource for WeebCentral {
         "weebcentral"
     }
 
-    async fn find_by_anilist_id(
-        &self,
-        _anilist_id: i64,
-        titles: &[String],
-    ) -> Result<Option<SourceManga>> {
-        let mut terms: Vec<&String> = Vec::new();
-        for t in titles {
-            if !t.trim().is_empty() && !terms.iter().any(|x| x.eq_ignore_ascii_case(t)) {
-                terms.push(t);
-            }
-            if terms.len() == MAX_SEARCH_TITLES {
-                break;
-            }
-        }
-        for term in terms {
-            let found = parse_search(&get_text(&search_url(term)).await?);
-            let names: Vec<&str> = found.iter().map(|m| m.title.as_str()).collect();
-            if let Some(i) = find_exact(titles, &names) {
-                return Ok(Some(found[i].clone()));
-            }
-        }
-        Ok(None)
+    async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
+        Ok(parse_search(&HTTP.get(Pace::Background, "search", &search_url(query)).await?))
     }
 
-    async fn search(&self, query: &str) -> Result<Vec<SourceManga>> {
-        let mut found = parse_search(&get_text(&search_url(query)).await?);
-        found.truncate(MAX_CANDIDATES);
-        Ok(found)
+    async fn describe(&self, source_manga_id: &str) -> Result<Option<Candidate>> {
+        validate_series_id(source_manga_id)?;
+        let html = HTTP.get(Pace::Background, "series", &format!("{SITE}/series/{source_manga_id}")).await?;
+        Ok(parse_series(&html, source_manga_id))
     }
 
     async fn chapters(
@@ -269,7 +231,7 @@ impl MangaSource for WeebCentral {
         if !languages.is_empty() && !languages.iter().any(|l| l.eq_ignore_ascii_case("en")) {
             return Ok(Vec::new());
         }
-        let html = get_text(&format!("{SITE}/series/{source_manga_id}/full-chapter-list")).await?;
+        let html = HTTP.get(Pace::Background, "chapters", &format!("{SITE}/series/{source_manga_id}/full-chapter-list")).await?;
         Ok(parse_chapters(&html))
     }
 
@@ -277,7 +239,7 @@ impl MangaSource for WeebCentral {
         if !valid_id(source_chapter_id) {
             bail!("invalid Weeb Central chapter id");
         }
-        let html = get_text(&format!("{SITE}/chapters/{source_chapter_id}/images")).await?;
+        let html = HTTP.get(Pace::Reader, "pages", &format!("{SITE}/chapters/{source_chapter_id}/images")).await?;
         Ok(PageList { urls: parse_pages(&html) })
     }
 }
@@ -294,7 +256,7 @@ mod tests {
     fn search_reads_ids_and_titles() {
         let found = parse_search(SEARCH);
         let pairs: Vec<(&str, &str)> =
-            found.iter().map(|m| (m.source_manga_id.as_str(), m.title.as_str())).collect();
+            found.iter().map(|m| (m.id.as_str(), m.title.as_str())).collect();
         assert_eq!(
             pairs,
             [
@@ -307,11 +269,13 @@ mod tests {
     }
 
     #[test]
-    fn only_an_exact_title_is_accepted() {
-        let found = parse_search(SEARCH);
-        let names: Vec<&str> = found.iter().map(|m| m.title.as_str()).collect();
-        assert_eq!(find_exact(&["Solo Leveling".to_string()], &names), Some(0));
-        assert_eq!(find_exact(&["Solo".to_string()], &names), None);
+    fn the_series_page_gives_other_names_year_and_type() {
+        let html = r#"<h1 class="x">Solo Leveling</h1><ul><li><strong>Author(s): </strong><span><a>GEE</a></span></li>
+            <li><strong>Type: </strong><a href="/x">Manhwa</a></li><li><strong>Released: </strong><span>2018</span></li>
+            <li><strong>Associated Name(s)</strong><ul class="list-disc"><li>Only I level up</li></ul></li></ul>"#;
+        let c = parse_series(html, "ID").unwrap();
+        assert_eq!((c.title.as_str(), c.year, c.kind.as_deref()), ("Solo Leveling", Some(2018), Some("Manhwa")));
+        assert_eq!(c.alt_titles, ["Only I level up"]);
     }
 
     #[test]
@@ -341,14 +305,31 @@ mod tests {
     }
 
     #[test]
+    fn queries_lose_their_punctuation() {
+        assert_eq!(plain_query("Kaguya-sama: Love is War"), "Kaguya sama Love is War");
+        assert_eq!(plain_query("A Returner's Magic Should Be Special"), "Magic Should Be Special");
+        assert_eq!(plain_query("I\u{2019}m the Max-Level Newbie"), "Max Level Newbie");
+        assert_eq!(plain_query("Solo Leveling"), "Solo Leveling");
+    }
+
+    #[test]
     fn labels_need_a_plain_number() {
-        assert_eq!(label_number(" Chapter 12 "), Some("12".into()));
-        assert_eq!(label_number("Chapter 12.5"), Some("12.5".into()));
-        assert_eq!(label_number("S2 - Chapter 12"), None);
-        assert_eq!(label_number("Chapter 12.5.1"), None);
-        assert_eq!(label_number("Chapter 12."), None);
-        assert_eq!(label_number("Prologue 3"), None);
-        assert_eq!(label_number("Chapter "), None);
+        let number = |label| label_parts(label).map(|(_, n)| n);
+        assert_eq!(number(" Chapter 12 "), Some("12".into()));
+        assert_eq!(number("Chapter 12.5"), Some("12.5".into()));
+        for bad in ["S2 - Chapter 12", "Chapter 12.5.1", "Chapter 12.", "Prologue 3", "Volume 3", "Chapter ", "Chapter"] {
+            assert_eq!(number(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_series_with_its_own_word_for_chapters_is_read_too() {
+        let word = |labels: &[&str]| chapter_word(&labels.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        assert_eq!(word(&["Episode 2", "Episode 1", "Extra 1"]), "Episode");
+        assert_eq!(word(&["Extra 2", "Extra 1", "Chapter 1"]), "Chapter");
+        assert_eq!(word(&["S2 - Chapter 2"]), "Chapter");
+        let html = r#"<a href="/chapters/01J76XZ98GRB6ERZ63PJWG3XRK"><span class="grow"><span>Episode 139.5</span></span></a>"#;
+        assert_eq!(parse_chapters(html)[0].number, "139.5");
     }
 
     #[test]
@@ -368,7 +349,7 @@ mod tests {
         assert!(!valid_id("01j76xycpsy3c4bnpbry8jmcbe"));
         assert!(!valid_id("../../../../etc/passwd/xxxx"));
         assert_eq!(image_referer(), None);
-        assert!(search_url("a b&c").contains("text=a%20b%26c&"));
+        assert!(search_url("a b&c").contains("text=a%20b%20c&"));
     }
 
     #[tokio::test]
@@ -377,22 +358,5 @@ mod tests {
         assert!(s.chapters("../x", &[]).await.is_err());
         assert!(s.pages("a/b").await.is_err());
         assert!(s.chapters("01J76XYCPSY3C4BNPBRY8JMCBE", &["es".to_string()]).await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    #[ignore = "live network"]
-    async fn live_solo_leveling() {
-        let s = WeebCentral::new();
-        let m = s
-            .find_by_anilist_id(0, &["Solo Leveling".to_string()])
-            .await
-            .unwrap()
-            .expect("found");
-        println!("manga: {m:?}");
-        let ch = s.chapters(&m.source_manga_id, &["en".to_string()]).await.unwrap();
-        println!("chapters: {} first={:?}", ch.len(), ch.first());
-        let p = s.pages(&ch[0].source_chapter_id).await.unwrap();
-        println!("pages: {} first={:?}", p.urls.len(), p.urls.first());
-        assert!(!p.urls.is_empty());
     }
 }

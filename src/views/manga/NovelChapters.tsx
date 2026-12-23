@@ -1,19 +1,18 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  novelChapters,
   novelSetSource,
   novelSetSourceMatch,
   novelSourceSearch,
   novelSources,
   type Manga,
   type NovelCandidate,
-  type NovelChapterList,
   type NovelSourceState,
 } from "../../api";
 import { CheckMark } from "../../components/CheckMark";
 import { useT } from "../../i18n";
-import { firstUnread, groupByVolume, novelEntries, novelSourceName } from "../../lib/novelChapters";
+import { firstUnread, groupByVolume, novelSourceName } from "../../lib/novelChapters";
 import { novelSourceLabel } from "../../lib/novelSources";
+import { useNovelChapters } from "../../lib/useNovelChapters";
 import "../../styles/novel-reader.css";
 
 const FIRST_CHAPTERS = 60;
@@ -30,10 +29,9 @@ export function NovelChapters({
   onOpen: (number: string) => void;
 }) {
   const t = useT();
-  const [data, setData] = useState<NovelChapterList | null>(null);
+  const { list: data, failed, load: loadList, entries, languages, language, setLanguage } = useNovelChapters(manga.id);
   const [sources, setSources] = useState<NovelSourceState[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [all, setAll] = useState(false);
   const [showSources, setShowSources] = useState(false);
   const [pickFor, setPickFor] = useState<string | null>(null);
@@ -41,37 +39,37 @@ export function NovelChapters({
   const [pickResults, setPickResults] = useState<NovelCandidate[] | null>(null);
   const [pickBusy, setPickBusy] = useState(false);
   const pickRun = useRef(0);
-  const latest = useRef(0);
 
-  const load = useCallback(async () => {
-    const mine = ++latest.current;
-    setBusy(true);
-    setFailed(false);
-    try {
-      // The chapter list must not depend on the source list.
-      const [list, states] = await Promise.all([novelChapters(manga.id), novelSources(manga.id).catch(() => [])]);
-      if (mine !== latest.current) return;
-      setData(list);
-      setSources(states);
-    } catch (err) {
-      console.error("novel chapters failed", err);
-      if (mine === latest.current) setFailed(true);
-    } finally {
-      if (mine === latest.current) setBusy(false);
-    }
-  }, [manga.id]);
+  const busy = saving || !!data?.refreshing;
 
+  const load = useCallback(() => loadList().finally(() => setSaving(false)), [loadList]);
+
+  // The hook loads the first time; `version` is for changes made outside (the reader).
+  const seenVersion = useRef(version);
   useEffect(() => {
+    if (seenVersion.current === version) return;
+    seenVersion.current = version;
     void load();
   }, [load, version]);
 
-  const entries = useMemo(() => (data ? novelEntries(data) : []), [data]);
+  // The states change with every answer, and each answer renews the list.
+  useEffect(() => {
+    let cancelled = false;
+    novelSources(manga.id).then(
+      (states) => !cancelled && setSources(states),
+      (err) => console.error("novel sources failed", err)
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [manga.id, data]);
+
   const next = firstUnread(entries);
   const visible = all ? entries : entries.slice(0, FIRST_CHAPTERS);
   const groups = useMemo(() => groupByVolume(visible), [visible]);
 
   async function relink(state: NovelSourceState) {
-    setBusy(true);
+    setSaving(true);
     try {
       await novelSetSource(manga.id, state.source, state.blocked);
     } catch (err) {
@@ -112,7 +110,7 @@ export function NovelChapters({
     pickRun.current++;
     setPickFor(null);
     setPickResults(null);
-    setBusy(true);
+    setSaving(true);
     try {
       await novelSetSourceMatch(manga.id, source, candidate.id);
     } catch (err) {
@@ -141,6 +139,22 @@ export function NovelChapters({
           {t(showSources ? "novel.sourcesHide" : "novel.sources")}
         </button>
       </div>
+
+      {languages.length > 1 && (
+        <div className="seg novel-languages" role="group" aria-label={t("novel.language")}>
+          {languages.map((l) => (
+            <button
+              key={l.language}
+              type="button"
+              className={`seg-btn${l.language === language ? " active" : ""}`}
+              aria-pressed={l.language === language}
+              onClick={() => setLanguage(l.language)}
+            >
+              {l.language.toUpperCase()} · {l.count}
+            </button>
+          ))}
+        </div>
+      )}
 
       {showSources && (
         <div className="novel-sources">
@@ -236,7 +250,7 @@ export function NovelChapters({
       )}
 
       {failed && <p className="manga-meta" role="alert">{t("novel.loadFailed")}</p>}
-      {!failed && busy && !data && <p className="manga-meta">{t("common.loading")}</p>}
+      {!failed && !entries.length && (busy || !data) && <p className="manga-meta">{t("novel.searching")}</p>}
       {data && !entries.length && !busy && !failed && <p className="manga-meta">{t("novel.noChapters")}</p>}
 
       {groups.map((group, i) => (

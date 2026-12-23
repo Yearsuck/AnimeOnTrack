@@ -18,7 +18,11 @@ export interface VolumeGroup {
 
 /** Proper names of the novel sources, by backend id. */
 export const NOVEL_SOURCE_NAMES: Record<string, string> = {
+  lnori: "LNORI",
+  libread: "LibRead",
   bakatsuki: "Baka-Tsuki",
+  bunkobon: "Bunkobon",
+  skynovels: "SkyNovels",
   readnovelfull: "ReadNovelFull",
   tunovelaligera: "TuNovelaLigera",
 };
@@ -27,20 +31,45 @@ export const novelSourceName = (source: string): string => NOVEL_SOURCE_NAMES[so
 
 const value = (number: string): number => Number.parseFloat(number) || 0;
 
+/** The languages that have chapters, the reader's first ones first, with how many each has. */
+export function novelLanguages(list: NovelChapterList): { language: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const { language } of list.chapters) counts.set(language, (counts.get(language) ?? 0) + 1);
+  return [...counts].map(([language, count]) => ({ language, count }));
+}
+
 /**
- * One entry per number (read marks are keyed by number alone), the first row wins because the
- * backend lists the reader's languages first. Oldest first: a novel is read forwards.
+ * The language to read in: `chosen` when it has chapters, else the first of the reader's
+ * languages that is not far behind (a translation of 38 chapters loses to one of 338).
  */
-export function novelEntries(list: NovelChapterList): NovelEntry[] {
+export function novelLanguage(list: NovelChapterList, chosen?: string | null): string | undefined {
+  const all = novelLanguages(list);
+  if (chosen && all.some((l) => l.language === chosen)) return chosen;
+  const most = Math.max(0, ...all.map((l) => l.count));
+  return all.find((l) => l.count * 2 >= most)?.language;
+}
+
+/**
+ * The chapters of one language, oldest first: each one numbers its chapters its own way.
+ * With nothing marked yet, the counter kept by hand says how far the reader is.
+ */
+export function novelEntries(list: NovelChapterList, language = novelLanguage(list)): NovelEntry[] {
   const done = new Set(list.read);
   const seen = new Set<string>();
   const out: NovelEntry[] = [];
   for (const chapter of list.chapters) {
-    if (seen.has(chapter.number)) continue;
+    if (chapter.language !== language || seen.has(chapter.number)) continue;
     seen.add(chapter.number);
     out.push({ number: chapter.number, value: value(chapter.number), read: done.has(chapter.number), chapter });
   }
-  return out.sort((a, b) => a.value - b.value);
+  out.sort((a, b) => a.value - b.value);
+  if (done.size === 0 && list.counted > 0) {
+    out.forEach((entry, i) => {
+      const at = list.counted_unit === "volume" ? value(entry.chapter.volume ?? "") || Infinity : i + 1;
+      entry.read = at <= list.counted;
+    });
+  }
+  return out;
 }
 
 /** Consecutive chapters of one volume share a group; a volume change starts a new one. */

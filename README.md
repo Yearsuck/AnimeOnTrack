@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.37.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.38.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0370">What's New in v0.37.0</a></li>
+    <li><a href="#whats-new-in-v0380">What's New in v0.38.0</a></li>
+    <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
     <li><a href="#previous-release-v0360">Previous release: v0.36.0</a></li>
     <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
     <li><a href="#previous-release-v0340">Previous release: v0.34.0</a></li>
@@ -132,10 +133,15 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 
 ## Key Features
 
-### 📖 Manga: follow and read in the app
-Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru, MangaTaro, Weeb Central and Mangapill (English), Manga-Oni and ManhwaWeb (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. In Pending, **+1** marks the next chapter read and offers an Undo for a few seconds. Chapters that are only published on an official site open there. The **Where to read** tab of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a different title may not be found. Each chapter shows its source, and its scanlation group when the source names one.
+### 🧭 A tour done on the real app
+The first run asks one question (Spanish or English subtitles) and finds a working site by itself. Then a tour rings the real buttons and waits until you press them: follow a show, see its episodes in Pending, choose which site to watch on, download an episode, mark it seen, drop it or unfollow it. The first time you switch to Manga a second tour does the same with a title and the reader. Leave at any point; both can be replayed from Settings.
 
-Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and filters by format, genre and new chapters. The manga Catalog shows a featured title, rails (trending, popular, manhwa, manhua, new releases, light novels), genre browsing and AniList search. The manga Statistics view shows chapters read, series in progress, unread and caught-up figures, chapters per day with streaks, and your most read genres, formats and titles. Light novels are read in the app from Baka-Tsuki, ReadNovelFull (English) and TuNovelaLigera (Spanish), and have a progress counter: "Volume 7 of 23" (or "Chapter 120 of 300" for web novels), a +1 button with Undo, a number you can type and a switch between volumes and chapters. Reaching the total offers to mark the title Completed, novels you are reading appear in Pending, and Statistics count novel volumes and chapters apart from manga chapters.
+Following a show reads its episodes at once, so it reaches Pending in a second or two instead of at the next refresh. In Pending, the arrow next to **Watch** downloads that episode or looks for it on the other sites.
+
+### 📖 Manga: follow and read in the app
+Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru, MangaTaro, Weeb Central, Mangapill and MangaKatana (English), Manga-Oni, ManhwaWeb, LectorTMO and InManga (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. Pending lists every chapter left per title: mark one read (the earlier ones follow, with an Undo for a few seconds) or catch up with the whole title. Chapters that are only published on an official site open there. The **Chapter sources** panel of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a name neither AniList nor MangaDex knows may not be found. Following a title answers at once and its chapters appear as each source responds; if a source gives no pages for a chapter, the reader goes on with the next one and says so, and its settings let you pick the source. Each chapter shows its source, and its scanlation group when the source names one.
+
+Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and the same filters as anime (format, publication status, genres to include or exclude), plus a selection mode to change several titles at once. The manga Catalog shows a featured title, rails (popular, manhwa, manhua, new releases, light novels), genre browsing, AniList search and the filter drawer of the anime catalogue (status, genres, format, score, dates, order). The manga Statistics page works like the anime one, with the same three tabs: a summary (chapters read, estimated reading time, completion, titles, a yearly heatmap and the last 30 days, your library by state, top titles and authors, decades, record, streak, reading hours, popularity and titles you left half-read), a 3D graph of your titles by genre, and ranked genre and tag cards with the split by type (manga, manhwa, manhua, novel). Times are estimates, since reading speed is not measured. Light novels are read in the app from LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon (English), TuNovelaLigera and SkyNovels (Spanish), and have a progress counter: "Volume 7 of 23" (or "Chapter 120 of 300" for web novels), a +1 button with Undo, a number you can type and a switch between volumes and chapters. Reaching the total offers to mark the title Completed, novels you are reading appear in Pending, and Statistics count novel volumes and chapters apart from manga chapters.
 
 ### 💾 Offline Episode Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
@@ -246,7 +252,7 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 
 1. Navigate to the [**Releases Page**](https://github.com/Yearsuck/AnimeOnTrack/releases/latest).
 2. Download the installer for your system: `AnimeOnTrack_*_x64-setup.exe` or `.msi` (Windows), `.deb` or `.AppImage` (Linux).
-3. Run it. On first launch, select your preferred streaming site in **Settings** and initiate your initial library scan.
+3. Run it. On first launch choose your subtitle language; the app picks a working site and shows what is airing. The site can be changed later in **Settings**.
 
 > [!NOTE]
 > **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker uses a shorter host list, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.
@@ -406,7 +412,21 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.37.0
+## What's New in v0.38.0
+
+* **Light novels, really readable**: seven text sites (five in English, two in Spanish) feed the chapter list and the reader, and unread chapters show in Pending like everything else.
+* **Far more manga and manhwa**: ten sites are asked at once and titles are matched even when they are spelled differently. Tall pages open as a vertical strip, and the reader moves to another site when one fails.
+* **Anime and manga look and work the same**: Pending, Library, Catalogue, title pages and Statistics share one design.
+* **Much faster**: most pages no longer need a hidden browser window. On our Linux test machine the airing list went from 9.9 s to 0.8 s, and a refresh with nothing new from 7.9 s to 0.7 s.
+* **A tour on the real app**, one for anime and one for manga: follow, pick a site, download, mark, drop and unfollow.
+* **Fixes**: AnimeLand and Aniwaves work again, JKAnime lists every airing show, and on Linux the server buttons of the player respond and opening a title no longer crashes with software rendering.
+* **Not verified yet**: this version was tried by hand on Linux only. On Windows it builds and passes the automatic tests.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.37.0
 
 * **Download all pending**: one button on the Pending screen queues every episode listed there.
 * **Progress survives linking**: an imported or carried-over show keeps its watched episodes when it is linked to another site.
@@ -428,7 +448,7 @@ AnimeOnTrack/
 
 * **Linux works**: the `.deb` and AppImage can now scan sites and detect new episodes (earlier Linux builds opened but could not get past setup). The episode viewer blocks ad hosts, and the packages bring the video plugins it needs.
 * **Known limits on Linux**: the ad blocker uses a shorter list than on Windows, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
-* **Known broken sites (every system)**: Aniwaves and AnimeLand changed their pages and AnimoraTV's server is failing, so scans of those three return an error.
+* **Known broken site (every system)**: AnimoraTV's server is failing, so its scans return an error.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

@@ -15,13 +15,12 @@ use scraper::{Html, Selector};
 
 use super::net::{build_client, send_text, Pacer};
 use super::source::{
-    format_number, search_terms, ChapterText, NovelSource, SourceNovel, SourceNovelChapter, MAX_CANDIDATES,
+    format_number, ChapterText, NamedText, NovelQuery, NovelSource, SourceNovel, SourceNovelChapter, MAX_CANDIDATES,
 };
 use super::text::{collapse, extract};
-use crate::manga::title_match::find_exact;
 
 const BASE: &str = "https://readnovelfull.com";
-const MAX_SEARCH_TITLES: usize = 2;
+const MAX_QUERIES: usize = 3;
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| build_client("ReadNovelFull"));
 static PACER: Pacer = Pacer::new(Duration::from_millis(800));
@@ -152,12 +151,11 @@ impl NovelSource for ReadNovelFull {
         "readnovelfull"
     }
 
-    async fn find(&self, titles: &[String]) -> Result<Option<SourceNovel>> {
-        for term in search_terms(titles, MAX_SEARCH_TITLES) {
-            let found = parse_search(&get(&format!("/novel-list/search?keyword={}", urlencoding::encode(term))).await?);
-            let names: Vec<&str> = found.iter().map(|n| n.title.as_str()).collect();
-            if let Some(i) = find_exact(titles, &names) {
-                return Ok(Some(found[i].clone()));
+    async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
+        for term in query.queries(MAX_QUERIES) {
+            let found = parse_search(&get(&format!("/novel-list/search?keyword={}", urlencoding::encode(&term))).await?);
+            if let Some(novel) = query.pick(&found).into_iter().next() {
+                return Ok(Some(novel));
             }
         }
         Ok(None)
@@ -170,7 +168,7 @@ impl NovelSource for ReadNovelFull {
         Ok(found)
     }
 
-    async fn chapters(&self, source_novel_id: &str) -> Result<Vec<SourceNovelChapter>> {
+    async fn chapters(&self, source_novel_id: &str, _: &[SourceNovelChapter]) -> Result<Vec<SourceNovelChapter>> {
         if !valid_novel_id(source_novel_id) {
             bail!("invalid ReadNovelFull novel id");
         }
@@ -179,11 +177,12 @@ impl NovelSource for ReadNovelFull {
         Ok(parse_archive(&get(&format!("/ajax/chapter-archive?novelId={id}")).await?))
     }
 
-    async fn text(&self, source_chapter_id: &str) -> Result<ChapterText> {
+    async fn text(&self, source_chapter_id: &str) -> Result<Vec<NamedText>> {
         if !valid_chapter_id(source_chapter_id) {
             bail!("invalid ReadNovelFull chapter id");
         }
-        parse_text(&get(&format!("/{source_chapter_id}.html")).await?)
+        let text = parse_text(&get(&format!("/{source_chapter_id}.html")).await?)?;
+        Ok(vec![(source_chapter_id.to_string(), text)])
     }
 }
 
@@ -202,9 +201,9 @@ mod tests {
         assert_eq!(found.len(), 3);
         assert_eq!(found[1].source_novel_id, "silver-overlord-v1");
         assert_eq!(found[1].title, "Silver Overlord");
-        let names: Vec<&str> = found.iter().map(|n| n.title.as_str()).collect();
-        assert_eq!(find_exact(&["silver overlord".to_string()], &names), Some(1));
-        assert_eq!(find_exact(&["Overlord".to_string()], &names), None);
+        let pick = |t: &str| NovelQuery::new(0, vec![t.into()]).pick(&found);
+        assert_eq!(pick("silver overlord")[0], found[1]);
+        assert!(pick("Overlord").is_empty());
     }
 
     #[test]
@@ -270,9 +269,9 @@ mod tests {
         let s = ReadNovelFull;
         let n = s.search("silver overlord").await.unwrap();
         println!("{n:?}");
-        let ch = s.chapters("silver-overlord-v1").await.unwrap();
+        let ch = s.chapters("silver-overlord-v1", &[]).await.unwrap();
         println!("{} chapters", ch.len());
-        let t = s.text(&ch[0].source_chapter_id).await.unwrap();
+        let (_, t) = s.text(&ch[0].source_chapter_id).await.unwrap().remove(0);
         assert!(!t.paragraphs.is_empty());
     }
 }

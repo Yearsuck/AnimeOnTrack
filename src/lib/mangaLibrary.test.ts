@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Manga, MangaLibraryItem } from "../api";
+import { cycleGenre, NO_GENRES } from "./genreFilter";
 import {
   applyFilters,
   genreOptions,
@@ -8,7 +9,6 @@ import {
   sortItems,
   statusOf,
   tabCounts,
-  visibleGenres,
   visibleItems,
 } from "./mangaLibrary";
 
@@ -52,9 +52,13 @@ describe("mangaLibrary helpers", () => {
     const all = [a, b];
     expect(applyFilters(all, { ...NO_FILTERS, query: " bers" })).toEqual([a]);
     expect(applyFilters(all, { ...NO_FILTERS, format: "manhwa" })).toEqual([b]);
-    expect(applyFilters(all, { ...NO_FILTERS, genre: "Fantasy" })).toEqual([b]);
+    expect(applyFilters(all, { ...NO_FILTERS, genres: cycleGenre(NO_GENRES, "Fantasy") })).toEqual([b]);
     expect(applyFilters(all, { ...NO_FILTERS, onlyNew: true })).toEqual([a]);
     expect(applyFilters(all, NO_FILTERS)).toHaveLength(2);
+    const over = item({ status: "FINISHED" });
+    const going = item({ status: "HIATUS" });
+    expect(applyFilters([over, going], { ...NO_FILTERS, publication: "finished" })).toEqual([over]);
+    expect(applyFilters([over, going], { ...NO_FILTERS, publication: "releasing" })).toEqual([going]);
   });
 
   it("sorts by recent with never-read last", () => {
@@ -86,13 +90,9 @@ describe("mangaLibrary helpers", () => {
     expect(visibleItems([r, p], "all", "title")).toHaveLength(2);
   });
 
-  it("lists genres once, sorted, and keeps the active one under the cap", () => {
+  it("lists genres once, sorted", () => {
     const g = genreOptions([item({ genres: ["B", "A"] }), item({ genres: ["A", "C"] })]);
     expect(g).toEqual(["A", "B", "C"]);
-    const many = Array.from({ length: 20 }, (_, i) => `G${String(i).padStart(2, "0")}`);
-    expect(visibleGenres(many, "all", false)).toHaveLength(12);
-    expect(visibleGenres(many, "G19", false)).toContain("G19");
-    expect(visibleGenres(many, "all", true)).toHaveLength(20);
   });
 
   it("parses stored values defensively", () => {

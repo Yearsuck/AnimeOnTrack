@@ -53,6 +53,22 @@ export function saveNovelPrefs(store: Store, prefs: NovelPrefs): void {
   }
 }
 
+const LANGUAGE_KEY = "aot.novelLanguage";
+
+/** The language a novel is read in, when the reader picked one. */
+export function loadNovelLanguage(store: Store, mangaId: number): string | null {
+  const v = json(store, LANGUAGE_KEY)[String(mangaId)];
+  return typeof v === "string" ? v : null;
+}
+
+export function saveNovelLanguage(store: Store, mangaId: number, language: string): void {
+  try {
+    store.setItem(LANGUAGE_KEY, JSON.stringify({ ...json(store, LANGUAGE_KEY), [mangaId]: language }));
+  } catch {
+    /* as above */
+  }
+}
+
 const scrollKey = (mangaId: number, number: string) => `${mangaId}:${number}`;
 
 /** Where the chapter was left, as a fraction of its scrollable length (stable across font changes). */

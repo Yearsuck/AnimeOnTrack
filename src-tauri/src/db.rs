@@ -27,9 +27,21 @@ pub struct Db {
     pub conn: Connection,
 }
 
+/// SQLite's memory statistics take one process-wide lock on every allocation, and nothing
+/// here reads them. Only possible before the first connection opens.
+fn configure_sqlite() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: called with the argument type this option documents (one int). When SQLite is
+        // already initialised it returns SQLITE_MISUSE and changes nothing.
+        unsafe { rusqlite::ffi::sqlite3_config(rusqlite::ffi::SQLITE_CONFIG_MEMSTATUS, 0 as std::ffi::c_int) };
+    });
+}
+
 impl Db {
     /// Open a DB at `path` (":memory:" for tests) and ensure schema exists.
     pub fn open(path: &str) -> Result<Self> {
+        configure_sqlite();
         let conn = Connection::open(path)?;
         // Wait (up to 5 s) instead of failing instantly with SQLITE_BUSY when
         // another connection holds a lock. It matters when the UI-hang
@@ -59,6 +71,7 @@ impl Db {
         }
         let db = Db { conn };
         db.init_schema()?;
+        db.create_web_cache()?;
         db.migrate_animeytx_domain()?;
         db.migrate_animeflv_domain()?;
         db.migrate_aniwaves_domain()?;
@@ -723,6 +736,19 @@ impl Db {
         ensure_column(&self.conn, "series", "user_note", "TEXT")?;
         ensure_column(&self.conn, "manga", "user_score", "REAL")?;
         ensure_column(&self.conn, "manga", "user_note", "TEXT")?;
+        // What the statistics show and only AniList knows (db/manga_facts.rs), filled in the
+        // background. `tags` and `authors` are JSON arrays of names; `chapters_total` is
+        // AniList's count for a finished title. NULL = not asked yet, or AniList has none.
+        ensure_column(&self.conn, "manga", "tags", "TEXT")?;
+        ensure_column(&self.conn, "manga", "authors", "TEXT")?;
+        ensure_column(&self.conn, "manga", "start_year", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "popularity", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "chapters_total", "INTEGER")?;
+        ensure_column(&self.conn, "manga", "facts_checked_at", "TEXT")?;
+        // Reading activity per day (statistics) without scanning every read mark.
+        self.conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_manga_progress_user_read ON manga_progress(read_at) WHERE via='user';",
+        )?;
 
         // One-time repair for the episode-duplication bug. The target sites
         // occasionally move to a new domain (e.g. wwv.animeytx.net began
@@ -831,6 +857,7 @@ impl Db {
 }
 
 mod export;
+mod web_cache;
 mod import;
 pub use import::ImportReport;
 mod sources;
@@ -838,6 +865,8 @@ mod settings;
 mod episodes;
 pub(crate) mod manga;
 pub(crate) mod manga_novels;
+mod manga_facts;
+pub use manga_facts::MangaFacts;
 mod manga_sources;
 pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;

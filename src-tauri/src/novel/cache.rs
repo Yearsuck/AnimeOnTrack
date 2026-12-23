@@ -92,7 +92,7 @@ mod tests {
     }
 
     fn text(s: &str) -> ChapterText {
-        ChapterText { heading: Some("H".into()), paragraphs: vec![s.into()] }
+        ChapterText { heading: Some("H".into()), paragraphs: vec![s.into()], ..Default::default() }
     }
 
     fn age(path: &Path, secs: u64) {

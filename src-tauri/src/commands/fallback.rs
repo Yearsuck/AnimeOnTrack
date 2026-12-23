@@ -1,9 +1,9 @@
 use super::*;
 use crate::error::AppError;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use std::sync::atomic::Ordering;
 use crate::models::Series;
-use crate::scraper_engine::fetch_html_with_script;
+use crate::scraper_engine::fetch_page;
 use crate::commands::follow::search_site;
 use crate::commands::discover::to_candidates;
 use rusqlite::OptionalExtension;
@@ -110,7 +110,7 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
                     None => continue,
                 };
 
-                let scraped = match fetch_html_with_script(&app, &url, a.episode_fetch_script()).await {
+                let scraped = match fetch_page(&app, &url, a.episode_fetch_script(), |page| has_episodes(a.as_ref(), page)).await {
                     Ok(s) => {
                         crate::domain_breaker::record_success(&url);
                         s
@@ -155,12 +155,7 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
 
         // 2. Only if still behind, continue with existing search over sites_to_try
         if !found_episodes {
-            let (title, romaji, english) = if let Some(al_id) = candidate.anilist_id {
-                state.with_db(|db| Ok(db.get_catalog_titles(al_id)?.unwrap_or((candidate.title.clone(), None, None))))?
-            } else {
-                (candidate.title.clone(), None, None)
-            };
-            let primary_query = romaji.clone().unwrap_or_else(|| title.clone());
+            let titles = state.with_db(|db| Ok(ShowTitles::of(db, &candidate)?))?;
 
             // Get misses for this candidate
             let site_misses = state.with_db(|db| {
@@ -181,159 +176,7 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
                 .collect();
 
             for site in sites_to_try {
-                let a = match crate::adapter::adapter_for(site.id) {
-                    Some(adapter) => adapter,
-                    None => continue,
-                };
-
-                let mirrors = state.with_db(|db| {
-                    Ok(mirrors_or_default(crate::commands::mirrors::load_mirrors(db, site.id).map_err(|e| e.to_string()), site.default_base_url))
-                })?;
-
-                if mirrors.first().map(|m| crate::domain_breaker::is_open(m)).unwrap_or(false) {
-                    continue;
-                }
-
-                let outcome = async {
-                    let mut cards = match search_site(&app, &mirrors, &primary_query, a.as_ref()).await {
-                        Ok(c) => c,
-                        // Cloudflare, network, "no web configured": the site may well have it.
-                        Err(_) => return SiteOutcome::TransientError,
-                    };
-
-                    let mut best = crate::matching::best_match(&[&primary_query], &to_candidates(&cards));
-                    if best.is_none() {
-                        if let Some(eng) = &english {
-                            if !eng.eq_ignore_ascii_case(&primary_query) {
-                                tokio::time::sleep(FALLBACK_PACED).await;
-                                if let Ok(c) = search_site(&app, &mirrors, eng, a.as_ref()).await {
-                                    cards = c;
-                                    best = crate::matching::best_match(&[eng], &to_candidates(&cards));
-                                }
-                            }
-                        }
-                    }
-
-                    if let Some(m) = best {
-                        let matched = cards[m.index].clone();
-
-                        let mut all_refs = vec![title.as_str()];
-                        if let Some(r) = &romaji {
-                            all_refs.push(r.as_str());
-                        }
-                        if let Some(e) = &english {
-                            all_refs.push(e.as_str());
-                        }
-
-                        // new_slug bound above
-                        let new_slug = crate::commands::scan::slug_from_url(&matched.url);
-                        if !crate::matching::season_markers_compatible_with_slug(&matched.title, &new_slug, &all_refs) {
-                            return SiteOutcome::DefinitiveMiss;
-                        }
-
-                        let is_live_action_db = crate::matching::is_live_action(title.as_str()) ||
-                            romaji.as_ref().map(|r| crate::matching::is_live_action(r.as_str())).unwrap_or(false) ||
-                            english.as_ref().map(|e| crate::matching::is_live_action(e.as_str())).unwrap_or(false);
-                        if crate::matching::is_live_action(&matched.title) != is_live_action_db {
-                            return SiteOutcome::DefinitiveMiss;
-                        }
-
-                        let matched_norm = crate::matching::normalize_title(&matched.title);
-                        let is_distinct = crate::matching::distinct_extension(&crate::matching::normalize_title(title.as_str()), &matched_norm) ||
-                            romaji.as_ref().map(|r| crate::matching::distinct_extension(&crate::matching::normalize_title(r.as_str()), &matched_norm)).unwrap_or(false) ||
-                            english.as_ref().map(|e| crate::matching::distinct_extension(&crate::matching::normalize_title(e.as_str()), &matched_norm)).unwrap_or(false);
-
-                        if is_distinct {
-                            return SiteOutcome::DefinitiveMiss;
-                        }
-
-                        // Match found, fetch episodes
-                        let scraped = match fetch_html_with_script(&app, &matched.url, a.episode_fetch_script()).await {
-                            Ok(s) => s,
-                            Err(_) => return SiteOutcome::TransientError,
-                        };
-
-                        let episodes = match a.parse_series(scraped.extra.as_deref().unwrap_or(&scraped.html)) {
-                            Ok(e) => e,
-                            Err(_) => return SiteOutcome::TransientError,
-                        };
-
-                        if episodes.is_empty() {
-                            return SiteOutcome::DefinitiveMiss; // Skip if still 0 episodes
-                        }
-
-                        let (detail, kind) = if candidate.anilist_id.is_some() {
-                            (None, matched.kind.clone())
-                        } else {
-                            let d = match a.parse_series_detail(&scraped.html) {
-                                Ok(d) => d,
-                                Err(_) => return SiteOutcome::TransientError,
-                            };
-                            let k = d.kind.clone().unwrap_or(matched.kind.clone());
-                            (Some(d), k)
-                        };
-
-                        // new_slug bound above
-
-                        let is_releasing = if let Some(al_id) = candidate.anilist_id {
-                            // Poisoned lock: same as a failed query (status None -> false).
-                            state
-                                .with_db(|db| {
-                                    let status: Option<String> = db.conn.query_row("SELECT status FROM anilist_catalog WHERE id=?1", [al_id], |r| r.get(0)).ok();
-                                    Ok(status.as_deref() == Some("RELEASING") || status.as_deref() == Some("HIATUS"))
-                                })
-                                .unwrap_or_else(|e| {
-                                    eprintln!("[fallback] releasing-status lookup skipped: {e}");
-                                    false
-                                })
-                        } else { false };
-
-                        // Poisoned lock: same as a failed DB step.
-                        let step_result = state.with_db(|db| {
-                            let step = ResolverStep {
-                                site,
-                                mirrors: &mirrors,
-                                matched: &matched,
-                                candidate: &candidate,
-                                detail: detail.as_ref(),
-                                episodes: &episodes,
-                                new_slug: &new_slug,
-                                kind: &kind,
-                                is_releasing,
-                            };
-                            Ok(perform_resolver_db_step(db, &step))
-                        });
-                        let (target_id, written) = match step_result {
-                            Ok(Ok(res)) => res,
-                            Ok(Err(_)) => return SiteOutcome::TransientError,
-                            Err(e) => {
-                                eprintln!("[fallback] resolver DB step skipped: {e}");
-                                return SiteOutcome::TransientError;
-                            }
-                        };
-
-                        if written {
-                            // Poisoned lock: skip the carried-seen step (episodes are already written).
-                            if let Err(e) = state.with_db(|db| {
-                                if let Some(n) = db.take_carried_seen_number(target_id).unwrap_or(None) {
-                                    let matched_season = crate::matching::effective_season(&matched.title, &new_slug);
-                                    let cand_season = crate::matching::effective_season(&candidate.title, "");
-                                    if !matches!((matched_season, cand_season), (Some(a), Some(b)) if a != b) {
-                                        let _ = db.set_seen_cascade(target_id, &n.to_string(), true);
-                                    }
-                                }
-                                let _ = db.sync_seen_progress_across_sites();
-                                Ok(())
-                            }) {
-                                eprintln!("[fallback] carried-seen step skipped: {e}");
-                            }
-                            return SiteOutcome::FoundEpisodes;
-                        }
-                        SiteOutcome::TransientError
-                    } else {
-                        SiteOutcome::DefinitiveMiss
-                    }
-                }.await;
+                let Some(outcome) = try_site(&app, &candidate, site, &titles).await else { continue };
 
                 outcomes.push(outcome);
 
@@ -371,6 +214,298 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
 }
 
 
+/// The names a show is searched by.
+struct ShowTitles {
+    title: String,
+    romaji: Option<String>,
+    english: Option<String>,
+}
+
+impl ShowTitles {
+    fn of(db: &crate::db::Db, candidate: &crate::db::EpisodeSourceCandidate) -> anyhow::Result<Self> {
+        let known = match candidate.anilist_id {
+            Some(id) => db.get_catalog_titles(id)?,
+            None => None,
+        };
+        let (title, romaji, english) = known.unwrap_or((candidate.title.clone(), None, None));
+        Ok(Self { title, romaji, english })
+    }
+
+    fn primary(&self) -> &str {
+        self.romaji.as_deref().unwrap_or(&self.title)
+    }
+}
+
+/// Look for `candidate` on one site and keep its episodes. `None`: the site was not asked
+/// (no adapter, or its domain is failing).
+async fn try_site(
+    app: &AppHandle,
+    candidate: &crate::db::EpisodeSourceCandidate,
+    site: &crate::adapter::SiteInfo,
+    titles: &ShowTitles,
+) -> Option<SiteOutcome> {
+    let a = crate::adapter::adapter_for(site.id)?;
+    let mirrors = app
+        .state::<AppState>()
+        .with_db(|db| {
+            Ok(mirrors_or_default(crate::commands::mirrors::load_mirrors(db, site.id), site.default_base_url))
+        })
+        .ok()?;
+    if mirrors.first().is_some_and(|m| crate::domain_breaker::is_open(m)) {
+        return None;
+    }
+    Some(find_on_site(app, candidate, site, titles, a.as_ref(), &mirrors).await)
+}
+
+async fn find_on_site(
+    app: &AppHandle,
+    candidate: &crate::db::EpisodeSourceCandidate,
+    site: &crate::adapter::SiteInfo,
+    titles: &ShowTitles,
+    a: &dyn crate::adapter::SiteAdapter,
+    mirrors: &[String],
+) -> SiteOutcome {
+    let state = app.state::<AppState>();
+    let ShowTitles { title, romaji, english } = titles;
+    let primary_query = titles.primary();
+    let mut cards = match search_site(app, mirrors, primary_query, a).await {
+        Ok(c) => c,
+        // Cloudflare, network, "no web configured": the site may well have it.
+        Err(_) => return SiteOutcome::TransientError,
+    };
+
+    let mut best = crate::matching::best_match(&[primary_query], &to_candidates(&cards));
+    if best.is_none() {
+        if let Some(eng) = english {
+            if !eng.eq_ignore_ascii_case(primary_query) {
+                tokio::time::sleep(FALLBACK_PACED).await;
+                if let Ok(c) = search_site(app, mirrors, eng, a).await {
+                    cards = c;
+                    best = crate::matching::best_match(&[eng], &to_candidates(&cards));
+                }
+            }
+        }
+    }
+
+    if let Some(m) = best {
+        let matched = cards[m.index].clone();
+
+        let mut all_refs = vec![title.as_str()];
+        if let Some(r) = romaji {
+            all_refs.push(r.as_str());
+        }
+        if let Some(e) = english {
+            all_refs.push(e.as_str());
+        }
+
+        // new_slug bound above
+        let new_slug = crate::commands::scan::slug_from_url(&matched.url);
+        if !crate::matching::season_markers_compatible_with_slug(&matched.title, &new_slug, &all_refs) {
+            return SiteOutcome::DefinitiveMiss;
+        }
+
+        let is_live_action_db = crate::matching::is_live_action(title.as_str()) ||
+            romaji.as_ref().map(|r| crate::matching::is_live_action(r.as_str())).unwrap_or(false) ||
+            english.as_ref().map(|e| crate::matching::is_live_action(e.as_str())).unwrap_or(false);
+        if crate::matching::is_live_action(&matched.title) != is_live_action_db {
+            return SiteOutcome::DefinitiveMiss;
+        }
+
+        let matched_norm = crate::matching::normalize_title(&matched.title);
+        let is_distinct = crate::matching::distinct_extension(&crate::matching::normalize_title(title.as_str()), &matched_norm) ||
+            romaji.as_ref().map(|r| crate::matching::distinct_extension(&crate::matching::normalize_title(r.as_str()), &matched_norm)).unwrap_or(false) ||
+            english.as_ref().map(|e| crate::matching::distinct_extension(&crate::matching::normalize_title(e.as_str()), &matched_norm)).unwrap_or(false);
+
+        if is_distinct {
+            return SiteOutcome::DefinitiveMiss;
+        }
+
+        // Match found, fetch episodes
+        let scraped = match fetch_page(app, &matched.url, a.episode_fetch_script(), |page| has_episodes(a, page)).await {
+            Ok(s) => s,
+            Err(_) => return SiteOutcome::TransientError,
+        };
+
+        let episodes = match a.parse_series(scraped.extra.as_deref().unwrap_or(&scraped.html)) {
+            Ok(e) => e,
+            Err(_) => return SiteOutcome::TransientError,
+        };
+
+        if episodes.is_empty() {
+            return SiteOutcome::DefinitiveMiss; // Skip if still 0 episodes
+        }
+
+        let (detail, kind) = if candidate.anilist_id.is_some() {
+            (None, matched.kind.clone())
+        } else {
+            let d = match a.parse_series_detail(&scraped.html) {
+                Ok(d) => d,
+                Err(_) => return SiteOutcome::TransientError,
+            };
+            let k = d.kind.clone().unwrap_or(matched.kind.clone());
+            (Some(d), k)
+        };
+
+        // new_slug bound above
+
+        let is_releasing = if let Some(al_id) = candidate.anilist_id {
+            // Poisoned lock: same as a failed query (status None -> false).
+            state
+                .with_db(|db| {
+                    let status: Option<String> = db.conn.query_row("SELECT status FROM anilist_catalog WHERE id=?1", [al_id], |r| r.get(0)).ok();
+                    Ok(status.as_deref() == Some("RELEASING") || status.as_deref() == Some("HIATUS"))
+                })
+                .unwrap_or_else(|e| {
+                    eprintln!("[fallback] releasing-status lookup skipped: {e}");
+                    false
+                })
+        } else { false };
+
+        // Poisoned lock: same as a failed DB step.
+        let step_result = state.with_db(|db| {
+            let step = ResolverStep {
+                site,
+                mirrors,
+                matched: &matched,
+                candidate,
+                detail: detail.as_ref(),
+                episodes: &episodes,
+                new_slug: &new_slug,
+                kind: &kind,
+                is_releasing,
+            };
+            Ok(perform_resolver_db_step(db, &step))
+        });
+        let (target_id, written) = match step_result {
+            Ok(Ok(res)) => res,
+            Ok(Err(_)) => return SiteOutcome::TransientError,
+            Err(e) => {
+                eprintln!("[fallback] resolver DB step skipped: {e}");
+                return SiteOutcome::TransientError;
+            }
+        };
+
+        if written {
+            // Poisoned lock: skip the carried-seen step (episodes are already written).
+            if let Err(e) = state.with_db(|db| {
+                if let Some(n) = db.take_carried_seen_number(target_id).unwrap_or(None) {
+                    let matched_season = crate::matching::effective_season(&matched.title, &new_slug);
+                    let cand_season = crate::matching::effective_season(&candidate.title, "");
+                    if !matches!((matched_season, cand_season), (Some(a), Some(b)) if a != b) {
+                        let _ = db.set_seen_cascade(target_id, &n.to_string(), true);
+                    }
+                }
+                let _ = db.sync_seen_progress_across_sites();
+                Ok(())
+            }) {
+                eprintln!("[fallback] carried-seen step skipped: {e}");
+            }
+            return SiteOutcome::FoundEpisodes;
+        }
+        SiteOutcome::TransientError
+    } else {
+        SiteOutcome::DefinitiveMiss
+    }
+}
+
+/// Longest the "choose site" menu waits for one site.
+const ON_DEMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// The show of `episode_id` and the sites it could also be on: those without episodes of it
+/// that did not already miss it in the last days.
+fn sites_to_ask(
+    db: &crate::db::Db,
+    episode_id: i64,
+    active_site_id: &str,
+    now: i64,
+) -> anyhow::Result<Option<(crate::db::EpisodeSourceCandidate, Vec<&'static crate::adapter::SiteInfo>)>> {
+    let Some((series_id, title)) = db
+        .conn
+        .query_row(
+            "SELECT s.id, s.title FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id=?1",
+            [episode_id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let Some(canon_key) = db.canonical_group_keys()?.remove(&series_id) else { return Ok(None) };
+    let mut anilist_id = None;
+    let mut taken: Vec<String> = Vec::new();
+    for id in db.canonical_series_ids(series_id)? {
+        let (al, site, episodes): (Option<i64>, Option<String>, bool) = db.conn.query_row(
+            "SELECT s.anilist_id, so.site_id, EXISTS(SELECT 1 FROM episodes e WHERE e.series_id = s.id)
+             FROM series s LEFT JOIN sources so ON so.id = s.source_id WHERE s.id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        anilist_id = anilist_id.or(al);
+        if let (Some(site), true) = (site, episodes) {
+            taken.push(site);
+        }
+    }
+    let all = crate::adapter::all_sites();
+    for site in all {
+        if db.has_recent_episode_fallback_site_miss(&canon_key, site.id, now)? {
+            taken.push(site.id.to_string());
+        }
+    }
+    let known: Vec<&str> = all.iter().map(|s| s.id).collect();
+    let priority = db.get_site_priority(&known)?;
+    let sites = next_sites_to_try(all, active_site_id, &taken, &priority);
+    Ok(Some((crate::db::EpisodeSourceCandidate { canon_key, anilist_id, title, known_rows: Vec::new() }, sites)))
+}
+
+/// Ask every other site for the show of an episode, all at once, and return the sites it can
+/// be watched on. `episode-sources` (the episode id) is emitted as each one is found.
+#[tauri::command]
+pub async fn find_episode_sources(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    episode_id: i64,
+) -> Result<Vec<crate::commands::EpisodeSource>, String> {
+    use std::collections::HashSet;
+    use std::sync::{LazyLock, Mutex};
+    static RUNNING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+    let active = get_active_site_id(&state);
+    let now = chrono::Utc::now().timestamp();
+    let found = state.with_db(|db| {
+        let Some((candidate, sites)) = sites_to_ask(db, episode_id, &active, now)? else { return Ok(None) };
+        let titles = ShowTitles::of(db, &candidate)?;
+        Ok(Some((candidate, titles, sites)))
+    })?;
+    if let Some((candidate, titles, sites)) = found {
+        let key = candidate.canon_key.clone();
+        if RUNNING.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+            let show = std::sync::Arc::new((candidate, titles));
+            let mut tasks = tokio::task::JoinSet::new();
+            for site in sites {
+                let (app, show) = (app.clone(), show.clone());
+                tasks.spawn(async move {
+                    let outcome = tokio::time::timeout(ON_DEMAND_TIMEOUT, try_site(&app, &show.0, site, &show.1)).await;
+                    (site.id, outcome.ok().flatten())
+                });
+            }
+            while let Some(done) = tasks.join_next().await {
+                let Ok((site_id, outcome)) = done else { continue };
+                match outcome {
+                    Some(SiteOutcome::FoundEpisodes) => {
+                        let _ = app.emit("episode-sources", episode_id);
+                    }
+                    Some(SiteOutcome::DefinitiveMiss) => {
+                        let _ = state.with_db(|db| Ok(db.record_episode_fallback_site_miss(&key, site_id, now)?));
+                    }
+                    _ => {}
+                }
+            }
+            RUNNING.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        }
+    }
+    crate::commands::episode_sources(state, episode_id).await
+}
+
 struct ResolverStep<'a> {
     site: &'a crate::adapter::SiteInfo,
     mirrors: &'a [String],
@@ -387,6 +522,17 @@ fn perform_resolver_db_step(
     db: &crate::db::Db,
     step: &ResolverStep<'_>,
 ) -> anyhow::Result<(i64, bool)> {
+    // The search takes seconds: a show unfollowed meanwhile must not come back.
+    if let Some(id) = step.candidate.anilist_id {
+        let dropped: bool = db.conn.query_row(
+            "SELECT COUNT(*) > 0 AND SUM(followed) = 0 FROM series WHERE anilist_id=?1",
+            [id],
+            |r| Ok(r.get::<_, Option<bool>>(0)?.unwrap_or(false)),
+        )?;
+        if dropped {
+            return Ok((0, false));
+        }
+    }
     let site_source_id = match db.get_source_id_for_site(step.site.id)? {
         Some(id) => id,
         None => {
@@ -580,6 +726,42 @@ fn expected_episode_for_candidate(
 mod tests {
     use super::*;
     use crate::adapter::SiteInfo;
+
+    #[test]
+    fn asks_only_the_sites_that_may_add_a_source() {
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let add = |site: &str, slug: &str, episodes: bool| {
+            let src = db.upsert_source(site, &format!("https://{site}.test"), site).unwrap();
+            db.conn
+                .execute(
+                    "INSERT INTO series (source_id, slug, title, url, followed, anilist_id) VALUES (?1, ?2, 'Frieren', 'u', 1, 7)",
+                    (src, slug),
+                )
+                .unwrap();
+            let id = db.conn.last_insert_rowid();
+            if episodes {
+                db.conn.execute("INSERT INTO episodes (series_id, number, url) VALUES (?1, '1', ?2)", (id, slug)).unwrap();
+            }
+            id
+        };
+        let first = add("tioanime", "a", true);
+        add("jkanime", "b", true);
+        add("animeflv", "c", false);
+        let episode: i64 =
+            db.conn.query_row("SELECT id FROM episodes WHERE series_id=?1", [first], |r| r.get(0)).unwrap();
+        let ids = |db: &crate::db::Db, now: i64| {
+            let (show, sites) = sites_to_ask(db, episode, "tioanime", now).unwrap().unwrap();
+            assert_eq!(show.anilist_id, Some(7));
+            sites.iter().map(|s| s.id).collect::<Vec<_>>()
+        };
+        let asked = ids(&db, 1_000);
+        assert!(!asked.contains(&"tioanime") && !asked.contains(&"jkanime"));
+        assert!(asked.contains(&"animeflv") && asked.contains(&"gogoanime"));
+        let key = db.canonical_group_keys().unwrap().remove(&first).unwrap();
+        db.record_episode_fallback_site_miss(&key, "gogoanime", 1_000).unwrap();
+        assert!(!ids(&db, 1_001).contains(&"gogoanime"));
+        assert!(sites_to_ask(&db, 999_999, "tioanime", 0).unwrap().is_none());
+    }
 
     #[test]
     fn test_next_sites_to_try_skips_active_and_misses() {

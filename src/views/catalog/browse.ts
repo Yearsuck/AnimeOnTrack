@@ -36,6 +36,21 @@ export interface CatalogFilterState {
   hideWatched: boolean;
 }
 
+export const EMPTY_FILTERS: CatalogFilterState = {
+  search: "",
+  selectedGenres: [],
+  format: "",
+  minScore: null,
+  maxScore: null,
+  minStartDate: null,
+  maxStartDate: null,
+  status: "",
+  sort: "popularity",
+  episodes: "",
+  studio: "",
+  hideWatched: false,
+};
+
 export type FilterChipKey =
   | { kind: "genre"; genre: string }
   | { kind: "format" | "score" | "date" | "status" | "sort" | "episodes" | "studio" | "hideWatched" };
@@ -50,7 +65,8 @@ export interface ChipLabels {
   format: (f: string) => string;
   status: (s: string) => string;
   sort: (s: string) => string;
-  episodes: (e: string) => string;
+  /** Anime only. */
+  episodes?: (e: string) => string;
   score: (min: number | null, max: number | null) => string;
   date: (min: number | null, max: number | null) => string;
   hideWatched: string;
@@ -70,11 +86,25 @@ export function activeFilterChips(s: CatalogFilterState, labels: ChipLabels): Fi
     chips.push({ id: "score", label: labels.score(s.minScore, s.maxScore), key: { kind: "score" } });
   if (s.minStartDate !== null || s.maxStartDate !== null)
     chips.push({ id: "date", label: labels.date(s.minStartDate, s.maxStartDate), key: { kind: "date" } });
-  if (s.episodes) chips.push({ id: "episodes", label: labels.episodes(s.episodes), key: { kind: "episodes" } });
+  if (s.episodes) chips.push({ id: "episodes", label: labels.episodes?.(s.episodes) ?? s.episodes, key: { kind: "episodes" } });
   if (s.studio) chips.push({ id: "studio", label: s.studio, key: { kind: "studio" } });
   if (s.hideWatched) chips.push({ id: "hideWatched", label: labels.hideWatched, key: { kind: "hideWatched" } });
   if (s.sort && s.sort !== "popularity") chips.push({ id: "sort", label: labels.sort(s.sort), key: { kind: "sort" } });
   return chips;
+}
+
+/** The state with one chip's filter taken out. */
+export function withoutFilter(s: CatalogFilterState, key: FilterChipKey): CatalogFilterState {
+  switch (key.kind) {
+    case "genre":
+      return { ...s, selectedGenres: s.selectedGenres.filter((g) => g !== key.genre) };
+    case "score":
+      return { ...s, minScore: null, maxScore: null };
+    case "date":
+      return { ...s, minStartDate: null, maxStartDate: null };
+    default:
+      return { ...s, [key.kind]: EMPTY_FILTERS[key.kind] };
+  }
 }
 
 /** Browse mode (hero + shelves) shows only while nothing narrows the catalog. */
