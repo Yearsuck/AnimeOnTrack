@@ -72,6 +72,7 @@ impl Db {
         let db = Db { conn };
         db.init_schema()?;
         db.create_web_cache()?;
+        db.create_reading_downloads()?;
         db.migrate_animeytx_domain()?;
         db.migrate_animeflv_domain()?;
         db.migrate_aniwaves_domain()?;
@@ -871,6 +872,7 @@ mod manga_sources;
 pub use manga_sources::SourceLink;
 pub(crate) mod manga_stats;
 pub(crate) mod novel_reading;
+pub(crate) mod reading_downloads;
 mod catalog;
 pub(crate) mod extras;
 pub(crate) mod stats;

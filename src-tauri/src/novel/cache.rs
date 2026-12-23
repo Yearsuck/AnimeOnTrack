@@ -14,11 +14,13 @@ use super::source::ChapterText;
 
 /// Folder under the app data dir.
 pub const NOVEL_CACHE_SUBDIR: &str = "novel_cache";
+/// Chapters the user downloaded: the same files, never evicted.
+pub const NOVEL_DOWNLOADS_SUBDIR: &str = "novel_downloads";
 pub const MAX_CACHE_BYTES: u64 = 100 * 1024 * 1024;
 
 static DISK: Mutex<()> = Mutex::new(());
 
-fn file_for(root: &Path, source: &str, chapter_id: &str) -> PathBuf {
+pub fn file_for(root: &Path, source: &str, chapter_id: &str) -> PathBuf {
     let hash: String =
         Sha256::digest(format!("{source}\n{chapter_id}").as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect();
     root.join(format!("{source}-{hash}.json"))
@@ -43,17 +45,50 @@ pub fn write(root: &Path, source: &str, chapter_id: &str, text: &ChapterText) ->
     write_capped(root, source, chapter_id, text, MAX_CACHE_BYTES)
 }
 
+/// Store a text for good. Returns its size.
+pub fn keep(downloads: &Path, source: &str, chapter_id: &str, text: &ChapterText) -> Result<u64> {
+    let target = file_for(downloads, source, chapter_id);
+    put(downloads, &target, text)?;
+    Ok(fs::metadata(&target)?.len())
+}
+
+pub fn is_kept(downloads: &Path, source: &str, chapter_id: &str) -> bool {
+    file_for(downloads, source, chapter_id).is_file()
+}
+
+/// Stop keeping a text: it goes to the cache, or away.
+pub fn release(downloads: &Path, cache: &Path, source: &str, chapter_id: &str, to_cache: bool) -> Result<()> {
+    let from = file_for(downloads, source, chapter_id);
+    if !from.is_file() {
+        return Ok(());
+    }
+    if to_cache {
+        fs::create_dir_all(cache)?;
+        let to = file_for(cache, source, chapter_id);
+        fs::rename(&from, &to)?;
+        touch(&to);
+        return Ok(());
+    }
+    fs::remove_file(&from).with_context(|| format!("remove {}", from.display()))
+}
+
 fn write_capped(root: &Path, source: &str, chapter_id: &str, text: &ChapterText, cap: u64) -> Result<()> {
     let target = file_for(root, source, chapter_id);
+    put(root, &target, text)?;
+    let _disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
+    evict(root, cap, &target);
+    Ok(())
+}
+
+fn put(root: &Path, target: &Path, text: &ChapterText) -> Result<()> {
     let bytes = serde_json::to_vec(text)?;
     let _disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
     fs::create_dir_all(root).context("create novel cache dir")?;
     let tmp = target.with_extension("tmp");
-    if let Err(e) = fs::write(&tmp, &bytes).and_then(|()| fs::rename(&tmp, &target)) {
+    if let Err(e) = fs::write(&tmp, &bytes).and_then(|()| fs::rename(&tmp, target)) {
         let _ = fs::remove_file(&tmp);
-        return Err(anyhow::anyhow!("write chapter to cache: {e}"));
+        return Err(anyhow::anyhow!("write chapter: {e}"));
     }
-    evict(root, cap, &target);
     Ok(())
 }
 
@@ -129,5 +164,20 @@ mod tests {
         assert!(file_for(&root, "a", "old").is_file());
         assert!(!file_for(&root, "a", "mid").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn a_kept_text_survives_the_cache_and_goes_back_to_it() {
+        let (downloads, root) = (temp_root("kept"), temp_root("kept_cache"));
+        assert!(keep(&downloads, "a", "x", &text("hello")).unwrap() > 0);
+        assert!(is_kept(&downloads, "a", "x"));
+        release(&downloads, &root, "a", "x", true).unwrap();
+        assert!(!is_kept(&downloads, "a", "x"));
+        assert_eq!(read(&root, "a", "x"), Some(text("hello")));
+        keep(&downloads, "a", "x", &text("hello")).unwrap();
+        release(&downloads, &root, "a", "x", false).unwrap();
+        assert!(!is_kept(&downloads, "a", "x"));
+        release(&downloads, &root, "a", "x", false).unwrap();
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&downloads);
     }
 }

@@ -887,7 +887,9 @@ fn list_airing_hides_unfollowed_row_the_catalog_says_finished() {
     db.set_anilist_id(sid, 4).unwrap();
     assert!(airing_titles(&db, a).is_empty());
     db.set_followed(sid, true).unwrap();
-    assert_eq!(airing_titles(&db, a).len(), 1, "followed stays");
+    let listed = db.list_airing(a).unwrap();
+    assert_eq!(listed.len(), 1, "followed stays");
+    assert_eq!(listed[0].next_episode_at, None, "with no episode to wait for");
 }
 
 #[test]

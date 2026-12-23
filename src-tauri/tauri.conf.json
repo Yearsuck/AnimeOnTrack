@@ -28,7 +28,8 @@
         "scope": [
           "$APPDATA/covers/**",
           "$APPDATA/downloads/**",
-          "$APPDATA/manga_cache/**"
+          "$APPDATA/manga_cache/**",
+          "$APPDATA/manga_downloads/**"
         ]
       }
     }

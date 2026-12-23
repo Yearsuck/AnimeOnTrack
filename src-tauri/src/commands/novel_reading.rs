@@ -8,10 +8,11 @@ use crate::db::manga::Manga;
 use crate::db::manga_novels::NovelProgress;
 use crate::db::novel_reading::{merge_chapters, NovelChapterRow};
 use crate::db::SourceLink;
-use crate::novel::cache::{self, NOVEL_CACHE_SUBDIR};
+use crate::novel::cache::{self, NOVEL_CACHE_SUBDIR, NOVEL_DOWNLOADS_SUBDIR};
 use crate::novel::kind::NovelKind;
 use crate::novel::source::{is_not_found, ChapterText, NovelQuery, SourceNovelChapter, TextSection};
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -98,8 +99,17 @@ fn kind_of(source: &str) -> Result<NovelKind, String> {
     NovelKind::parse(source).ok_or_else(|| format!("unknown novel source '{source}'"))
 }
 
-fn cache_root(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join(NOVEL_CACHE_SUBDIR))
+/// Where the texts are, under the app data dir.
+#[derive(Clone)]
+pub(super) struct TextRoots {
+    pub cache: PathBuf,
+    pub downloads: PathBuf,
+}
+
+impl TextRoots {
+    pub fn new(app_data: &Path) -> Self {
+        Self { cache: app_data.join(NOVEL_CACHE_SUBDIR), downloads: app_data.join(NOVEL_DOWNLOADS_SUBDIR) }
+    }
 }
 
 fn load_novel(state: &AppState, manga_id: i64) -> Result<Manga, String> {
@@ -436,18 +446,22 @@ async fn refresh_all(app: AppHandle, manga: Manga, guard: RefreshGuard) {
     let _ = app.emit(CHAPTERS_EVENT, manga.id);
 }
 
-/// The text from the disk cache or the site; what else came in the same answer is cached too.
-async fn chapter_text(root: &std::path::Path, kind: NovelKind, chapter_id: &str) -> Result<ChapterText, String> {
+/// The text from disk (downloaded, then cached) or the site; what else came in the same answer
+/// is cached too.
+pub(super) async fn chapter_text(roots: &TextRoots, kind: NovelKind, chapter_id: &str) -> Result<ChapterText, String> {
     let read = {
-        let (root, id) = (root.to_path_buf(), chapter_id.to_string());
-        tauri::async_runtime::spawn_blocking(move || cache::read(&root, kind.id(), &id)).await
+        let (roots, id) = (roots.clone(), chapter_id.to_string());
+        tauri::async_runtime::spawn_blocking(move || {
+            cache::read(&roots.downloads, kind.id(), &id).or_else(|| cache::read(&roots.cache, kind.id(), &id))
+        })
+        .await
     };
     if let Ok(Some(text)) = read {
         return Ok(text);
     }
     let texts = bounded("chapter", kind.text_timeout(), kind.text(chapter_id)).await.map_err(|e| e.to_string())?;
     let text = texts.first().map(|(_, text)| text.clone()).ok_or("the source sent no text")?;
-    let root = root.to_path_buf();
+    let root = roots.cache.clone();
     tauri::async_runtime::spawn_blocking(move || {
         for (id, text) in &texts {
             if let Err(e) = cache::write(&root, kind.id(), id, text) {
@@ -459,7 +473,7 @@ async fn chapter_text(root: &std::path::Path, kind: NovelKind, chapter_id: &str)
 }
 
 /// Gets the chapter after `row` into the cache, so turning to it is instant.
-fn prefetch_next(app: &AppHandle, root: std::path::PathBuf, kind: NovelKind, manga_id: i64, row: &NovelChapterRow) {
+fn prefetch_next(app: &AppHandle, roots: TextRoots, kind: NovelKind, manga_id: i64, row: &NovelChapterRow) {
     if !kind.can_prefetch() {
         return;
     }
@@ -469,7 +483,7 @@ fn prefetch_next(app: &AppHandle, root: std::path::PathBuf, kind: NovelKind, man
         let next =
             rows.into_iter().filter(|r| r.source == kind.id() && r.position > position).min_by_key(|r| r.position);
         if let Some(next) = next {
-            if let Err(e) = chapter_text(&root, kind, &next.source_chapter_id).await {
+            if let Err(e) = chapter_text(&roots, kind, &next.source_chapter_id).await {
                 eprintln!("[novel] next chapter {}: {e}", next.number);
             }
         }
@@ -492,9 +506,9 @@ pub async fn novel_chapter_text(
         .ok_or_else(|| "unknown chapter: refresh the chapter list".to_string())?;
     let kind = kind_of(&row.source)?;
     kind.validate_chapter_id(&chapter_id).map_err(|e| e.to_string())?;
-    let root = cache_root(&app)?;
-    let text = chapter_text(&root, kind, &chapter_id).await?;
-    prefetch_next(&app, root, kind, manga_id, &row);
+    let roots = TextRoots::new(&app.path().app_data_dir().map_err(|e| e.to_string())?);
+    let text = chapter_text(&roots, kind, &chapter_id).await?;
+    prefetch_next(&app, roots, kind, manga_id, &row);
     Ok(NovelChapterText {
         source: row.source,
         language: row.language,
@@ -512,6 +526,7 @@ pub async fn novel_chapter_text(
 /// is the list being read: each language numbers its chapters its own way.
 #[tauri::command]
 pub async fn novel_mark_read(
+    app: AppHandle,
     state: State<'_, AppState>,
     manga_id: i64,
     chapter_number: String,
@@ -519,15 +534,15 @@ pub async fn novel_mark_read(
 ) -> Result<NovelProgress, String> {
     let number = clean(&chapter_number, 20, "chapter number")?;
     load_novel(&state, manga_id)?;
-    Ok(state.with_db(|db| {
+    super::reading_downloads::releasing_read(&app, manga_id, |db| {
         let mut languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
         if let Some(language) = language {
             languages.retain(|l| *l != language);
             languages.insert(0, language);
         }
         let order: Vec<&str> = NovelKind::ALL.iter().map(|k| k.id()).collect();
-        Ok(db.mark_novel_chapter_read(manga_id, &number, &order, &languages)?)
-    })?)
+        db.mark_novel_chapter_read(manga_id, &number, &order, &languages)
+    })
 }
 
 /// Search one source for a typed `query`: the entries to pick the title from.

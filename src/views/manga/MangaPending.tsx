@@ -6,6 +6,7 @@ import { PendingSkeleton } from "../../components/Skeletons";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
 import { collapseAway } from "../../lib/collapseAway";
+import { ChapterDownloadTag, ChapterTileActions, DownloadEachMenu, useDownloadMessage, type TitleChapters } from "./ChapterDownloads";
 import { NovelPendingList } from "./NovelPending";
 import "../../styles/manga-home.css";
 import "../../styles/parity-pending.css";
@@ -38,6 +39,9 @@ export function MangaPendingList({
   /** The chapter being marked in each title, folding away meanwhile. */
   const [marking, setMarking] = useState<Map<number, string>>(new Map());
   const latest = useRef(0);
+  const { message, download } = useDownloadMessage();
+  /** The novels below, with the chapters left in the language each is read in. */
+  const novels = useRef(new Map<number, TitleChapters>());
 
   // Only the newest answer counts: a slow older one must not bring a read row back.
   const load = useCallback(() => {
@@ -118,6 +122,12 @@ export function MangaPendingList({
           {items && (chapters > 0 || !novelCount) ? t("manga.home.chaptersToRead", { count: chapters }) : ""}
         </span>
         <div className="spacer" />
+        {(sorted.length > 0 || !!novelCount) && (
+          <DownloadEachMenu
+            titles={() => [...(items ?? []), ...novels.current.values()]}
+            onDownload={download}
+          />
+        )}
         {sorted.length > 0 && (
           <PendingSort
             value={sort}
@@ -127,6 +137,12 @@ export function MangaPendingList({
           />
         )}
       </div>
+
+      {message && (
+        <p className="muted settings-msg" role="status">
+          {message}
+        </p>
+      )}
 
       {!items ? (
         <PendingSkeleton />
@@ -167,16 +183,15 @@ export function MangaPendingList({
                 key: number,
                 label: t("reader.chapter", { number }),
                 removing: index <= upTo,
+                tag: <ChapterDownloadTag mangaId={manga.id} number={number} />,
                 actions: (
                   <>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      aria-label={t("manga.home.readNext", { number })}
-                      onClick={() => onRead(manga, number)}
-                    >
-                      {t("manga.read")}
-                    </button>
+                    <ChapterTileActions
+                      manga={manga}
+                      number={number}
+                      onRead={() => onRead(manga, number)}
+                      onDownload={download}
+                    />
                     <button
                       type="button"
                       className={`check ${index <= upTo ? "on" : ""}`}
@@ -203,7 +218,14 @@ export function MangaPendingList({
           );
         })
       )}
-      <NovelPendingList version={version} onOpen={onOpen} onRead={onRead} onCount={setNovelCount} />
+      <NovelPendingList
+        version={version}
+        onOpen={onOpen}
+        onRead={onRead}
+        onCount={setNovelCount}
+        onDownload={download}
+        chapters={novels.current}
+      />
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
   );

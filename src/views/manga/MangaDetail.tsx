@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   mangaChapters,
   mangaDetail,
@@ -24,6 +24,7 @@ import {
 } from "../../api";
 import { useT, type MessageKey } from "../../i18n";
 import { useWebCacheRefresh } from "../../lib/useWebCacheRefresh";
+import { ChapterDownloadBar, ChapterDownloadControl, ChapterDownloadPanel, useDownloadMessage } from "./ChapterDownloads";
 import { NovelChapters } from "./NovelChapters";
 import { NovelProgressPanel } from "./NovelProgress";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
@@ -39,6 +40,7 @@ import { mangaFormat } from "../../lib/mangaFormat";
 import { mangaFormatText } from "../../lib/mangaCard";
 import { initials, resolveCoverUrl } from "../../lib/posterFallback";
 import { arrivedViaMorph } from "../../lib/viewTransition";
+import { warmOnIntent } from "../../lib/warmChapter";
 import "../../styles/manga-home.css";
 import { sheetForAnilistId, useAnimeSheet } from "../AnimeSheet";
 import { SeriesAbout } from "../SeriesInfo";
@@ -100,6 +102,7 @@ export function MangaDetail({
   // Arrived through the poster morph: the cover skips its own entrance.
   const [viaMorph] = useState(arrivedViaMorph);
   const latest = useRef(0);
+  const { message: downloadMessage, download } = useDownloadMessage();
 
   // Only the newest reload counts: an older one must not restore a previous status or read list.
   const reload = useCallback(async () => {
@@ -191,6 +194,10 @@ export function MangaDetail({
   const novel = mangaFormat(country, format) === "novel";
   const next = nextUnread(list);
   const readCount = list.filter((c) => c.read).length;
+  const unread = useMemo(
+    () => list.filter((c) => !c.read && !c.chapter.external_url).map((c) => c.number).reverse(),
+    [list]
+  );
   const visible = all ? list : list.slice(0, FIRST_CHAPTERS);
   const genres = info?.genres?.length ? info.genres : (manga?.genres ?? []);
 
@@ -388,7 +395,12 @@ export function MangaDetail({
             {manga ? (
               <div className="detail-actions">
                 {next && (
-                  <button type="button" className="btn btn-primary" onClick={() => open(next)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => open(next)}
+                    {...(novel || next.chapter.external_url ? {} : warmOnIntent(manga, next.number))}
+                  >
                     {t("manga.continue", { number: next.number })}
                   </button>
                 )}
@@ -448,6 +460,10 @@ export function MangaDetail({
 
       <RelatedRow items={related} />
       {animeSheet.element}
+
+      {manga && !novel && list.length > 0 && (
+        <ChapterDownloadPanel manga={manga} numbers={unread} />
+      )}
 
       {manga && !novel && (
         <section className="dl-panel" data-tour="manga-sources">
@@ -575,6 +591,11 @@ export function MangaDetail({
           </div>
         ) : (
           <div className="series-block">
+            {downloadMessage && (
+              <p className="dl-panel-msg" role="status">
+                {downloadMessage}
+              </p>
+            )}
             {visible.map((entry) => (
               <div key={entry.number} className={`ep-row${entry.read ? " seen" : ""}`}>
                 <span className="ep-num">{entry.number}</span>
@@ -593,7 +614,15 @@ export function MangaDetail({
                   </div>
                 </div>
                 <div className="ep-actions">
-                  <button type="button" className="btn" onClick={() => open(entry)}>
+                  {!entry.chapter.external_url && (
+                    <ChapterDownloadControl manga={manga} number={entry.number} onDownload={download} />
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => open(entry)}
+                    {...(entry.chapter.external_url ? {} : warmOnIntent(manga, entry.number))}
+                  >
                     {t("manga.read")}
                   </button>
                   <button
@@ -607,6 +636,7 @@ export function MangaDetail({
                   >
                     <CheckMark />
                   </button>
+                  <ChapterDownloadBar mangaId={manga.id} number={entry.number} />
                 </div>
               </div>
             ))}

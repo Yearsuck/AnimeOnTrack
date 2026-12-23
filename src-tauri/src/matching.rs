@@ -48,7 +48,7 @@ pub const MATCH_THRESHOLD: f64 = 0.72;
 /// callers want the exact same normalization `best_match` uses internally,
 /// not a second slightly-different implementation.
 pub fn normalize_title(s: &str) -> String {
-    strip_noise_suffixes(&normalize_title_strict(s))
+    strip_noise_suffixes(normalize_title_strict(s))
 }
 
 /// `normalize_title` **without** the trailing noise-suffix strip: lowercase,
@@ -62,19 +62,30 @@ pub fn normalize_title(s: &str) -> String {
 /// overwriting its slug/url/cover. Under this strict form they stay distinct,
 /// while a re-scraped card whose title is byte-identical still matches.
 pub fn normalize_title_strict(s: &str) -> String {
-    let lower = crate::genres::strip_accents(s).to_lowercase();
-    let mut collapsed = String::with_capacity(lower.len());
-    let mut last_was_space = true; // true at start so leading punctuation doesn't emit a leading space
-    for c in lower.chars() {
-        if c.is_alphanumeric() {
-            collapsed.push(c);
-            last_was_space = false;
-        } else if !last_was_space {
-            collapsed.push(' ');
-            last_was_space = true;
-        }
+    // Every grouping of the library runs this over thousands of titles, nearly all plain ASCII.
+    if s.is_ascii() {
+        return collapse(s.len(), s.bytes().map(|b| b.to_ascii_lowercase() as char));
     }
-    collapsed.trim_end().to_string()
+    let lower = crate::genres::strip_accents(s).to_lowercase();
+    collapse(lower.len(), lower.chars())
+}
+
+/// Letters and digits, with one space for whatever lies between them.
+fn collapse(capacity: usize, chars: impl Iterator<Item = char>) -> String {
+    let mut out = String::with_capacity(capacity);
+    let mut gap = false;
+    for c in chars {
+        if !c.is_alphanumeric() {
+            gap = true;
+            continue;
+        }
+        if gap && !out.is_empty() {
+            out.push(' ');
+        }
+        gap = false;
+        out.push(c);
+    }
+    out
 }
 
 /// Is `s` made up of **nothing but** the noise tokens `normalize_title` strips
@@ -84,7 +95,7 @@ pub fn normalize_title_strict(s: &str) -> String {
 /// not one card whose slug drifted. Empty input is not noise, it's nothing.
 pub fn is_all_noise(s: &str) -> bool {
     let normalized = normalize_title_strict(s);
-    !normalized.is_empty() && strip_noise_suffixes(&normalized).is_empty()
+    !normalized.is_empty() && strip_noise_suffixes(normalized).is_empty()
 }
 
 /// Short, explicit noise-suffix list (see `normalize`'s doc comment). Order
@@ -92,8 +103,7 @@ pub fn is_all_noise(s: &str) -> bool {
 /// "... Sub Español HD" strips both in either order.
 const NOISE_SUFFIXES: &[&str] = &["sub espanol", "latino", "castellano", "hd", "online"];
 
-fn strip_noise_suffixes(s: &str) -> String {
-    let mut current = s.to_string();
+fn strip_noise_suffixes(mut current: String) -> String {
     loop {
         let mut stripped_any = false;
         for suffix in NOISE_SUFFIXES {
@@ -106,7 +116,8 @@ fn strip_noise_suffixes(s: &str) -> String {
                 // anyway, but keep the check explicit rather than relying on
                 // that invariant silently.
                 if rest.is_empty() || rest.ends_with(' ') {
-                    current = rest.trim_end().to_string();
+                    let kept = rest.trim_end().len();
+                    current.truncate(kept);
                     stripped_any = true;
                     break;
                 }
@@ -1581,6 +1592,15 @@ mod tests {
         assert_eq!(normalize_title("Naruto Online"), "naruto");
         // Multiple stacked suffixes strip in one normalize_title() call.
         assert_eq!(normalize_title("Bleach Sub Español HD"), "bleach");
+    }
+
+    #[test]
+    fn plain_titles_normalise_as_accented_ones_do() {
+        // The trailing "é" takes the general path: same words, same answer.
+        for title in ["  Re:ZERO -Starting Life- (2nd) ", "K-On!!", "86", "...", "", "a  b"] {
+            let general = normalize_title_strict(&format!("{title} é"));
+            assert_eq!(general.trim_end_matches('e').trim_end(), normalize_title_strict(title), "{title:?}");
+        }
     }
 
     #[test]

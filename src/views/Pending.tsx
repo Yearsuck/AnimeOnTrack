@@ -5,6 +5,8 @@ import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
+import { DownloadTag } from "../components/downloads/DownloadControl";
+import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
 import { Menu } from "../components/Menu";
 import { PendingBlock, PendingSort } from "../components/PendingBlock";
 import { PendingSkeleton } from "../components/Skeletons";
@@ -326,11 +328,7 @@ export function Pending({
                     {
                       id: "download",
                       label: t("pending.download"),
-                      icon: (
-                        <span className="ep-host-mark ep-download-mark" aria-hidden="true">
-                          ⬇
-                        </span>
-                      ),
+                      icon: <DownloadMark />,
                       onSelect: () => void download(series, episode),
                     },
                   ]
@@ -338,15 +336,7 @@ export function Pending({
               ...(epSources ?? []).map((s) => ({
                 label: s.site_name,
                 hint: s.site_id === activeSiteId ? t("pending.mainSite") : undefined,
-                icon: (
-                  <span
-                    className="ep-host-mark"
-                    aria-hidden="true"
-                    style={{ "--host-hue": siteHue(s.site_id) } as React.CSSProperties}
-                  >
-                    {siteMonogram(s.site_name)}
-                  </span>
-                ),
+                icon: <HostMark id={s.site_id} name={s.site_name} />,
                 // The menu item is gone by the time the launch overlay
                 // starts, so it grows from the row's Watch button.
                 onSelect: () =>
@@ -441,6 +431,7 @@ export function Pending({
               key: episode.id,
               label: t("common.episodeNumber", { number: episode.number }),
               removing: removing.has(episode.id),
+              tag: <DownloadTag state={episode.download_status ?? "none"} />,
               actions: tileActions(series, episode),
             }))}
             catchUp={{
@@ -454,42 +445,4 @@ export function Pending({
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
-}
-
-function ChevronIcon() {
-  return (
-    <svg className="split-chevron" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M3 4.5 6 7.5 9 4.5" />
-    </svg>
-  );
-}
-
-/** Hue per supported site, spaced around the wheel so two hosts never look alike. */
-const SITE_HUES: Record<string, number> = {
-  animeflv: 210,
-  tioanime: 28,
-  jkanime: 140,
-  animeyt: 265,
-  monoschinos: 300,
-  animefenix: 48,
-  gogoanime: 95,
-  animeland: 330,
-  animoratv: 180,
-  aniwaves: 240,
-  animeytx: 0,
-};
-
-/** Stable hue per site so each host keeps its colour across episodes and sessions. */
-function siteHue(siteId: string): number {
-  const known = SITE_HUES[siteId];
-  if (known !== undefined) return known;
-  let h = 0;
-  for (let i = 0; i < siteId.length; i++) h = (h * 31 + siteId.charCodeAt(i)) >>> 0;
-  return Math.round((h * 137.508) % 360);
-}
-
-/** Two letters from the site name: capitals when it has them (AnimeFLV -> AF), else the first two. */
-function siteMonogram(name: string): string {
-  const caps = name.replace(/[^A-Z]/g, "");
-  return (caps.length >= 2 ? caps.slice(0, 2) : name.slice(0, 2)).toUpperCase();
 }

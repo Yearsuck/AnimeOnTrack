@@ -195,6 +195,14 @@ const MANGA_STEPS: readonly TutorialStep[] = [
     doneWhen: (s) => !s.reading,
   },
   {
+    id: "download",
+    titleKey: "tutorial.download.title",
+    bodyKey: "tutorial.manga.download.body",
+    view: "pending",
+    targets: (s) => [`${OPEN_MENU} [data-item="download"]`, ...inBlock(".split-toggle")(s)],
+    doneOn: (a) => a.kind === "download",
+  },
+  {
     id: "seen",
     titleKey: "tutorial.manga.seen.title",
     bodyKey: "tutorial.manga.seen.body",

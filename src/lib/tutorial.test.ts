@@ -57,7 +57,7 @@ describe("TOURS", () => {
       "library", "catalog", "finish",
     ]);
     expect(TOURS.manga.map((s) => s.id)).toEqual([
-      "welcome", "mode", "follow", "pendingTab", "episodes", "read", "reader", "closeReader", "seen", "openDetail",
+      "welcome", "mode", "follow", "pendingTab", "episodes", "read", "reader", "closeReader", "download", "seen", "openDetail",
       "sources", "drop", "unfollow", "finish",
     ]);
   });

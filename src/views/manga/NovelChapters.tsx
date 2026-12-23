@@ -13,6 +13,7 @@ import { useT } from "../../i18n";
 import { firstUnread, groupByVolume, novelSourceName } from "../../lib/novelChapters";
 import { novelSourceLabel } from "../../lib/novelSources";
 import { useNovelChapters } from "../../lib/useNovelChapters";
+import { ChapterDownloadBar, ChapterDownloadControl, ChapterDownloadPanel, useDownloadMessage } from "./ChapterDownloads";
 import "../../styles/novel-reader.css";
 
 const FIRST_CHAPTERS = 60;
@@ -23,7 +24,7 @@ export function NovelChapters({
   version,
   onOpen,
 }: {
-  manga: Pick<Manga, "id" | "title">;
+  manga: Pick<Manga, "id" | "anilist_id" | "title">;
   /** Bumped when something outside (the reader) changed read marks. */
   version: number;
   onOpen: (number: string) => void;
@@ -65,6 +66,8 @@ export function NovelChapters({
   }, [manga.id, data]);
 
   const next = firstUnread(entries);
+  const unread = useMemo(() => entries.filter((e) => !e.read).map((e) => e.number), [entries]);
+  const { message: downloadMessage, download } = useDownloadMessage();
   const visible = all ? entries : entries.slice(0, FIRST_CHAPTERS);
   const groups = useMemo(() => groupByVolume(visible), [visible]);
 
@@ -154,6 +157,13 @@ export function NovelChapters({
             </button>
           ))}
         </div>
+      )}
+
+      {entries.length > 0 && <ChapterDownloadPanel manga={manga} numbers={unread} language={language} />}
+      {downloadMessage && (
+        <p className="dl-panel-msg" role="status">
+          {downloadMessage}
+        </p>
       )}
 
       {showSources && (
@@ -278,13 +288,15 @@ export function NovelChapters({
                   </span>
                 </button>
               </div>
-              {entry.read && (
-                <div className="ep-actions">
+              <div className="ep-actions">
+                <ChapterDownloadControl manga={manga} number={entry.number} language={language} onDownload={download} />
+                {entry.read && (
                   <span className="check on" role="img" aria-label={t("novel.readMark")}>
                     <CheckMark />
                   </span>
-                </div>
-              )}
+                )}
+                <ChapterDownloadBar mangaId={manga.id} number={entry.number} language={language} />
+              </div>
             </div>
           ))}
         </div>

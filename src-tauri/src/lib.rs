@@ -300,6 +300,7 @@ pub fn run() {
             }
 
             anizip::spawn_sync(app.handle().clone());
+            commands::spawn_reading_downloads(app.handle().clone());
             ad_block::init_engine_in_background(app.handle().clone());
 
             Ok(())
@@ -433,6 +434,7 @@ pub fn run() {
             commands::manga_unfollow,
             commands::manga_list_followed,
             commands::manga_pending,
+            commands::manga_pending_count,
             commands::manga_set_status,
             commands::manga_library,
             commands::manga_chapters,
@@ -442,6 +444,9 @@ pub fn run() {
             commands::manga_last_page,
             commands::manga_chapter_page_count,
             commands::manga_chapter_page,
+            commands::reading_download,
+            commands::reading_downloads,
+            commands::reading_download_delete,
             commands::manga_sources,
             commands::manga_set_source,
             commands::manga_source_search,

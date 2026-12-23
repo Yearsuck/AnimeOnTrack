@@ -5,19 +5,31 @@ import { UndoToast } from "../../components/UndoToast";
 import { useT } from "../../i18n";
 import { novelDone, novelProgressText } from "../../lib/mangaNovel";
 import { useNovelChapters } from "../../lib/useNovelChapters";
+import { ChapterDownloadTag, ChapterTileActions, type Download, type TitleChapters } from "./ChapterDownloads";
 import { useNovelToast } from "./NovelProgress";
 
 interface RowActions {
   onOpen: (anilistId: number) => void;
   onRead: (manga: Manga, number: string) => void;
   onAdvance: (item: NovelItem) => void;
+  onDownload: Download;
+  /** What each novel shown has left, for whoever downloads several at once. */
+  chapters: Map<number, TitleChapters>;
 }
 
 /** One novel: its counter first, then the chapters left in the language it is read in. */
-function NovelBlock({ item, version, onOpen, onRead, onAdvance }: { item: NovelItem; version: number } & RowActions) {
+function NovelBlock({
+  item,
+  version,
+  onOpen,
+  onRead,
+  onAdvance,
+  onDownload,
+  chapters,
+}: { item: NovelItem; version: number } & RowActions) {
   const t = useT();
   const { manga, progress } = item;
-  const { entries, load } = useNovelChapters(manga.id);
+  const { entries, language, load } = useNovelChapters(manga.id);
   // A chapter read elsewhere or the counter: the marks are read again, the list stays meanwhile.
   const shown = useRef(`${version}:${progress.read}`);
   useEffect(() => {
@@ -27,6 +39,10 @@ function NovelBlock({ item, version, onOpen, onRead, onAdvance }: { item: NovelI
     void load();
   }, [version, progress.read, load]);
   const unread = entries.filter((e) => !e.read);
+  useEffect(() => {
+    chapters.set(manga.id, { manga, language, numbers: entries.filter((e) => !e.read).map((e) => e.number) });
+    return () => void chapters.delete(manga.id);
+  }, [chapters, manga, language, entries]);
   const tiles: PendingTile[] = [
     {
       key: "counter",
@@ -45,15 +61,15 @@ function NovelBlock({ item, version, onOpen, onRead, onAdvance }: { item: NovelI
     ...unread.map(({ number }) => ({
       key: number,
       label: t("reader.chapter", { number }),
+      tag: <ChapterDownloadTag mangaId={manga.id} number={number} language={language} />,
       actions: (
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-label={t("manga.home.readNext", { number })}
-          onClick={() => onRead(manga, number)}
-        >
-          {t("manga.read")}
-        </button>
+        <ChapterTileActions
+          manga={manga}
+          number={number}
+          language={language}
+          onRead={() => onRead(manga, number)}
+          onDownload={onDownload}
+        />
       ),
     })),
   ];
@@ -75,6 +91,8 @@ export function NovelPendingList({
   onCount,
   onOpen,
   onRead,
+  onDownload,
+  chapters,
 }: {
   version: number;
   onCount: (count: number) => void;
@@ -137,6 +155,8 @@ export function NovelPendingList({
           onOpen={onOpen}
           onRead={onRead}
           onAdvance={(i) => void advance(i)}
+          onDownload={onDownload}
+          chapters={chapters}
         />
       ))}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
