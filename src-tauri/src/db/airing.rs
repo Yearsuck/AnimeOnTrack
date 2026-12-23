@@ -240,6 +240,10 @@ impl Db {
                     .any(|m| m.next_episode_estimated == est && m.series.next_episode_at == freshest_next_episode_at)
             };
             let next_date_rolled = from_freshest(true) && !from_freshest(false);
+            // AniList is the source of truth: a linked, same-season entry it
+            // marks FINISHED/CANCELLED is not airing, whatever date the
+            // site's listing carries (sites replay or re-date finished shows).
+            let ended = group.iter().any(|m| m.catalog_ended) && !group.iter().any(|m| m.catalog_active);
             // A site keeps listing OVAs, "Specials" and shows that stopped
             // weeks ago on its airing page. Hide them at read time (nothing is
             // rewritten) unless the user follows them or AniList confirms an
@@ -251,10 +255,6 @@ impl Db {
                 });
                 let stale = !group.iter().any(|m| m.catalog_active)
                     && freshest_next_episode_at.is_some_and(|t| t < now - STALE_AIRING_SECS);
-                // AniList is the source of truth: a linked, same-season entry it
-                // marks FINISHED/CANCELLED is not airing, whatever date the
-                // site's listing carries (sites replay or re-date finished shows).
-                let ended = group.iter().any(|m| m.catalog_ended) && !group.iter().any(|m| m.catalog_active);
                 if side_content || stale || ended {
                     continue;
                 }
@@ -300,7 +300,10 @@ impl Db {
                 }
             }
             series.followed = followed_any;
-            series.next_episode_at = freshest_next_episode_at;
+            // Followed, so still listed, but there is no next episode to count down to.
+            let over = ended && freshest_next_episode_at.is_some_and(|t| t > now);
+            let next_date_rolled = next_date_rolled && !over;
+            series.next_episode_at = freshest_next_episode_at.filter(|_| !over);
             series.next_episode_estimated = next_date_rolled;
             if next_date_rolled {
                 rolled_series_ids.insert(series.id);
