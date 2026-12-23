@@ -1,18 +1,4 @@
-/* ---------- Manga: Seguir leyendo (pending) and the redesigned detail ---------- */
-
-/* Section headings */
-.mh-section {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin: var(--sp-4) var(--sp-4) var(--sp-3);
-}
-
-.mh-section h2 {
-  margin: 0;
-}
-
+/* ---------- Manga: title page panels ---------- */
 .md-panel {
   display: flex;
   flex-direction: column;

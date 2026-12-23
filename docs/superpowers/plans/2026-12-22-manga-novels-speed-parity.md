@@ -37,7 +37,10 @@ far faster, manga and anime must look like one app, and manga statistics must ma
 
 ## Progress
 
-- 2026-12-23, manga-sources: done on `work/manga-sources`, not merged. Ten sources (MangaKatana, LectorTMO and InManga are
+- 2026-12-23, manga-sources: done and merged. Ten sources (MangaKatana, LectorTMO and InManga are
   new), one tolerant matcher, all sources asked at once, the reader moves to the next source by itself. On 60 titles,
   readable title/source pairs went from 316 to 464 and titles readable in Spanish from 42 to 57 (English 60 of 60 both
   times). Left: MangaDex entries rated erotica (Berserk, Vagabond) are still not asked for.
+- 2026-12-23: all five tracks are merged into `Yearsuck/upgrades`, plus the guided tours (anime and manga) and the
+  shorter flow around them. Novels use the shared pending block. Left: the decisions and unchecked platforms listed in
+  `STATE.md`.

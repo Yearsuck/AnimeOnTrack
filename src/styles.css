@@ -48,7 +48,6 @@
   --overlay-bg: rgba(11, 21, 33, 0.85);
   --overlay-strong: rgba(5, 18, 31, 0.8);
   --border-soft: rgba(36, 56, 74, 0.5);
-  --manga-shimmer: rgba(255, 255, 255, 0.07);
 
   /* 4px spacing scale */
   --sp-1: 4px;
@@ -152,7 +151,6 @@
 
   --overlay-bg: rgba(244, 247, 251, 0.85);
   --overlay-strong: rgba(255, 255, 255, 0.85);
-  --manga-shimmer: rgba(255, 255, 255, 0.7);
   --border-soft: rgba(211, 221, 232, 0.6);
 
   /* Softer shadows on a light ground than the dark ramp's near-black ones. */

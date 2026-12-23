@@ -3,23 +3,19 @@ import {
   mangaNovelProgress,
   mangaNovelSetRead,
   mangaNovelSetUnit,
-  mangaNovels,
   type Manga,
-  type NovelItem,
   type NovelProgress as Progress,
   type NovelUnit,
 } from "../../api";
 import { ProgressTrack } from "../../components/ProgressTrack";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
-import { rememberCover } from "../../lib/coverOrigin";
 import { novelDone, novelProgressText, parseNovelInput } from "../../lib/mangaNovel";
-import { MangaCover } from "./MangaCover";
 import "../../styles/manga-home.css";
 import "../../styles/manga-novel.css";
 
 /** Toast for a +1, shared by the detail panel and the pending list. */
-function useNovelToast() {
+export function useNovelToast() {
   const t = useT();
   const [toast, setToast] = useState<ToastContent | null>(null);
   const id = useRef(0);
@@ -173,107 +169,5 @@ export function NovelProgressPanel({
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
-  );
-}
-
-/**
- * Novels being read, as compact rows under the manga pending list. A novel whose
- * counter reached the total has nothing left to read and is not listed.
- */
-export function NovelPendingList({
-  version,
-  onOpen,
-  onCount,
-}: {
-  version: number;
-  onOpen: (anilistId: number) => void;
-  onCount: (count: number) => void;
-}) {
-  const t = useT();
-  const [items, setItems] = useState<NovelItem[]>([]);
-  const { toast, setToast, show, fail } = useNovelToast();
-  const busy = useRef(new Set<number>());
-  const latest = useRef(0);
-  const countRef = useRef(onCount);
-  countRef.current = onCount;
-
-  const load = useCallback(() => {
-    const mine = ++latest.current;
-    return mangaNovels().then(
-      (list) => {
-        if (mine !== latest.current) return;
-        const rows = list.filter((n) => n.manga.reading_status === "reading" && !novelDone(n.progress));
-        setItems(rows);
-        countRef.current(rows.length);
-      },
-      (err) => {
-        console.error("novels failed", err);
-        if (mine === latest.current) countRef.current(0);
-      }
-    );
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load, version]);
-
-  async function advance(item: NovelItem) {
-    const { manga, progress } = item;
-    if (busy.current.has(manga.id)) return;
-    busy.current.add(manga.id);
-    try {
-      const after = await mangaNovelSetRead(manga.id, progress.read + 1);
-      show(manga.title, after, () => {
-        mangaNovelSetRead(manga.id, progress.read)
-          .catch((err) => console.error("novel undo failed", err))
-          .finally(load);
-      });
-      await load();
-    } catch (err) {
-      console.error("novel +1 failed", err);
-      fail();
-    } finally {
-      busy.current.delete(manga.id);
-    }
-  }
-
-  return (
-    <>
-      {!!items.length && (
-        <>
-          <div className="mh-section">
-            <h2>{t("manga.novel.pendingTitle")}</h2>
-          </div>
-          <ul className="manga-rows">
-            {items.map(({ manga, progress }) => (
-              <li key={manga.id}>
-                <button
-                  type="button"
-                  className="manga-row"
-                  onClick={(e) => {
-                    rememberCover(e.currentTarget.querySelector(".manga-cover"));
-                    onOpen(manga.anilist_id);
-                  }}
-                >
-                  <MangaCover url={manga.cover_url} title={manga.title} country={manga.country} format={manga.format} />
-                  <span className="manga-row-text">
-                    <strong>{manga.title}</strong>
-                    <span className="manga-meta">{novelProgressText(t, progress)}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="btn manga-plus"
-                  aria-label={t(progress.unit === "volume" ? "manga.novel.plusVolume" : "manga.novel.plusChapter")}
-                  onClick={() => void advance({ manga, progress })}
-                >
-                  +1
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
-    </>
   );
 }

@@ -1,24 +1,4 @@
-/* Manga detail on the anime detail building blocks (.detail-*, .series-block,
-   .ep-row, .check). Only what those classes do not already cover lives here. */
-
-/* The shared cover component, sized like the anime .detail-cover. */
-.manga-detail-page .detail-hero-grid > .manga-cover {
-  width: 132px;
-  aspect-ratio: 132 / 188; /* .detail-cover is 132x188 (96x136 on phones) */
-}
-.manga-detail-page .detail-hero-grid .manga-tag {
-  display: none;
-}
-@media (max-width: 600px) {
-  .manga-detail-page .detail-hero-grid > .manga-cover {
-    width: 96px;
-  }
-}
-/* mobile.css narrows the hero column to 96px on the mobile platform at any
-   width (anime shrinks .detail-cover with it). */
-html[data-platform="mobile"] .manga-detail-page .detail-hero-grid > .manga-cover {
-  width: 96px;
-}
+/* Manga detail on the anime detail building blocks. Only what those do not already cover. */
 .manga-detail-page .detail-main .manga-last-read {
   min-width: 160px;
 }

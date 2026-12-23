@@ -1,18 +1,4 @@
-/* Manga Pendientes on the anime shell. Only what the shared anime classes
-   (.page, .series-block.pending-block, .stats-hero ...) do not already cover. */
-
-/* Novel rows (rendered by NovelPendingList with the manga row classes) take the block look. */
-.manga-pending-page .pending-novels .mh-section {
+/* Manga Pendientes on the anime shell. Only what the shared anime classes do not already cover. */
+.section-title.pending-novels-title {
   margin: var(--sp-6) 0 var(--sp-3);
-}
-.manga-pending-page .pending-novels .mh-section h2 {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
-}
-.manga-pending-page .pending-novels .manga-rows {
-  gap: var(--sp-4);
-}
-.manga-pending-page .pending-novels .manga-rows li {
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--border);
 }

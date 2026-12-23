@@ -6,7 +6,7 @@ import { PendingSkeleton } from "../../components/Skeletons";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
 import { collapseAway } from "../../lib/collapseAway";
-import { NovelPendingList } from "./NovelProgress";
+import { NovelPendingList } from "./NovelPending";
 import "../../styles/manga-home.css";
 import "../../styles/parity-pending.css";
 
@@ -115,7 +115,7 @@ export function MangaPendingList({
       <div className="page-head">
         <h2 className="page-title">{t("nav.pending")}</h2>
         <span className="muted pending-head-count">
-          {items ? t("manga.home.chaptersToRead", { count: chapters }) : ""}
+          {items && (chapters > 0 || !novelCount) ? t("manga.home.chaptersToRead", { count: chapters }) : ""}
         </span>
         <div className="spacer" />
         {sorted.length > 0 && (
@@ -203,9 +203,7 @@ export function MangaPendingList({
           );
         })
       )}
-      <div className="pending-novels">
-        <NovelPendingList version={version} onOpen={onOpen} onCount={setNovelCount} />
-      </div>
+      <NovelPendingList version={version} onOpen={onOpen} onRead={onRead} onCount={setNovelCount} />
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
