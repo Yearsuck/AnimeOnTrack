@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogManga } from "../api";
-import { hasMorePages, mergePage, scoreLabel } from "./mangaDiscover";
+import { hasMorePages, mergePage } from "./mangaDiscover";
 
 const m = (id: number) => ({ id }) as CatalogManga;
 
@@ -18,14 +18,5 @@ describe("hasMorePages", () => {
   it("stops on an empty page or one with only known ids", () => {
     expect(hasMorePages([m(1)], [])).toBe(false);
     expect(hasMorePages([m(1)], [m(1)])).toBe(false);
-  });
-});
-
-describe("scoreLabel", () => {
-  it("scales to one decimal and hides empty scores", () => {
-    expect(scoreLabel(86)).toBe("8.6");
-    expect(scoreLabel(0)).toBeNull();
-    expect(scoreLabel(null)).toBeNull();
-    expect(scoreLabel(undefined)).toBeNull();
   });
 });

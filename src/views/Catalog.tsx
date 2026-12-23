@@ -10,7 +10,7 @@ import {
 } from "../api";
 import { useT } from "../i18n";
 import { createFilterCache } from "../lib/createFilterCache";
-import { formatLabel } from "../lib/formatLabel";
+import { formatLabel, sortFormats } from "../lib/formatLabel";
 import { useFormatNumber } from "../lib/formatNumber";
 import { PosterCard, posterMetaLine, stopCardEvent } from "../components/PosterCard";
 import { Menu } from "../components/Menu";
@@ -20,18 +20,15 @@ import { startSeriesSequentially, summarizeStart } from "../lib/startWatchingQue
 import type { CatalogAnime, CatalogFacets, CatalogFilter, CatalogSyncProgress } from "../types";
 import type { MessageKey } from "../i18n";
 import { SortSelect } from "../components/filters";
-import {
-  activeFilterChips,
-
-  isBrowseFilter,
-  isBrowseMode,
-  pickThisWeek,
-  type CatalogFilterState,
-  type FilterChipKey,
-} from "./catalog/browse";
+import { BatchBar } from "../components/BatchBar";
+import { FilterDrawer } from "../components/catalog/FilterDrawer";
+import { ActiveFilters, FiltersButton, GenreTiles, LoadMore } from "../components/catalog/Results";
+import { useCatalogFilters, type CatalogFilterMemory } from "../components/catalog/useCatalogFilters";
+import { SearchField } from "../components/SearchField";
+import { PosterGridSkeleton } from "../components/Skeletons";
+import { isBrowseFilter, pickThisWeek } from "./catalog/browse";
 import { CatalogHero, useCountdownText, useNowSecs } from "./catalog/CatalogHero";
 import { CatalogShelf, clearShelfCache } from "./catalog/CatalogShelf";
-import { FilterDrawer } from "./catalog/FilterDrawer";
 import { useAnimeSheet } from "./AnimeSheet";
 import "../styles/filters.css";
 import "../styles/catalog.css";
@@ -60,13 +57,14 @@ const UPCOMING_FILTER: CatalogFilter = { status: "NOT_YET_RELEASED" };
 const TOP_RATED_FILTER: CatalogFilter = { sort: "score_desc" };
 const FINISHED_FILTER: CatalogFilter = { status: "FINISHED" };
 
-const STATUS_LABEL: Record<string, MessageKey> = {
-  RELEASING: "filters.statusReleasing",
-  FINISHED: "filters.statusFinished",
-  NOT_YET_RELEASED: "filters.statusNotYetReleased",
-  CANCELLED: "filters.statusCancelled",
-  HIATUS: "filters.statusHiatus",
-};
+const STATUSES = [
+  ["RELEASING", "filters.statusReleasing"],
+  ["FINISHED", "filters.statusFinished"],
+  ["NOT_YET_RELEASED", "filters.statusNotYetReleased"],
+  ["HIATUS", "filters.statusHiatus"],
+  ["CANCELLED", "filters.statusCancelled"],
+] as const;
+const STATUS_LABEL: Record<string, MessageKey> = Object.fromEntries(STATUSES);
 
 const SORT_LABEL: Record<string, MessageKey> = {
   popularity: "filters.sortPopularity",
@@ -87,23 +85,9 @@ let cachedFacets: CatalogFacets | null = null;
 let airingCache: CatalogAnime[] | null = null;
 
 // Survives unmount/remount of this view (tab switch in App.tsx).
-const catalogFilterCache = createFilterCache<{
-  searchInput: string;
-  search: string;
-  selectedGenres: string[];
-  format: string;
-  minScore: number | null;
-  maxScore: number | null;
-  minStartDate: number | null;
-  maxStartDate: number | null;
-  status: string;
-  sort: string;
-  episodes: string;
-  studio: string;
-  hideWatched: boolean;
-  secondaryOpen: boolean;
-  page: number;
-}>();
+const catalogFilterCache = createFilterCache<CatalogFilterMemory>();
+// How far the results had been paged, for the same trip.
+let pageCache = 1;
 
 export function Catalog({
   onChanged,
@@ -128,7 +112,7 @@ export function Catalog({
     [t]
   );
   const [items, setItems] = useState<CatalogAnime[]>([]);
-  const [page, setPage] = useState(() => Math.min(catalogFilterCache.current?.page ?? 1, RESTORE_PAGE_CAP));
+  const [page, setPage] = useState(() => Math.min(pageCache, RESTORE_PAGE_CAP));
   const [hasNextPage, setHasNextPage] = useState(true);
   const [totalSynced, setTotalSynced] = useState<number | null>(null);
   const [totalMatching, setTotalMatching] = useState<number | null>(null);
@@ -139,9 +123,6 @@ export function Catalog({
   const syncingRef = useRef(false);
   const syncPresence = usePresence(syncing);
   const [moreFailed, setMoreFailed] = useState(false);
-  // Focus moves into the drawer only when the user opens it, not when it is
-  // restored open on returning to the tab.
-  const [drawerFocus, setDrawerFocus] = useState(false);
   // Browse mode's airing rows feed both the hero and the first shelf.
   const [airing, setAiring] = useState<CatalogAnime[] | null>(() => airingCache);
   const [airingFailed, setAiringFailed] = useState(false);
@@ -150,57 +131,24 @@ export function Catalog({
   }, [airing]);
 
   const [facets, setFacets] = useState<CatalogFacets>(() => cachedFacets ?? EMPTY_FACETS);
-  const [searchInput, setSearchInput] = useState(() => catalogFilterCache.current?.searchInput ?? "");
-  const [search, setSearch] = useState(() => catalogFilterCache.current?.search ?? "");
-  const [selectedGenres, setSelectedGenres] = useState<string[]>(() => catalogFilterCache.current?.selectedGenres ?? []);
-  const [format, setFormat] = useState(() => catalogFilterCache.current?.format ?? "");
-  const [minScore, setMinScore] = useState<number | null>(() => catalogFilterCache.current?.minScore ?? null);
-  const [maxScore, setMaxScore] = useState<number | null>(() => catalogFilterCache.current?.maxScore ?? null);
-  const [minStartDate, setMinStartDate] = useState<number | null>(() => catalogFilterCache.current?.minStartDate ?? null);
-  const [maxStartDate, setMaxStartDate] = useState<number | null>(() => catalogFilterCache.current?.maxStartDate ?? null);
-  const [status, setStatus] = useState(() => catalogFilterCache.current?.status ?? "");
-  const [sort, setSort] = useState(() => catalogFilterCache.current?.sort ?? "popularity");
-  const [episodes, setEpisodes] = useState(() => catalogFilterCache.current?.episodes ?? "");
-  const [studio, setStudio] = useState(() => catalogFilterCache.current?.studio ?? "");
-  const [hideWatched, setHideWatched] = useState(() => catalogFilterCache.current?.hideWatched ?? false);
-  const [secondaryOpen, setSecondaryOpen] = useState(() => catalogFilterCache.current?.secondaryOpen ?? false);
-
-  // Persist filter state to the module-level cache on every change
+  const {
+    filters,
+    patch,
+    toggleGenre,
+    clear: clearFilters,
+    browse,
+    chips,
+    ...tools
+  } = useCatalogFilters(catalogFilterCache, {
+    format: (f) => formatLabel(t, f),
+    status: (s) => (s in STATUS_LABEL ? t(STATUS_LABEL[s]) : s),
+    sort: (s) => t("catalog.sortChip", { sort: s in SORT_LABEL ? t(SORT_LABEL[s]) : s }),
+    episodes: (e) => EPISODE_OPTIONS.find((o) => o.value === e)?.label ?? e,
+    hideWatched: t("catalog.hideWatched"),
+  });
   useEffect(() => {
-    catalogFilterCache.write({
-      searchInput,
-      search,
-      selectedGenres,
-      format,
-      minScore,
-      maxScore,
-      minStartDate,
-      maxStartDate,
-      status,
-      sort,
-      episodes,
-      studio,
-      hideWatched,
-      secondaryOpen,
-      page,
-    });
-  }, [
-    searchInput,
-    search,
-    selectedGenres,
-    format,
-    minScore,
-    maxScore,
-    minStartDate,
-    maxStartDate,
-    status,
-    sort,
-    episodes,
-    studio,
-    hideWatched,
-    secondaryOpen,
-    page,
-  ]);
+    pageCache = page;
+  }, [page]);
 
   // Multi-select + batch actions. The selected map holds the full card object
   // (not just the id) so a selection survives pagination / scroll-out.
@@ -313,42 +261,22 @@ export function Catalog({
     await runStartWatching([...selected.values()], true);
   }
 
-  // Debounce the raw search text into the committed value that actually
-  // drives a reload — typing shouldn't fire a query per keystroke.
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
   const filter = useMemo<CatalogFilter>(
     () => ({
-      search: search || undefined,
-      genres: selectedGenres.length ? selectedGenres : undefined,
-      format: format || undefined,
-      min_score: minScore !== null ? minScore : undefined,
-      max_score: maxScore !== null ? maxScore : undefined,
-      min_start_date: minStartDate !== null ? minStartDate : undefined,
-      max_start_date: maxStartDate !== null ? maxStartDate : undefined,
-      status: status || undefined,
-      sort: sort || undefined,
-      episodes: episodes || undefined,
-      studio: studio || undefined,
-      hide_watched: hideWatched || undefined,
+      search: filters.search || undefined,
+      genres: filters.selectedGenres.length ? filters.selectedGenres : undefined,
+      format: filters.format || undefined,
+      min_score: filters.minScore ?? undefined,
+      max_score: filters.maxScore ?? undefined,
+      min_start_date: filters.minStartDate ?? undefined,
+      max_start_date: filters.maxStartDate ?? undefined,
+      status: filters.status || undefined,
+      sort: filters.sort || undefined,
+      episodes: filters.episodes || undefined,
+      studio: filters.studio || undefined,
+      hide_watched: filters.hideWatched || undefined,
     }),
-    [
-      search,
-      selectedGenres,
-      format,
-      minScore,
-      maxScore,
-      minStartDate,
-      maxStartDate,
-      status,
-      sort,
-      episodes,
-      studio,
-      hideWatched,
-    ]
+    [filters]
   );
 
   // Monotonic id for the newest in-flight load, same guard Stats.tsx uses.
@@ -443,7 +371,7 @@ export function Catalog({
   // at mount, before the persist effect above rewrites the cache.
   // Capped: rebuilding 40 pages one by one (and rendering 2000 cards) on every
   // return to the tab took seconds. "Cargar más" gets the rest back.
-  const restorePageRef = useRef(Math.min(catalogFilterCache.current?.page ?? 1, RESTORE_PAGE_CAP));
+  const restorePageRef = useRef(Math.min(pageCache, RESTORE_PAGE_CAP));
   // Identity of the `filter` this effect last acted on. The mount run sees
   // the very filter it was initialized with, which is how a remount is told
   // apart from a real filter change — and it survives StrictMode's
@@ -514,101 +442,6 @@ export function Catalog({
     }
   }, [loadThrough, t]);
 
-  const toggleGenre = useCallback((g: string) => {
-    setSelectedGenres((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
-  }, []);
-
-  const clearFilters = useCallback(() => {
-    setSearchInput("");
-    setSearch("");
-    setSelectedGenres([]);
-    setFormat("");
-    setMinScore(null);
-    setMaxScore(null);
-    setMinStartDate(null);
-    setMaxStartDate(null);
-    setStatus("");
-    setSort("popularity");
-    setEpisodes("");
-    setStudio("");
-    setHideWatched(false);
-  }, []);
-
-  const handleScoreChange = useCallback((min: number | null, max: number | null) => {
-    setMinScore(min);
-    setMaxScore(max);
-  }, []);
-
-  const handleDateChange = useCallback((min: number | null, max: number | null) => {
-    setMinStartDate(min);
-    setMaxStartDate(max);
-  }, []);
-
-  const filterState: CatalogFilterState = {
-    search,
-    selectedGenres,
-    format,
-    minScore,
-    maxScore,
-    minStartDate,
-    maxStartDate,
-    status,
-    sort,
-    episodes,
-    studio,
-    hideWatched,
-  };
-  const browse = isBrowseMode(filterState);
-
-  const chips = activeFilterChips(filterState, {
-    format: (f) => formatLabel(t, f),
-    status: (s) => (s in STATUS_LABEL ? t(STATUS_LABEL[s]) : s),
-    sort: (s) => t("catalog.sortChip", { sort: s in SORT_LABEL ? t(SORT_LABEL[s]) : s }),
-    episodes: (e) => EPISODE_OPTIONS.find((o) => o.value === e)?.label ?? e,
-    score: (min, max) =>
-      max === null
-        ? t("catalog.scoreChipMin", { min: min ?? 0 })
-        : t("catalog.scoreChipRange", { min: min ?? 0, max }),
-    date: (min, max) =>
-      t("catalog.dateChip", {
-        from: min !== null ? new Date(min * 1000).getUTCFullYear() : "…",
-        to: max !== null ? new Date(max * 1000).getUTCFullYear() : "…",
-      }),
-    hideWatched: t("catalog.hideWatched"),
-  });
-
-  function removeChip(key: FilterChipKey) {
-    switch (key.kind) {
-      case "genre":
-        setSelectedGenres((prev) => prev.filter((g) => g !== key.genre));
-        break;
-      case "format":
-        setFormat("");
-        break;
-      case "score":
-        handleScoreChange(null, null);
-        break;
-      case "date":
-        handleDateChange(null, null);
-        break;
-      case "status":
-        setStatus("");
-        break;
-      case "sort":
-        setSort("popularity");
-        break;
-      case "episodes":
-        setEpisodes("");
-        break;
-      case "studio":
-        setStudio("");
-        break;
-      case "hideWatched":
-        setHideWatched(false);
-        break;
-    }
-  }
-
   // One read for the hero and the first shelf, only while browse is on screen.
   const hasCatalog = (totalSynced ?? 0) > 0;
   useEffect(() => {
@@ -656,26 +489,6 @@ export function Catalog({
     viewTopRef.current?.scrollIntoView({ block: "start" });
   }
 
-  // Infinite scroll: a sentinel under the grid pulls the next page when it
-  // nears the viewport. The "Cargar más" button stays as the fallback (and
-  // for keyboard users).
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const loadMoreRef = useRef(loadMore);
-  loadMoreRef.current = loadMore;
-  const canLoadMore = !browse && hasNextPage && !loading && !moreFailed && items.length > 0;
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !canLoadMore) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) loadMoreRef.current();
-      },
-      { rootMargin: "600px 0px" }
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [canLoadMore]);
-
   // The info sheet's actions are the same single-title flows the hero and
   // the batch bar use. Its cards are full CatalogAnime rows.
   const sheet = useAnimeSheet({
@@ -696,36 +509,20 @@ export function Catalog({
         <h2 className="page-title">{t("nav.catalog")}</h2>
         {headExtra}
         <div className="cat-head-tools">
-          <div className="search cat-search">
-            <span className="icon">⌕</span>
-            <input
-              data-shortcut-search
-              className="input"
-              type="search"
-              aria-label={t("catalog.searchAria")}
-              placeholder={
-                totalSynced
-                  ? t("catalog.searchPlaceholderCount", { count: formatNumber(totalSynced) })
-                  : t("catalog.searchPlaceholder")
-              }
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-          </div>
-          {!browse && <SortSelect value={sort} onChange={setSort} />}
-          <button
-            type="button"
-            className={`btn cat-filter-btn${secondaryOpen ? " active" : ""}`}
-            onClick={() => {
-              setDrawerFocus(!secondaryOpen);
-              setSecondaryOpen((prev) => !prev);
-            }}
-            aria-expanded={secondaryOpen}
-            aria-controls="cat-filter-drawer"
-          >
-            {t("catalog.filters")}
-            {chips.length > 0 && <span className="filter-active-badge">{chips.length}</span>}
-          </button>
+          <SearchField
+            id="catalog-search"
+            className="cat-search"
+            label={t("catalog.searchAria")}
+            placeholder={
+              totalSynced
+                ? t("catalog.searchPlaceholderCount", { count: formatNumber(totalSynced) })
+                : t("catalog.searchPlaceholder")
+            }
+            value={tools.searchInput}
+            onChange={tools.setSearchInput}
+          />
+          {!browse && <SortSelect value={filters.sort} onChange={(sort) => patch({ sort })} />}
+          <FiltersButton open={tools.drawerOpen} count={chips.length} onToggle={tools.toggleDrawer} />
           <Menu
             label={t("catalog.moreActions")}
             items={[{ label: syncing ? t("catalog.syncing") : t("catalog.syncButton"), onSelect: runSync }]}
@@ -756,41 +553,20 @@ export function Catalog({
         </div>
       )}
 
-      <div className={`cat-layout${secondaryOpen ? " with-drawer" : ""}`}>
+      <div className={`cat-layout${tools.drawerOpen ? " with-drawer" : ""}`}>
         <div className="cat-main">
           {!browse && (
-            <div className="cat-active">
-              {totalMatching !== null && (
-                <span className="cat-count">{t("catalog.resultsCount", { count: totalMatching })}</span>
-              )}
-              {chips.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="cat-chip"
-                  onClick={() => removeChip(c.key)}
-                  aria-label={t("catalog.removeFilter", { label: c.label })}
-                >
-                  {c.label}
-                  <span aria-hidden="true" className="cat-chip-x">
-                    ✕
-                  </span>
-                </button>
-              ))}
-              <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
-                {t("catalog.backToBrowse")}
-              </button>
-            </div>
+            <ActiveFilters
+              count={totalMatching !== null ? t("catalog.resultsCount", { count: totalMatching }) : null}
+              chips={chips}
+              onClear={clearFilters}
+            />
           )}
 
           {batchMsg && <p className="muted catalog-count">{batchMsg}</p>}
 
           {items.length === 0 && loading ? (
-            <div className="grid" role="status" aria-label={t("common.loading")}>
-              {Array.from({ length: 12 }, (_, i) => (
-                <div className="skeleton skeleton-poster" key={i} aria-hidden="true" />
-              ))}
-            </div>
+            <PosterGridSkeleton />
           ) : totalSynced === 0 ? (
             <div className="empty">
               {t("catalog.emptyNotSynced")}
@@ -822,52 +598,37 @@ export function Catalog({
                     : null;
                 }}
                 onOpen={info}
-                onSeeAll={() => seeAll(() => setStatus("RELEASING"))}
+                onSeeAll={() => seeAll(() => patch({ status: "RELEASING" }))}
               />
               <CatalogShelf
                 title={t("catalog.shelfUpcoming")}
                 hint={t("catalog.shelfUpcomingHint")}
                 filter={UPCOMING_FILTER}
                 onOpen={info}
-                onSeeAll={() => seeAll(() => setStatus("NOT_YET_RELEASED"))}
+                onSeeAll={() => seeAll(() => patch({ status: "NOT_YET_RELEASED" }))}
               />
               <CatalogShelf
                 title={t("catalog.shelfTopRated")}
                 filter={TOP_RATED_FILTER}
                 badgeFor={(a) => (a.average_score ? `${a.average_score}%` : null)}
                 onOpen={info}
-                onSeeAll={() => seeAll(() => setSort("score_desc"))}
+                onSeeAll={() => seeAll(() => patch({ sort: "score_desc" }))}
               />
               <CatalogShelf
                 title={t("catalog.shelfClassics")}
                 hint={t("catalog.shelfClassicsHint")}
                 filter={FINISHED_FILTER}
                 onOpen={info}
-                onSeeAll={() => seeAll(() => setStatus("FINISHED"))}
+                onSeeAll={() => seeAll(() => patch({ status: "FINISHED" }))}
               />
-              {facets.genres.length > 0 && (
-                <section className="cat-genres" aria-labelledby="cat-genres-title">
-                  <h2 id="cat-genres-title" className="cat-shelf-title">
-                    {t("catalog.byGenre")}
-                  </h2>
-                  <div className="cat-genre-grid">
-                    {facets.genres.map((g) => (
-                      <button key={g} type="button" className="cat-genre" onClick={() => seeAll(() => toggleGenre(g))}>
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
+              <GenreTiles genres={facets.genres} onPick={(g) => seeAll(() => toggleGenre(g))} />
             </div>
           ) : items.length === 0 ? (
             <div className="empty">{t("catalog.noResultsFiltered")}</div>
           ) : (
             <>
               {selected.size > 0 && (
-                <div className="batch-bar">
-                  <span className="muted">{t("catalog.selectedCount", { count: selected.size })}</span>
-                  <div className="spacer" />
+                <BatchBar label={t("catalog.selectedCount", { count: selected.size })}>
                   <button className="btn btn-primary" onClick={batchStart} disabled={batching}>
                     {t("catalog.batchStart")}
                   </button>
@@ -880,7 +641,7 @@ export function Catalog({
                   <button className="btn btn-ghost" onClick={() => setSelected(new Map())} disabled={batching}>
                     {t("catalog.deselectAll")}
                   </button>
-                </div>
+                </BatchBar>
               )}
               <div className="grid">
                 {items.map((a) => (
@@ -913,44 +674,61 @@ export function Catalog({
                 ))}
               </div>
 
-              <div ref={sentinelRef} className="cat-sentinel" aria-hidden="true" />
-              {hasNextPage ? (
-                <div className="catalog-more">
-                  <button className="btn btn-ghost" onClick={loadMore} disabled={loading}>
-                    {loading ? t("common.loading") : t("catalog.loadMore")}
-                  </button>
-                </div>
-              ) : (
-                <p className="muted cat-end">{t("catalog.allLoaded", { count: items.length })}</p>
-              )}
+              <LoadMore
+                hasMore={hasNextPage}
+                loading={loading}
+                failed={moreFailed}
+                shown={items.length}
+                onMore={loadMore}
+              />
             </>
           )}
         </div>
 
-        {secondaryOpen && (
+        {tools.drawerOpen && (
           <FilterDrawer
-            facets={facets}
-            episodeOptions={EPISODE_OPTIONS}
-            selectedGenres={selectedGenres}
+            statuses={STATUSES}
+            status={filters.status}
+            setStatus={(status) => patch({ status })}
+            genres={facets.genres}
+            selectedGenres={filters.selectedGenres}
             toggleGenre={toggleGenre}
-            status={status}
-            setStatus={setStatus}
-            format={format}
-            setFormat={setFormat}
-            studio={studio}
-            setStudio={setStudio}
-            episodes={episodes}
-            setEpisodes={setEpisodes}
-            minScore={minScore}
-            maxScore={maxScore}
-            onScoreChange={handleScoreChange}
-            minStartDate={minStartDate}
-            maxStartDate={maxStartDate}
-            onDateChange={handleDateChange}
-            hideWatched={hideWatched}
-            setHideWatched={setHideWatched}
-            autoFocus={drawerFocus}
-            onClose={() => setSecondaryOpen(false)}
+            selects={[
+              {
+                label: t("catalog.format"),
+                any: t("catalog.anyFormat"),
+                options: sortFormats(facets.formats).map((f) => ({ value: f, label: formatLabel(t, f) })),
+                value: filters.format,
+                onChange: (format) => patch({ format }),
+              },
+              {
+                label: t("catalog.duration"),
+                options: EPISODE_OPTIONS,
+                value: filters.episodes,
+                onChange: (episodes) => patch({ episodes }),
+              },
+              {
+                label: t("catalog.studio"),
+                any: t("catalog.anyStudio"),
+                options: facets.studios.map((s) => ({ value: s, label: s })),
+                value: filters.studio,
+                onChange: (studio) => patch({ studio }),
+              },
+            ]}
+            minScore={filters.minScore}
+            maxScore={filters.maxScore}
+            onScoreChange={(minScore, maxScore) => patch({ minScore, maxScore })}
+            minStartDate={filters.minStartDate}
+            maxStartDate={filters.maxStartDate}
+            onDateChange={(minStartDate, maxStartDate) => patch({ minStartDate, maxStartDate })}
+            hide={{
+              label: t("catalog.hideWatched"),
+              title: t("catalog.hideWatchedTooltip"),
+              value: filters.hideWatched,
+              onChange: (hideWatched) => patch({ hideWatched }),
+            }}
+            autoFocus={tools.drawerFocus}
+            onClose={tools.closeDrawer}
           />
         )}
       </div>

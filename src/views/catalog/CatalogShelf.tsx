@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getAnimeCatalog } from "../../api";
+import { Shelf } from "../../components/catalog/Shelf";
 import { useT } from "../../i18n";
 import { PosterCard, posterMetaLine } from "../../components/PosterCard";
 import type { CatalogAnime, CatalogFilter } from "../../types";
@@ -38,12 +39,10 @@ export function CatalogShelf({
 }) {
   const t = useT();
   const sectionRef = useRef<HTMLElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
   const filterKey = JSON.stringify(filter);
   const [near, setNear] = useState(false);
   const [fetched, setFetched] = useState<CatalogAnime[] | null>(() => shelfCache.get(filterKey) ?? null);
   const [failed, setFailed] = useState(false);
-  const [edges, setEdges] = useState({ start: true, end: false });
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -81,62 +80,18 @@ export function CatalogShelf({
 
   const items = given !== undefined ? given : fetched;
 
-  const updateEdges = useCallback(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    setEdges({ start: el.scrollLeft <= 1, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 });
-  }, []);
-  useEffect(updateEdges, [items, updateEdges]);
-
-  function scrollPage(dir: 1 | -1) {
-    const el = trackRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
-  }
-
   if (items && items.length === 0) return null;
 
   return (
-    <section ref={sectionRef} className="cat-shelf" aria-label={title}>
-      <div className="cat-shelf-head">
-        <h2 className="cat-shelf-title">{title}</h2>
-        {hint && <span className="cat-shelf-hint">{hint}</span>}
-        <div className="spacer" />
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onSeeAll}>
-          {t("catalog.seeAll")}
-        </button>
-        <div className="cat-shelf-arrows">
-          <button
-            type="button"
-            className="cat-shelf-arrow"
-            onClick={() => scrollPage(-1)}
-            disabled={edges.start}
-            aria-label={t("catalog.scrollPrev")}
-          >
-            ‹
-          </button>
-          <button
-            type="button"
-            className="cat-shelf-arrow"
-            onClick={() => scrollPage(1)}
-            disabled={edges.end}
-            aria-label={t("catalog.scrollNext")}
-          >
-            ›
-          </button>
-        </div>
-      </div>
-      {failed ? (
-        <div className="muted cat-shelf-note">{t("catalog.shelfError")}</div>
-      ) : !items ? (
-        <div className="cat-shelf-track" aria-busy="true">
-          {Array.from({ length: 7 }, (_, i) => (
-            <div key={i} className="cat-shelf-skeleton" />
-          ))}
-        </div>
-      ) : (
-        <div ref={trackRef} className="cat-shelf-track" onScroll={updateEdges}>
-          {items.map((a) => (
+    <Shelf
+      sectionRef={sectionRef}
+      title={title}
+      hint={hint}
+      onSeeAll={onSeeAll}
+      error={failed && t("catalog.shelfError")}
+    >
+      {items
+        ? items.map((a) => (
             <PosterCard
               key={a.id}
               title={a.title}
@@ -147,9 +102,8 @@ export function CatalogShelf({
               badge={badgeFor?.(a)}
               onActivate={() => onOpen(a)}
             />
-          ))}
-        </div>
-      )}
-    </section>
+          ))
+        : null}
+    </Shelf>
   );
 }

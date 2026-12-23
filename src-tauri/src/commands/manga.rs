@@ -630,16 +630,22 @@ pub async fn manga_follow(
     anilist_id: i64,
     last_read: Option<String>,
     status: Option<String>,
+    known: Option<CatalogManga>,
 ) -> Result<Manga, String> {
     let status = status.unwrap_or_else(|| "reading".into());
     if !READING_STATUSES.contains(&status.as_str()) {
         return Err(format!("invalid reading status '{status}'"));
     }
-    // The page it is followed from has just shown (and stored) this same answer.
-    let detail = super::manga_catalog::manga_detail(app.clone(), anilist_id)
-        .await?
-        .ok_or_else(|| format!("AniList has no manga {anilist_id}"))?
-        .manga;
+    let detail = match known.filter(|m| m.id == anilist_id) {
+        // Followed from a catalogue card, which already holds the title: several at once would
+        // run into AniList's rate limit.
+        Some(card) => card,
+        // The page it is followed from has just shown (and stored) this same answer.
+        None => super::manga_catalog::manga_detail(app.clone(), anilist_id)
+            .await?
+            .ok_or_else(|| format!("AniList has no manga {anilist_id}"))?
+            .manga,
+    };
     // The detail payload has no genres: the detached fill below gets them, so
     // following never waits on a background-priority AniList request.
     let format = detail.format;
@@ -944,7 +950,7 @@ mod tests {
         assert_eq!(w.titles, ["English", "Title", "Native"]);
         assert_eq!((w.anilist_id, w.country, w.year), (1, None, None));
         let detail = r#"{"manga":{"country":"KR","start_year":2018}}"#;
-        db.web_cache_put(&[("manga:detail:1".into(), detail.into())], NOW).unwrap();
+        db.web_cache_put(&[(super::super::manga_catalog::detail_key(1), detail.into())], NOW).unwrap();
         let w = wanted(&db, &manga).unwrap();
         assert_eq!((w.country.as_deref(), w.year), (Some("KR"), Some(2018)));
     }

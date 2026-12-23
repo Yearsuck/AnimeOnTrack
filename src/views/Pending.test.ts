@@ -32,6 +32,7 @@ vi.mock("../api", () => ({
 }));
 
 import { getActiveSite, listPending } from "../api";
+import { PendingBlock } from "../components/PendingBlock";
 import { Pending } from "./Pending";
 
 const onOpenSeries = () => {};
@@ -56,11 +57,14 @@ describe("Pending fetching", () => {
   });
 });
 
-// Every string and number in the element tree, without invoking child components.
+// Every string and number in the element tree. Only the shared block is expanded: the folding
+// and catch-up rules live in it.
 function texts(node: unknown): string[] {
   if (typeof node === "string" || typeof node === "number") return [String(node)];
   if (Array.isArray(node)) return node.flatMap(texts);
-  const props = (node as { props?: { children?: unknown } } | null)?.props;
+  const el = node as { type?: unknown; props?: { children?: unknown } } | null;
+  if (el?.type === PendingBlock) return texts(PendingBlock(el.props as Parameters<typeof PendingBlock>[0]));
+  const props = el?.props;
   return props ? texts(props.children) : [];
 }
 

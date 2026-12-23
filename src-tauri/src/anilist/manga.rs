@@ -21,6 +21,12 @@ pub struct CatalogManga {
     pub start_year: Option<i64>,
     #[serde(default)]
     pub average_score: Option<i64>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub banner_url: Option<String>,
+    #[serde(default)]
+    pub volumes: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +43,10 @@ pub struct MangaRelation {
     pub media_type: String,
     pub format: Option<String>,
     pub title: String,
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    #[serde(default)]
+    pub year: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,9 +55,21 @@ pub struct MangaDetail {
     pub description: Option<String>,
     pub official_links: Vec<OfficialLink>,
     pub relations: Vec<MangaRelation>,
+    /// Who wrote it (the anime detail shows the studio in the same place).
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<MangaTag>,
 }
 
-const MANGA_CARD_FIELDS: &str = r#"id
+/// Shaped like the anime catalogue's tags, so one panel draws both.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MangaTag {
+    pub name: String,
+    pub rank: i64,
+}
+
+pub(super) const MANGA_CARD_FIELDS: &str = r#"id
       isAdult
       title { romaji english native }
       coverImage { large }
@@ -58,6 +80,9 @@ const MANGA_CARD_FIELDS: &str = r#"id
       siteUrl
       startDate { year }
       averageScore
+      genres
+      bannerImage
+      volumes
       popularity"#;
 
 fn search_query() -> String {
@@ -79,7 +104,9 @@ fn detail_query() -> String {
       {MANGA_CARD_FIELDS}
       description(asHtml: false)
       externalLinks {{ site url type language }}
-      relations {{ edges {{ relationType node {{ id type format title {{ romaji english }} }} }} }}
+      relations {{ edges {{ relationType node {{ id type format title {{ romaji english }} coverImage {{ large }} startDate {{ year }} }} }} }}
+      staff(sort: RELEVANCE, perPage: 4) {{ edges {{ role node {{ name {{ full }} }} }} }}
+      tags {{ name rank isMediaSpoiler }}
   }}
 }}"#
     )
@@ -127,6 +154,16 @@ struct RawMangaMedia {
     #[serde(rename = "averageScore", default)]
     average_score: Option<i64>,
     #[serde(default)]
+    genres: Option<Vec<Option<String>>>,
+    #[serde(rename = "bannerImage", default)]
+    banner_image: Option<String>,
+    #[serde(default)]
+    volumes: Option<i64>,
+    #[serde(default)]
+    staff: Option<RawStaff>,
+    #[serde(default)]
+    tags: Option<Vec<RawTag>>,
+    #[serde(default)]
     popularity: Option<i64>,
     #[serde(default)]
     description: Option<String>,
@@ -171,6 +208,41 @@ struct RawExternalLink {
 }
 
 #[derive(Debug, Deserialize)]
+struct RawStaff {
+    #[serde(default)]
+    edges: Option<Vec<Option<RawStaffEdge>>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStaffEdge {
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    node: Option<RawStaffNode>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStaffNode {
+    #[serde(default)]
+    name: Option<RawStaffName>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStaffName {
+    #[serde(default)]
+    full: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawTag {
+    name: String,
+    #[serde(default)]
+    rank: Option<i64>,
+    #[serde(rename = "isMediaSpoiler", default)]
+    is_media_spoiler: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
 struct RawRelations {
     #[serde(default)]
     edges: Option<Vec<Option<RawRelationEdge>>>,
@@ -194,6 +266,10 @@ struct RawRelationNode {
     format: Option<String>,
     #[serde(default)]
     title: Option<RawRelationTitle>,
+    #[serde(rename = "coverImage", default)]
+    cover_image: Option<RawCoverImage>,
+    #[serde(rename = "startDate", default)]
+    start_date: Option<RawStartDate>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -234,7 +310,23 @@ fn into_catalog_manga(m: RawMangaMedia) -> CatalogManga {
         site_url: clean_opt(m.site_url),
         start_year: m.start_date.and_then(|d| d.year),
         average_score: m.average_score,
+        genres: m.genres.into_iter().flatten().filter_map(clean_opt).collect(),
+        banner_url: clean_opt(m.banner_image),
+        volumes: m.volumes,
     }
+}
+
+/// The writer: the first credit for the story, else the first one listed.
+fn parse_author(raw: Option<RawStaff>) -> Option<String> {
+    let credits: Vec<(String, String)> = raw
+        .and_then(|s| s.edges)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some((e.role.unwrap_or_default(), clean_opt(e.node?.name?.full)?)))
+        .collect();
+    let story = credits.iter().find(|(role, _)| role.contains("Story") || role.contains("Original Creator"));
+    story.or(credits.first()).map(|(_, name)| name.clone())
 }
 
 fn parse_official_links(raw: Option<Vec<Option<RawExternalLink>>>) -> Vec<OfficialLink> {
@@ -290,6 +382,8 @@ fn parse_relations(raw: Option<RawRelations>) -> Vec<MangaRelation> {
             media_type,
             format: clean_opt(node.format),
             title,
+            cover_url: node.cover_image.and_then(|c| clean_opt(c.large)),
+            year: node.start_date.and_then(|d| d.year),
         });
     }
     relations
@@ -300,7 +394,7 @@ pub fn parse_manga_search(data: serde_json::Value) -> Result<Vec<CatalogManga>> 
 }
 
 /// A page of results with each title's popularity, used to merge queries.
-fn parse_page(data: serde_json::Value) -> Result<Vec<(i64, CatalogManga)>> {
+pub(super) fn parse_page(data: serde_json::Value) -> Result<Vec<(i64, CatalogManga)>> {
     let parsed: RawSearchData = serde_json::from_value(data)
         .map_err(|e| anyhow!("AniList manga search had an unexpected shape: {e}"))?;
     let Some(page) = parsed.page else {
@@ -330,6 +424,11 @@ pub fn parse_manga_detail(data: serde_json::Value) -> Result<Option<MangaDetail>
     let description = clean_opt(media.description.take());
     let official_links = parse_official_links(media.external_links.take());
     let relations = parse_relations(media.relations.take());
+    let author = parse_author(media.staff.take());
+    let tags = media.tags.take().into_iter().flatten()
+        .filter(|t| t.is_media_spoiler != Some(true))
+        .map(|t| MangaTag { name: t.name, rank: t.rank.unwrap_or(0) })
+        .collect();
     let manga = into_catalog_manga(media);
 
     Ok(Some(MangaDetail {
@@ -337,6 +436,8 @@ pub fn parse_manga_detail(data: serde_json::Value) -> Result<Option<MangaDetail>
         description,
         official_links,
         relations,
+        author,
+        tags,
     }))
 }
 
@@ -636,6 +737,9 @@ mod tests {
                 site_url: Some("https://anilist.co/manga/30013".into()),
                 start_year: Some(1997),
                 average_score: None,
+                genres: vec![],
+                banner_url: None,
+                volumes: None,
             }
         );
 
@@ -656,6 +760,9 @@ mod tests {
                 site_url: Some("https://anilist.co/manga/30656".into()),
                 start_year: None,
                 average_score: None,
+                genres: vec![],
+                banner_url: None,
+                volumes: None,
             }
         );
     }
@@ -692,6 +799,8 @@ mod tests {
                     media_type: "ANIME".into(),
                     format: Some("TV".into()),
                     title: "ONE PIECE".into(),
+                    cover_url: None,
+                    year: None,
                 },
                 MangaRelation {
                     relation_type: "SIDE_STORY".into(),
@@ -699,6 +808,8 @@ mod tests {
                     media_type: "MANGA".into(),
                     format: Some("ONE_SHOT".into()),
                     title: "ROMANCE DAWN".into(),
+                    cover_url: None,
+                    year: None,
                 },
             ]
         );
@@ -774,6 +885,27 @@ mod tests {
                 language: None,
             }]
         );
+    }
+
+    #[test]
+    fn detail_carries_author_tags_banner_and_related_covers() {
+        let data = serde_json::json!({ "Media": {
+            "id": 1, "title": { "romaji": "T" }, "genres": ["Action", null], "bannerImage": "https://x/b.jpg", "volumes": 12,
+            "staff": { "edges": [
+                { "role": "Art", "node": { "name": { "full": "Drawer" } } },
+                { "role": "Story", "node": { "name": { "full": "Writer" } } }
+            ] },
+            "tags": [{ "name": "Pirates", "rank": 97 }, { "name": "Twist", "rank": 90, "isMediaSpoiler": true }],
+            "relations": { "edges": [{ "relationType": "ADAPTATION", "node": {
+                "id": 2, "type": "ANIME", "title": { "romaji": "A" }, "coverImage": { "large": "https://x/c.jpg" }, "startDate": { "year": 1999 }
+            } }] }
+        } });
+        let detail = parse_manga_detail(data).unwrap().unwrap();
+        assert_eq!(detail.author.as_deref(), Some("Writer"));
+        assert_eq!(detail.tags, vec![MangaTag { name: "Pirates".into(), rank: 97 }]);
+        assert_eq!((detail.manga.genres.len(), detail.manga.volumes), (1, Some(12)));
+        assert_eq!(detail.relations[0].cover_url.as_deref(), Some("https://x/c.jpg"));
+        assert_eq!(detail.relations[0].year, Some(1999));
     }
 
     #[test]
@@ -918,6 +1050,7 @@ mod tests {
         assert!(dq.contains(MANGA_CARD_FIELDS));
         assert!(dq.contains("description(asHtml: false)"));
         assert!(dq.contains("externalLinks { site url type language }"));
-        assert!(dq.contains("relations { edges { relationType node { id type format title { romaji english } } } }"));
+        assert!(dq.contains("title { romaji english } coverImage { large } startDate { year } } } }"));
+        assert_eq!(dq.matches('{').count(), dq.matches('}').count());
     }
 }

@@ -791,16 +791,6 @@ html[data-platform="mobile"] .airing-toolbar-filters .seg {
   max-width: none;
 }
 
-/* Equal columns (the indicator relies on it): long labels wrap inside theirs. */
-html[data-platform="mobile"] .md-tabs {
-  grid-template-columns: repeat(var(--tab-n, 1), minmax(0, 1fr));
-}
-
-html[data-platform="mobile"] .md-tab {
-  padding: 0 var(--sp-1);
-  overflow-wrap: anywhere;
-}
-
 /* Onboarding: as a margin this space collapsed through #root and made the page
    scroll with nothing below. */
 html[data-platform="mobile"] .onboard {

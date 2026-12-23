@@ -31,6 +31,7 @@ use std::time::Duration;
 
 pub mod manga;
 pub mod manga_facts;
+pub mod manga_filter;
 pub mod manga_genres;
 
 const ENDPOINT: &str = "https://graphql.anilist.co";

@@ -1,68 +1,73 @@
 import { useEffect, useRef } from "react";
-import { Chip } from "../../components/Chip";
+import { Chip } from "../Chip";
 import { useBackLayer } from "../../lib/backStack";
-import { useT } from "../../i18n";
-import { formatLabel, sortFormats } from "../../lib/formatLabel";
-import { DateRangeControl, ScoreRangeControl } from "../../components/filters";
-import type { CatalogFacets } from "../../types";
+import { useT, type MessageKey } from "../../i18n";
+import { DateRangeControl, ScoreRangeControl } from "../filters";
 
-const STATUSES = [
-  ["RELEASING", "filters.statusReleasing"],
-  ["FINISHED", "filters.statusFinished"],
-  ["NOT_YET_RELEASED", "filters.statusNotYetReleased"],
-  ["HIATUS", "filters.statusHiatus"],
-  ["CANCELLED", "filters.statusCancelled"],
-] as const;
+export interface SelectField {
+  label: string;
+  /** The "any" choice, value "". */
+  any?: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function Select({ field }: { field: SelectField }) {
+  return (
+    <label className="cat-drawer-field">
+      <span className="cat-drawer-legend">{field.label}</span>
+      <select className="input" value={field.value} onChange={(e) => field.onChange(e.target.value)}>
+        {field.any !== undefined && <option value="">{field.any}</option>}
+        {field.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 /**
- * Every Explorar filter in one side panel: what used to be the always-on
- * genre chip wall plus the "Más filtros" drawer. Any change here applies at
+ * Every filter of the catalogue (anime and manga) in one side panel. Any change applies at
  * once (the grid behind it updates live), so there is no apply button.
  */
 export function FilterDrawer({
-  facets,
-  episodeOptions,
-  selectedGenres,
-  toggleGenre,
+  statuses,
   status,
   setStatus,
-  format,
-  setFormat,
-  studio,
-  setStudio,
-  episodes,
-  setEpisodes,
+  genres,
+  selectedGenres,
+  toggleGenre,
+  selects,
   minScore,
   maxScore,
   onScoreChange,
   minStartDate,
   maxStartDate,
   onDateChange,
-  hideWatched,
-  setHideWatched,
+  hide,
   autoFocus,
   onClose,
 }: {
-  facets: CatalogFacets;
-  episodeOptions: { value: string; label: string }[];
-  selectedGenres: string[];
-  toggleGenre: (g: string) => void;
+  statuses: readonly (readonly [string, MessageKey])[];
   status: string;
   setStatus: (s: string) => void;
-  format: string;
-  setFormat: (f: string) => void;
-  studio: string;
-  setStudio: (s: string) => void;
-  episodes: string;
-  setEpisodes: (e: string) => void;
+  genres: string[];
+  selectedGenres: string[];
+  toggleGenre: (g: string) => void;
+  /** Two of them share a line; a single or third one takes the full width. */
+  selects: SelectField[];
   minScore: number | null;
   maxScore: number | null;
   onScoreChange: (min: number | null, max: number | null) => void;
+  /** Unix seconds. */
   minStartDate: number | null;
   maxStartDate: number | null;
   onDateChange: (min: number | null, max: number | null) => void;
-  hideWatched: boolean;
-  setHideWatched: (v: boolean) => void;
+  /** Leaves out what the user already has. */
+  hide: { label: string; title: string; value: boolean; onChange: (v: boolean) => void };
   /** Move focus in on mount: only when the user just opened the drawer. */
   autoFocus: boolean;
   onClose: () => void;
@@ -106,7 +111,7 @@ export function FilterDrawer({
       <fieldset className="cat-drawer-group">
         <legend className="cat-drawer-legend">{t("filters.statusLabel")}</legend>
         <div className="chip-row">
-          {STATUSES.map(([value, key]) => (
+          {statuses.map(([value, key]) => (
             <Chip
               key={value}
               active={status === value}
@@ -119,11 +124,11 @@ export function FilterDrawer({
         </div>
       </fieldset>
 
-      {facets.genres.length > 0 && (
+      {genres.length > 0 && (
         <fieldset className="cat-drawer-group">
           <legend className="cat-drawer-legend">{t("catalog.genres")}</legend>
           <div className="chip-row">
-            {facets.genres.map((g) => (
+            {genres.map((g) => (
               <Chip
                 key={g}
                 active={selectedGenres.includes(g)}
@@ -137,41 +142,15 @@ export function FilterDrawer({
         </fieldset>
       )}
 
-      <div className="cat-drawer-pair">
-        <label className="cat-drawer-field">
-          <span className="cat-drawer-legend">{t("catalog.format")}</span>
-          <select className="input" value={format} onChange={(e) => setFormat(e.target.value)}>
-            <option value="">{t("catalog.anyFormat")}</option>
-            {sortFormats(facets.formats).map((f) => (
-              <option key={f} value={f}>
-                {formatLabel(t, f)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="cat-drawer-field">
-          <span className="cat-drawer-legend">{t("catalog.duration")}</span>
-          <select className="input" value={episodes} onChange={(e) => setEpisodes(e.target.value)}>
-            {episodeOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <label className="cat-drawer-field">
-        <span className="cat-drawer-legend">{t("catalog.studio")}</span>
-        <select className="input" value={studio} onChange={(e) => setStudio(e.target.value)}>
-          <option value="">{t("catalog.anyStudio")}</option>
-          {facets.studios.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-      </label>
+      {selects.length > 1 && (
+        <div className="cat-drawer-pair">
+          <Select field={selects[0]} />
+          <Select field={selects[1]} />
+        </div>
+      )}
+      {(selects.length > 1 ? selects.slice(2) : selects).map((field) => (
+        <Select key={field.label} field={field} />
+      ))}
 
       <ScoreRangeControl
         minScore={minScore}
@@ -188,13 +167,13 @@ export function FilterDrawer({
 
       <Chip
         className="cat-drawer-hide"
-        active={hideWatched}
-        onClick={() => setHideWatched(!hideWatched)}
-        aria-pressed={hideWatched}
-        title={t("catalog.hideWatchedTooltip")}
+        active={hide.value}
+        onClick={() => hide.onChange(!hide.value)}
+        aria-pressed={hide.value}
+        title={hide.title}
       >
-        {hideWatched ? "✓ " : ""}
-        {t("catalog.hideWatched")}
+        {hide.value ? "✓ " : ""}
+        {hide.label}
       </Chip>
     </aside>
   );

@@ -16,9 +16,3 @@ export function mergePage(prev: CatalogManga[], next: CatalogManga[]): CatalogMa
 export function hasMorePages(prev: CatalogManga[], next: CatalogManga[]): boolean {
   return mergePage(prev, next).length > prev.length;
 }
-
-/** AniList scores are 0-100; shown as 8.6. Null when there is none. */
-export function scoreLabel(average: number | null | undefined): string | null {
-  if (average == null || average <= 0) return null;
-  return (average / 10).toFixed(1);
-}

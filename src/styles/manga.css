@@ -88,13 +88,6 @@
   min-width: 0;
 }
 
-.manga-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
 .manga-last-read {
   display: flex;
   flex-direction: column;
@@ -105,13 +98,6 @@
 
 .manga-last-read input {
   min-height: 44px;
-}
-
-.manga-description {
-  margin: 0;
-  line-height: 1.5;
-  color: var(--muted);
-  white-space: pre-line;
 }
 
 .manga-last-read input {
@@ -132,34 +118,6 @@
 .view-panel > .manga-error {
   display: block;
   margin-inline: var(--sp-4);
-}
-
-button.manga-description {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  flex: none;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-button.manga-description.open {
-  display: block;
-}
-
-/* Phone: one swipeable row instead of a wall of buttons. */
-[data-platform="mobile"] .manga-links {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-}
-
-[data-platform="mobile"] .manga-links > * {
-  flex: none;
 }
 
 /* ---------- Polish: covers, toast ---------- */
@@ -213,7 +171,6 @@ button.manga-description.open {
 
 .manga-row:focus-visible,
 .manga-plus:focus-visible,
-button.manga-description:focus-visible,
 .toast-action:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

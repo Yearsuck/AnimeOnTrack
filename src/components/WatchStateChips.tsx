@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getWatchState, setWatchStatus } from "../api";
 import { sheetForAnilistId, useAnimeSheet } from "../views/AnimeSheet";
 import { useT } from "../i18n";
+import { StatusChips } from "./detail/DetailParts";
 import { WATCH_STATUSES, parseWatchStatus, watchStatusKey, type WatchStatus } from "../lib/watchStatus";
 
 /** State chips of an anime (same look as the manga detail) plus the "new season airing" chip. */
@@ -41,19 +42,12 @@ export function WatchStateChips({ seriesId, onChanged }: { seriesId: number; onC
 
   return (
     <>
-      <div className="md-status" role="group" aria-label={t("watch.status.label")}>
-        {WATCH_STATUSES.map((value) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={status === value}
-            className={`md-chip${status === value ? " on" : ""}`}
-            onClick={() => change(value)}
-          >
-            {t(watchStatusKey(value))}
-          </button>
-        ))}
-      </div>
+      <StatusChips
+        label={t("watch.status.label")}
+        options={WATCH_STATUSES.map((value) => ({ value, label: t(watchStatusKey(value)) }))}
+        value={status}
+        onChange={change}
+      />
       {newSeason != null && (
         <div className="md-status">
           <button

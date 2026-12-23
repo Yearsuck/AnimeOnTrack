@@ -6,6 +6,7 @@ use super::web_cache::{cached, store};
 use crate::anilist::manga::{
     browse_home, browse_manga, fetch_manga_detail, fetch_manga_genres, BrowseRail, CatalogManga, MangaDetail,
 };
+use crate::anilist::manga_filter::{filtered_manga, MangaFilter, MangaPage};
 use tauri::AppHandle;
 
 const RAIL_TTL_SECS: i64 = 3 * 60 * 60;
@@ -16,8 +17,9 @@ const GENRES_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 /// the first caller fetches, the others then find theirs stored.
 static HOME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+// The number after `rail`/`detail` changes with the stored shape, so older answers are asked again.
 fn rail_key(rail: &str, genre: Option<&str>, page: i64) -> String {
-    format!("manga:rail:{rail}:{}:{page}", genre.unwrap_or_default().trim().to_lowercase())
+    format!("manga:rail2:{rail}:{}:{page}", genre.unwrap_or_default().trim().to_lowercase())
 }
 
 /// All home rails in one request; stores every one of them and returns `rail`'s.
@@ -58,13 +60,21 @@ pub async fn manga_browse(
     .await
 }
 
+/// The catalogue's results: any mix of search text, filters and order.
+#[tauri::command]
+pub async fn manga_catalog_page(app: AppHandle, filter: MangaFilter, page: i64) -> Result<MangaPage, String> {
+    let page = page.max(1);
+    let key = format!("manga:results:{}:{page}", serde_json::to_string(&filter).map_err(|e| e.to_string())?);
+    cached(&app, key, RAIL_TTL_SECS, move || async move { filtered_manga(&filter, page).await }).await
+}
+
 #[tauri::command]
 pub async fn manga_genres(app: AppHandle) -> Result<Vec<String>, String> {
     cached(&app, "manga:genres".into(), GENRES_TTL_SECS, fetch_manga_genres).await
 }
 
 pub(super) fn detail_key(anilist_id: i64) -> String {
-    format!("manga:detail:{anilist_id}")
+    format!("manga:detail2:{anilist_id}")
 }
 
 #[tauri::command]
@@ -78,7 +88,7 @@ mod tests {
 
     #[test]
     fn rail_keys_tell_genres_and_pages_apart() {
-        assert_eq!(rail_key("trending", None, 1), "manga:rail:trending::1");
+        assert_eq!(rail_key("trending", None, 1), "manga:rail2:trending::1");
         assert_ne!(rail_key("genre", Some("Action"), 1), rail_key("genre", Some("Drama"), 1));
         assert_eq!(rail_key("genre", Some(" Action "), 2), rail_key("genre", Some("action"), 2));
     }

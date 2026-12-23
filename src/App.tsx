@@ -252,11 +252,23 @@ export default function App() {
     if (cur !== null) setMangaTrail((tr) => [...tr, cur]);
     setMangaIdRaw(id);
   }, []);
+  /** Open from a card: the poster grows into the detail's cover, as for an anime. */
+  const mangaOpenerRef = useRef<Element | null>(null);
+  const openManga = useCallback(
+    (id: number) => {
+      const from = posterOfLastInteraction();
+      mangaOpenerRef.current = from;
+      transitionTo(() => setMangaId(id), { from, opens: true });
+    },
+    [setMangaId]
+  );
   /** Back from a manga page: to the one it was opened from, else out of the page. */
   const mangaBack = useCallback(() => {
     const tr = mangaTrailRef.current;
     if (tr.length === 0) {
-      setMangaIdRaw(null);
+      const opener = mangaOpenerRef.current;
+      mangaOpenerRef.current = null;
+      transitionTo(() => setMangaIdRaw(null), { findTo: () => (opener?.isConnected ? opener : null) });
       return;
     }
     const rest = tr.slice(0, -1);
@@ -267,7 +279,6 @@ export default function App() {
   }, []);
   const [reading, setReading] = useState<{ manga: Manga; number: string } | null>(null);
   const [mangaVersion, setMangaVersion] = useState(0);
-  const [mangaQuery, setMangaQuery] = useState("");
   const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
   const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
   const closeReader = useCallback(() => {
@@ -828,9 +839,10 @@ export default function App() {
             {kind === "manga" ? (
               <MangaPendingList
                 version={mangaVersion}
-                onOpen={setMangaId}
+                onOpen={openManga}
                 onRead={readManga}
                 onSearch={() => navigate("catalog")}
+                onChanged={mangaChanged}
               />
             ) : (
             <Pending
@@ -860,7 +872,8 @@ export default function App() {
             {kind === "manga" ? (
               <MangaLibraryView
                 version={mangaVersion}
-                onOpen={setMangaId}
+                onOpen={openManga}
+                onRead={readManga}
                 onSearch={() => navigate("catalog")}
                 onChanged={mangaChanged}
               />
@@ -880,7 +893,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <ErrorBoundary name="catalog" resetKey={kind}>
             {kind === "manga" ? (
-              <MangaCatalogView version={mangaVersion} query={mangaQuery} onQuery={setMangaQuery} onOpen={setMangaId} onChanged={mangaChanged} />
+              <MangaCatalogView version={mangaVersion} onOpen={openManga} onChanged={mangaChanged} />
             ) : (
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               {(() => {
