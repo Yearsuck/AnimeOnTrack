@@ -96,7 +96,7 @@ export const openEpisode = (
     fullscreen?: boolean | null;
     replaces?: string | null;
     /** Words of the skip button, which the page of the viewer window draws. */
-    skipLabels?: { op: string; recap: string; ed: string };
+    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string };
   }
 ) =>
   invoke<void>("open_episode", {

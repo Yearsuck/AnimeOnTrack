@@ -6,6 +6,7 @@ const PAGE = "https://a.example/ep/9";
 const OPENING = { kind: "op", start: 0, end: 90, length: 1400 };
 
 type Fn = (e: unknown) => void;
+type Segment = typeof OPENING & { mixed?: boolean };
 
 function openPage(saved: { url: string; t: number; d: number } | null, stored: Record<string, string> = {}) {
   let now = 1e9;
@@ -53,14 +54,23 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
     stored,
     listeners,
     progress,
-    offer: (auto: boolean, segments = [OPENING]) =>
-      progress.skip(location.href, { auto, segments, labels: { op: "Skip intro", ed: "Skip credits", recap: "" } }),
+    offer: (auto: boolean, segments: Segment[] = [OPENING], checked = true) =>
+      progress.skip(location.href, {
+        auto,
+        segments,
+        checked,
+        labels: { op: "Skip intro", ed: "Skip credits", recap: "", back: "Go back", jump: "Jump" },
+      }),
     run(seconds: number) {
       for (const end = now + seconds * 1000; now < end; ) {
         now += 500;
         if (!video.paused) video.currentTime += 0.5;
         for (const t of timers) if (now >= t.next) (t.next += t.every), t.run();
       }
+    },
+    key(target: unknown = {}) {
+      const e = { key: "s", target, preventDefault: () => {}, stopImmediatePropagation: () => {} };
+      (listeners.keydown ?? []).forEach((f) => f(e));
     },
     click() {
       const e = { composedPath: () => [button], stopImmediatePropagation: () => {} };
@@ -126,7 +136,7 @@ describe("the script of the viewer windows", () => {
     page.run(3);
     page.offer(false);
     page.run(3);
-    expect([page.button.isConnected, page.button.textContent, page.button.look.opacity]).toEqual([true, "Skip intro", "1"]);
+    expect([page.button.isConnected, page.button.textContent, page.button.look.opacity]).toEqual([true, "Skip intro (S)", "1"]);
     page.run(12);
     expect(page.button.look["pointer-events"], "out of the way after a while").toBe("none");
     page.click();
@@ -143,8 +153,13 @@ describe("the script of the viewer windows", () => {
 
     const page = openPage(null);
     page.offer(true);
-    page.run(12);
+    page.run(6);
     expect(page.video.currentTime).toBeGreaterThan(90);
+    expect(page.button.textContent).toBe("Go back (S)");
+    page.click();
+    expect(page.video.currentTime, "undone").toBeLessThan(10);
+    page.run(12);
+    expect(page.video.currentTime, "and not skipped again").toBeLessThan(25);
     page.video.currentTime = 10;
     page.run(4);
     expect(page.video.currentTime, "the viewer went back to see it").toBeLessThan(20);
@@ -168,7 +183,58 @@ describe("the script of the viewer windows", () => {
     const credits = openPage(null);
     credits.offer(false, [{ kind: "ed", start: 0, end: 1400, length: 1400 }]);
     credits.run(6);
-    expect(credits.button.isConnected).toBe(false);
+    expect(credits.button.look.opacity, "at most the jump, hidden").toBe("0");
+  });
+
+  it("waits for the times of a video like this one, and only skips what both agree on", () => {
+    // 20 s longer: the opening is at 100-190 or at 120-210.
+    const longer = [{ kind: "op", start: 100, end: 190, length: 1380 }];
+    const page = openPage(null);
+    page.offer(false, longer, false);
+    page.video.currentTime = 125;
+    page.run(4);
+    expect(page.button.isConnected, "not checked yet").toBe(false);
+    page.offer(false, longer);
+    page.run(1);
+    expect(page.button.isConnected).toBe(true);
+    page.click();
+    expect(page.video.currentTime).toBe(190);
+    page.video.currentTime = 105;
+    page.run(1);
+    expect(page.button.isConnected, "it may still be the story").toBe(false);
+  });
+
+  it("never skips alone an opening with a scene under it", () => {
+    const page = openPage(null);
+    page.offer(true, [{ ...OPENING, mixed: true }]);
+    page.run(10);
+    expect(page.video.currentTime).toBeLessThan(20);
+    expect(page.button.textContent).toBe("Skip intro (S)");
+  });
+
+  it("offers a jump in an episode nobody has timed, only while the pointer moves", () => {
+    const page = openPage(null);
+    page.offer(true, []);
+    page.run(8);
+    expect(page.button.look.opacity).toBe("0");
+    page.listeners.pointermove.forEach((f) => f({}));
+    page.run(1);
+    expect([page.button.textContent, page.button.look.opacity]).toEqual(["Jump (S)", "1"]);
+    const before = page.video.currentTime;
+    page.click();
+    expect(page.video.currentTime).toBe(before + 85);
+    page.run(2);
+    expect(page.button.isConnected, "once").toBe(false);
+  });
+
+  it("has a key, which writing does not trigger", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    page.key({ tagName: "INPUT" });
+    expect(page.video.currentTime).toBeLessThan(20);
+    page.key();
+    expect(page.video.currentTime).toBe(90);
   });
 
   it("takes the button away with the video, and listens to the pointer once", () => {

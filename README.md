@@ -223,7 +223,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 
 ### ⏯️ Picks up where you left it
 
-* **Skip the intro**: a button over the video, inside the players of the sites, jumps over the opening, the recap and the credits. Settings can make it skip by itself or turn it off. The times come from [AniSkip](https://aniskip.com), timed by other viewers; only the public number of the show and the episode number are sent, and nothing appears for an episode nobody has timed.
+* **Skip the intro**: a button over the video, inside the players of the sites, jumps over the opening, the recap and the credits. Settings can make it skip by itself or turn it off. The times come from [AniSkip](https://aniskip.com), timed by other viewers; only the public number of the show and the episode number are sent, and nothing appears for an episode nobody has timed. They are looked up for the exact length of the video, an automatic skip can be undone for a few seconds, the **S** key does the same as the button, and an episode nobody has timed offers a jump of 1:25.
 * **The saga in order**: a title page lists all its seasons, films and specials as they came out, with what you have watched and which one is next.
 * **What do I watch?**: say how long you have (30 minutes to 3 hours) and Pending puts together a list of episodes that fits, with the time each one starts and when you finish.
 * **Continue watching**: what you left halfway goes on top of Pending, one click away.

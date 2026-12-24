@@ -80,6 +80,8 @@ export async function launchEpisode(opts: LaunchOptions): Promise<void> {
         op: translate("player.skipOpening"),
         recap: translate("player.skipRecap"),
         ed: translate("player.skipCredits"),
+        back: translate("player.skipUndo"),
+        jump: translate("player.jump"),
       },
     });
     await new Promise((r) => setTimeout(r, holdRemaining(Date.now() - startedAt)));

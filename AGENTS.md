@@ -158,7 +158,17 @@ from the title or tooltip.
 
 Positions are in `<app data>/watch_progress.json` by page address (300, not backed up nor synced), dropped at 92 %, or where the closing credits start when that is known. Crossing it emits `episode-finished` (once per window and page, only for a followed unseen episode), which `components/FinishedPrompt.tsx` turns into a question. `watch_positions` maps the 12 latest to episode ids on every site; `lib/watchPositions.ts` reads them again when the main window gets the focus.
 
-**Skipping the opening.** `follow` looks up the episode by address (`canonical_episode_at`: AniList id and number within the season), its MyAnimeList id at ani.zip and its times at AniSkip (`skip_times.rs`, `commands/skip.rs`, both kept in `web_cache`), and hands them to the top page on every read; the top page passes them to the frame that has the video, which draws the button. The button is a popover, so that the browser's top layer keeps it over the player, its ads and a full-screen video, and its clicks are taken on `window` before any listener of the page. Times taken on a video that lasts 30 s more or less are ignored, and credits with nothing after them get no button. The words come from the app with `open_episode` (`skip_labels`).
+**Skipping the opening.** `follow` looks up the episode by address (`canonical_episode_at`: AniList id and number within the
+season), its MyAnimeList id at ani.zip and its times at AniSkip (`skip_times.rs`, `commands/skip.rs`, both kept in `web_cache`):
+once for any video as soon as the window opens, and again with the length of the video once that is known, because there are
+several cuts of many episodes with the opening somewhere else (`best_for`; until then the page only trusts times taken on the
+same length, `checked`). They go to the top page on every read, which passes them to the frame that has the video, which
+draws the button. The button is a popover, so that the browser's top layer keeps it over the player, its ads and a full-screen
+video, and its clicks are taken on `window` before any listener of the page; the S key does the same from any frame. With a
+video 2 to 30 s longer or shorter only the part that is the opening either way is skipped; beyond 30 s the times are ignored,
+and so are credits with nothing after them. An automatic skip can be undone for 8 s, one over a scene (`mixed`) is never
+automatic, and an episode without an opening on AniSkip gets a jump of 1:25 that only shows while the pointer moves. The words
+come from the app with `open_episode` (`skip_labels`).
 
 ### Watch states (anime)
 

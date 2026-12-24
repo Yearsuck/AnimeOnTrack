@@ -21,8 +21,8 @@
     // Position of the episode before, when the page changed to another without loading again: its
     // video can go on reporting for a moment.
     var before = null, askedAt = 0;
-    // Opening and credits of this page's episode, from the app.
-    var skip = null;
+    // Opening and credits of this page's episode, from the app, and the frame that has the video.
+    var skip = null, player = null;
 
     // What this window has seen of each page, over a reload or another episode in between: newer
     // than what the app knew when it opened the window.
@@ -69,14 +69,22 @@
       },
       skip: function (shown, times) {
         follow();
-        if (page(shown) === state.page) skip = times;
+        if (page(shown) !== state.page) return;
+        skip = times;
+        if (player) player.postMessage({ aot: "skip", times: skip }, "*");
       }
     };
+
+    // The key works wherever the focus is: the player only hears it inside its own frame.
+    window.addEventListener("keydown", function (e) {
+      if (player && player !== window && skipKey(e)) player.postMessage({ aot: "press" }, "*");
+    }, true);
 
     window.addEventListener("message", function (e) {
       var m = e.data;
       if (!m || m.aot !== "video" || !number(m.t) || !number(m.d)) return;
       follow();
+      if (e.source) player = e.source;
       // Each time, for a player that was changed or loaded again.
       if (skip && e.source) e.source.postMessage({ aot: "skip", times: skip }, "*");
       // The first sight of a video: tell its frame where it was left, in this window or before.
@@ -108,6 +116,7 @@
     var m = e.data;
     if (e.source !== window.top || !m) return;
     if (m.aot === "skip" && m.times && Array.isArray(m.times.segments) && m.times.labels) offer(m.times);
+    if (m.aot === "press") press();
     if (m.aot !== "resume" || !number(m.t) || !number(m.d)) return;
     resume = m;
   });
@@ -135,6 +144,7 @@
       askedOn = Date.now();
       resume = null;
       skipped = {};
+      undo = null;
       if (button) hide();
       times = null;
       tell(video, true);
@@ -156,25 +166,57 @@
 
   // "Skip the opening", over the video. A click on it must not reach the page: the traps of the ads
   // wait for any, and players pause on one.
-  var times = null, skipped = {}, button = null, shown = null, shownAt = 0, movedAt = 0, watching = false;
+  var times = null, skipped = {}, undo = null;
+  var button = null, shown = null, shownAt = 0, movedAt = 0, watching = false;
+  // Nearly every opening lasts 90 seconds.
+  var JUMP = 85;
 
   function offer(t) {
     times = t;
     if (watching) return;
     watching = true;
     window.addEventListener("pointermove", function () { movedAt = Date.now(); }, true);
+    window.addEventListener("keydown", function (e) {
+      if (!skipKey(e) || !press()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
     setInterval(watch, 500);
   }
 
-  // Times taken on another cut of the episode would skip part of the story.
+  function skipKey(e) {
+    if ((e.key !== "s" && e.key !== "S") || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return false;
+    var at = e.target || {};
+    return !/^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName || "") && !at.isContentEditable;
+  }
+
+  // The times were taken on a video that may last a bit more or less than this one, and nobody
+  // knows at which end the difference is: only the part that is the opening either way.
   function current(video) {
     for (var i = 0; i < times.segments.length; i++) {
-      var s = times.segments[i];
-      if (!(Math.abs(s.length - video.duration) <= 30)) continue;
-      // Nothing after the credits: the app asks whether it was watched instead.
-      if (s.kind === "ed" && s.end > video.duration - 5) continue;
-      if (video.currentTime >= s.start && video.currentTime < s.end - 3) return s;
+      var s = times.segments[i], off = video.duration - s.length;
+      if (!(Math.abs(off) <= 30)) continue;
+      // Not checked yet against the times of a video like this one.
+      if (Math.abs(off) > 2 && !times.checked) continue;
+      var from = s.start + Math.max(0, off), to = s.end + Math.min(0, off);
+      if (Math.abs(off) <= 2) from = s.start, to = s.end;
+      // Nothing after it: the app asks whether it was watched instead.
+      if (to > video.duration - 5 || to - from < 5) continue;
+      if (video.currentTime >= from && video.currentTime < to - 3) return { kind: s.kind, to: to, mixed: s.mixed };
     }
+    return null;
+  }
+
+  // What the button would do now: go back after a skip nobody asked for, skip, or jump ahead
+  // in an episode that nobody has timed.
+  function action(video) {
+    if (undo && Date.now() - undo.on < 8000) return undo;
+    undo = null;
+    var s = current(video);
+    if (s) return s;
+    var untimed = times.checked && times.labels.jump && !times.segments.some(function (x) { return x.kind === "op"; });
+    if (untimed && !skipped.jump && video.currentTime > 3 && video.currentTime < Math.min(600, video.duration * 0.4))
+      return { kind: "jump", to: video.currentTime + JUMP };
     return null;
   }
 
@@ -182,24 +224,39 @@
     var video = asked;
     // Taken off the page, or changed to another episode that the times are not for.
     if (!times || !video || !video.isConnected || sourceOf(video) !== askedFor) return hide();
-    var s = video.seeking ? null : current(video);
-    if (s && times.auto && !skipped[s.kind]) {
+    var s = video.seeking ? null : action(video);
+    // The credits or the opening over a scene are left to the viewer.
+    if (s && times.auto && !s.mixed && (s.kind === "op" || s.kind === "ed" || s.kind === "recap") && !skipped[s.kind]) {
       // Going on from the saved minute comes first.
-      if (video.paused || resume || Date.now() - askedOn < 5000) return;
+      if (video.paused || resume || Date.now() - askedOn < 2500) return;
       skipped[s.kind] = true;
-      video.currentTime = s.end;
-      s = null;
+      undo = { kind: "back", to: video.currentTime, on: Date.now() };
+      video.currentTime = s.to;
+      s = times.labels.back ? undo : null;
     }
     if (!s) return hide();
     if (shown !== s.kind) {
       shown = s.kind;
       shownAt = Date.now();
-      place(String(times.labels[s.kind] || ""));
+      place(String(times.labels[s.kind] || "") + " (S)");
     }
-    // Leaves the picture alone after a while, and comes back with the pointer.
-    var seen = video.paused || Date.now() - shownAt < 12000 || Date.now() - movedAt < 3000;
+    // Leaves the picture alone after a while, and comes back with the pointer. The jump is a guess:
+    // only with the pointer.
+    var moved = Date.now() - movedAt < 3000;
+    var seen = moved || (s.kind !== "jump" && (video.paused || Date.now() - shownAt < 12000));
     set("opacity", seen ? "1" : "0");
     set("pointer-events", seen ? "auto" : "none");
+  }
+
+  // The button or its key.
+  function press() {
+    var s = shown && times && asked && action(asked);
+    if (!s) return false;
+    if (s === undo) undo = null;
+    else if (s.kind === "jump") skipped.jump = true;
+    asked.currentTime = s.to;
+    hide();
+    return true;
   }
 
   function set(name, value) { button.style.setProperty(name, value, "important"); }
@@ -246,8 +303,7 @@
       if (!button || !shown || e.composedPath()[0] !== button) return;
       e.stopImmediatePropagation();
       if (type !== "click") return;
-      var s = times && asked && current(asked);
-      if (s) asked.currentTime = s.end;
+      press();
       hide();
     }, true);
   });
