@@ -524,7 +524,7 @@ const SNAPSHOT_URL: &str =
     "https://github.com/Yearsuck/AnimeOnTrack/releases/download/catalog-snapshot/catalog-snapshot.json.gz";
 /// A catalog this small is treated as "new install"; anything bigger already
 /// has data the snapshot must not second-guess.
-const BOOTSTRAP_MAX_EXISTING: i64 = 1_000;
+pub(super) const BOOTSTRAP_MAX_EXISTING: i64 = 1_000;
 const MAX_SNAPSHOT_DOWNLOAD_BYTES: usize = 64 * 1024 * 1024;
 
 async fn download_snapshot(url: &str) -> Result<Vec<u8>, String> {
@@ -553,7 +553,7 @@ async fn download_snapshot(url: &str) -> Result<Vec<u8>, String> {
 /// record the full sync as completed so the regular incremental sync only has
 /// to close the gap. Best effort: any failure returns `None` and the caller
 /// falls back to the normal crawl.
-async fn try_snapshot_bootstrap(app: &AppHandle, state: &State<'_, AppState>) -> Option<i64> {
+pub(super) async fn try_snapshot_bootstrap(app: &AppHandle, state: &State<'_, AppState>) -> Option<i64> {
     use crate::anilist::CatalogSyncState;
 
     let skip = {

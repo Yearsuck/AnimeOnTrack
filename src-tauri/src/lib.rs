@@ -23,6 +23,7 @@ mod html_cache;
 mod manga;
 mod novel;
 mod library_export;
+mod list_import;
 mod matching;
 mod metered_data;
 mod models;
@@ -223,6 +224,9 @@ pub fn run() {
                 extras_guard: extras_guard::ExtrasGuard::default(),
                 airing_meta_cache: Mutex::new(None),
                 read_memo: read_memo::ReadMemo::default(),
+                starter_cache: db::StarterCache::default(),
+                library_import_again: std::sync::atomic::AtomicBool::new(false),
+                looked_everywhere: Default::default(),
             });
             // Only now may the page exist (see `context` above).
             #[cfg(mobile)]
@@ -313,6 +317,12 @@ pub fn run() {
             commands::load_series_episodes,
             commands::find_episode_sources,
             commands::has_source,
+            commands::prepare_catalog,
+            commands::starter_sagas,
+            commands::match_titles,
+            commands::fetch_user_list,
+            commands::read_mal_export,
+            commands::add_titles,
             commands::list_airing_season,
             commands::get_series_banner,
             commands::list_library,

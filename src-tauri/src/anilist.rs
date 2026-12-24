@@ -760,6 +760,35 @@ pub async fn fetch_by_ids_multi(ids: &[i64]) -> Result<Vec<CatalogAnime>> {
     Ok(collect_aliased_pages(data, "b", chunks.len(), "by-ids-multi")?.0)
 }
 
+/// AniList id of each of these MyAnimeList ids (up to 500); the ones it does not have are absent.
+pub async fn fetch_ids_by_mal(mal_ids: &[i64]) -> Result<Vec<(i64, i64)>> {
+    let chunks: Vec<&[i64]> = mal_ids.chunks(MAX_IDS_PER_REQUEST).collect();
+    if chunks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let vars: String = (0..chunks.len()).map(|i| format!("$ids{i}: [Int], ")).collect();
+    let pages: String = (0..chunks.len())
+        .map(|i| format!("b{i}: Page(perPage: $perPage) {{ media(type: ANIME, idMal_in: $ids{i}) {{ id idMal }} }}\n"))
+        .collect();
+    let mut variables = serde_json::Map::from_iter([("perPage".to_string(), serde_json::json!(MAX_IDS_PER_REQUEST))]);
+    for (i, chunk) in chunks.iter().enumerate() {
+        variables.insert(format!("ids{i}"), serde_json::json!(chunk));
+    }
+    let body = serde_json::json!({ "query": format!("query ({vars}$perPage: Int) {{\n{pages}}}\n"), "variables": variables });
+    let (data, _) = post_graphql_as(body, "ids by MyAnimeList id", Priority::Waiting).await?;
+    let pages = data.as_object().into_iter().flat_map(|o| o.values());
+    Ok(pages
+        .flat_map(|p| p["media"].as_array().into_iter().flatten())
+        .filter_map(|m| Some((m["idMal"].as_i64()?, m["id"].as_i64()?)))
+        .collect())
+}
+
+/// One part of a user's public list; `query` takes `$name` and `$chunk`.
+pub async fn user_list_chunk(query: &str, name: &str, chunk: i64) -> Result<serde_json::Value> {
+    let body = serde_json::json!({ "query": query, "variables": { "name": name, "chunk": chunk } });
+    Ok(post_graphql_as(body, "user list", Priority::Waiting).await?.0)
+}
+
 /// Requests per rate window that background work leaves for the user.
 const INTERACTIVE_RESERVE: i64 = 5;
 /// Background pause once the reserve is reached. Shorter than AniList's 60 s window
@@ -804,6 +833,8 @@ fn hold_for_remaining(remaining: Option<i64>) -> Option<Duration> {
 enum Priority {
     /// Someone is looking at a spinner: never wait, fail fast on a 429.
     Interactive,
+    /// Someone waits for it, but would rather wait a little more than fail.
+    Waiting,
     /// Catalog sync, backfill, linking: waits and retries.
     Background,
 }
@@ -834,7 +865,11 @@ async fn post_graphql_as(
     // Same timing as the old hand-rolled loop: up to 5 retries (6 requests), a constant
     // 2 s wait unless AniList sends `Retry-After`; the cap only bounds absurd values.
     let policy = crate::retry::RetryPolicy {
-        max_attempts: if priority == Priority::Interactive { 1 } else { 6 },
+        max_attempts: match priority {
+            Priority::Interactive => 1,
+            Priority::Waiting => 3,
+            Priority::Background => 6,
+        },
         base: Duration::from_secs(2),
         factor: 1.0,
         max_delay: Duration::from_secs(120),
@@ -851,7 +886,7 @@ async fn post_graphql_as(
         policy,
         || async {
             match priority {
-                Priority::Interactive => BACKGROUND_GATE.hold(std::time::Instant::now(), INTERACTIVE_PAUSE),
+                Priority::Interactive | Priority::Waiting => BACKGROUND_GATE.hold(std::time::Instant::now(), INTERACTIVE_PAUSE),
                 // Re-checked after sleeping: the hold may have been extended meanwhile.
                 Priority::Background => loop {
                     let wait = BACKGROUND_GATE.wait(std::time::Instant::now());

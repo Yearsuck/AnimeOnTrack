@@ -419,6 +419,51 @@ export interface LibraryImportReport {
 }
 export const importLibraryFile = (content: string) =>
   invoke<LibraryImportReport>("import_library", { content });
+// The first run: a list from another site, and the "what have you seen?" cards.
+/** A title as the library import takes it (`AnimeExport` in the backend). */
+export interface ListTitle {
+  title: string;
+  anilist_id: number | null;
+  sites: string[];
+  followed: boolean;
+  watched_externally: boolean;
+  backlog_status: string | null;
+  highest_seen_episode: number;
+  total_episodes: number | null;
+  last_seen_at: string | null;
+  watch_status?: string | null;
+  user_score?: number | null;
+  user_note?: string | null;
+}
+export interface StarterEntry {
+  id: number;
+  title: string;
+  format: string | null;
+  year: number | null;
+  episodes: number | null;
+  releasing: boolean;
+  aired: number;
+  mine: "seen" | "following" | "want" | null;
+}
+export interface StarterSaga {
+  id: number;
+  title: string;
+  cover_url: string | null;
+  entries: StarterEntry[];
+}
+export type StarterEra = "all" | "y2020" | "y2010" | "y2000" | "older" | "movies";
+export type ListService = "anilist" | "mal";
+/** Resolves once there is a catalogue to search in (or none could be had): how many titles it has. */
+export const prepareCatalog = () => invoke<number>("prepare_catalog");
+export const starterSagas = (query: string, era: StarterEra, page: number) =>
+  invoke<StarterSaga[]>("starter_sagas", { query, era, page });
+/** The first `unsure` found only look like a line of the text. */
+export const matchTitles = (text: string) =>
+  invoke<{ found: StarterSaga[]; unsure: number; missing: string[] }>("match_titles", { text });
+export const fetchUserList = (service: ListService, user: string) =>
+  invoke<ListTitle[]>("fetch_user_list", { service, user });
+export const readMalExport = (content: string) => invoke<ListTitle[]>("read_mal_export", { content });
+export const addTitles = (anime: ListTitle[]) => invoke<LibraryImportReport>("add_titles", { anime });
 export const revealInFolder = (path: string) =>
   invoke<void>("reveal_in_folder", { path });
 

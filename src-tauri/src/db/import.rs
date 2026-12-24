@@ -97,20 +97,27 @@ impl Db {
                 },
             )?;
             self.set_anilist_id(sid, id)?;
+            self.conn.execute(
+                "UPDATE series SET kind=(SELECT format FROM anilist_catalog WHERE id=?2) WHERE id=?1 AND kind IS NULL",
+                [sid, id],
+            )?;
             rows = vec![sid];
         }
 
         let seen = a.highest_seen_episode.floor() as i64;
         let status = a.watch_status.as_deref().filter(|s| WATCH_STATUSES.contains(s));
         let backlog = a.backlog_status.as_deref().filter(|s| matches!(*s, "want" | "discarded"));
+        let (kept, followed_here) = self.state_here(&rows, status)?;
         for sid in rows {
-            if a.followed {
+            if a.followed && (!kept || followed_here) {
                 self.conn.execute("UPDATE series SET followed=1, follow_declined_at=NULL WHERE id=?1", [sid])?;
             }
-            if a.watched_externally {
+            if a.watched_externally && !kept {
                 self.set_watched_externally(sid, true)?;
             }
-            if a.followed || a.watched_externally {
+            if kept {
+                // The shelf it is on here is the user's.
+            } else if a.followed || a.watched_externally {
                 self.set_backlog_status(sid, None)?;
             } else if backlog.is_some() {
                 self.conn.execute(
@@ -123,7 +130,7 @@ impl Db {
                 "UPDATE series SET watch_status=COALESCE(watch_status, ?2),
                     user_score=COALESCE(user_score, ?3), user_note=COALESCE(user_note, ?4)
                  WHERE id=?1",
-                params![sid, status, score_of(a.user_score), note_of(&a.user_note)],
+                params![sid, status.filter(|_| !kept), score_of(a.user_score), note_of(&a.user_note)],
             )?;
             if seen > 0 {
                 self.conn.execute(
@@ -134,6 +141,25 @@ impl Db {
             }
         }
         Ok(true)
+    }
+
+    /// Whether the user already gave the show a state here, which the file must not change, and
+    /// whether they follow it. A plan to watch it still gives way to having started it, not to
+    /// having left it.
+    fn state_here(&self, rows: &[i64], status: Option<&str>) -> Result<(bool, bool)> {
+        let left = matches!(status, Some("paused" | "dropped"));
+        let (mut kept, mut followed_here) = (false, false);
+        for sid in rows {
+            let (followed, classified, want): (bool, bool, bool) = self.conn.query_row(
+                "SELECT followed=1, watch_status IS NOT NULL OR COALESCE(watched_externally, 0)=1,
+                    COALESCE(backlog_status, '')='want' FROM series WHERE id=?1",
+                [sid],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            followed_here |= followed;
+            kept |= followed || classified || (want && left);
+        }
+        Ok((kept, followed_here))
     }
 
     fn import_manga(&self, m: &MangaExport) -> Result<()> {
@@ -282,6 +308,53 @@ mod tests {
     }
 
     #[test]
+    fn a_state_given_here_is_not_changed_by_an_older_list() {
+        use crate::list_import::{ListEntry, ListState};
+        let db = Db::open(":memory:").unwrap();
+        let src = site(&db);
+        let show = |id: i64| {
+            let sid = db.upsert_series(src, &mk_airing(&format!("s{id}"), &format!("Show {id}"), None)).unwrap();
+            db.set_anilist_id(sid, id).unwrap();
+            sid
+        };
+        for id in [1, 2, 7] {
+            db.set_followed(show(id), true).unwrap();
+        }
+        db.set_watched_externally(show(3), true).unwrap();
+        for id in [4, 5, 6] {
+            db.set_backlog_status(show(id), Some("want")).unwrap();
+        }
+        let states = [
+            (1, ListState::Dropped),
+            (2, ListState::Completed),
+            (3, ListState::Watching),
+            (4, ListState::Dropped),
+            (5, ListState::Watching),
+            (6, ListState::Completed),
+            (7, ListState::Watching),
+        ];
+        let anime = states.map(|(id, state)| {
+            let entry = ListEntry {
+                anilist_id: Some(id),
+                mal_id: None,
+                title: format!("Show {id}"),
+                state,
+                progress: 2,
+                score: 9.0,
+                total: Some(12),
+            };
+            entry.into_export()
+        });
+        db.import_library(src, &LibraryExport { anime: anime.into(), manga: Vec::new() }).unwrap();
+        let sql = format!("SELECT {} FROM series s WHERE s.anilist_id=?1", crate::db::watch_state::EFFECTIVE_STATUS_SQL);
+        let of = |id: i64| db.conn.query_row(&sql, [id], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!([1, 2, 3, 4].map(of), ["watching", "watching", "completed", "planned"], "kept");
+        assert_eq!([5, 6, 7].map(of), ["watching", "completed", "watching"], "a plan gives way to having seen it");
+        assert_eq!(one(&db, "SELECT followed FROM series WHERE anilist_id=3"), 0);
+        assert_eq!(one(&db, "SELECT COUNT(*) FROM series WHERE user_score=9"), 7, "what is missing is still filled in");
+    }
+
+    #[test]
     fn rejects_other_files_and_counts_unknown_titles() {
         assert!(parse_json("{}").is_err());
         assert!(parse_json("nope").is_err());
@@ -292,5 +365,39 @@ mod tests {
         let report = db.import_library(site(&db), &lib).unwrap();
         assert_eq!((report.anime, report.skipped), (1, 1));
         assert_eq!(report.skipped_titles, ["Nobody Knows This"]);
+    }
+
+    #[test]
+    fn a_list_from_another_site_lands_in_the_right_shelves() {
+        use crate::list_import::{ListEntry, ListState};
+        let db = Db::open(":memory:").unwrap();
+        let src = site(&db);
+        let entry = |id: i64, state: ListState, progress: i64| ListEntry {
+            anilist_id: Some(id),
+            mal_id: None,
+            title: format!("Show {id}"),
+            state,
+            progress,
+            score: 0.0,
+            total: Some(12),
+        };
+        let anime = [
+            entry(1, ListState::Completed, 12),
+            entry(2, ListState::Watching, 4),
+            entry(3, ListState::Planned, 0),
+            entry(4, ListState::Paused, 9),
+            entry(5, ListState::Dropped, 1),
+        ];
+        let anime = anime.into_iter().map(ListEntry::into_export).collect();
+        let report = db.import_library(src, &LibraryExport { anime, manga: Vec::new() }).unwrap();
+        assert_eq!((report.anime, report.skipped), (5, 0));
+        let mine = db.starter_mine().unwrap();
+        let of = |id: i64| mine[&id].as_str();
+        assert_eq!([of(1), of(2), of(3), of(4)], ["seen", "following", "want", "following"]);
+        let to_look_up: Vec<_> =
+            db.library_entries_missing_on_site(src).unwrap().into_iter().filter_map(|e| e.anilist_id).collect();
+        assert!(!to_look_up.contains(&1) && to_look_up.contains(&2), "only what is followed is searched on the site");
+        assert_eq!(db.shelved_anilist_ids().unwrap(), [4, 5].into());
+        assert_eq!(db.not_in_catalog(&[1, 2]).unwrap(), [1, 2]);
     }
 }
