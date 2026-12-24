@@ -40,6 +40,7 @@ import {
 } from "./stats/graphModel";
 import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
 import "../styles/statsgraph.css";
+import { genreLabel } from "../lib/genreLabel";
 
 // Genre map: genres are labelled hubs pinned on a sphere, each series is a
 // cover disc that the force layout pulls towards (only) its own genres. All
@@ -340,7 +341,7 @@ export function StatsGraph({
   );
   const hubLabel = useCallback(
     (key: string) =>
-      key === OTHER_GENRES_KEY ? t("stats.graphOtherGenres") : key === NO_GENRE_KEY ? t("stats.noGenre") : key,
+      key === OTHER_GENRES_KEY ? t("stats.graphOtherGenres") : key === NO_GENRE_KEY ? t("stats.noGenre") : genreLabel(t, key),
     [t]
   );
 

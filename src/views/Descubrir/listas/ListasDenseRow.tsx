@@ -15,6 +15,7 @@ import { posterMetaLine } from "../../../components/PosterCard";
 import type { Series } from "../../../types";
 import { OverflowMenu } from "../components";
 import type { ListTab, ListasEntry } from "./types";
+import { genreLine } from "../../../lib/genreLabel";
 
 export interface ListasDenseRowProps {
   entry: ListasEntry;
@@ -146,7 +147,7 @@ export function ListasDenseRow({
           {year != null && <span>{year}</span>}
           {metaLine && <span>{metaLine}</span>}
           {meta?.genres && meta.genres.length > 0 && (
-            <span className="muted-2">{meta.genres.slice(0, 4).join(", ")}</span>
+            <span className="muted-2">{genreLine(t, meta.genres, 4)}</span>
           )}
           {unlinked && (
             <span className="listas-unlinked-tag" title={t("discover.notFoundYetTitle")}>

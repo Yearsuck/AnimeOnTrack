@@ -11,6 +11,7 @@ import {
 import { BatchBar } from "../../components/BatchBar";
 import { FilterDrawer } from "../../components/catalog/FilterDrawer";
 import { HeroBanner } from "../../components/catalog/HeroBanner";
+import { genreLabel } from "../../lib/genreLabel";
 import { ActiveFilters, FiltersButton, GenreTiles, LoadMore } from "../../components/catalog/Results";
 import { Shelf } from "../../components/catalog/Shelf";
 import { useCatalogFilters, type CatalogFilterMemory } from "../../components/catalog/useCatalogFilters";
@@ -96,6 +97,7 @@ export function MangaCatalogView({
     return key ? t(key) : s;
   };
   const filter = useCatalogFilters(cache, {
+    genre: (g) => genreLabel(t, g),
     format: (f) => t(`manga.format.${f as (typeof FORMATS)[number]}`),
     status: statusText,
     sort: (s) =>

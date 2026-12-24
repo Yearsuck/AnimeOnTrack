@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { useT } from "../../i18n";
+import { genreLabel } from "../../lib/genreLabel";
 
 /** Name/value facts under the title (status, format, score…). */
 export function DetailFacts({ facts }: { facts: { label: string; value: ReactNode }[] }) {
@@ -16,12 +18,13 @@ export function DetailFacts({ facts }: { facts: { label: string; value: ReactNod
 }
 
 export function DetailGenres({ genres }: { genres: string[] }) {
+  const t = useT();
   if (genres.length === 0) return null;
   return (
     <div className="detail-genres">
       {genres.map((g) => (
         <span key={g} className="tag">
-          {g}
+          {genreLabel(t, g)}
         </span>
       ))}
     </div>

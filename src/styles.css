@@ -899,9 +899,12 @@ textarea.input {
 .poster .chip.chip-countdown {
   left: auto;
   right: 8px;
-  max-width: calc(45% - 12px);
+  max-width: calc(100% - 16px);
   color: var(--text);
   font-weight: var(--fw-semibold);
+}
+.poster .chip + .chip-countdown {
+  max-width: calc(45% - 12px);
 }
 .card-body {
   padding: 10px 10px var(--sp-3);

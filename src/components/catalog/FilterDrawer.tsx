@@ -3,6 +3,7 @@ import { Chip } from "../Chip";
 import { useBackLayer } from "../../lib/backStack";
 import { useT, type MessageKey } from "../../i18n";
 import { DateRangeControl, ScoreRangeControl } from "../filters";
+import { genreLabel, genresByLabel } from "../../lib/genreLabel";
 
 export interface SelectField {
   label: string;
@@ -128,14 +129,14 @@ export function FilterDrawer({
         <fieldset className="cat-drawer-group">
           <legend className="cat-drawer-legend">{t("catalog.genres")}</legend>
           <div className="chip-row">
-            {genres.map((g) => (
+            {genresByLabel(t, genres).map((g) => (
               <Chip
                 key={g}
                 active={selectedGenres.includes(g)}
                 aria-pressed={selectedGenres.includes(g)}
                 onClick={() => toggleGenre(g)}
               >
-                {g}
+                {genreLabel(t, g)}
               </Chip>
             ))}
           </div>

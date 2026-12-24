@@ -38,6 +38,7 @@ import {
   shouldSuppressClick,
 } from "../../lib/swipeGesture";
 import { useAnimeSheet } from "../AnimeSheet";
+import { genreLabel } from "../../lib/genreLabel";
 
 
 type CardTransform = { x: number; y: number; rotate: number };
@@ -823,8 +824,8 @@ export function SwipeView() {
                     {card.matched_genre && (
                       <p className="disc-why">
                         {discoverMode === "recommended"
-                          ? t("discover.whyRecommended", { genre: card.matched_genre })
-                          : t("discover.whyRandom", { genre: card.matched_genre })}
+                          ? t("discover.whyRecommended", { genre: genreLabel(t, card.matched_genre) })
+                          : t("discover.whyRandom", { genre: genreLabel(t, card.matched_genre) })}
                       </p>
                     )}
                     <h2 className="disc-title">{card.title}</h2>
@@ -834,7 +835,7 @@ export function SwipeView() {
                       <ul className="disc-genres" aria-label={t("animeSheet.genres")}>
                         {info.genres.map((g) => (
                           <li key={g} className="tag">
-                            {g}
+                            {genreLabel(t, g)}
                           </li>
                         ))}
                       </ul>

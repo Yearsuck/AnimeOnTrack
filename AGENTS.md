@@ -365,6 +365,13 @@ Measure frames on a production build: React's dev runtime alone makes a big list
 
 `src/i18n/` is a dependency-free catalog layer: `catalog/es.ts` is the source of truth for the key set, and `catalog/en.ts` + `catalog/ca.ts` (English, Catalan) are typed against `Messages` so a missing key is a `tsc` error. Counts use `{count|one|other}` in the catalog text (singular only for 1), e.g. `{count} {count|serie|series}`. Adding a language = one `catalog/xx.ts` + one entry each in `LANGS`/`CATALOGS`/`isLang` + a locale in `lib/formatNumber.ts`.
 
+**Wording.** Plain words, the same one for the same thing: a streaming place is a "web" (es, ca) or a "site" (en), never
+sitio, fuente or mirror; anime is "show(s)" in English and what was seen is "watched"; failures read "No se ha podido…",
+"No s'ha pogut…", "Couldn't…"; Catalan buttons are imperatives (Tanca, Desa); quotes are « » in es and ca, “ ” in en, and a
+text that names a button quotes it exactly. Genres are stored and filtered by AniList's English names and shown through
+`lib/genreLabel.ts` (also the themes of `distinct_catalog_genres`: a new one there needs its label); other AniList tags stay
+in English.
+
 The logo is `src-tauri/app-icon.png` (AOT monogram, red on white, rounded); the full icon set is regenerated from it via `npx tauri icon`. The Windows exe embeds the icon at **compile time** via `build.rs` (`tauri_build`) — changing `icons/icon.ico` may need a forced relink (`touch src-tauri/build.rs`) and a Windows icon-cache refresh for the new icon to show on the taskbar/desktop.
 
 Every screen panel in `App.tsx` sits inside `components/ErrorBoundary.tsx`: a render crash shows a small card (Reload remounts the view, Copy details) and leaves the top bar and tabs alive. `main.tsx` installs `lib/errorReport.ts` global `error`/`unhandledrejection` handlers; there is no frontend-to-file-log command, so they only `console.error`.

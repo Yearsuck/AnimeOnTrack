@@ -32,7 +32,7 @@ const TAB_LABEL: Record<StatusFilter, MessageKey> = {
   plan: "library.tabPlan",
   completed: "library.completed",
   paused: watchStatusKey("paused"),
-  dropped: watchStatusKey("dropped"),
+  dropped: "library.dropped",
   all: "library.statusAll",
 };
 const SORT_LABEL: Record<SortKey, MessageKey> = {

@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { norm } from "../helpers";
+import { useT } from "../../../i18n";
+import { genreLabel } from "../../../lib/genreLabel";
 import { sortFormats } from "../../../lib/formatLabel";
 import type { ListasEntry, ListasFilterState, QuickFilter, SortKey, StatusFilter } from "./types";
 
@@ -16,6 +18,7 @@ const INITIAL_FILTER_STATE: ListasFilterState = {
 };
 
 export function useListasFilter(entries: ListasEntry[]) {
+  const t = useT();
   const [filterState, setFilterState] = useState<ListasFilterState>(INITIAL_FILTER_STATE);
 
   const setQuery = useCallback((query: string) => {
@@ -127,7 +130,7 @@ export function useListasFilter(entries: ListasEntry[]) {
       // 1. Text Search
       if (q) {
         const titleMatch = norm(series.title).includes(q);
-        const genreMatch = meta?.genres?.some((g) => norm(g).includes(q));
+        const genreMatch = meta?.genres?.some((g) => norm(g).includes(q) || norm(genreLabel(t, g)).includes(q));
         const studioMatch = meta?.studio ? norm(meta.studio).includes(q) : false;
         if (!titleMatch && !genreMatch && !studioMatch) {
           return false;
@@ -233,7 +236,7 @@ export function useListasFilter(entries: ListasEntry[]) {
     });
 
     return result;
-  }, [entries, filterState]);
+  }, [entries, filterState, t]);
 
   return {
     filterState,

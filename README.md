@@ -210,7 +210,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
 ### 🔁 Device Sync
-* **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
+* **Conflict-Free Merge**: Follows and "Already seen" win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
 * **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 

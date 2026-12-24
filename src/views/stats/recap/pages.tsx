@@ -15,6 +15,7 @@ import {
 } from "../../../lib/recap";
 import type { RecapShow, YearRecap } from "../../../types";
 import { Count, Cover, Figures, Lead, share, step, Text } from "./parts";
+import { genreLabel } from "../../../lib/genreLabel";
 
 const DAY_MONTH = { day: "numeric", month: "long" } as const;
 
@@ -369,7 +370,7 @@ function Genres({ recap }: { recap: YearRecap }) {
     <>
       <Lead>{t("recap.genresLead")}</Lead>
       <p className="recap-big" style={step(1)}>
-        {recap.genres[0].genre}
+        {genreLabel(t, recap.genres[0].genre)}
       </p>
       <ol className="recap-genres">
         {recap.genres.map((g, i) => (
@@ -377,7 +378,7 @@ function Genres({ recap }: { recap: YearRecap }) {
             <i>
               <b />
             </i>
-            <span>{g.genre}</span>
+            <span>{genreLabel(t, g.genre)}</span>
             <span>{t("recap.episodes", { count: g.episodes })}</span>
           </li>
         ))}

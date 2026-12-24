@@ -44,6 +44,7 @@ const EMPTY: CatalogFilterState = {
 };
 
 const LABELS: ChipLabels = {
+  genre: (g) => `genre ${g}`,
   format: (f) => `fmt ${f}`,
   status: (s) => `st ${s}`,
   sort: (s) => `sort ${s}`,
@@ -95,7 +96,7 @@ describe("activeFilterChips / isBrowseMode", () => {
       hideWatched: true,
     };
     const chips = activeFilterChips(s, LABELS);
-    expect(chips.map((c) => c.label)).toEqual(["st RELEASING", "Fantasy", "Drama", "score 70-null", "hide", "sort score_desc"]);
+    expect(chips.map((c) => c.label)).toEqual(["st RELEASING", "genre Fantasy", "genre Drama", "score 70-null", "hide", "sort score_desc"]);
     expect(chips[1].key).toEqual({ kind: "genre", genre: "Fantasy" });
     expect(isBrowseMode(s)).toBe(false);
   });
