@@ -16,7 +16,6 @@ import {
   listEpisodes,
   loadSeriesEpisodes,
   openEpisode,
-  playDownload,
   reclassifySeries,
   setFollowed,
   setPlayerSettings,
@@ -39,8 +38,10 @@ import { isDownloadOver, type DownloadEvent } from "../lib/downloadEvents";
 import { useEpisodeDownload } from "../lib/episodeDownloads";
 import { DownloadPanel } from "../components/downloads/DownloadPanel";
 import { summarizeDownloads } from "../lib/downloadSummary";
-import { epNum } from "../lib/episodeNumber";
+import { epNum, startsLate } from "../lib/episodeNumber";
+import { episodeTarget } from "../lib/episodeTarget";
 import { launchEpisode } from "../lib/launchEpisode";
+import { playLocal, playLocalError } from "../lib/playLocal";
 import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
@@ -66,6 +67,9 @@ const SEASON_KEYS: Record<"winter" | "spring" | "summer" | "fall", MessageKey> =
   summer: "seriesDetail.season.summer",
   fall: "seriesDetail.season.fall",
 };
+
+/** The second reading, once per session, of the lists that did not start at the beginning. */
+const readAgain = new Map<number, Promise<unknown>>();
 
 export function SeriesDetail({
   series,
@@ -287,6 +291,7 @@ export function SeriesDetail({
 
   useEffect(() => {
     linkTriedRef.current = null;
+    let left = false;
     (async () => {
       const eps = await load();
       // Opening the detail view of an unlinked catalog row (synthetic
@@ -319,8 +324,22 @@ export function SeriesDetail({
         } finally {
           setReading(false);
         }
+      } else if (startsLate(eps) && !isUnlinkedCatalogRow(series)) {
+        // The first episodes are not here: until 1.2.0 only the last ones of AnimeYT were read.
+        const again = readAgain.get(series.id) ?? loadSeriesEpisodes(series.id);
+        readAgain.set(series.id, again);
+        try {
+          await again;
+          const whole = await listEpisodes(series.id);
+          if (!left) setEpisodes(whole);
+        } catch (err) {
+          console.error("loadSeriesEpisodes failed for", series.id, err);
+        }
       }
     })();
+    return () => {
+      left = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [series.id]);
 
@@ -328,21 +347,22 @@ export function SeriesDetail({
   // scroll position never jumps), then persist in the background. Marking an
   // episode seen also marks every earlier one seen; marking unseen also
   // un-marks every later one — watching stays gap-free.
-  function watchEpisode(ep: Episode, origin: Element) {
-    void launchEpisode({
-      url: ep.url,
+  async function watchEpisode(ep: Episode, origin: Element) {
+    const { url, site } = await episodeTarget(ep);
+    await launchEpisode({
+      url,
       origin,
       title: series.title,
       episode: ep.number,
       cover: detailCover,
-      site: siteInfo?.site_name ?? null,
+      site: site ?? siteInfo?.site_name ?? null,
     });
   }
 
   function playOffline(ep: Episode, onError?: () => void) {
     setPanelMsg(null);
-    playDownload(ep.id).catch((err) => {
-      setPanelMsg(t("download.openPlayerFailed", { error: String(err) }));
+    playLocal(ep.id).catch((err) => {
+      setPanelMsg(playLocalError(t, err));
       onError?.();
     });
   }

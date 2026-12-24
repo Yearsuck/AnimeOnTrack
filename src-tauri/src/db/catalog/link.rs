@@ -508,15 +508,46 @@ impl Db {
             rows.into_iter().map(|row| (row.id, row.titles)).collect();
 
         self.repair_season_mislinks_with(index, &catalog_titles)?;
+        // AFTER the repair so the sibling step sees the corrected links.
+        self.link_rows(self.series_needing_catalog_link()?, index, &catalog_titles)
+    }
 
-        // Snapshot AFTER the repair so the sibling step sees the corrected links.
+    /// The same for the rows a scan has just brought, and only them: the whole pass can go over
+    /// thousands of rows. Until a row is linked its show appears twice (`canon_key`).
+    pub fn link_scanned_rows(
+        &self,
+        series_ids: &[i64],
+        index: &crate::matching::CatalogIndex,
+        rows: Vec<crate::matching::CatalogTitleRow>,
+    ) -> Result<i64> {
+        let catalog_titles = rows.into_iter().map(|row| (row.id, row.titles)).collect();
+        let mut unlinked =
+            self.conn.prepare("SELECT id, title, slug FROM series WHERE id=?1 AND anilist_id IS NULL")?;
+        let mut targets = Vec::new();
+        for id in series_ids {
+            targets.extend(unlinked.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?);
+        }
+        self.link_rows(targets, index, &catalog_titles)
+    }
+
+    fn link_rows(
+        &self,
+        targets: Vec<(i64, String, String)>,
+        index: &crate::matching::CatalogIndex,
+        catalog_titles: &std::collections::HashMap<i64, Vec<String>>,
+    ) -> Result<i64> {
         let mut stmt = self.conn.prepare("SELECT id, title, slug, anilist_id FROM series WHERE anilist_id IS NOT NULL")?;
         let linked_series: Vec<(i64, String, String, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
 
         let siblings = Self::sibling_index(&linked_series);
         let mut linked = 0i64;
-        for (series_id, title, slug) in self.series_needing_catalog_link()? {
-            if let Some(new_id) = self.resolve_catalog_link(&title, &slug, series_id, index, &catalog_titles, &siblings)? {
+        for (series_id, title, slug) in targets {
+            let mut found = self.resolve_catalog_link(&title, &slug, series_id, index, catalog_titles, &siblings)?;
+            // Some sites write "Satō" where AniList has "Satou".
+            if let (None, Some(spelled)) = (found, crate::matching::spell_long_vowels(&title)) {
+                found = self.resolve_catalog_link(&spelled, &slug, series_id, index, catalog_titles, &siblings)?;
+            }
+            if let Some(new_id) = found {
                 self.set_anilist_id(series_id, new_id)?;
                 linked += 1;
             }

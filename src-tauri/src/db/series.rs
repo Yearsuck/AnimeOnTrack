@@ -132,6 +132,44 @@ pub struct ListingOutcome {
     pub unlisted: usize,
 }
 
+/// Order of the rows of one show, lowest first: the first one stands for it on every screen. The
+/// main site is not part of it, so that changing it changes nothing but where an episode opens.
+pub(crate) fn row_rank(s: &crate::models::Series, episodes: i64) -> impl Ord {
+    let placeholder = s.slug.starts_with("anilist-");
+    (std::cmp::Reverse(episodes), placeholder, !s.followed, s.cover_url.is_none(), s.id)
+}
+
+/// What the sites say of a show, put together from all of its rows.
+struct SiteFacts {
+    is_airing: bool,
+    next_episode_at: Option<i64>,
+    next_episode_estimated: bool,
+    site_episode_count: Option<i64>,
+}
+
+impl SiteFacts {
+    /// The latest date wins (an old one is a site nobody read since), a real one before a guess.
+    fn of<'a>(rows: impl Iterator<Item = &'a crate::models::Series> + Clone) -> Self {
+        let next = rows
+            .clone()
+            .filter_map(|s| s.next_episode_at.map(|at| (at, !s.next_episode_estimated)))
+            .max();
+        SiteFacts {
+            is_airing: rows.clone().any(|s| s.is_airing),
+            next_episode_at: next.map(|(at, _)| at),
+            next_episode_estimated: next.is_some_and(|(_, real)| !real),
+            site_episode_count: rows.filter_map(|s| s.site_episode_count).max(),
+        }
+    }
+
+    fn apply(self, s: &mut crate::models::Series) {
+        s.is_airing = self.is_airing;
+        s.next_episode_at = self.next_episode_at;
+        s.next_episode_estimated = self.next_episode_estimated;
+        s.site_episode_count = self.site_episode_count;
+    }
+}
+
 impl Db {
     /// Persist a scraped airing listing in ONE transaction: every row lands or
     /// none does (a failure on row N used to leave rows 1..N-1 committed).
@@ -1159,22 +1197,16 @@ impl Db {
     /// The **site-agnostic** library: every followed or watched-externally show
     /// across *all* sites, collapsed to one entry per canonical identity
     /// (`anilist_id`, else normalized title — see
-    /// docs/cross-site-library-investigation.md, option C/D). This is why the
-    /// Biblioteca no longer empties out when you switch sites: it shows your
-    /// whole library regardless of the active site, and the active site only
-    /// decides which member row is the clickable/scrapeable one.
+    /// docs/cross-site-library-investigation.md, option C/D).
     ///
-    /// `active_source_id` is a *preference*, not a filter: when a canonical show
-    /// exists on several sites the member on the active site is chosen as the
-    /// representative (so opening an episode targets the current site), else the
-    /// most-scraped member. Progress (total/seen/last-watched) is unioned across
-    /// members so switching sites never loses your place. Series with zero
+    /// The main site has no say here: the member with most
+    /// episodes stands for the show (`row_rank`), what the members know is put together, and
+    /// `episode_sources` decides where an episode opens. Series with zero
     /// scraped episodes still appear (`total=0`); `watched_externally` rows are
     /// classified "completed" on the frontend rather than "plan".
-    pub fn list_library(&self, active_source_id: i64) -> Result<Vec<crate::models::LibraryItem>> {
-        // Per-member row across every site (no source filter). anilist_id and
-        // source_id are carried alongside the Series so we can group canonically
-        // and pick the active-site representative. Title and cover prefer the
+    pub fn list_library(&self) -> Result<Vec<crate::models::LibraryItem>> {
+        // Per-member row across every site (no source filter). anilist_id
+        // is carried alongside the Series so we can group canonically. Title and cover prefer the
         // catalog row when linked (AniList is the source of truth).
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.source_id, s.anilist_id, s.slug,
@@ -1198,10 +1230,12 @@ impl Db {
              LEFT JOIN episodes e ON e.series_id = s.id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
              WHERE s.followed=1 OR s.watched_externally=1 OR s.watch_status IS NOT NULL
+                -- What was watched on a site that is not the followed one counts too.
+                OR (s.anilist_id IN (SELECT anilist_id FROM series WHERE followed=1)
+                    AND EXISTS (SELECT 1 FROM episodes x WHERE x.series_id=s.id AND x.seen=1))
              GROUP BY s.id",
         )?;
         struct Member {
-            source_id: i64,
             anilist_id: Option<i64>,
             series: crate::models::Series,
             watched_externally: bool,
@@ -1220,7 +1254,6 @@ impl Db {
         let members = stmt
             .query_map([], |r| {
                 Ok(Member {
-                    source_id: r.get::<_, i64>("source_id")?,
                     anilist_id: r.get::<_, Option<i64>>("anilist_id")?,
                     series: Self::row_to_series(r)?,
                     watched_externally: r.get::<_, i64>("watched_externally")? != 0,
@@ -1250,11 +1283,12 @@ impl Db {
             groups.entry(key).or_default().push(m);
         }
 
-        // Pick each group's representative: prefer the active-site member, then
-        // the most-scraped, then one with a cover, then stable by id. Progress
-        // fields are unioned across the group.
+        // Pick each group's representative: see `row_rank`. The other fields
+        // are unioned across the group.
         struct Rep {
             member: Member,
+            /// What a site that is not followed adds to what was seen: episodes up to here are not next.
+            seen_elsewhere: i64,
             total_episodes: i64,
             seen_episodes: i64,
             watched_externally: bool,
@@ -1289,18 +1323,26 @@ impl Db {
                 .find(|m| m.catalog_episodes.is_some() || m.catalog_status.is_some())
                 .map(|m| (m.catalog_episodes, m.catalog_status.clone()))
                 .unwrap_or((None, None));
-            group.sort_by(|a, b| {
-                let a_active = (a.source_id == active_source_id) as u8;
-                let b_active = (b.source_id == active_source_id) as u8;
-                b_active
-                    .cmp(&a_active)
-                    .then(b.total.cmp(&a.total))
-                    .then((b.series.cover_url.is_some()).cmp(&(a.series.cover_url.is_some())))
-                    .then(a.series.id.cmp(&b.series.id))
-            });
-            let member = group.into_iter().next().unwrap();
+            // A row that is only here for what was seen on it never stands for the show.
+            let in_library = |m: &Member| m.series.followed || m.watched_externally || m.watch_status.is_some();
+            let seen_here = group.iter().filter(|m| in_library(m)).map(|m| m.seen).max().unwrap_or(0);
+            let seen_elsewhere = if seen_episodes > seen_here { seen_episodes } else { -1 };
+            group.sort_by_key(|m| (!in_library(m), row_rank(&m.series, m.total)));
+            let site_facts = SiteFacts::of(group.iter().map(|m| &m.series));
+            let kind = group.iter().find_map(|m| m.kind.clone().filter(|k| !k.is_empty()));
+            let mut member = group.into_iter().next().unwrap();
+            // Without AniList to settle it, one site that lists old shows as airing is not enough:
+            // the row that stands for the show decides, or finished shows would go back to Watching.
+            let own_airing = member.series.is_airing;
+            site_facts.apply(&mut member.series);
+            if group_anilist_id.is_none() {
+                member.series.is_airing = own_airing;
+            }
+            member.series.followed = group_followed;
+            member.kind = kind.or(member.kind);
             reps.push(Rep {
                 member,
+                seen_elsewhere,
                 total_episodes,
                 seen_episodes,
                 watched_externally,
@@ -1331,7 +1373,7 @@ impl Db {
 
         let mut out = Vec::with_capacity(reps.len());
         for r in reps {
-            let next_episode = self.next_unseen_episode(r.member.series.id)?;
+            let next_episode = self.next_unseen_episode_above(r.member.series.id, r.seen_elsewhere)?;
             let genres = genres_by_series.remove(&r.member.series.id).unwrap_or_default();
             let new_season = r
                 .group_anilist_id
@@ -1363,46 +1405,50 @@ impl Db {
         Ok(out)
     }
 
-    /// Every row's `SELECT` list for the "Listas" queries below — the
-    /// `row_to_series` columns plus the two grouping keys.
+    /// Every row's `SELECT` list for the "Listas" queries below: the `row_to_series` columns
+    /// (AniList's title and cover when the row is linked, as in the library) and the AniList id.
     const CLASSIFIED_COLUMNS: &str =
-        "id, source_id, anilist_id, slug, title, url, cover_url, is_airing, followed,
-         next_episode_at, site_episode_count, next_episode_estimated";
+        "s.id, s.anilist_id, s.slug, COALESCE(c.title, s.title) AS title, s.url,
+         COALESCE(c.cover_url, s.cover_url) AS cover_url, s.is_airing, s.followed,
+         s.next_episode_at, s.site_episode_count, s.next_episode_estimated";
 
-    /// Collapse `series` rows drawn from **all** sites to one entry per
-    /// canonical show (`library::canon_key`: AniList id, else normalized
-    /// title), preferring the member on the active site so the row the UI
-    /// acts on ("Empezar a ver", "Abrir") is the current site's whenever it
-    /// has one. Ordered by title, case-insensitively.
-    fn canonical_representatives(
-        rows: Vec<(i64, Option<i64>, crate::models::Series)>,
-        active_source_id: i64,
-    ) -> Vec<crate::models::Series> {
+    /// Collapse `series` rows drawn from **all** sites to one entry per canonical show
+    /// (`library::canon_key`: AniList id, else normalized title), whatever the main site is
+    /// (`row_rank`). Ordered by title, case-insensitively.
+    fn canonical_representatives(rows: Vec<(Option<i64>, crate::models::Series)>) -> Vec<crate::models::Series> {
         let mut order: Vec<String> = Vec::new();
-        let mut groups: std::collections::HashMap<String, Vec<(i64, crate::models::Series)>> =
+        let mut groups: std::collections::HashMap<String, Vec<crate::models::Series>> =
             std::collections::HashMap::new();
-        for (source_id, anilist_id, s) in rows {
+        for (anilist_id, s) in rows {
             let key = super::library::canon_key(anilist_id, &s.title);
             if !groups.contains_key(&key) {
                 order.push(key.clone());
             }
-            groups.entry(key).or_default().push((source_id, s));
+            groups.entry(key).or_default().push(s);
         }
         let mut out = Vec::with_capacity(order.len());
         for key in &order {
             let mut group = groups.remove(key).unwrap();
-            group.sort_by(|a, b| {
-                let a_active = (a.0 == active_source_id) as u8;
-                let b_active = (b.0 == active_source_id) as u8;
-                b_active
-                    .cmp(&a_active)
-                    .then(b.1.cover_url.is_some().cmp(&a.1.cover_url.is_some()))
-                    .then(a.1.id.cmp(&b.1.id))
-            });
-            out.push(group.into_iter().next().unwrap().1);
+            group.sort_by_key(|s| row_rank(s, 0));
+            let site_facts = SiteFacts::of(group.iter());
+            let mut series = group.into_iter().next().unwrap();
+            site_facts.apply(&mut series);
+            out.push(series);
         }
         out.sort_by_key(|s| s.title.to_lowercase());
         out
+    }
+
+    fn classified(&self, which: &str, params: impl rusqlite::Params) -> Result<Vec<crate::models::Series>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {} FROM series s LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
+             WHERE {which} ORDER BY s.title, s.id",
+            Self::CLASSIFIED_COLUMNS
+        ))?;
+        let rows = stmt
+            .query_map(params, |r| Ok((r.get("anilist_id")?, Self::row_to_series(r)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Self::canonical_representatives(rows))
     }
 
     /// Series with the given `backlog_status` ('want' or 'discarded'), for
@@ -1415,51 +1461,15 @@ impl Db {
     /// review or reverse — the moment you switched sites, while it silently
     /// went on suppressing the title in the deck. Same per-site-scoping bug
     /// class already fixed for Estadísticas and the deck exclusion itself.
-    ///
-    /// `active_source_id` is a *preference*, not a filter — see
-    /// `canonical_representatives`.
-    pub fn list_backlog(
-        &self,
-        active_source_id: i64,
-        status: &str,
-    ) -> Result<Vec<crate::models::Series>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {} FROM series WHERE backlog_status=?1 ORDER BY title, id",
-            Self::CLASSIFIED_COLUMNS
-        ))?;
-        let rows = stmt
-            .query_map([status], |r| {
-                Ok((
-                    r.get::<_, i64>("source_id")?,
-                    r.get::<_, Option<i64>>("anilist_id")?,
-                    Self::row_to_series(r)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Self::canonical_representatives(rows, active_source_id))
+    pub fn list_backlog(&self, status: &str) -> Result<Vec<crate::models::Series>> {
+        self.classified("s.backlog_status=?1", [status])
     }
 
     /// Series with `watched_externally=1` ("Ya lo vi" catalog swipe), for
     /// the Listas view's "Ya vistas" sub-list — mirrors `list_backlog`,
     /// site-agnostic for the same reason.
-    pub fn list_watched_externally(
-        &self,
-        active_source_id: i64,
-    ) -> Result<Vec<crate::models::Series>> {
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT {} FROM series WHERE watched_externally=1 ORDER BY title, id",
-            Self::CLASSIFIED_COLUMNS
-        ))?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>("source_id")?,
-                    r.get::<_, Option<i64>>("anilist_id")?,
-                    Self::row_to_series(r)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Self::canonical_representatives(rows, active_source_id))
+    pub fn list_watched_externally(&self) -> Result<Vec<crate::models::Series>> {
+        self.classified("s.watched_externally=1", [])
     }
 
     /// Whether a `series` row with this id still exists.

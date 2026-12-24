@@ -87,6 +87,62 @@ pub fn resolve_target_monitor(
     monitors.first().cloned()
 }
 
+/// Puts a new episode window on its screen, as large as the user wants it.
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn place(win: &tauri::WebviewWindow, monitor: Option<tauri::Monitor>, fullscreen: bool) {
+    if let Some(m) = monitor {
+        let pos = *m.position();
+        let scale = m.scale_factor();
+
+        if fullscreen {
+            // Maximised, not true fullscreen: a fullscreen window hides the
+            // title bar and its close button, so the episode window could not
+            // be closed without Alt+F4. The viewer goes fullscreen themselves
+            // once the episode plays.
+            let _ = win.set_position(tauri::Position::Physical(pos));
+            #[cfg(desktop)]
+            let _ = win.maximize();
+        } else {
+            let work_area = m.work_area();
+            let work: crate::window_fit::Rect = (
+                work_area.position.x,
+                work_area.position.y,
+                work_area.size.width,
+                work_area.size.height,
+            );
+            // The window was built at the DEFAULT monitor's scale. Move it
+            // onto the target monitor first so a DPI change (e.g. a 125 %
+            // laptop screen and a 100 % external one) is applied before
+            // sizing, then size it from the target scale: 1280x800 logical
+            // client area plus the frame.
+            let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
+                work.0, work.1,
+            )));
+            let frame = match (win.outer_size(), win.inner_size()) {
+                (Ok(o), Ok(i)) => (
+                    o.width.saturating_sub(i.width),
+                    o.height.saturating_sub(i.height),
+                ),
+                _ => (0, 0),
+            };
+            let outer = tauri::PhysicalSize::new(
+                (1280.0 * scale) as u32 + frame.0,
+                (800.0 * scale) as u32 + frame.1,
+            );
+            let (new_x, new_y, new_w, new_h) =
+                crate::window_fit::centered_in((outer.width, outer.height), work);
+            let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
+                new_w.saturating_sub(frame.0).max(1),
+                new_h.saturating_sub(frame.1).max(1),
+            )));
+            let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(new_x, new_y)));
+        }
+    } else if fullscreen {
+        #[cfg(desktop)]
+        let _ = win.maximize();
+    }
+}
+
 /// Adds what this window refused to the stored total once it closes: writing on each request
 /// would keep the UI thread waiting for the database.
 fn store_blocked_count_on_close(win: &tauri::WebviewWindow) {
@@ -151,17 +207,15 @@ impl EpisodePlayer for AppWindowPlayer {
         } else {
             url.clone()
         };
-        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(first));
         // Before the guard, which keeps the clicks on the servers from listeners like this one.
-        if let Some(script) = crate::clean_player::server_memory_script(&episode.url) {
-            builder = builder.initialization_script(script);
-        }
+        let mut top_scripts: Vec<String> = crate::clean_player::server_memory_script(&episode.url).into_iter().collect();
         if clean {
-            builder = builder.initialization_script(crate::clean_player::GUARD_SCRIPT);
+            top_scripts.push(crate::clean_player::GUARD_SCRIPT.into());
         }
+        let mut frame_scripts: Vec<String> = Vec::new();
         // Off with the ad blocker: it is what the user turns off when a player misbehaves.
         if crate::ad_block::engine_enabled() && !crate::clean_player::is_exempt(&episode.url) {
-            builder = builder.initialization_script_for_all_frames(crate::ad_block::POPUP_GUARD_SCRIPT);
+            frame_scripts.push(crate::ad_block::POPUP_GUARD_SCRIPT.into());
         }
         let watched = !crate::clean_player::is_exempt(&episode.url);
         if let (true, Ok(data_dir)) = (watched, app.path().app_data_dir()) {
@@ -169,88 +223,47 @@ impl EpisodePlayer for AppWindowPlayer {
                 .state::<crate::commands::AppState>()
                 .with_db(|db| Ok(db.same_episode_elsewhere(&episode.url)?))
                 .unwrap_or_default();
-            let script = crate::watch_progress::script_for(&data_dir, &episode.url, &elsewhere, play);
-            builder = builder.initialization_script_for_all_frames(script);
+            frame_scripts.push(crate::watch_progress::script_for(&data_dir, &episode.url, &elsewhere, play));
         }
         let page = episode.url.clone();
-        let left_blank = std::sync::atomic::AtomicBool::new(false);
-        let win = builder
-            .title("AnimeOnTrack")
-            .inner_size(1280.0, 800.0)
-            .resizable(true)
-            .visible(false)
-            // Pop-ups and pop-unders are the worst of the ads on these sites:
-            // nothing the user wants to watch needs a second window.
-            .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-            // A navigation to a known ad host is cancelled instead of replacing
-            // the video page (e.g. ad scripts attempting `location.href = ...`).
-            .on_navigation(move |to| {
-                use std::sync::atomic::Ordering;
-                if crate::ad_block::NAVIGATES_ON_INSTALL && to.as_str() == "about:blank" {
-                    // The page the window starts on is in its history: going back must not reach it.
-                    return !left_blank.load(Ordering::Relaxed);
-                }
-                left_blank.store(true, Ordering::Relaxed);
-                !crate::ad_block::is_blocked_navigation(to, Some(&page))
-            })
-            .build()?;
+        let builder_app = app.clone();
+        let win = crate::window_build::build_window(app, move || {
+            let mut builder = WebviewWindowBuilder::new(&builder_app, &label, WebviewUrl::External(first));
+            for script in top_scripts {
+                builder = builder.initialization_script(script);
+            }
+            for script in frame_scripts {
+                builder = builder.initialization_script_for_all_frames(script);
+            }
+            let left_blank = std::sync::atomic::AtomicBool::new(false);
+            Ok(builder
+                .title("AnimeOnTrack")
+                .inner_size(1280.0, 800.0)
+                .resizable(true)
+                .visible(false)
+                // Pop-ups and pop-unders are the worst of the ads on these sites:
+                // nothing the user wants to watch needs a second window.
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
+                // A navigation to a known ad host is cancelled instead of replacing
+                // the video page (e.g. ad scripts attempting `location.href = ...`).
+                .on_navigation(move |to| {
+                    use std::sync::atomic::Ordering;
+                    if crate::ad_block::NAVIGATES_ON_INSTALL && to.as_str() == "about:blank" {
+                        // The page the window starts on is in its history: going back must not reach it.
+                        return !left_blank.load(Ordering::Relaxed);
+                    }
+                    left_blank.store(true, Ordering::Relaxed);
+                    !crate::ad_block::is_blocked_navigation(to, Some(&page))
+                })
+                .build()?)
+        })?;
         crate::ad_block::install(&win, &url);
         store_blocked_count_on_close(&win);
         if watched {
             crate::watch_progress::follow(win.clone(), episode.url.clone());
         }
 
-        if let Some(m) = selected_monitor {
-            let pos = *m.position();
-            let scale = m.scale_factor();
-
-            if fullscreen {
-                // Maximised, not true fullscreen: a fullscreen window hides the
-                // title bar and its close button, so the episode window could not
-                // be closed without Alt+F4. The viewer goes fullscreen themselves
-                // once the episode plays.
-                let _ = win.set_position(tauri::Position::Physical(pos));
-                #[cfg(desktop)]
-                let _ = win.maximize();
-            } else {
-                let work_area = m.work_area();
-                let work: crate::window_fit::Rect = (
-                    work_area.position.x,
-                    work_area.position.y,
-                    work_area.size.width,
-                    work_area.size.height,
-                );
-                // The window was built at the DEFAULT monitor's scale. Move it
-                // onto the target monitor first so a DPI change (e.g. a 125 %
-                // laptop screen and a 100 % external one) is applied before
-                // sizing, then size it from the target scale: 1280x800 logical
-                // client area plus the frame.
-                let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
-                    work.0, work.1,
-                )));
-                let frame = match (win.outer_size(), win.inner_size()) {
-                    (Ok(o), Ok(i)) => (
-                        o.width.saturating_sub(i.width),
-                        o.height.saturating_sub(i.height),
-                    ),
-                    _ => (0, 0),
-                };
-                let outer = tauri::PhysicalSize::new(
-                    (1280.0 * scale) as u32 + frame.0,
-                    (800.0 * scale) as u32 + frame.1,
-                );
-                let (new_x, new_y, new_w, new_h) =
-                    crate::window_fit::centered_in((outer.width, outer.height), work);
-                let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
-                    new_w.saturating_sub(frame.0).max(1),
-                    new_h.saturating_sub(frame.1).max(1),
-                )));
-                let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(new_x, new_y)));
-            }
-        } else if fullscreen {
-            #[cfg(desktop)]
-            let _ = win.maximize();
-        }
+        place(&win, selected_monitor, fullscreen);
 
         let _ = win.show();
         let _ = win.set_focus();

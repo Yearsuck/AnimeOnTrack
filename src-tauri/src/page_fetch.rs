@@ -248,6 +248,8 @@ enum EpisodeApi {
     MonosChinos { url: String },
     /// Aniwaves: a GraphQL page of the list by the id in the page's own URL.
     Aniwaves { url: String, id: String },
+    /// AnimeYT: the page has the last block of 50 and `GET <url>?block=<n>` the ones before it.
+    AnimeYt { url: String, id: u64, earlier: u64 },
 }
 
 fn episode_api(html: &str, base: &url::Url) -> Option<EpisodeApi> {
@@ -269,6 +271,18 @@ fn episode_api(html: &str, base: &url::Url) -> Option<EpisodeApi> {
         let meta = Selector::parse(r#"meta[name="csrf-token"]"#).ok()?;
         let token = doc.select(&meta).next().and_then(|m| m.value().attr("content")).unwrap_or_default().to_string();
         return Some(EpisodeApi::Jkanime { prefix: prefix.to_string(), token });
+    }
+    if html.contains("data-abismo-episode-browser") {
+        let doc = Html::parse_document(html);
+        let browser = Selector::parse("[data-abismo-episode-browser]").ok()?;
+        let browser = doc.select(&browser).next()?.value();
+        let number = |name| browser.attr(name).and_then(|v| v.parse::<u64>().ok());
+        let url = base.join(browser.attr("data-endpoint")?).ok()?;
+        if url.host_str() != base.host_str() {
+            return None;
+        }
+        let earlier = number("data-blocks")?.saturating_sub(1).min(MAX_EPISODE_PAGES);
+        return Some(EpisodeApi::AnimeYt { url: url.into(), id: number("data-anime-id")?, earlier });
     }
     if html.contains("caplist") {
         let doc = Html::parse_document(html);
@@ -362,6 +376,19 @@ async fn episode_list(html: &str, page: &url::Url, cookies: &str) -> Result<Opti
                 }
             }
             Ok(Some(serde_json::json!({ "data": { "get_q01": { "items": items } } }).to_string()))
+        }
+        Some(EpisodeApi::AnimeYt { url, id, earlier }) => {
+            let mut whole = html.to_string();
+            if earlier > 0 {
+                let fetch = |n: u64| {
+                    let query = [("anime_id", id.to_string()), ("block", n.to_string()), ("order", "ASC".to_string())];
+                    json_of(CLIENT.get(&url).query(&query), page, cookies)
+                };
+                for block in all_pages(0..=earlier - 1, fetch).await? {
+                    whole.push_str(block["html"].as_str().ok_or_else(|| anyhow!("a block of the episode list has no episodes"))?);
+                }
+            }
+            Ok(Some(whole))
         }
         Some(EpisodeApi::MonosChinos { url }) => {
             let index = json_of(CLIENT.get(&url), page, cookies).await?;
@@ -481,6 +508,12 @@ mod tests {
             Some(EpisodeApi::MonosChinos { url: "https://jkanime.net/ajax/caps/7".into() })
         );
         assert_eq!(episode_api("<p>nothing</p>", &base), None);
+        let blocks = r#"<section data-abismo-episode-browser data-anime-id="86" data-blocks="4" data-endpoint="https://jkanime.net/wp-json/b"></section>"#;
+        assert_eq!(
+            episode_api(blocks, &base),
+            Some(EpisodeApi::AnimeYt { url: "https://jkanime.net/wp-json/b".into(), id: 86, earlier: 3 })
+        );
+        assert_eq!(episode_api(&blocks.replace("jkanime.net/wp", "evil.example/wp"), &base), None);
     }
 
     #[test]

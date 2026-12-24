@@ -52,7 +52,7 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
         let site_id = get_active_site_id(&state);
 
         let now = chrono::Utc::now().timestamp();
-        let candidates = db.shows_needing_episode_source(src, now)?;
+        let candidates = db.shows_needing_episode_source(now)?;
 
         Ok((src, site_id, candidates))
     })?;

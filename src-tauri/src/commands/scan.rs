@@ -281,6 +281,16 @@ async fn scrape_airing_listing(
     Ok((series, working_mirror, complete))
 }
 
+/// The index over the titles of the local catalogue, built without holding the database.
+pub(super) async fn catalog_index(
+    state: &State<'_, AppState>,
+) -> Result<(crate::matching::CatalogIndex, Vec<crate::matching::CatalogTitleRow>), String> {
+    let rows = state.with_db(|db| Ok(db.catalog_titles_for_index()?))?;
+    tauri::async_runtime::spawn_blocking(move || (crate::matching::CatalogIndex::build(&rows), rows))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 async fn scan_airing_via_mirrors(
     app: &AppHandle,
     state: &State<'_, AppState>,
@@ -300,6 +310,7 @@ async fn scan_airing_via_mirrors(
         .map(|s| s.name)
         .unwrap_or(site_id);
 
+    let (index, catalog) = catalog_index(state).await?;
     let airing = state.with_db(|db| {
         save_mirrors(db, site_id, &mirrors).map_err(AppError::Other)?;
         let src = db
@@ -308,6 +319,9 @@ async fn scan_airing_via_mirrors(
         for s in &series {
             upserted_ids.push(db.upsert_series(src, s)?);
         }
+        // Before anything is compared with the other sites: by title alone season 1 took the follow
+        // of a season 3 called the same, and every show was there twice until the next pass.
+        db.link_scanned_rows(&upserted_ids, &index, catalog)?;
         if listing_complete {
             let listed: std::collections::HashSet<&str> = series.iter().map(|s| s.slug.as_str()).collect();
             if let Err(e) = db.mark_unlisted_not_airing(src, &listed) {
@@ -345,7 +359,7 @@ async fn scan_airing_via_mirrors(
         db.sync_status_from_catalog()?;
 
         *state.source_id.lock_or_recover() = Some(src);
-        Ok(db.list_airing(src)?)
+        Ok(db.list_airing()?)
     })?;
 
     // Auto-import the whole library onto this site on every airing (re)scan —
@@ -445,8 +459,7 @@ mod has_source_tests {
 
 #[tauri::command]
 pub async fn list_airing(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
-    let src = get_source_id(&state)?;
-    super::heavy_reads::answer(&state, &super::heavy_reads::AIRING, src)
+    super::heavy_reads::answer(&state, &super::heavy_reads::AIRING, 0)
 }
 
 /// Cached value when `version` matches the stored key.
@@ -491,17 +504,16 @@ fn meta_cache_put<M>(
 /// lookup maps runs after it is released, off the async runtime.
 #[tauri::command]
 pub async fn list_airing_season(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
-    let src = get_source_id(&state)?;
     let now = chrono::Utc::now().timestamp();
-    state.read_memo.ask("airing_season", src);
-    let ticket = match state.with_db(|db| state.read_memo.find("airing_season", db, src, now))? {
+    state.read_memo.ask("airing_season", 0);
+    let ticket = match state.with_db(|db| state.read_memo.find("airing_season", db, 0, now))? {
         Ok(json) => return Ok(tauri::ipc::Response::new(json)),
         Err(ticket) => ticket,
     };
     let (series, rolled, first_dates, version, cached, banners_and_scores) = {
         state.with_db(|db| {
-            let (series, rolled) = db.list_airing_with_rolled(src)?;
-            let first_dates = db.first_episode_dates(src)?;
+            let (series, rolled) = db.list_airing_with_rolled()?;
+            let first_dates = db.first_episode_dates()?;
             let version = db.catalog_meta_version()?;
             // Hit: the cached maps. Miss: the raw rows to build them from.
             let cached = match meta_cache_get(&state.airing_meta_cache, version)? {
@@ -532,9 +544,9 @@ pub async fn list_airing_season(state: State<'_, AppState>) -> Result<tauri::ipc
 }
 
 /// The same answer read in one go, for the background thread: `db` is its own connection.
-pub(super) fn airing_season(state: &AppState, db: &Db, src: i64) -> Result<Vec<AiringItem>, AppError> {
-    let (series, rolled) = db.list_airing_with_rolled(src)?;
-    let first_dates = db.first_episode_dates(src)?;
+pub(super) fn airing_season(state: &AppState, db: &Db) -> Result<Vec<AiringItem>, AppError> {
+    let (series, rolled) = db.list_airing_with_rolled()?;
+    let first_dates = db.first_episode_dates()?;
     let version = db.catalog_meta_version()?;
     let meta = match meta_cache_get(&state.airing_meta_cache, version)? {
         Some(meta) => meta,
@@ -756,21 +768,14 @@ async fn run_episode_backfill(app: AppHandle) -> Result<(), String> {
     }
     let _clear = crate::commands::follow::RunningGuard(&state.episode_backfill_running);
 
-    let rows = state.with_db(|db| Ok(db.catalog_titles_for_index()?))?;
-    let (index, rows) = tauri::async_runtime::spawn_blocking(move || {
-        let index = crate::matching::CatalogIndex::build(&rows);
-        (index, rows)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-
+    let (index, rows) = catalog_index(&state).await?;
     let (a, mirrors, needing) = state.with_db(|db| {
         let src = get_source_id(&state).map_err(AppError::Other)?;
         let a = get_active_adapter(&state).map_err(AppError::Other)?;
         let site_id = get_active_site_id(&state);
         let mirrors = load_mirrors(db, &site_id).map_err(AppError::Other)?;
-        // Catalog linking + the finished-status correction it feeds both
-        // moved here (off the synchronous scan_airing_via_mirrors path):
+        // Linking every unlinked row + the finished-status correction it feeds
+        // are here (a scan links only its own rows, `link_scanned_rows`), off the synchronous scan_airing_via_mirrors path:
         // series_needing_catalog_link's `OR s.is_airing=1` clause matches
         // nearly every scraped row across all 6 sites (is_airing defaults to
         // true and almost nothing ever flips it — the exact gap
@@ -860,7 +865,10 @@ fn apply_backfill_writes(
     // uses, so a later real refresh() sees these as already-known
     // and doesn't duplicate them. One transaction for the whole list
     // — see `apply_episode_diff`'s doc comment.
-    db.apply_episode_diff(series_id, new_url, eps).map_err(|e| e.to_string())?;
+    let before_max = db.max_episode_number_of(series_id).map_err(|e| e.to_string())?;
+    if db.apply_episode_diff(series_id, new_url, eps).map_err(|e| e.to_string())? > 0 {
+        db.after_new_episodes(series_id, before_max).map_err(|e| e.to_string())?;
+    }
     db.apply_carried_seen(series_id).map_err(|e| e.to_string())?;
     Ok(true)
 }
@@ -910,10 +918,14 @@ async fn read_series_episodes(app: &AppHandle, series_id: i64) -> Result<i64, St
     Ok(eps.len() as i64)
 }
 
-/// Read a show's episodes on demand: the detail page of a show nobody has scanned yet.
+/// Read a show's episodes on demand: the detail page of a show nobody has scanned yet, or whose
+/// first episodes are not here.
 #[tauri::command]
-pub async fn load_series_episodes(app: AppHandle, series_id: i64) -> Result<i64, String> {
-    read_series_episodes(&app, series_id).await
+pub async fn load_series_episodes(app: AppHandle, state: State<'_, AppState>, series_id: i64) -> Result<i64, String> {
+    let read = read_series_episodes(&app, series_id).await?;
+    // What was seen on another site is seen among the ones that have just come.
+    state.with_db(|db| Ok(db.sync_seen_progress_across_sites()?))?;
+    Ok(read)
 }
 
 /// Following a show puts its episodes in Pendientes at once instead of at the next refresh.

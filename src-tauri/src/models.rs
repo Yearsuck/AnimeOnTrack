@@ -63,6 +63,7 @@ pub struct AiringItem {
 /// what `SeriesDetail` shows as "next".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NextEpisode {
+    pub id: i64,
     pub number: String,
     pub title: Option<String>,
     pub url: String,
@@ -412,150 +413,6 @@ pub struct BackupStatus {
     pub last_error: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn series_json_roundtrips() {
-        let s = Series {
-            id: 1,
-            slug: "baki-dou".into(),
-            title: "Baki-dou".into(),
-            url: "https://wwv.animeytx.net/tv/baki-dou/".into(),
-            cover_url: Some("https://x/img.jpg".into()),
-            is_airing: true,
-            followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
-        };
-        let j = serde_json::to_string(&s).unwrap();
-        let back: Series = serde_json::from_str(&j).unwrap();
-        assert_eq!(s, back);
-    }
-
-    #[test]
-    fn airing_item_json_roundtrips() {
-        let item = AiringItem {
-            series: Series {
-                id: 1,
-                slug: "baki-dou".into(),
-                title: "Baki-dou".into(),
-                url: "https://wwv.animeytx.net/tv/baki-dou/".into(),
-                cover_url: None,
-                is_airing: true,
-                followed: false,
-                next_episode_at: None,
-                site_episode_count: None, next_episode_estimated: false,
-            },
-            first_episode_at: Some(1_780_000_000),
-            banner_url: Some("https://s4.anilist.co/banner.jpg".into()),
-            score: Some(85.5),
-            next_episode_estimated: false,
-        };
-        let j = serde_json::to_string(&item).unwrap();
-        let back: AiringItem = serde_json::from_str(&j).unwrap();
-        assert_eq!(item, back);
-    }
-
-    #[test]
-    fn episode_json_roundtrips() {
-        let e = Episode {
-            id: 5,
-            series_id: 1,
-            number: "1x05".into(),
-            title: Some("Ep 5".into()),
-            url: "https://wwv.animeytx.net/episodio/baki-dou-5/".into(),
-            released_at: None,
-            seen: false,
-            download_path: None,
-            download_status: None,
-        };
-        let j = serde_json::to_string(&e).unwrap();
-        let back: Episode = serde_json::from_str(&j).unwrap();
-        assert_eq!(e, back);
-    }
-
-    #[test]
-    fn finished_card_json_roundtrips() {
-        let c = FinishedCard {
-            title: "Liar Game".into(),
-            url: "https://wwv.animeytx.net/tv/liar-game/".into(),
-            poster_url: Some("https://x/img.jpg".into()),
-            kind: "TV".into(),
-            matched_genre: Some("Drama".into()),
-        };
-        let j = serde_json::to_string(&c).unwrap();
-        let back: FinishedCard = serde_json::from_str(&j).unwrap();
-        assert_eq!(c, back);
-    }
-
-    #[test]
-    fn series_graph_node_json_roundtrips() {
-        let n = SeriesGraphNode {
-            id: 1,
-            title: "Baki-dou".into(),
-            cover_url: Some("data:image/png;base64,abc".into()),
-            genres: vec!["Seinen".into(), "Drama".into()],
-            kind: Some("TV".into()),
-        };
-        let j = serde_json::to_string(&n).unwrap();
-        let back: SeriesGraphNode = serde_json::from_str(&j).unwrap();
-        assert_eq!(n, back);
-    }
-
-    #[test]
-    fn series_detail_json_roundtrips() {
-        let d = SeriesDetail {
-            genres: vec!["Drama".into(), "Seinen".into()],
-            kind: Some("TV".into()),
-            synopsis: Some("...".into()),
-        };
-        let j = serde_json::to_string(&d).unwrap();
-        let back: SeriesDetail = serde_json::from_str(&j).unwrap();
-        assert_eq!(d, back);
-    }
-
-    #[test]
-    fn list_entry_meta_json_roundtrips() {
-        let m = ListEntryMeta {
-            series_id: 42,
-            anilist_id: Some(101),
-            score: Some(85),
-            format: Some("TV".into()),
-            status: Some("RELEASING".into()),
-            episodes: Some(12),
-            start_date: Some(1_700_000_000),
-            studio: Some("Mappa".into()),
-            popularity: Some(50000),
-            genres: vec!["Action".into(), "Fantasy".into()],
-            cover_url: Some("https://example.com/cover.jpg".into()),
-        };
-        let j = serde_json::to_string(&m).unwrap();
-        let back: ListEntryMeta = serde_json::from_str(&j).unwrap();
-        assert_eq!(m, back);
-    }
-
-    #[test]
-    fn player_settings_json_roundtrips() {
-        let p = PlayerSettings {
-            monitor: Some("DISPLAY1".into()),
-            fullscreen: true,
-            clean: false,
-            adblock: true,
-            skip: crate::skip_times::SkipMode::Button,
-            next: Default::default(),
-            ads_blocked: 0,
-        };
-        let j = serde_json::to_string(&p).unwrap();
-        let back: PlayerSettings = serde_json::from_str(&j).unwrap();
-        assert_eq!(p, back);
-
-        // Deserializing without `adblock` defaults to true for backwards compatibility.
-        let old_json = r#"{"monitor":"DISPLAY1","fullscreen":true,"clean":false}"#;
-        let from_old: PlayerSettings = serde_json::from_str(old_json).unwrap();
-        assert_eq!(from_old, p);
-    }
-}
-
 /// Result of importing the canonical library onto the active site: how many
 /// stranded entries were searched, how many actually linked, and how many
 /// couldn't be resolved (no anilist id, or no confident match on this site).
@@ -767,4 +624,146 @@ pub struct ListEntryMeta {
     pub cover_url: Option<String>,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    #[test]
+    fn series_json_roundtrips() {
+        let s = Series {
+            id: 1,
+            slug: "baki-dou".into(),
+            title: "Baki-dou".into(),
+            url: "https://wwv.animeytx.net/tv/baki-dou/".into(),
+            cover_url: Some("https://x/img.jpg".into()),
+            is_airing: true,
+            followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
+        };
+        let j = serde_json::to_string(&s).unwrap();
+        let back: Series = serde_json::from_str(&j).unwrap();
+        assert_eq!(s, back);
+    }
+
+    #[test]
+    fn airing_item_json_roundtrips() {
+        let item = AiringItem {
+            series: Series {
+                id: 1,
+                slug: "baki-dou".into(),
+                title: "Baki-dou".into(),
+                url: "https://wwv.animeytx.net/tv/baki-dou/".into(),
+                cover_url: None,
+                is_airing: true,
+                followed: false,
+                next_episode_at: None,
+                site_episode_count: None, next_episode_estimated: false,
+            },
+            first_episode_at: Some(1_780_000_000),
+            banner_url: Some("https://s4.anilist.co/banner.jpg".into()),
+            score: Some(85.5),
+            next_episode_estimated: false,
+        };
+        let j = serde_json::to_string(&item).unwrap();
+        let back: AiringItem = serde_json::from_str(&j).unwrap();
+        assert_eq!(item, back);
+    }
+
+    #[test]
+    fn episode_json_roundtrips() {
+        let e = Episode {
+            id: 5,
+            series_id: 1,
+            number: "1x05".into(),
+            title: Some("Ep 5".into()),
+            url: "https://wwv.animeytx.net/episodio/baki-dou-5/".into(),
+            released_at: None,
+            seen: false,
+            download_path: None,
+            download_status: None,
+        };
+        let j = serde_json::to_string(&e).unwrap();
+        let back: Episode = serde_json::from_str(&j).unwrap();
+        assert_eq!(e, back);
+    }
+
+    #[test]
+    fn finished_card_json_roundtrips() {
+        let c = FinishedCard {
+            title: "Liar Game".into(),
+            url: "https://wwv.animeytx.net/tv/liar-game/".into(),
+            poster_url: Some("https://x/img.jpg".into()),
+            kind: "TV".into(),
+            matched_genre: Some("Drama".into()),
+        };
+        let j = serde_json::to_string(&c).unwrap();
+        let back: FinishedCard = serde_json::from_str(&j).unwrap();
+        assert_eq!(c, back);
+    }
+
+    #[test]
+    fn series_graph_node_json_roundtrips() {
+        let n = SeriesGraphNode {
+            id: 1,
+            title: "Baki-dou".into(),
+            cover_url: Some("data:image/png;base64,abc".into()),
+            genres: vec!["Seinen".into(), "Drama".into()],
+            kind: Some("TV".into()),
+        };
+        let j = serde_json::to_string(&n).unwrap();
+        let back: SeriesGraphNode = serde_json::from_str(&j).unwrap();
+        assert_eq!(n, back);
+    }
+
+    #[test]
+    fn series_detail_json_roundtrips() {
+        let d = SeriesDetail {
+            genres: vec!["Drama".into(), "Seinen".into()],
+            kind: Some("TV".into()),
+            synopsis: Some("...".into()),
+        };
+        let j = serde_json::to_string(&d).unwrap();
+        let back: SeriesDetail = serde_json::from_str(&j).unwrap();
+        assert_eq!(d, back);
+    }
+
+    #[test]
+    fn list_entry_meta_json_roundtrips() {
+        let m = ListEntryMeta {
+            series_id: 42,
+            anilist_id: Some(101),
+            score: Some(85),
+            format: Some("TV".into()),
+            status: Some("RELEASING".into()),
+            episodes: Some(12),
+            start_date: Some(1_700_000_000),
+            studio: Some("Mappa".into()),
+            popularity: Some(50000),
+            genres: vec!["Action".into(), "Fantasy".into()],
+            cover_url: Some("https://example.com/cover.jpg".into()),
+        };
+        let j = serde_json::to_string(&m).unwrap();
+        let back: ListEntryMeta = serde_json::from_str(&j).unwrap();
+        assert_eq!(m, back);
+    }
+
+    #[test]
+    fn player_settings_json_roundtrips() {
+        let p = PlayerSettings {
+            monitor: Some("DISPLAY1".into()),
+            fullscreen: true,
+            clean: false,
+            adblock: true,
+            skip: crate::skip_times::SkipMode::Button,
+            next: Default::default(),
+            ads_blocked: 0,
+        };
+        let j = serde_json::to_string(&p).unwrap();
+        let back: PlayerSettings = serde_json::from_str(&j).unwrap();
+        assert_eq!(p, back);
+
+        // Deserializing without `adblock` defaults to true for backwards compatibility.
+        let old_json = r#"{"monitor":"DISPLAY1","fullscreen":true,"clean":false}"#;
+        let from_old: PlayerSettings = serde_json::from_str(old_json).unwrap();
+        assert_eq!(from_old, p);
+    }
+}

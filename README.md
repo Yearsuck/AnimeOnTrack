@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.1.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.2.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,9 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v110">What's New in v1.1.0</a></li>
+    <li><a href="#whats-new-in-v120">What's New in v1.2.0</a></li>
+    <li><a href="#previous-release-v110">Previous release: v1.1.0</a></li>
+    <li><a href="#previous-release-v100">Previous release: v1.0.0</a></li>
     <li><a href="#previous-release-v0390">Previous release: v0.39.0</a></li>
     <li><a href="#previous-release-v0381">Previous release: v0.38.1</a></li>
     <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
@@ -158,6 +160,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 ### 💾 Offline Downloads & Auto-Cleanup
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Manga, manhwa and light novels too**: download one chapter, the next 5, 10, 25 or 50, or everything left of a title, and from Pending the next few of every title at once. Downloaded chapters open first in the reader and need no connection; if a source fails, the next one is tried, and an interrupted chapter goes on from the pages it has. They are removed once read, like episodes (Settings turns it off).
+* **A player of its own** (Windows and Linux): downloaded episodes open in a window of the app that skips the opening, resumes where you left it, shows the picture under the pointer on the timeline, changes the speed (0.5x to 2x) and goes on to the next episode, downloaded or on its site. It works without a connection: the times of the opening are looked up when the episode is downloaded. If a file does not play there, one click opens it in your computer's player.
 * **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
 * **Seven download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, MonosChinos and AnimeFenix, through Mp4upload, YourUpload, Mediafire, Mega, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. If a server fails the next one is tried, then the other sites; an interrupted download goes on from where it was, and the queue survives a restart. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
 * **Quarantine before a file is kept**: every download is a `.part` until it is a real, well-formed video container (MP4, MPEG-TS or Matroska, checked end to end, with no Windows executable hidden inside; the extension comes from the bytes, never the URL; HLS segments are checked one by one) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
@@ -414,6 +417,7 @@ AnimeOnTrack/
 │   │   ├── genres.rs        # Normalizes site genre tags into canonical AniList categories
 │   │   ├── matching.rs      # Fuzzy and exact title matching algorithms
 │   │   ├── player.rs        # Dedicated viewer window lifecycle (maximised, ads blocked)
+│   │   ├── video_server.rs  # Hands a downloaded video to the app's own player (Linux, macOS)
 │   │   ├── recommend.rs     # Taste-based scoring and recommendation engine for the discover deck
 │   │   ├── scraper_engine.rs# Hidden WebView2 challenge solver & canvas cover decoder
 │   │   ├── swipe.rs         # Card selection, PRNG, and filtering helpers for the swipe discovery deck
@@ -436,7 +440,21 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.1.0
+## What's New in v1.2.0
+
+* **A player of its own**: downloaded episodes open in a window of the app. It skips the opening and the credits, goes on where you left off, shows a picture as you move along the timeline, changes the speed and moves on to the next episode.
+* **Downloads you can trust**: a clip that a site shows in place of a deleted video is no longer taken for the episode, and the ones you already had can be downloaded again. A file you moved or deleted stops showing as downloaded.
+* **Quieter tiles**: a tile of Pending fills while its episode downloads, with no text on top, and "Download all" counts only what is left.
+* **The main site no longer changes your screens**: it only decides where the app looks and opens first. Your library, your lists and your statistics stay the same when you pick another one.
+* **Long shows from the first episode**: on AnimeYT a show with more than 50 episodes seemed to start near the end (Black Clover at 151). Open its page and the whole list comes in, to watch, mark or unmark.
+* **Fixes**: on Windows the whole app could freeze when a window opened at a bad moment. Airing no longer fills up with shows that ended years ago, and an episode started again no longer jumps to the old position.
+* **Known limits**: there is no Android package yet, and the sound of the new player has not been checked on Linux. On Windows, downloads saved as `.ts` open in your computer's own player. Statistics can still move a little when you add a site.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.1.0
 
 * **Your year in anime, told properly**: thirteen pages that turn by themselves (your days, streaks, shows, genres, finds and the kind of viewer you were), earlier years too, and two pictures to share. Episodes marked all at once do not count, because nobody knows which day they were watched.
 * **Your days travel with you**: the JSON export and the device sync now carry the day you watched each episode, and the JSON also the day you read each chapter. Files saved with an earlier version do not have them: update both computers, then export again.

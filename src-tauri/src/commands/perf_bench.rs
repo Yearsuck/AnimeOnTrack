@@ -46,8 +46,6 @@ fn perf_hot_reads() {
     let t = Instant::now();
     let db = Db::open(path).unwrap();
     println!("{:<34} {:.1}", "Db::open", ms(t));
-    let site = db.get_setting("active_site_id").unwrap().unwrap_or_else(|| "animeytx".into());
-    let src = db.get_source_id_for_site(&site).unwrap().unwrap_or(0);
     let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
     let priority = db.get_site_priority(&known).unwrap();
     let languages: Vec<String> = vec!["es".into(), "en".into()];
@@ -55,16 +53,16 @@ fn perf_hot_reads() {
     drop(db);
 
     bench(path, "startup: clear_interrupted", |db| db.clear_interrupted_downloads().is_ok());
-    bench(path, "list_airing", |db| db.list_airing(src).unwrap());
-    bench(path, "season: list_airing_with_rolled", |db| db.list_airing_with_rolled(src).unwrap());
-    bench(path, "season: first_episode_dates", |db| db.first_episode_dates(src).unwrap());
+    bench(path, "list_airing", |db| db.list_airing().unwrap());
+    bench(path, "season: list_airing_with_rolled", |db| db.list_airing_with_rolled().unwrap());
+    bench(path, "season: first_episode_dates", |db| db.first_episode_dates().unwrap());
     bench(path, "season: meta_rows (locked)", |db| db.catalog_airing_meta_rows().unwrap());
     bench(path, "season: build_meta (unlocked)", |db| {
         Db::build_catalog_airing_meta(db.catalog_airing_meta_rows().unwrap())
     });
-    bench(path, "list_pending", |db| db.list_pending(src, PendingSort::RemainingAsc, &priority).unwrap());
-    bench(path, "pending_count", |db| db.pending_count(src, &priority).unwrap());
-    bench(path, "list_library", |db| db.list_library(src).unwrap());
+    bench(path, "list_pending", |db| db.list_pending(PendingSort::RemainingAsc, &priority).unwrap());
+    bench(path, "pending_count", |db| db.pending_count(&priority).unwrap());
+    bench(path, "list_library", |db| db.list_library().unwrap());
     bench(path, "get_watch_summary", |db| db.get_watch_summary().unwrap());
     bench(path, "get_watch_insights", |db| db.get_watch_insights().unwrap());
     bench(path, "get_genre_stats", |db| db.get_genre_stats().unwrap());
@@ -129,11 +127,11 @@ fn perf_hot_reads() {
     parts(path);
 
     if let Ok(out) = std::env::var("AOT_PERF_DUMP") {
-        dump(path, &out, src, &priority, &languages);
+        dump(path, &out, &priority, &languages);
     }
 }
 
-fn dump(path: &str, out: &str, src: i64, priority: &[String], languages: &[String]) {
+fn dump(path: &str, out: &str, priority: &[String], languages: &[String]) {
     fn json<T: serde::Serialize>(out: &mut String, name: &str, v: &T) {
         // Through `Value` so map keys come out sorted: hash order differs between runs.
         let v = serde_json::to_value(v).unwrap();
@@ -141,10 +139,10 @@ fn dump(path: &str, out: &str, src: i64, priority: &[String], languages: &[Strin
     }
     let db = Db::open(path).unwrap();
     let mut s = String::new();
-    json(&mut s, "airing", &db.list_airing(src).unwrap());
-    json(&mut s, "pending", &db.list_pending(src, PendingSort::RemainingAsc, priority).unwrap());
-    json(&mut s, "pending_count", &db.pending_count(src, priority).unwrap());
-    json(&mut s, "library", &db.list_library(src).unwrap());
+    json(&mut s, "airing", &db.list_airing().unwrap());
+    json(&mut s, "pending", &db.list_pending(PendingSort::RemainingAsc, priority).unwrap());
+    json(&mut s, "pending_count", &db.pending_count(priority).unwrap());
+    json(&mut s, "library", &db.list_library().unwrap());
     json(&mut s, "summary", &db.get_watch_summary().unwrap());
     json(&mut s, "insights", &db.get_watch_insights().unwrap());
     json(&mut s, "genre_stats", &db.get_genre_stats().unwrap());

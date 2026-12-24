@@ -259,7 +259,7 @@ export function ChapterTileActions({
         ? { id: "download-cancel", label: t("download.cancel"), icon: <DownloadMark>✕</DownloadMark>, onSelect: discard }
         : {
             id: "download",
-            label: t("pending.download"),
+            label: t(state === "failed" ? "download.tryAgain" : "pending.download"),
             icon: <DownloadMark />,
             onSelect: () => void onDownload([{ manga, numbers: [number], language }], true),
           };

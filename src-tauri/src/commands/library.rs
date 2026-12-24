@@ -1,4 +1,3 @@
-use crate::lock_util::LockRecover;
 use super::heavy_reads::{self, answer};
 use super::*;
 use crate::error::AppError;
@@ -6,8 +5,7 @@ use crate::error::AppError;
 /// Followed series with episode counts, for the library view.
 #[tauri::command]
 pub async fn list_library(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
-    let src = get_source_id(&state)?;
-    answer(&state, &heavy_reads::LIBRARY, src)
+    answer(&state, &heavy_reads::LIBRARY, 0)
 }
 
 /// Pending queue grouped per series, ordered by episodes-remaining per series. `sort` is the
@@ -22,8 +20,7 @@ pub async fn list_pending(
         Some("remaining_desc") => &heavy_reads::PENDING_DESC,
         _ => &heavy_reads::PENDING_ASC,
     };
-    let src = state.source_id.lock_or_recover().unwrap_or(0);
-    answer(&state, read, src)
+    answer(&state, read, 0)
 }
 
 fn site_priority(db: &Db) -> Result<Vec<String>, AppError> {
@@ -31,8 +28,8 @@ fn site_priority(db: &Db) -> Result<Vec<String>, AppError> {
     Ok(db.get_site_priority(&known)?)
 }
 
-pub(super) fn pending_groups(db: &Db, src: i64, sort: crate::db::PendingSort) -> Result<Vec<PendingGroup>, AppError> {
-    let mut groups = group_pending(db.list_pending(src, sort, &site_priority(db)?)?);
+pub(super) fn pending_groups(db: &Db, sort: crate::db::PendingSort) -> Result<Vec<PendingGroup>, AppError> {
+    let mut groups = group_pending(db.list_pending(sort, &site_priority(db)?)?);
     let ids: Vec<i64> = groups.iter().map(|g| g.series.id).collect();
     let minutes = db.episode_minutes(&ids)?;
     for g in &mut groups {
@@ -41,8 +38,8 @@ pub(super) fn pending_groups(db: &Db, src: i64, sort: crate::db::PendingSort) ->
     Ok(groups)
 }
 
-pub(super) fn count_pending(db: &Db, src: i64) -> Result<i64, AppError> {
-    Ok(db.pending_count(src, &site_priority(db)?)?)
+pub(super) fn count_pending(db: &Db) -> Result<i64, AppError> {
+    Ok(db.pending_count(&site_priority(db)?)?)
 }
 
 #[derive(serde::Serialize)]
@@ -70,24 +67,21 @@ fn group_pending(rows: Vec<(Series, Episode)>) -> Vec<PendingGroup> {
 
 #[tauri::command]
 pub async fn pending_count(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
-    let src = state.source_id.lock_or_recover().unwrap_or(0);
-    answer(&state, &heavy_reads::PENDING_COUNT, src)
+    answer(&state, &heavy_reads::PENDING_COUNT, 0)
 }
 
 /// Series with the given backlog status ('want' or 'discarded'), for the
 /// swipe mode's "Listas" sub-view.
 #[tauri::command]
 pub async fn list_backlog(state: State<'_, AppState>, status: String) -> Result<Vec<Series>, String> {
-    let src = get_source_id(&state)?;
-    Ok(state.with_db(|db| Ok(db.list_backlog(src, &status)?))?)
+    Ok(state.with_db(|db| Ok(db.list_backlog(&status)?))?)
 }
 
 /// Series marked "watched outside the app" (the catalog "Ya lo vi" swipe),
 /// for the Listas view's "Ya vistas" sub-list — mirrors `list_backlog`.
 #[tauri::command]
 pub async fn list_watched_externally(state: State<'_, AppState>) -> Result<Vec<Series>, String> {
-    let src = get_source_id(&state)?;
-    Ok(state.with_db(|db| Ok(db.list_watched_externally(src)?))?)
+    Ok(state.with_db(|db| Ok(db.list_watched_externally()?))?)
 }
 
 #[cfg(test)]

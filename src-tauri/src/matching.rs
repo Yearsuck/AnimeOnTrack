@@ -202,6 +202,27 @@ pub(crate) fn fold_quotes(s: &str) -> String {
         .collect()
 }
 
+/// The title with its long vowels in letters, as AniList writes them ("Satō" is "Satou"). None when it has none.
+pub fn spell_long_vowels(title: &str) -> Option<String> {
+    let mut spelled = String::with_capacity(title.len() + 8);
+    for c in title.chars() {
+        match c {
+            'ā' => spelled.push_str("aa"),
+            'ī' => spelled.push_str("ii"),
+            'ū' => spelled.push_str("uu"),
+            'ē' => spelled.push_str("ei"),
+            'ō' => spelled.push_str("ou"),
+            'Ā' => spelled.push_str("Aa"),
+            'Ī' => spelled.push_str("Ii"),
+            'Ū' => spelled.push_str("Uu"),
+            'Ē' => spelled.push_str("Ei"),
+            'Ō' => spelled.push_str("Ou"),
+            c => spelled.push(c),
+        }
+    }
+    (spelled != title).then_some(spelled)
+}
+
 /// Squashed normalization: `normalize_title` with all whitespace removed,
 /// plus Unicode apostrophes/quotes folded. Used as a second-tier exact lookup
 /// in `CatalogIndex` to bridge titles differing only by spacing or punctuation

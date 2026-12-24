@@ -7,7 +7,7 @@
 //! via `run_on_main_thread`. It has been live-observed to hang indefinitely
 //! (zero CPU, 10+ minutes) right after a batch of concurrent scraper windows
 //! close — a WebView2-runtime hiccup under rapid window churn is the leading
-//! suspect. The `recv_timeout` guard in `build_webview_window_with_timeout`
+//! suspect. The `recv_timeout` guard in `window_build::build_window`
 //! unblocks the *async* caller, but it leaves the main-thread closure queued
 //! and hanging forever, so the whole GUI event loop is stuck: the window
 //! stops repainting, input events go unprocessed, and Windows eventually logs

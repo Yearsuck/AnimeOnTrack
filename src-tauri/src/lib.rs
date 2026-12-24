@@ -40,11 +40,13 @@ mod scraper_engine;
 mod swipe;
 mod sync;
 mod trailer_page;
+mod video_server;
 mod cover_cache;
 #[cfg(desktop)]
 mod ui_watchdog;
 mod skip_times;
 mod watch_progress;
+mod window_build;
 mod window_fit;
 
 use commands::AppState;
@@ -294,6 +296,7 @@ pub fn run() {
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
             commands::resume_downloads(app.handle().clone(), interrupted);
+            commands::check_downloads_after_starting(app.handle());
             ad_block::init_engine_in_background(app.handle().clone());
 
             Ok(())
@@ -406,6 +409,10 @@ pub fn run() {
             commands::uninstall_app,
             commands::download_episode,
             commands::play_download,
+            commands::open_player,
+            commands::player_episode,
+            commands::player_times,
+            commands::save_player_position,
             commands::get_allow_metered_data,
             commands::set_allow_metered_data,
             commands::download_pending,

@@ -9,7 +9,7 @@ fn upsert_series_writes_and_updates_scan_owned_airing_metadata() {
     let mut s = mk_airing("x", "X", Some(t1));
     s.site_episode_count = Some(2);
     let sid = db.upsert_series(src, &s).unwrap();
-    let got = db.list_airing(src).unwrap().into_iter().find(|r| r.id == sid).unwrap();
+    let got = db.list_airing().unwrap().into_iter().find(|r| r.id == sid).unwrap();
     assert_eq!(got.next_episode_at, Some(t1));
     assert_eq!(got.site_episode_count, Some(2));
 
@@ -17,7 +17,7 @@ fn upsert_series_writes_and_updates_scan_owned_airing_metadata() {
     let mut s2 = mk_airing("x", "X", Some(t2));
     s2.site_episode_count = Some(3);
     db.upsert_series(src, &s2).unwrap();
-    let got = db.list_airing(src).unwrap().into_iter().find(|r| r.id == sid).unwrap();
+    let got = db.list_airing().unwrap().into_iter().find(|r| r.id == sid).unwrap();
     assert_eq!(got.next_episode_at, Some(t2));
     assert_eq!(got.site_episode_count, Some(3));
 }
@@ -30,11 +30,11 @@ fn upsert_series_stores_and_clears_the_estimated_flag() {
     let mut s = mk_airing("x", "X", Some(t));
     s.next_episode_estimated = true;
     let sid = db.upsert_series(src, &s).unwrap();
-    let got = db.list_airing(src).unwrap().into_iter().find(|r| r.id == sid).unwrap();
+    let got = db.list_airing().unwrap().into_iter().find(|r| r.id == sid).unwrap();
     assert!(got.next_episode_estimated);
     s.next_episode_estimated = false;
     db.upsert_series(src, &s).unwrap();
-    let got = db.list_airing(src).unwrap().into_iter().find(|r| r.id == sid).unwrap();
+    let got = db.list_airing().unwrap().into_iter().find(|r| r.id == sid).unwrap();
     assert!(!got.next_episode_estimated);
 }
 
@@ -664,11 +664,11 @@ fn list_backlog_filters_by_status() {
     let sid_disc = db.upsert_series(src, &discarded).unwrap();
     db.set_backlog_status(sid_disc, Some("discarded")).unwrap();
 
-    let wants = db.list_backlog(src, "want").unwrap();
+    let wants = db.list_backlog("want").unwrap();
     assert_eq!(wants.len(), 1);
     assert_eq!(wants[0].id, sid_want);
 
-    let discards = db.list_backlog(src, "discarded").unwrap();
+    let discards = db.list_backlog("discarded").unwrap();
     assert_eq!(discards.len(), 1);
     assert_eq!(discards[0].id, sid_disc);
 }
@@ -692,7 +692,7 @@ fn list_watched_externally_filters_by_flag() {
     let sid_other = db.upsert_series(src, &other).unwrap();
     db.set_backlog_status(sid_other, Some("want")).unwrap();
 
-    let watched_rows = db.list_watched_externally(src).unwrap();
+    let watched_rows = db.list_watched_externally().unwrap();
     assert_eq!(watched_rows.len(), 1);
     assert_eq!(watched_rows[0].id, sid_watched);
 }
@@ -705,7 +705,7 @@ fn list_watched_externally_filters_by_flag() {
 fn list_backlog_still_lists_a_decision_made_under_another_site() {
     let db = Db::open(":memory:").unwrap();
     let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
-    let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+    db.upsert_source("TioAnime", "b", "tioanime").unwrap();
 
     let want = crate::models::Series {
         id: 0, slug: "anilist-1".into(), title: "Decided On A".into(),
@@ -724,11 +724,11 @@ fn list_backlog_still_lists_a_decision_made_under_another_site() {
     db.set_backlog_status(sid_disc, Some("discarded")).unwrap();
 
     // Site B is now the active one — both decisions must still be listed.
-    let wants = db.list_backlog(b, "want").unwrap();
+    let wants = db.list_backlog("want").unwrap();
     assert_eq!(wants.len(), 1, "a 'want' decided on site A vanished once site B became active");
     assert_eq!(wants[0].id, sid_want);
 
-    let discards = db.list_backlog(b, "discarded").unwrap();
+    let discards = db.list_backlog("discarded").unwrap();
     assert_eq!(discards.len(), 1);
     assert_eq!(discards[0].id, sid_disc);
 }
@@ -738,7 +738,7 @@ fn list_backlog_still_lists_a_decision_made_under_another_site() {
 fn list_watched_externally_still_lists_a_decision_made_under_another_site() {
     let db = Db::open(":memory:").unwrap();
     let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
-    let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+    db.upsert_source("TioAnime", "b", "tioanime").unwrap();
 
     let watched = crate::models::Series {
         id: 0, slug: "anilist-9".into(), title: "Seen On A".into(),
@@ -748,16 +748,15 @@ fn list_watched_externally_still_lists_a_decision_made_under_another_site() {
     let sid = db.upsert_series(a, &watched).unwrap();
     db.set_watched_externally(sid, true).unwrap();
 
-    let rows = db.list_watched_externally(b).unwrap();
+    let rows = db.list_watched_externally().unwrap();
     assert_eq!(rows.len(), 1, "a 'ya lo vi' decided on site A vanished once site B became active");
     assert_eq!(rows[0].id, sid);
 }
 
-/// One show present on two sites is one Listas entry, not two — and the
-/// active site's row is the representative, so the row the UI acts on
-/// ("Empezar a ver") belongs to the site currently being scraped.
+/// One show present on two sites is one Listas entry, not two, and it says what any of the
+/// sites knows: a placeholder row gives way to one that is on a site.
 #[test]
-fn list_backlog_collapses_cross_site_duplicates_preferring_the_active_site() {
+fn list_backlog_collapses_cross_site_duplicates() {
     let db = Db::open(":memory:").unwrap();
     let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
     let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
@@ -767,16 +766,52 @@ fn list_backlog_collapses_cross_site_duplicates_preferring_the_active_site() {
         cover_url: None, is_airing: false, followed: false,
         next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
     };
-    let sid_a = db.upsert_series(a, &make("overlord-iv", "https://a.example/overlord-iv")).unwrap();
+    let sid_a = db.upsert_series(a, &make("anilist-4242", "https://anilist.co/anime/4242")).unwrap();
     db.set_anilist_id(sid_a, 4242).unwrap();
     db.set_backlog_status(sid_a, Some("want")).unwrap();
-    let sid_b = db.upsert_series(b, &make("overlord-4", "https://b.example/overlord-4")).unwrap();
+    let on_b = crate::models::Series {
+        is_airing: true, next_episode_at: Some(1_900_000_000), ..make("overlord-4", "https://b.example/overlord-4")
+    };
+    let sid_b = db.upsert_series(b, &on_b).unwrap();
     db.set_anilist_id(sid_b, 4242).unwrap();
     db.set_backlog_status(sid_b, Some("want")).unwrap();
 
-    let wants = db.list_backlog(b, "want").unwrap();
+    let wants = db.list_backlog("want").unwrap();
     assert_eq!(wants.len(), 1, "the same show on two sites must be one Listas entry");
-    assert_eq!(wants[0].id, sid_b, "the active site's row must be the representative");
+    assert_eq!(wants[0].id, sid_b, "the row of a site stands for it, not the placeholder");
+    assert!(wants[0].is_airing);
+    assert_eq!(wants[0].next_episode_at, Some(1_900_000_000));
+}
+
+/// The library shows a show the same way whichever row stands for it: with the episodes of the
+/// site that has them and the dates of the one that gives them.
+#[test]
+fn a_library_show_on_two_sites_keeps_what_each_one_knows() {
+    use crate::db::test_support::{insert_eps_seen_up_to, mk_airing};
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+    let dated = crate::models::Series {
+        next_episode_estimated: true, site_episode_count: Some(5), ..mk_airing("a", "Show", Some(1_900_000_000))
+    };
+    let on_a = db.upsert_series(a, &dated).unwrap();
+    let on_b = db.upsert_series(b, &crate::models::Series { is_airing: false, ..mk_airing("b", "Show", None) }).unwrap();
+    db.set_kind(on_a, "TV").unwrap();
+    for id in [on_a, on_b] {
+        db.set_anilist_id(id, 7).unwrap();
+        db.set_followed(id, true).unwrap();
+    }
+    insert_eps_seen_up_to(&db, on_b, 4, 2);
+
+    let items = db.list_library().unwrap();
+    assert_eq!(items.len(), 1);
+    let item = &items[0];
+    assert_eq!(item.series.id, on_b, "the row with episodes: its title page lists them");
+    assert_eq!(item.next_episode.as_ref().map(|e| e.number.as_str()), Some("3"));
+    assert!(item.series.is_airing && item.series.next_episode_estimated);
+    assert_eq!(item.series.next_episode_at, Some(1_900_000_000));
+    assert_eq!(item.series.site_episode_count, Some(5));
+    assert_eq!(item.kind.as_deref(), Some("TV"));
 }
 
 #[test]
@@ -901,7 +936,7 @@ fn list_library_includes_watched_externally_rows_with_no_episodes() {
     let sid_watched = db.upsert_series(src, &watched).unwrap();
     db.set_watched_externally(sid_watched, true).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     assert_eq!(items.len(), 2, "both the followed and the watched-externally-only rows must be returned");
 
     let watched_item = items.iter().find(|it| it.series.id == sid_watched)
@@ -937,7 +972,7 @@ fn list_library_returns_kind_and_genres_via_one_bulk_query() {
     let sid2 = db.upsert_series(src, &s2).unwrap();
     db.set_followed(sid2, true).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     let item1 = items.iter().find(|it| it.series.id == sid1).unwrap();
     assert_eq!(item1.kind.as_deref(), Some("TV"));
     // Site labels come back mapped onto AniList's genre names.
@@ -983,7 +1018,7 @@ fn list_library_genres_are_real_genres_not_tags_or_raw_site_labels() {
     )
     .unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     let linked_item = items.iter().find(|it| it.series.id == sid_linked).unwrap();
     assert_eq!(linked_item.genres, vec!["Action".to_string(), "Drama".to_string()]);
     let unlinked_item = items.iter().find(|it| it.series.id == sid_unlinked).unwrap();
@@ -1017,7 +1052,7 @@ fn list_library_returns_studio_only_for_linked_series() {
     let sid_unlinked = db.upsert_series(src, &unlinked).unwrap();
     db.set_followed(sid_unlinked, true).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     let linked_item = items.iter().find(|it| it.series.id == sid_linked).unwrap();
     assert_eq!(linked_item.studio.as_deref(), Some("Studio Ghibli"));
 
@@ -1050,7 +1085,7 @@ fn list_library_returns_catalog_episodes_and_status_for_linked_series() {
     let sid_unlinked = db.upsert_series(src, &unlinked).unwrap();
     db.set_followed(sid_unlinked, true).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     let linked_item = items.iter().find(|it| it.series.id == sid_linked).unwrap();
     assert_eq!(linked_item.catalog_episodes, Some(24));
     assert_eq!(linked_item.catalog_status.as_deref(), Some("FINISHED"));
@@ -2036,7 +2071,7 @@ fn list_library_prefers_catalog_title_and_cover_for_linked_series() {
     db.set_followed(sid, true).unwrap();
     db.set_anilist_id(sid, 2001).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     assert_eq!(items.len(), 1);
     let item = &items[0];
     assert_eq!(item.series.title, "As a Reincarnated Aristocrat");
@@ -2062,7 +2097,7 @@ fn list_library_keeps_site_title_and_cover_for_unlinked_series() {
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     assert_eq!(items.len(), 1);
     let item = &items[0];
     assert_eq!(item.series.title, "Unlinked Site Title");
@@ -2108,7 +2143,7 @@ fn list_library_sorts_by_catalog_title_case_insensitively() {
     db.set_followed(sid2, true).unwrap();
     db.set_anilist_id(sid2, 3002).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].series.title, "alpha show");
     assert_eq!(items[1].series.title, "Beta Show");
@@ -2195,7 +2230,7 @@ fn list_library_linked_series_with_null_catalog_cover_falls_back_to_site_cover()
     db.set_followed(sid, true).unwrap();
     db.set_anilist_id(sid, 4001).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     assert_eq!(items.len(), 1);
     let item = &items[0];
     assert_eq!(item.series.title, "Catalog Title");
@@ -2230,7 +2265,7 @@ fn list_library_collapses_two_members_with_same_anilist_id_into_one_item() {
     db.set_followed(sid_b, true).unwrap();
     db.set_anilist_id(sid_b, 5001).unwrap();
 
-    let items = db.list_library(a).unwrap();
+    let items = db.list_library().unwrap();
     assert_eq!(items.len(), 1, "two members sharing anilist_id must collapse into one library item");
     assert_eq!(items[0].series.title, "Canonical Title");
 }
@@ -2467,4 +2502,55 @@ fn upsert_series_folds_an_old_aniwaves_path_into_the_new_one() {
     assert_eq!(old, new, "same title must reuse the old row");
     let other = db.upsert_series(src, &mk_airing("200-one-piece-film", "One Piece Film", None)).unwrap();
     assert_ne!(old, other, "a different title stays its own row");
+}
+
+fn with_seen(db: &Db, src: i64, slug: &str, title: &str, airing: bool, seen: i64) -> i64 {
+    let row = crate::models::Series { is_airing: airing, ..mk_airing(slug, title, None) };
+    let sid = db.upsert_series(src, &row).unwrap();
+    for n in 1..=seen {
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: n.to_string(), title: None, url: format!("{src}/{slug}/{n}"),
+            released_at: None, seen: true, download_path: None, download_status: None,
+        }).unwrap();
+    }
+    sid
+}
+
+#[test]
+fn list_library_counts_what_was_seen_on_a_site_that_is_not_the_followed_one() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeFLV", "a", "animeflv").unwrap();
+    let b = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    let followed = with_seen(&db, a, "x", "Aristocrat 3", false, 8);
+    let other = with_seen(&db, b, "y", "Kizoku 3", false, 11);
+    with_seen(&db, b, "z", "Never Followed", false, 2);
+    db.set_anilist_id(followed, 5).unwrap();
+    db.set_anilist_id(other, 5).unwrap();
+    db.conn.execute("UPDATE series SET followed=(id=?1)", [followed]).unwrap();
+    let unseen = |sid: i64, n: i64| {
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: n.to_string(), title: None, url: format!("{sid}/{n}"),
+            released_at: None, seen: false, download_path: None, download_status: None,
+        }).unwrap();
+    };
+    (9..=12).for_each(|n| unseen(followed, n));
+    (12..=14).for_each(|n| unseen(other, n));
+    let items = db.list_library().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].seen_episodes, 11);
+    assert_eq!((items[0].series.id, items[0].series.followed), (followed, true), "the followed row stands for it");
+    assert_eq!(items[0].next_episode.as_ref().unwrap().number, "12", "not one already seen elsewhere");
+}
+
+#[test]
+fn an_unlinked_finished_show_is_not_airing_because_another_site_lists_it() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let b = db.upsert_source("MonosChinos", "b", "monoschinos").unwrap();
+    for (src, airing, seen) in [(a, false, 26), (b, true, 10)] {
+        let id = with_seen(&db, src, "kami", "Kami no Tou", airing, seen);
+        db.set_followed(id, true).unwrap();
+    }
+    let items = db.list_library().unwrap();
+    assert_eq!((items.len(), items[0].series.is_airing), (1, false));
 }

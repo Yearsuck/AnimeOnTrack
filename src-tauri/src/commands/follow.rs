@@ -43,8 +43,8 @@ fn seasons_conflict(a: &str, b: &str) -> bool {
 /// best-scoring row per followed title is carried; ties resolve to the
 /// earliest-scanned row so the plan is deterministic. Pairs naming two different explicit
 /// seasons are skipped (`seasons_conflict`) so that a followed Season 1 watermark is not
-/// carried onto a lone Season 4 row on the new site. Pairs linked to conflicting AniList ids
-/// are also skipped.
+/// carried onto a lone Season 4 row on the new site. Pairs that are not the same AniList id
+/// are also skipped, unless the followed show has none.
 pub fn plan_carryover(
     new_site_series: &[Series],
     new_site_anilist: &[Option<i64>],
@@ -64,10 +64,10 @@ pub fn plan_carryover(
         let Some(m) = crate::matching::best_match(&[&s.title], &candidates) else { continue };
         let (followed_title, _, followed_anilist) = &followed_elsewhere[m.index];
         let new_anilist = new_site_anilist.get(i).copied().flatten();
-        if let (Some(new_id), Some(f_id)) = (new_anilist, *followed_anilist) {
-            if new_id != f_id {
-                continue;
-            }
+        // A title is not enough when AniList knows the followed show: a row it could not be linked
+        // to (`link_scanned_rows`) is left to the library import, which looks it up.
+        if followed_anilist.is_some() && new_anilist != *followed_anilist {
+            continue;
         }
         if seasons_conflict(&s.title, followed_title) {
             continue;
@@ -167,18 +167,16 @@ pub async fn promote_discarded(
     state: State<'_, AppState>,
     series_id: i64,
 ) -> Result<(), String> {
-    let site_id = get_active_site_id(&state);
-    let a = get_active_adapter(&state)?;
     let found = state.with_db(|db| {
         let Some(info) = db.get_series_for_link(series_id)? else { return Ok(None) };
         let needs_detail = db.series_needs_genre_backfill(series_id)?;
         let Some(url) = db.get_series_url(series_id)? else { return Ok(None) };
-        Ok(Some((needs_detail, url, load_mirrors(db, &site_id), info)))
+        Ok(Some((needs_detail, url, site_of_series(db, &state, series_id), info)))
     })?;
-    let Some((needs_detail, series_url, mirrors, info)) = found else {
+    let Some((needs_detail, series_url, site, info)) = found else {
         return Err("series not found".to_string());
     };
-    let mirrors = mirrors?;
+    let (a, mirrors) = site?;
     let detail = if needs_detail {
         Some(fetch_series_detail(&app, &mirrors, &series_url, a.as_ref()).await?)
     } else {
@@ -278,16 +276,14 @@ pub async fn start_watching(
     }
 
     // Site row: fetch its episode list (all unseen), follow, clear backlog.
-    let site_id = get_active_site_id(&state);
-    let a = get_active_adapter(&state)?;
     let found = state.with_db(|db| {
         let Some(url) = db.get_series_url(series_id)? else { return Ok(None) };
-        Ok(Some((url, load_mirrors(db, &site_id))))
+        Ok(Some((url, site_of_series(db, &state, series_id))))
     })?;
-    let Some((series_url, mirrors)) = found else {
+    let Some((series_url, site)) = found else {
         return Err("series not found".to_string());
     };
-    let mirrors = mirrors?;
+    let (a, mirrors) = site?;
     let eps = fetch_episode_list_for(&app, &mirrors, &series_url, a.as_ref()).await?;
     let episode_count = eps.len() as i64;
     let linked = state.with_db(|db| {
@@ -1097,7 +1093,7 @@ mod tests {
 
         reclassify_series_core(&db, sid, Classification::None).unwrap();
 
-        assert!(db.list_watched_externally(src).unwrap().iter().all(|s| s.id != sid));
+        assert!(db.list_watched_externally().unwrap().iter().all(|s| s.id != sid));
     }
 
     /// WatchedExternally -> Want ("Mover a Quiero ver" from Ya vistas).
@@ -1110,7 +1106,7 @@ mod tests {
 
         reclassify_series_core(&db, sid, Classification::Want).unwrap();
 
-        assert!(db.list_watched_externally(src).unwrap().iter().all(|s| s.id != sid));
+        assert!(db.list_watched_externally().unwrap().iter().all(|s| s.id != sid));
         assert_eq!(db.get_backlog_status(sid).unwrap().as_deref(), Some("want"));
     }
 
@@ -1126,7 +1122,7 @@ mod tests {
         reclassify_series_core(&db, sid, Classification::WatchedExternally).unwrap();
 
         assert_eq!(db.get_backlog_status(sid).unwrap(), None);
-        assert!(db.list_watched_externally(src).unwrap().iter().any(|s| s.id == sid));
+        assert!(db.list_watched_externally().unwrap().iter().any(|s| s.id == sid));
     }
 
     /// Reclassify is a pure local state move: it must never touch
@@ -1479,17 +1475,68 @@ mod tests {
         // new-site 200 vs followed 100 -> conflicting, must be empty
         assert!(plan_carryover(&new_site, &[Some(200)], &followed).is_empty());
 
-        // new-site None vs followed 100 -> carried (unchanged behaviour)
-        assert_eq!(
-            plan_carryover(&new_site, &[None], &followed),
-            vec![(0usize, 10i64)]
-        );
+        // new-site None vs followed 100 -> the library would show it twice
+        assert!(plan_carryover(&new_site, &[None], &followed).is_empty());
 
         // Both 100 -> carried
         assert_eq!(
             plan_carryover(&new_site, &[Some(100)], &followed),
             vec![(0usize, 10i64)]
         );
+    }
+
+    /// A new main site is scanned: its rows are the shows the library has already, not new ones.
+    #[test]
+    fn the_rows_of_a_first_scan_join_the_shows_they_are() {
+        use crate::db::test_support::*;
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+        let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+        for (id, title) in [(1, "Noble Skill"), (3, "Noble Skill Season 3"), (9, "Blue Flag")] {
+            db.upsert_catalog_anime(&catalog_anime(id, title, &[]), 0).unwrap();
+        }
+        // This site calls every season the same.
+        let third = db.upsert_series(a, &mk_airing("noble-skill-3", "Noble Skill", None)).unwrap();
+        db.set_anilist_id(third, 3).unwrap();
+        let blue = db.upsert_series(a, &mk_airing("blue-flag", "Blue Flag", None)).unwrap();
+        db.set_anilist_id(blue, 9).unwrap();
+        for id in [third, blue] {
+            db.set_followed(id, true).unwrap();
+        }
+        let before = db.list_library().unwrap().len();
+
+        let scanned = [mk_airing("noble-skill", "Noble Skill", None), mk_airing("blue-flag", "Blue Flag", None)];
+        let ids: Vec<i64> = scanned.iter().map(|s| db.upsert_series(b, s).unwrap()).collect();
+        let untouched = db.upsert_series(b, &mk_airing("other", "Noble Skill Season 3", None)).unwrap();
+        let rows = db.catalog_titles_for_index().unwrap();
+        let index = crate::matching::CatalogIndex::build(&rows);
+        assert_eq!(db.link_scanned_rows(&ids, &index, rows).unwrap(), 2);
+        let linked = db.anilist_ids_for_series(&[ids[0], ids[1], untouched]).unwrap();
+        assert_eq!(linked, [Some(1), Some(9), None]);
+
+        let followed = db.followed_titles_with_watermark(b).unwrap();
+        let plan = plan_carryover(&scanned, &linked[..2], &followed);
+        assert_eq!(plan, [(1, 0)], "season 1 does not take the follow of season 3");
+        for (at, seen) in plan {
+            db.carry_follow(ids[at], seen).unwrap();
+        }
+        assert_eq!(db.list_library().unwrap().len(), before, "nothing new in the library");
+    }
+
+    #[test]
+    fn long_vowels_written_with_a_macron_are_linked() {
+        use crate::db::test_support::*;
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let site = db.upsert_source("MonosChinos", "m", "monoschinos").unwrap();
+        for (id, title) in [(1, "Shiotaiou no Satou-san ga Ore ni dake Amai"), (2, "Yuusha no Kuzu"), (3, "Yuusha no Kuzu 2")] {
+            db.upsert_catalog_anime(&catalog_anime(id, title, &[]), 0).unwrap();
+        }
+        let titles = ["Shiotaiō no Satō-san ga Ore ni Dake Amai", "Yūsha no Kuzu Temporada 2", "Kōkō no Kuzu"];
+        let ids: Vec<i64> = titles.iter().map(|t| db.upsert_series(site, &mk_airing(t, t, None)).unwrap()).collect();
+        let rows = db.catalog_titles_for_index().unwrap();
+        let index = crate::matching::CatalogIndex::build(&rows);
+        db.link_scanned_rows(&ids, &index, rows).unwrap();
+        assert_eq!(db.anilist_ids_for_series(&ids).unwrap(), [Some(1), Some(3), None]);
     }
 
     #[test]

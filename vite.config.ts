@@ -36,6 +36,8 @@ export default defineConfig(async () => ({
   build: {
     target: "chrome110",
     rollupOptions: {
+      // The player of the downloaded episodes is a page of its own.
+      input: ["index.html", "player.html"],
       output: {
         manualChunks(id) {
           const normalized = id.replace(/\\/g, "/");

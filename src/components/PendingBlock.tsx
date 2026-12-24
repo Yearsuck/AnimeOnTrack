@@ -138,7 +138,7 @@ export function PendingBlock({
               <div className="ep-item-content">
                 <div className="ep-row">
                   <span className="ep-label">
-                    {tile.label}
+                    <span className="ep-name">{tile.label}</span>
                     {tile.tag}
                   </span>
                   <div className="ep-actions">{tile.actions}</div>

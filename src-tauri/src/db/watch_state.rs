@@ -459,19 +459,19 @@ mod tests {
     #[test]
     fn only_watching_shows_are_pending_across_sites() {
         let db = Db::open(":memory:").unwrap();
-        let (a, ra, rb) = two_sites(&db);
+        let (_, ra, rb) = two_sites(&db);
         db.set_followed_canonical(ra, true).unwrap();
         ep(&db, ra, "1", false);
         ep(&db, rb, "1", false);
         let prio = vec!["animeytx".to_string(), "tioanime".to_string()];
-        assert_eq!(db.pending_count(a, &prio).unwrap(), 1);
+        assert_eq!(db.pending_count(&prio).unwrap(), 1);
         for st in ["paused", "dropped", "completed", "planned"] {
             db.set_watch_status_canonical(ra, Some(st)).unwrap();
-            assert_eq!(db.pending_count(a, &prio).unwrap(), 0, "{st}");
-            assert!(db.list_pending(a, PendingSort::RemainingAsc, &prio).unwrap().is_empty(), "{st}");
+            assert_eq!(db.pending_count(&prio).unwrap(), 0, "{st}");
+            assert!(db.list_pending(PendingSort::RemainingAsc, &prio).unwrap().is_empty(), "{st}");
         }
         db.set_watch_status_canonical(ra, Some("watching")).unwrap();
-        assert_eq!(db.pending_count(a, &prio).unwrap(), 1);
+        assert_eq!(db.pending_count(&prio).unwrap(), 1);
     }
 
     #[test]

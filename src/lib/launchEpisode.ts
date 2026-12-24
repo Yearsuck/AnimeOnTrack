@@ -56,6 +56,26 @@ function boxOf(origin: Element | Box | null | undefined): Box | null {
   return origin;
 }
 
+/** Words of the buttons over the video, which the page of the viewer window draws. */
+export function viewerLabels() {
+  return {
+    op: translate("player.skipOpening"),
+    recap: translate("player.skipRecap"),
+    ed: translate("player.skipCredits"),
+    back: translate("player.skipUndo"),
+    jump: translate("player.jump"),
+    // `{number}` and `{seconds}` are filled in by the page.
+    end: {
+      title: translate("player.endTitle"),
+      next: translate("player.endNext"),
+      next_in: translate("player.endNextIn"),
+      seen: translate("player.endSeen"),
+      seen_in: translate("player.endSeenIn"),
+      no: translate("watch.notYet"),
+    },
+  };
+}
+
 /** Opens the episode window behind a launch curtain. Never rejects. */
 export async function launchEpisode(opts: LaunchOptions): Promise<void> {
   clearTimeout(errorTimer);
@@ -76,22 +96,7 @@ export async function launchEpisode(opts: LaunchOptions): Promise<void> {
       monitor: opts.monitor,
       fullscreen: opts.fullscreen,
       replaces: opts.replaces,
-      skipLabels: {
-        op: translate("player.skipOpening"),
-        recap: translate("player.skipRecap"),
-        ed: translate("player.skipCredits"),
-        back: translate("player.skipUndo"),
-        jump: translate("player.jump"),
-        // `{number}` and `{seconds}` are filled in by the page.
-        end: {
-          title: translate("player.endTitle"),
-          next: translate("player.endNext"),
-          next_in: translate("player.endNextIn"),
-          seen: translate("player.endSeen"),
-          seen_in: translate("player.endSeenIn"),
-          no: translate("watch.notYet"),
-        },
-      },
+      skipLabels: viewerLabels(),
     });
     await new Promise((r) => setTimeout(r, holdRemaining(Date.now() - startedAt)));
     dispatchLaunch({ type: "resolved", seq });

@@ -57,7 +57,9 @@ mod fallback;
 pub use fallback::*;
 
 mod download;
+mod download_check;
 mod download_run;
+pub use download_check::check_downloads_after_starting;
 pub use download::*;
 
 mod diagnostics;
@@ -72,6 +74,8 @@ pub use storage::*;
 
 mod web_cache;
 mod skip;
+mod local_player;
+pub use local_player::*;
 #[cfg_attr(mobile, allow(unused_imports))]
 pub(crate) use skip::skip_segments;
 mod manga;
@@ -347,6 +351,20 @@ fn push_history(history: &mut VecDeque<i64>, sid: i64) {
 fn get_active_adapter(state: &State<AppState>) -> Result<Box<dyn SiteAdapter>, String> {
     let site_id = state.active_site_id.lock_or_recover().clone();
     adapter::adapter_for(&site_id).ok_or_else(|| format!("sitio desconocido: {site_id}"))
+}
+
+/// The adapter and addresses of the site a stored row is on: its page is of no use to the parser
+/// of the main site. A row without one goes by the main site.
+fn site_of_series(db: &Db, state: &State<AppState>, series_id: i64) -> Result<(Box<dyn SiteAdapter>, Vec<String>), String> {
+    let site_id = db
+        .series_site_id(series_id)
+        .map_err(|e| e.to_string())?
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| get_active_site_id(state));
+    let a = adapter::adapter_for(&site_id).ok_or_else(|| format!("sitio desconocido: {site_id}"))?;
+    let info = adapter::all_sites().iter().find(|s| s.id == site_id);
+    let mirrors = fallback::mirrors_or_default(load_mirrors(db, &site_id), info.map_or("", |s| s.default_base_url));
+    Ok((a, mirrors))
 }
 
 fn get_active_site_id(state: &State<AppState>) -> String {

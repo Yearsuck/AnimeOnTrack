@@ -1,9 +1,40 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.1.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.2.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
+## Lo que trae la v1.2.0 (2026-12-24, #338-#340)
+- **Descargas en Pendientes**: sin texto en las casillas (se llenan mientras baja, una línea verde al borde cuando está), y
+  «Descargarlo todo» cuenta solo lo que falta por bajar.
+- **Web principal**: solo decide dónde se busca y se abre primero. Antes cambiaba la biblioteca, las listas, «Esta temporada» y
+  los episodios de la ficha; y el primer escaneo de una web nueva duplicaba series y seguía temporadas que no tocaban.
+- **Reproductor propio** para los descargados (`src/player/`, sección en `AGENTS.md`): saltar la intro, seguir donde se dejó,
+  imagen al pasar por la línea, velocidad y siguiente episodio. Probado en Linux con vídeos reales y con la app empaquetada.
+  La pantalla completa va también en GNOME con Wayland (con teclas simuladas). Sin probar en Linux: el sonido.
+- **Pruebas de punta a punta** (`npm run test:e2e`, Linux, 28 pruebas, fuera del CI): la app empaquetada con una biblioteca
+  inventada, vídeos, clics y teclas de verdad. Encontraron que el reproductor montaba un instante el episodio anterior con el
+  número del siguiente; corregido. Aparte, con red: una descarga real de 141 MB vista en el reproductor, y otra que pasó sola
+  de tres servidores caídos al siguiente (cancelada a medias por lenta).
+
+- **Arreglos de la prueba en Windows** (#340, 2026-12-24, con una copia de los datos): el cuelgue de toda la app al crear una
+  ventana, el siguiente episodio que no pasaba solo a más de 1×, el vídeo de relleno de YourUpload, los `.ts`, «En emisión» que
+  solo crecía y lo visto en webs que no se siguen.
+- **Lo descargado se comprueba al arrancar**: un archivo que falta, el relleno o uno demasiado corto dejan de contar y se pueden
+  volver a bajar. Solo se borra el relleno (dura 281,9 s exactos); sin la carpeta de descargas no se desmarca nada.
+- **AnimeYT, series largas**: la página solo trae el último bloque de 50 episodios y la app lo daba por la lista entera (Black
+  Clover empezaba en el 151, y lo anterior no se podía ver, marcar ni desmarcar). Ahora se lee entera; la ficha la relee sola.
+- **Títulos con vocales largas** (ō, ū): se enlazan con AniList al escanear. Con los datos reales, 7 de los 9 que había.
+
+- **Probado en Linux** (2026-12-24, antes de los tres puntos anteriores): los 28 tests de punta a punta (nuevo: un `.ts` en el reproductor
+  propio, el paso solo a 1,5× y volver a empezar un episodio), visores y reproductor abiertos con 122 series actualizándose, y el
+  relleno de YourUpload rechazado en una descarga real. Con datos reales, «En emisión» pierde solo un duplicado; Pendientes,
+  Biblioteca y estadísticas no cambian.
+
 ## Abierto
+- Una temporada nueva en una web sin fechas, si su título no se enlaza con AniList, no sale en «En emisión» hasta que se enlaza o
+  se sigue. Enseñarla antes traería de vuelta las series que acabaron hace años.
+- Las estadísticas se mueven un poco al añadir webs (la franquicia sale del título de cada web). Usar un título único por serie
+  cambiaba de 525 a 552 animes con datos reales: hace falta otra idea.
 - Sin probar en Windows ni Android: los capítulos para leer sin conexión. El paso de descarga del recorrido de manga solo tiene test.
 - Sin probar en Windows: que el actualizador baje la versión nueva y compruebe la firma, el MSI, las otras cinco webs de novelas,
   tema claro, escalas, idiomas y uso largo. Android, sin probar nada de esto.
@@ -20,10 +51,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - **Textos** revisados en los tres idiomas, con los géneros traducidos.
 - Probado en Linux con una copia de la base. Sin verificar: Windows, Android, que el siguiente episodio se abra sin preguntar en
   una web real.
-- Pendiente de que el autor decida: ver los episodios descargados en una ventana de la app, para tener ahí el botón de saltar.
 
 ## Publicado
-- Última versión: **v1.1.0** (2026-12-24), descrita arriba.
+- Última versión: **v1.2.0** (2026-12-24), descrita arriba. Antes, **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la
@@ -162,8 +192,8 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   reparación de temporadas mal enlazadas, una sola cuenta atrás, carga más fluida y la base de Android (#125-#138).
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
-## En `develop` sin publicar
-- Nada desde la 1.0.0. Lo que sigue son notas antiguas y pendientes.
+## Notas antiguas y pendientes
+- Lo que `develop` tiene sin publicar está arriba del todo.
 - Salió en 0.34.0:
 - 2026-12-19 manhwa y novelas (#296-#298, en `develop`): Weeb Central y Mangapill como fuentes de capítulos en inglés; lectura de novelas ligeras dentro de la app (`novel/`: Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español; lector de texto, lista de capítulos, caché `novel_cache` de 100 MB, tablas `novel_*` aditivas). Plan: `docs/superpowers/plans/2026-12-19-manhwa-and-light-novels.md`. Cada PR pasó 2-3 rondas de revisión independiente. Sin verificar: ninguna de las dos cosas se ha usado en la app real (solo tipos, build, tests y tres pruebas en vivo de las fuentes); maquetación, teclado, tema y «atrás» de Android del lector; un manhwa leído de punta a punta; las imágenes de Mangapill con el User-Agent de la app. Límites: los números de capítulo de novela son posiciones de la lista de cada sitio, las marcas de lectura van solo por número (dos idiomas con el mismo número comparten marca), Royal Road, Scribble Hub y FreeWebNovel dan 403 (Cloudflare), Weeb Central omite series con capítulos solo con prefijo de temporada (Tower of God), la API de Olympus no resolvía (no integrada). Reddit no se pudo consultar: Reddit bloquea las herramientas; las fuentes salen de la lista de plugins de LNReader y de sondeos a mano.
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.

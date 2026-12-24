@@ -240,6 +240,65 @@ fn check_mp4(f: &mut std::fs::File, len: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Length in seconds an MP4 says it has (`moov/mvhd`). None when it does not say, or when it comes in
+/// pieces (`mvex`), where that number may be the first one's.
+pub fn mp4_seconds(path: &Path) -> Option<f64> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let (moov, end) = find_box(&mut f, 0, len, b"moov")?;
+    if find_box(&mut f, moov, end, b"mvex").is_some() {
+        return None;
+    }
+    let (at, _) = find_box(&mut f, moov, end, b"mvhd")?;
+    let mut b = [0u8; 32];
+    read_exact_at(&mut f, at, &mut b).ok()?;
+    let u32_at = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    // Version 1 has 64-bit dates and duration.
+    let (scale, units) = match b[0] {
+        1 => (u32_at(20), (u64::from(u32_at(24)) << 32) | u64::from(u32_at(28))),
+        _ => (u32_at(12), u64::from(u32_at(16))),
+    };
+    let known = scale > 0 && units > 0 && units != u64::MAX && units != u64::from(u32::MAX);
+    known.then(|| units as f64 / f64::from(scale))
+}
+
+/// Where the content of the first box `kind` between `from` and `to` starts and ends.
+fn find_box(f: &mut std::fs::File, mut from: u64, to: u64, kind: &[u8; 4]) -> Option<(u64, u64)> {
+    while from + 8 <= to {
+        let mut h = [0u8; 16];
+        read_exact_at(f, from, &mut h[..8]).ok()?;
+        let (size, header) = match u32::from_be_bytes([h[0], h[1], h[2], h[3]]) {
+            0 => (to - from, 8),
+            1 => {
+                read_exact_at(f, from + 8, &mut h[8..]).ok()?;
+                (u64::from_be_bytes(h[8..].try_into().ok()?), 16)
+            }
+            n => (u64::from(n), 8),
+        };
+        if size < header {
+            return None;
+        }
+        let end = from.checked_add(size)?;
+        if &h[4..8] == kind {
+            return Some((from + header, end.min(to)));
+        }
+        from = end;
+    }
+    None
+}
+
+/// A video this short is not the episode but what the server shows in its place. Wide margins:
+/// AniList's length can belong to another format of the show.
+pub fn far_too_short(seconds: f64, episode_minutes: Option<i64>) -> bool {
+    episode_minutes.is_some_and(|m| m >= 15 && seconds < m as f64 * 60.0 / 4.0)
+}
+
+/// Whether it lasts what YourUpload answers in place of a deleted video: 281.899 s in the header of
+/// the file and 281.898 in its track.
+pub fn is_decoy(seconds: f64) -> bool {
+    (281.8975..281.9005).contains(&seconds)
+}
+
 fn read_exact_at(f: &mut std::fs::File, pos: u64, buf: &mut [u8]) -> std::io::Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     f.seek(SeekFrom::Start(pos))?;
@@ -687,6 +746,40 @@ mod tests {
         let p = temp_file("html", b"<html>hello</html>");
         assert!(matches!(inspect(&p), Inspection::Reject(r) if r.contains("not a video")));
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn an_mp4_says_how_long_it_is() {
+        let mvhd = |version: u8| {
+            let mut p = vec![version, 0, 0, 0];
+            let wide = version == 1;
+            p.extend(vec![0; if wide { 16 } else { 8 }]);
+            p.extend(1000u32.to_be_bytes());
+            if wide { p.extend(281_898u64.to_be_bytes()) } else { p.extend(281_898u32.to_be_bytes()) }
+            p.extend([0; 80]);
+            bx(b"mvhd", &p)
+        };
+        for version in [0, 1] {
+            let p = std::env::temp_dir().join(format!("aot-seconds-{}-{version}.mp4", std::process::id()));
+            let file = [bx(b"ftyp", b"isom    "), bx(b"mdat", &[7; 50]), bx(b"moov", &[bx(b"free", &[0; 9]), mvhd(version)].concat())];
+            std::fs::write(&p, file.concat()).unwrap();
+            assert_eq!(mp4_seconds(&p), Some(281.898));
+            let _ = std::fs::remove_file(&p);
+        }
+        let p = std::env::temp_dir().join(format!("aot-seconds-{}-none.mp4", std::process::id()));
+        for file in [bx(b"mdat", &[7; 50]), bx(b"moov", &[mvhd(0), bx(b"mvex", &[0; 8])].concat())] {
+            std::fs::write(&p, file).unwrap();
+            assert_eq!(mp4_seconds(&p), None);
+        }
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn only_a_video_far_shorter_than_the_episode_is_refused() {
+        assert!(far_too_short(281.9, Some(24)));
+        assert!(!far_too_short(281.9, None), "AniList does not know");
+        assert!(!far_too_short(180.0, Some(3)), "a show of shorts");
+        assert!(!far_too_short(1440.0, Some(47)), "the length of another format");
     }
 
     fn bx(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {

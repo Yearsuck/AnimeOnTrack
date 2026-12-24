@@ -346,7 +346,7 @@ fn first_episode_dates_picks_lowest_numbered_episode_out_of_order() {
         url: "https://site/a-2".into(), released_at: Some("julio 15, 2026".into()), seen: false, download_path: None, download_status: None,
     }).unwrap();
 
-    let dates = db.first_episode_dates(src).unwrap();
+    let dates = db.first_episode_dates().unwrap();
     assert_eq!(dates.get(&sid), Some(&"junio 29, 2026".to_string()));
 }
 
@@ -360,12 +360,12 @@ fn first_episode_dates_omits_series_with_null_released_at() {
         url: "https://site/a-1".into(), released_at: None, seen: false, download_path: None, download_status: None,
     }).unwrap();
 
-    let dates = db.first_episode_dates(src).unwrap();
+    let dates = db.first_episode_dates().unwrap();
     assert!(!dates.contains_key(&sid));
 }
 
 #[test]
-fn first_episode_dates_omits_non_airing_and_other_source_series() {
+fn first_episode_dates_covers_the_airing_series_of_every_site() {
     let db = Db::open(":memory:").unwrap();
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
     let other_src = db.upsert_source("Other", "c", "othersite").unwrap();
@@ -384,9 +384,9 @@ fn first_episode_dates_omits_non_airing_and_other_source_series() {
         url: "https://other/o-1".into(), released_at: Some("mayo 1, 2026".into()), seen: false, download_path: None, download_status: None,
     }).unwrap();
 
-    let dates = db.first_episode_dates(src).unwrap();
+    let dates = db.first_episode_dates().unwrap();
     assert!(!dates.contains_key(&sid_not_airing));
-    assert!(!dates.contains_key(&sid_other));
+    assert!(dates.contains_key(&sid_other), "\"this season\" must not depend on the main site");
 }
 
 #[test]
@@ -414,7 +414,7 @@ fn first_episode_dates_includes_unfollowed_series_with_episodes() {
     }).unwrap();
 
     // Unfollowed series with episode data IS included in first_episode_dates.
-    let dates = db.first_episode_dates(src).unwrap();
+    let dates = db.first_episode_dates().unwrap();
     assert_eq!(
         dates.get(&sid),
         Some(&"julio 15, 2026".to_string()),
@@ -610,7 +610,7 @@ fn library_next_episode_agrees_with_series_detail_ordering() {
     let detail_order = db.list_series_episodes(sid).unwrap();
     let first_unseen_in_detail_order = detail_order.iter().find(|e| !e.seen).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     let item = items.iter().find(|it| it.series.id == sid).unwrap();
     let next = item.next_episode.as_ref().expect("has an unseen episode");
     assert_eq!(next.number, first_unseen_in_detail_order.number);
@@ -621,7 +621,7 @@ fn library_next_episode_agrees_with_series_detail_ordering() {
     // then id ASC breaks the tie in insertion order: "10" was inserted
     // before "10.5").
     db.set_seen_cascade(sid, "9", true).unwrap();
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     let item = items.iter().find(|it| it.series.id == sid).unwrap();
     assert_eq!(item.next_episode.as_ref().unwrap().number, "10");
 }
@@ -643,7 +643,7 @@ fn library_next_episode_none_when_fully_seen() {
     .unwrap();
     db.set_seen_cascade(sid, "1", true).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     let item = items.iter().find(|it| it.series.id == sid).unwrap();
     assert!(item.next_episode.is_none());
     assert_eq!(item.total_episodes, 1);
@@ -663,7 +663,7 @@ fn library_next_episode_none_and_no_panic_with_zero_episodes() {
     let sid = db.upsert_series(src, &s).unwrap();
     db.set_followed(sid, true).unwrap();
 
-    let items = db.list_library(src).unwrap();
+    let items = db.list_library().unwrap();
     assert_eq!(items.len(), 1);
     assert!(items[0].next_episode.is_none());
     assert_eq!(items[0].total_episodes, 0);
@@ -695,9 +695,9 @@ fn insert_episode_dedups_and_marks_seen() {
         "a conflicting insert writes nothing and must report itself as not-new"
     );
 
-    assert_eq!(db.pending_count(src, &[]).unwrap(), 1);
+    assert_eq!(db.pending_count(&[]).unwrap(), 1);
     db.set_seen(eid, true).unwrap();
-    assert_eq!(db.pending_count(src, &[]).unwrap(), 0);
+    assert_eq!(db.pending_count(&[]).unwrap(), 0);
 }
 
 #[test]
@@ -1784,6 +1784,14 @@ fn a_finished_episode_is_asked_about_once_and_knows_the_next_one() {
 
     db.set_seen_cascade(sid, "9", true).unwrap();
     assert!(db.finished_episode("https://a.example/9").unwrap().is_none(), "already seen");
+    // The player of the downloaded ones shows it all the same, with nothing to ask.
+    let ten = db.watched_episode(nine).unwrap().unwrap().episode.next_episode_id.unwrap();
+    db.set_download_status(ten, "downloaded", Some("/x/10.mp4")).unwrap();
+    let watched = db.watched_episode(nine).unwrap().unwrap();
+    assert!(!watched.asks && watched.episode.next_downloaded);
+    assert_eq!((watched.url.as_str(), watched.episode.next_number.as_deref()), ("https://a.example/9", Some("10")));
+    assert!(db.watched_episode(ten).unwrap().unwrap().asks);
+    assert!(db.watched_episode(-1).unwrap().is_none());
     assert_eq!(at(&["https://a.example/9"], 5), [Vec::<i64>::new()]);
 }
 
@@ -1822,4 +1830,55 @@ fn an_address_gives_the_show_and_its_own_episode_number() {
     assert_eq!(db.canonical_episode_at("https://a.example/3").unwrap(), Some((77, 3)));
     assert_eq!(db.canonical_episode_at("https://a.example/3.5").unwrap(), None);
     assert_eq!(db.canonical_episode_at("https://a.example/9").unwrap(), None);
+}
+
+#[test]
+fn a_download_is_forgotten_only_while_it_is_still_that_file() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("a", "https://a.example", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("show", "Some Show", None)).unwrap();
+    let (id, _) = db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: "1".into(), title: None, url: "https://a.example/1".into(), released_at: None, seen: false, download_path: None, download_status: None }).unwrap();
+    db.set_download_status(id, "downloading", None).unwrap();
+    assert!(db.stored_downloads().unwrap().is_empty());
+    db.set_download_status(id, "downloaded", Some("1/1.mp4")).unwrap();
+    assert_eq!(db.stored_downloads().unwrap(), [(id, "1/1.mp4".to_string(), None)]);
+    assert!(!db.forget_download(id, "1/other.mp4").unwrap());
+    assert!(db.forget_download(id, "1/1.mp4").unwrap());
+    let episode = db.get_episode(id).unwrap();
+    assert_eq!((episode.download_path, episode.download_status), (None, None));
+}
+
+#[test]
+fn the_first_episodes_of_a_list_read_in_part_are_no_news() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "https://yt.example", "animeytx").unwrap();
+    let list = |numbers: std::ops::RangeInclusive<i32>| -> Vec<crate::models::Episode> {
+        numbers
+            .map(|n| crate::models::Episode {
+                id: 0, series_id: 0, number: n.to_string(), title: None, url: format!("https://yt.example/{n}"),
+                released_at: None, seen: false, download_path: None, download_status: None,
+            })
+            .collect()
+    };
+    let seen = |sid: i64| db.list_series_episodes(sid).unwrap().iter().filter(|e| e.seen).count();
+
+    let watched = db.upsert_series(src, &mk_airing("a", "A", None)).unwrap();
+    assert_eq!(db.apply_episode_diff(watched, None, &list(151..=170)).unwrap(), 20);
+    db.set_seen_cascade(watched, "160", true).unwrap();
+    assert_eq!(db.apply_episode_diff(watched, None, &list(1..=171)).unwrap(), 1, "only 171 is new");
+    assert_eq!(seen(watched), 160);
+    let dated: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM episodes WHERE series_id=?1 AND seen_at IS NOT NULL", [watched], |r| r.get(0))
+        .unwrap();
+    assert_eq!(dated, 10, "nobody knows which day the others were watched");
+    db.set_seen_cascade(watched, "131", false).unwrap();
+    assert_eq!(seen(watched), 130, "and they can be unmarked");
+
+    let unseen = db.upsert_series(src, &mk_airing("b", "B", None)).unwrap();
+    let mut other = list(1..=60);
+    other.iter_mut().for_each(|e| e.url.push('b'));
+    db.apply_episode_diff(unseen, None, &other[50..]).unwrap();
+    assert_eq!(db.apply_episode_diff(unseen, None, &other).unwrap(), 0);
+    assert_eq!(seen(unseen), 0);
 }

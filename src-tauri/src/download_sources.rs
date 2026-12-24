@@ -671,6 +671,10 @@ fn find_first_mp4_src(html: &str, base_url: &str) -> Option<String> {
 pub fn resolve_yourupload(embed_html: &str, embed_url: &str) -> Option<Media> {
     let media_url = find_og_video(embed_html, embed_url)
         .or_else(|| find_first_mp4_file(embed_html, embed_url))?;
+    // What it shows in place of a deleted video: a cartoon of its own, a perfectly good MP4.
+    if Url::parse(&media_url).is_ok_and(|u| u.path().to_ascii_lowercase().ends_with("/novideo.mp4")) {
+        return None;
+    }
 
     Some(Media {
         url: media_url,
@@ -1936,6 +1940,14 @@ mod tests {
             url: "not_a_valid_url".to_string(),
         };
         assert_eq!(supported_host(&invalid_url), None);
+    }
+
+    #[test]
+    fn yourupload_stand_in_for_a_deleted_video_is_not_the_episode() {
+        let embed = "https://www.yourupload.com/embed/abc";
+        assert_eq!(resolve_yourupload("jwplayer().setup({ file: '/embed/novideo.mp4' })", embed), None);
+        let og = r#"<meta property="og:video" content="https://www.yourupload.com/embed/novideo.mp4?x=1">"#;
+        assert_eq!(resolve_yourupload(og, embed), None);
     }
 
     #[test]

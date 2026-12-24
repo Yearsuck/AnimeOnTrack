@@ -1,0 +1,127 @@
+// What the player decides, apart from the video itself. The rules are those of the viewer windows
+// (`src-tauri/src/watch_progress.js`): change them in both.
+import type { PlayerEpisode, PlayerTimes, SkipSegment } from "../types";
+
+/** Nearly every opening lasts 90 seconds. */
+export const JUMP = 85;
+export const STEP = 10;
+export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+/** Share of the video from which only the credits are left, when nobody has timed them. */
+const FINISHED = 0.92;
+
+export type SkipKind = SkipSegment["kind"] | "jump";
+export interface Skip {
+  kind: SkipKind;
+  to: number;
+  /** Runs over a scene: offered, never skipped by itself. */
+  mixed: boolean;
+}
+
+/** From where to where a segment goes in a video of this length. Timed on one a bit longer or
+ *  shorter, only the part that is the opening either way. */
+export function spanOf(s: SkipSegment, duration: number): [number, number] | null {
+  const off = duration - s.length;
+  if (!(Math.abs(off) <= 30)) return null;
+  const close = Math.abs(off) <= 2;
+  const from = close ? s.start : s.start + Math.max(0, off);
+  const to = Math.min(duration, close ? s.end : s.end + Math.min(0, off));
+  return to - from < 5 ? null : [from, to];
+}
+
+export function skipAt(times: PlayerTimes | null, duration: number, t: number, jumped: boolean): Skip | null {
+  if (!times || times.skip === "off") return null;
+  for (const s of times.segments) {
+    const span = spanOf(s, duration);
+    // Nothing after it: the question at the end comes instead.
+    if (!span || span[1] > duration - 5) continue;
+    if (t >= span[0] && t < span[1] - 3) return { kind: s.kind, to: span[1], mixed: s.mixed };
+  }
+  const untimed = !times.segments.some((s) => s.kind === "op");
+  if (untimed && !jumped && t > 3 && t < Math.min(600, duration * 0.4)) return { kind: "jump", to: t + JUMP, mixed: false };
+  return null;
+}
+
+/** Where the episode is over but for its credits. */
+export function endOf(times: PlayerTimes | null, duration: number): number {
+  return times?.credits ?? duration * FINISHED;
+}
+
+/** Where to go on, a little before it was left; null to start from the beginning. */
+export function resumeAt(leftAt: [number, number] | null, duration: number): number | null {
+  if (!leftAt) return null;
+  const [t, d] = leftAt;
+  const same = Math.abs(duration - d) < Math.max(30, d * 0.03);
+  return same && t >= 60 && t < duration ? t - 5 : null;
+}
+
+/** Where the next episode is watched: in this player, in the computer's own or on its site. */
+export function nextIn(info: Pick<PlayerEpisode, "next_downloaded" | "next_outside">): "here" | "outside" | "site" {
+  if (!info.next_downloaded) return "site";
+  return info.next_outside ? "outside" : "here";
+}
+
+export type Action =
+  | { do: "toggle" | "mute" | "full" | "window" | "skip" | "next" }
+  | { do: "seek" | "volume" | "rate"; by: number }
+  | { do: "go"; share: number };
+
+export interface Key {
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  repeat: boolean;
+}
+
+/** What a key does, as in the players people know. */
+export function actionOf(e: Key): Action | null {
+  if (e.ctrlKey || e.altKey || e.metaKey) return null;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  switch (key) {
+    case "ArrowLeft":
+      return { do: "seek", by: -5 };
+    case "ArrowRight":
+      return { do: "seek", by: 5 };
+    case "j":
+      return { do: "seek", by: -STEP };
+    case "l":
+      return { do: "seek", by: STEP };
+    case "ArrowUp":
+      return { do: "volume", by: 0.05 };
+    case "ArrowDown":
+      return { do: "volume", by: -0.05 };
+  }
+  // Held down, these would go on and off.
+  if (e.repeat) return null;
+  switch (key) {
+    case " ":
+    case "k":
+      return { do: "toggle" };
+    case "m":
+      return { do: "mute" };
+    case "f":
+      return { do: "full" };
+    case "Escape":
+      return { do: "window" };
+    case "s":
+      return { do: "skip" };
+    case "n":
+      return { do: "next" };
+    case "<":
+    case "-":
+      return { do: "rate", by: -1 };
+    case ">":
+    case "+":
+      return { do: "rate", by: 1 };
+    case "Home":
+      return { do: "go", share: 0 };
+  }
+  return /^[0-9]$/.test(key) ? { do: "go", share: Number(key) / 10 } : null;
+}
+
+export function rateAfter(rate: number, by: number): number {
+  const at = RATES.findIndex((r) => r >= rate);
+  return RATES[Math.min(RATES.length - 1, Math.max(0, (at < 0 ? RATES.length - 1 : at) + by))];
+}
+
+export const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));

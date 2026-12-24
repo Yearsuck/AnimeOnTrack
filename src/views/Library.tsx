@@ -1,9 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { listLibrary, reclassifySeries, setWatchStatus } from "../api";
-import { launchEpisode } from "../lib/launchEpisode";
+import { playNextUp } from "../lib/firstEpisode";
 import { useT, type MessageKey } from "../i18n";
 import { createFilterCache } from "../lib/createFilterCache";
-import { resolveCoverUrl } from "../lib/posterFallback";
 import { formatProgress } from "../lib/airCountdown";
 import { Menu } from "../components/Menu";
 import { parseWatchStatus, watchStatusKey, WATCH_STATUSES, type WatchStatus } from "../lib/watchStatus";
@@ -225,13 +224,7 @@ const LibraryCard = memo(function LibraryCard({
   // series.
   function playNext(e: MouseEvent<HTMLElement>) {
     if (next) {
-      void launchEpisode({
-        url: next.url,
-        origin: e.currentTarget,
-        title: item.series.title,
-        episode: next.number,
-        cover: resolveCoverUrl(item.series.cover_url),
-      });
+      void playNextUp({ series: item.series, episode: next }, e.currentTarget);
     }
   }
 
@@ -666,7 +659,11 @@ export function Library({
                       ? "library.emptyWatching"
                       : statusFilter === "plan"
                         ? "library.emptyPlan"
-                        : "library.emptyCompleted"
+                        : statusFilter === "paused"
+                          ? "library.emptyPaused"
+                          : statusFilter === "dropped"
+                            ? "library.emptyDropped"
+                            : "library.emptyCompleted"
                   )}
               {statusFilter === "watching" && !anyFilterActive && (
                 <div className="empty-actions">

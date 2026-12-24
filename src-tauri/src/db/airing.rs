@@ -61,9 +61,8 @@ impl Db {
     /// catalog title and cover) when the show is linked to the catalog, falling
     /// back to the scraped values; `followed` is true if followed on any site.
     ///
-    /// `active_source_id` is a *preference*: when a show airs on several sites
-    /// the member on the active site is the representative (so opening it targets
-    /// the site whose episodes you'll watch), else any member.
+    /// The main site has no say here: a show on several sites is represented by the row
+    /// with most episodes, and `episode_sources` decides where an episode opens.
     ///
     /// Order: newest-release-first via `next_episode_at` (see the airing-sort
     /// design doc), NULLs last, `title` as a stable tie-break.
@@ -78,7 +77,6 @@ impl Db {
     /// next week by then), so it never beats the freshly scraped value.
     pub fn list_airing_with_rolled(
         &self,
-        active_source_id: i64,
     ) -> Result<(Vec<crate::models::Series>, std::collections::HashSet<i64>)> {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.source_id, s.anilist_id, s.slug, s.url,
@@ -97,7 +95,6 @@ impl Db {
              WHERE s.is_airing = 1",
         )?;
         struct AiringRow {
-            source_id: i64,
             anilist_id: Option<i64>,
             followed: bool,
             total_ep: i64,
@@ -188,7 +185,6 @@ impl Db {
                 }
 
                 Ok(AiringRow {
-                    source_id: r.get("source_id")?,
                     anilist_id,
                     followed,
                     total_ep: r.get("total_ep")?,
@@ -215,6 +211,8 @@ impl Db {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
+        // Before the catalogue is here nothing is linked, and that says nothing about a show.
+        let catalog_known = rows.iter().any(|r| r.anilist_id.is_some());
         let group_keys = self.canonical_group_keys()?;
         // Group by canonical identity; a group is followed if *any* member is.
         let mut order: Vec<String> = Vec::new();
@@ -297,10 +295,17 @@ impl Db {
                 });
                 let stale = !group.iter().any(|m| m.catalog_active)
                     && freshest_next_episode_at.is_some_and(|t| t < now - STALE_AIRING_SECS);
-                if side_content || stale || ended {
+                // Some sites list as airing shows that ended years ago. AniList settles it for the
+                // linked ones; an unlinked one needs a date, or every site ever scanned as the
+                // main one would leave its own behind in the list.
+                let unproven = catalog_known
+                    && !key.starts_with("al:")
+                    && freshest_next_episode_at.is_none();
+                if side_content || stale || ended || unproven {
                     continue;
                 }
             }
+            let site_episode_count = group.iter().filter_map(|m| m.series.site_episode_count).max();
             // A show airing on several sites is only cover-fetched on
             // whichever one is currently active (see commands/scan.rs's
             // airing_series_needing_cover_fetch — WebView2 scraping is
@@ -308,7 +313,7 @@ impl Db {
             // picked from a site that's never been active would show a
             // blank card forever even once a sibling site's copy has a real
             // photo. Borrow one from any group member before the
-            // active-site pick below discards the rest of the group — the
+            // pick below discards the rest of the group — the
             // representative still decides url/id/episodes (its site is the
             // one you'll actually open), only the cover can come from
             // elsewhere.
@@ -316,24 +321,9 @@ impl Db {
                 .iter()
                 .find(|m| is_csp_displayable_cover(m.series.cover_url.as_deref()))
                 .and_then(|m| m.series.cover_url.clone());
-            // Representative: prefer a member with total_ep > 0 (even on non-active sites)
-            // if the active site has 0 episodes. Then prefer the active site, then a followed member, then stable id.
             let rep = group
                 .into_iter()
-                .min_by(|a, b| {
-                    let rank = |m: &AiringRow| {
-                        let is_active_with_episodes = m.source_id == active_source_id && m.total_ep > 0;
-                        let has_episodes = m.total_ep > 0;
-                        (
-                            (!is_active_with_episodes) as u8,
-                            (!has_episodes) as u8,
-                            (m.source_id != active_source_id) as u8,
-                            (!m.followed) as u8,
-                            m.series.id,
-                        )
-                    };
-                    rank(a).cmp(&rank(b))
-                })
+                .min_by_key(|m| super::series::row_rank(&m.series, m.total_ep))
                 .unwrap();
             let mut series = rep.series;
             if !is_csp_displayable_cover(series.cover_url.as_deref()) {
@@ -342,6 +332,7 @@ impl Db {
                 }
             }
             series.followed = followed_any;
+            series.site_episode_count = site_episode_count;
             // Still listed (followed, or its finale just aired), but there is no next episode to
             // count down to: a future date here is a site's own guess.
             let over = (ended || finale.is_some()) && freshest_next_episode_at.is_some_and(|t| t > now);
@@ -388,8 +379,8 @@ impl Db {
         Ok(false)
     }
 
-    pub fn list_airing(&self, active_source_id: i64) -> Result<Vec<crate::models::Series>> {
-        Ok(self.list_airing_with_rolled(active_source_id)?.0)
+    pub fn list_airing(&self) -> Result<Vec<crate::models::Series>> {
+        Ok(self.list_airing_with_rolled()?.0)
     }
 }
 
@@ -799,7 +790,7 @@ impl Db {
     /// Returns followed canonical shows with no row that has episodes on ANY site
     /// (old rule), or followed releasing shows behind what AniList says has aired,
     /// minus those with a fresh miss marker.
-    pub fn shows_needing_episode_source(&self, _active_source_id: i64, now: i64) -> Result<Vec<EpisodeSourceCandidate>> {
+    pub fn shows_needing_episode_source(&self, now: i64) -> Result<Vec<EpisodeSourceCandidate>> {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, COALESCE(src.site_id, '') AS site_id, s.url, s.anilist_id, s.title,
                     c.title AS catalog_title, s.followed,
@@ -942,7 +933,7 @@ impl Db {
 
     /// Unseen episodes of currently-followed series only, merged across
     /// all sites by priority order.
-    pub fn pending_count(&self, _source_id: i64, priority: &[String]) -> Result<i64> {
+    pub fn pending_count(&self, priority: &[String]) -> Result<i64> {
         let shows = self.merged_pending_episodes(priority)?;
         let count: usize = shows.iter().map(|(_, eps)| eps.len()).sum();
         Ok(count as i64)
@@ -952,7 +943,6 @@ impl Db {
     /// by priority order, grouped and ordered.
     pub fn list_pending(
         &self,
-        _source_id: i64,
         sort: PendingSort,
         priority: &[String],
     ) -> Result<Vec<(crate::models::Series, crate::models::Episode)>> {
