@@ -888,7 +888,8 @@ export default function App() {
       {short && <span className="tab-label tab-short">{short}</span>}
       {id === "pending" && pending > 0 && (
         <span className="badge" ref={badgeRef}>
-          {pending}
+          {/* The bar has no room for more digits in a small window. */}
+          {pending > 999 ? "999+" : pending}
         </span>
       )}
     </button>
