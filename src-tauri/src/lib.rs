@@ -39,6 +39,7 @@ mod sync;
 mod cover_cache;
 #[cfg(desktop)]
 mod ui_watchdog;
+mod watch_progress;
 mod window_fit;
 
 use commands::AppState;
@@ -336,6 +337,7 @@ pub fn run() {
             commands::list_pending,
             commands::pending_count,
             commands::open_episode,
+            commands::watch_positions,
             commands::episode_sources,
             commands::list_monitors,
             commands::get_player_settings,

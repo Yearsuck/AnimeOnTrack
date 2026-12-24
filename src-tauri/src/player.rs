@@ -155,6 +155,15 @@ impl EpisodePlayer for AppWindowPlayer {
         if crate::ad_block::engine_enabled() && !crate::clean_player::is_exempt(&episode.url) {
             builder = builder.initialization_script_for_all_frames(crate::ad_block::POPUP_GUARD_SCRIPT);
         }
+        let watched = !crate::clean_player::is_exempt(&episode.url);
+        if let (true, Ok(data_dir)) = (watched, app.path().app_data_dir()) {
+            let elsewhere = app
+                .state::<crate::commands::AppState>()
+                .with_db(|db| Ok(db.same_episode_elsewhere(&episode.url)?))
+                .unwrap_or_default();
+            let script = crate::watch_progress::script_for(&data_dir, &episode.url, &elsewhere);
+            builder = builder.initialization_script_for_all_frames(script);
+        }
         let page = episode.url.clone();
         let left_blank = std::sync::atomic::AtomicBool::new(false);
         let win = builder
@@ -179,6 +188,9 @@ impl EpisodePlayer for AppWindowPlayer {
             .build()?;
         crate::ad_block::install(&win, &url);
         store_blocked_count_on_close(&win);
+        if watched {
+            crate::watch_progress::follow(win.clone(), episode.url.clone());
+        }
 
         if let Some(m) = selected_monitor {
             let pos = *m.position();

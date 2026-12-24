@@ -1,0 +1,264 @@
+//! How far each episode opened in a viewer window has been watched.
+//!
+//! The page has no way to call the app (Tauri's IPC is not exposed to scraped sites), so
+//! `watch_progress.js` leaves the position in the window's own page and the app reads it now and
+//! then. A page can answer whatever it likes, an address and two numbers: at worst a video resumes
+//! somewhere else or the app asks "did you finish it?". Nothing is ever marked as seen from it.
+//!
+//! Kept in `<app data>/watch_progress.json`, by address, for this computer only.
+
+#![cfg_attr(mobile, allow(dead_code))]
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, Manager};
+
+const READ_EVERY: Duration = Duration::from_secs(8);
+const MAX_ENTRIES: usize = 300;
+/// Shares of the video: less than the first is not started, from the second on only credits are left.
+const STARTED_SECONDS: f64 = 60.0;
+const FINISHED: f64 = 0.92;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    /// Seconds watched and length of the video.
+    pub t: f64,
+    pub d: f64,
+    /// Unix time of the last change.
+    pub at: i64,
+}
+
+impl Position {
+    fn is_finished(&self) -> bool {
+        self.t >= self.d * FINISHED
+    }
+}
+
+/// `None` until the file is read.
+static POSITIONS: Mutex<Option<HashMap<String, Position>>> = Mutex::new(None);
+
+fn file_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("watch_progress.json")
+}
+
+fn with_positions<T>(data_dir: &Path, f: impl FnOnce(&mut HashMap<String, Position>) -> T) -> T {
+    let mut guard = POSITIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let positions = guard.get_or_insert_with(|| {
+        std::fs::read(file_in(data_dir))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    });
+    f(positions)
+}
+
+fn write(data_dir: &Path, positions: &HashMap<String, Position>) -> anyhow::Result<()> {
+    let path = file_in(data_dir);
+    let partial = path.with_extension("partial");
+    std::fs::write(&partial, serde_json::to_vec(positions)?)?;
+    std::fs::rename(&partial, &path)?;
+    Ok(())
+}
+
+/// The page address without its fragment, as the script reports it.
+fn key_of(url: &str) -> &str {
+    url.split('#').next().unwrap_or(url)
+}
+
+/// Whether two addresses are one page of one site, whatever mirror serves it.
+fn same_page(a: &str, b: &str) -> bool {
+    let page = |u: &str| {
+        let u = url::Url::parse(u).ok()?;
+        Some((u.path().trim_end_matches('/').to_string(), u.query().map(str::to_string)))
+    };
+    page(a).is_some_and(|p| page(b) == Some(p))
+}
+
+/// Notes a position: a finished episode starts from the beginning next time.
+fn note(positions: &mut HashMap<String, Position>, url: &str, position: Position) {
+    if position.is_finished() {
+        positions.remove(url);
+    } else if position.t >= STARTED_SECONDS {
+        positions.insert(url.to_string(), position);
+    }
+    while positions.len() > MAX_ENTRIES {
+        let Some(oldest) = positions.iter().min_by_key(|(_, p)| p.at).map(|(url, _)| url.clone()) else { break };
+        positions.remove(&oldest);
+    }
+}
+
+/// The unfinished ones, last watched first.
+pub fn recent(data_dir: &Path, limit: usize) -> Vec<(String, Position)> {
+    let mut all: Vec<_> = with_positions(data_dir, |p| p.iter().map(|(u, p)| (u.clone(), p.clone())).collect());
+    all.sort_by_key(|(_, p): &(String, Position)| std::cmp::Reverse(p.at));
+    all.truncate(limit);
+    all
+}
+
+/// The script for a window that opens `url`, with where that episode was left. `same_episode` are
+/// its addresses on other sites: the last one watched counts (the script only resumes
+/// a video that lasts the same).
+pub fn script_for(data_dir: &Path, url: &str, same_episode: &[String]) -> String {
+    let url = key_of(url);
+    let saved = with_positions(data_dir, |p| {
+        let elsewhere = same_episode.iter().map(|u| key_of(u));
+        elsewhere.chain([url]).filter_map(|u| p.get(u)).max_by_key(|p| p.at).cloned()
+    })
+    .map(|p| serde_json::json!({ "url": url, "t": p.t, "d": p.d }));
+    let saved = saved.unwrap_or(serde_json::Value::Null).to_string();
+    include_str!("watch_progress.js").replace("__SAVED__", &saved)
+}
+
+const READ_SCRIPT: &str =
+    "(function(){var p=window.__aotProgress,r=p&&p.read&&p.read();return r?JSON.stringify(r):''})()";
+
+/// What the page answered to `READ_SCRIPT` (the engine wraps the text in JSON once more).
+fn parse_answer(answer: &str, now: i64) -> Option<(String, Position)> {
+    #[derive(Deserialize)]
+    struct Answer {
+        url: String,
+        t: f64,
+        d: f64,
+    }
+    let text: String = serde_json::from_str(answer).ok()?;
+    let Answer { url, t, d } = serde_json::from_str(&text).ok()?;
+    let sane = (0.0..=86_400.0).contains(&t) && (300.0..=86_400.0).contains(&d) && t <= d + 1.0;
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    (sane && web && url.len() < 2000).then(|| (key_of(&url).to_string(), Position { t, d, at: now }))
+}
+
+/// The end of an episode, for the question the main window asks.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FinishedEpisode {
+    pub series_id: i64,
+    pub number: String,
+    pub title: String,
+    pub cover_url: Option<String>,
+    pub next_number: Option<String>,
+    pub next_url: Option<String>,
+    /// The window it was watched in, closed when the next one opens.
+    pub window: String,
+}
+
+/// Reads the position of `win` until it closes.
+pub fn follow(win: tauri::WebviewWindow, opened: String) {
+    tauri::async_runtime::spawn(async move {
+        let app = win.app_handle().clone();
+        let Ok(data_dir) = app.path().app_data_dir() else { return };
+        let mut last: Option<(String, Position)> = None;
+        let mut asked: Option<String> = None;
+        loop {
+            tokio::time::sleep(READ_EVERY).await;
+            let Ok(answer) = crate::scraper_engine::eval(&win, READ_SCRIPT, 5).await else {
+                // A page too busy to answer is asked again; a closed window is not.
+                if app.get_webview_window(win.label()).is_none() {
+                    return;
+                }
+                continue;
+            };
+            let Some((shown, position)) = parse_answer(&answer, chrono::Utc::now().timestamp()) else { continue };
+            // A mirror that moved the window to another domain still shows the episode opened.
+            let url = if same_page(&shown, &opened) { key_of(&opened).to_string() } else { shown };
+            if last.as_ref().is_some_and(|(u, p)| *u == url && p.t == position.t) {
+                continue; // paused
+            }
+            let stored = with_positions(&data_dir, |positions| {
+                note(positions, &url, position.clone());
+                write(&data_dir, positions)
+            });
+            if let Err(e) = stored {
+                eprintln!("[watch_progress] {e}");
+            }
+            if position.is_finished() && asked.as_deref() != Some(url.as_str()) {
+                asked = Some(url.clone());
+                let state = app.state::<crate::commands::AppState>();
+                let found = state.with_db(|db| Ok(db.finished_episode(&url)?)).ok().flatten();
+                if let Some(mut episode) = found {
+                    episode.window = win.label().to_string();
+                    let _ = app.emit("episode-finished", episode);
+                }
+            }
+            last = Some((url, position));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(t: f64, at: i64) -> Position {
+        Position { t, d: 1400.0, at }
+    }
+
+    #[test]
+    fn a_position_is_kept_between_the_start_and_the_credits() {
+        let mut p = HashMap::new();
+        note(&mut p, "u", at(20.0, 1));
+        assert!(p.is_empty(), "barely started");
+        note(&mut p, "u", at(700.0, 2));
+        assert_eq!(p["u"].t, 700.0);
+        note(&mut p, "u", at(1310.0, 3));
+        assert!(p.is_empty(), "finished: the next time starts over");
+    }
+
+    #[test]
+    fn only_the_newest_positions_are_kept() {
+        let mut p = HashMap::new();
+        for i in 0..MAX_ENTRIES as i64 + 5 {
+            note(&mut p, &format!("u{i}"), at(700.0, i));
+        }
+        assert_eq!(p.len(), MAX_ENTRIES);
+        assert!(!p.contains_key("u4") && p.contains_key("u5"));
+    }
+
+    #[test]
+    fn a_page_can_only_answer_a_sane_pair_of_numbers() {
+        let answer = |json: &str| parse_answer(&serde_json::to_string(json).unwrap(), 9);
+        let (url, p) = answer(r#"{"url":"https://a.example/ep/1#x","t":700.5,"d":1400}"#).unwrap();
+        assert_eq!((url.as_str(), p.t, p.d, p.at), ("https://a.example/ep/1", 700.5, 1400.0, 9));
+        for bad in [
+            "",
+            r#"{"url":"https://a.example/","t":-1,"d":1400}"#,
+            r#"{"url":"https://a.example/","t":5000,"d":1400}"#,
+            r#"{"url":"https://a.example/","t":10,"d":30}"#,
+            r#"{"url":"https://a.example/","t":10,"d":9e99}"#,
+            r#"{"url":"file:///c:/x","t":700,"d":1400}"#,
+            r#"{"url":"https://a.example/","t":"700","d":1400}"#,
+        ] {
+            assert_eq!(answer(bad), None, "{bad}");
+        }
+        assert_eq!(parse_answer("null", 9), None);
+    }
+
+    #[test]
+    fn a_mirror_shows_the_same_page() {
+        assert!(same_page("https://b.example/ver/x-1", "https://a.example/ver/x-1/#top"));
+        assert!(!same_page("https://a.example/ver/x-2", "https://a.example/ver/x-1"));
+        assert!(!same_page("https://a.example/ver?id=2", "https://a.example/ver?id=1"));
+        assert!(!same_page("not an address", "not an address"));
+    }
+
+    #[test]
+    fn positions_survive_a_restart_and_reach_the_script() {
+        let dir = std::env::temp_dir().join(format!("aot-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut saved = HashMap::new();
+        note(&mut saved, "https://a.example/ep/1", at(700.0, 1));
+        note(&mut saved, "https://a.example/ep/2", at(300.0, 2));
+        write(&dir, &saved).unwrap();
+        *POSITIONS.lock().unwrap() = None;
+        assert_eq!(recent(&dir, 1)[0].0, "https://a.example/ep/2");
+        assert!(script_for(&dir, "https://a.example/ep/1#top", &[]).contains(r#""t":700.0"#));
+        assert!(script_for(&dir, "https://a.example/ep/9", &[]).trim_end().ends_with("(null);"));
+        let elsewhere = script_for(&dir, "https://b.example/2", &["https://a.example/ep/2".into()]);
+        assert!(elsewhere.contains(r#""t":300.0"#) && elsewhere.contains(r#""url":"https://b.example/2""#));
+        let older_here = script_for(&dir, "https://a.example/ep/1", &["https://a.example/ep/2".into()]);
+        assert!(older_here.contains(r#""t":300.0"#), "the last one watched, wherever");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

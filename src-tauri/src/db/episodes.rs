@@ -879,6 +879,94 @@ impl Db {
         rows.next().transpose().map_err(Into::into)
     }
 
+    /// The followed, still unseen episode at `url` and the one after it on the same site.
+    /// `window` is left empty for the caller.
+    pub fn finished_episode(&self, url: &str) -> Result<Option<crate::watch_progress::FinishedEpisode>> {
+        let found = self
+            .conn
+            .query_row(
+                "SELECT e.series_id, e.number, s.title, s.cover_url
+                 FROM episodes e JOIN series s ON s.id = e.series_id
+                 WHERE e.url = ?1 AND e.seen = 0 AND s.followed = 1
+                 ORDER BY e.id LIMIT 1",
+                [url],
+                |r| {
+                    Ok(crate::watch_progress::FinishedEpisode {
+                        series_id: r.get(0)?,
+                        number: r.get(1)?,
+                        title: r.get(2)?,
+                        cover_url: r.get(3)?,
+                        next_number: None,
+                        next_url: None,
+                        window: String::new(),
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut found) = found else { return Ok(None) };
+        if let Some(current) = parse_ep_number(&found.number) {
+            let mut stmt = self.conn.prepare("SELECT number, url FROM episodes WHERE series_id = ?1")?;
+            let mut next: Option<(f64, String, String)> = None;
+            for row in stmt.query_map([found.series_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+                let (number, url) = row?;
+                let Some(n) = parse_ep_number(&number).filter(|n| *n > current) else { continue };
+                if url.starts_with("http") && next.as_ref().is_none_or(|(best, ..)| n < *best) {
+                    next = Some((n, number, url));
+                }
+            }
+            if let Some((_, number, url)) = next {
+                found.next_number = Some(number);
+                found.next_url = Some(url);
+            }
+        }
+        Ok(Some(found))
+    }
+
+    /// For each address of an unseen episode, that episode and the same one on the other sites.
+    /// Stops after `limit` addresses that have one. Grouping the library is the slow part: once.
+    pub fn episode_ids_at(&self, urls: &[String], limit: usize) -> Result<Vec<Vec<i64>>> {
+        let mut out: Vec<Vec<i64>> = Vec::with_capacity(urls.len());
+        let mut keys: Option<std::collections::HashMap<i64, String>> = None;
+        let mut found = 0;
+        for url in urls {
+            let episode: Option<(i64, i64)> = if found == limit {
+                None
+            } else {
+                self.conn
+                    .prepare_cached("SELECT id, series_id FROM episodes WHERE url = ?1 AND seen = 0 ORDER BY id LIMIT 1")?
+                    .query_row([url], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()?
+            };
+            let Some((id, series_id)) = episode else {
+                out.push(Vec::new());
+                continue;
+            };
+            found += 1;
+            if keys.is_none() {
+                keys = Some(self.canonical_group_keys()?);
+            }
+            let keys = keys.as_ref().expect("set above");
+            let group: Vec<i64> = match keys.get(&series_id) {
+                Some(key) => keys.iter().filter(|(_, k)| *k == key).map(|(&id, _)| id).collect(),
+                None => Vec::new(),
+            };
+            let mut ids: Vec<i64> = self.sibling_episodes_in(id, &group)?.into_iter().map(|s| s.episode_id).collect();
+            ids.push(id);
+            out.push(ids);
+        }
+        Ok(out)
+    }
+
+    /// The addresses on other sites of the episode at `url`.
+    pub fn same_episode_elsewhere(&self, url: &str) -> Result<Vec<String>> {
+        let id: Option<i64> = self
+            .conn
+            .query_row("SELECT id FROM episodes WHERE url = ?1 ORDER BY id LIMIT 1", [url], |r| r.get(0))
+            .optional()?;
+        let Some(id) = id else { return Ok(Vec::new()) };
+        Ok(self.sibling_episodes(id)?.into_iter().map(|s| s.url).collect())
+    }
+
     /// Every URL that already has a `series` row for this source — any
     /// `backlog_status` or `followed` value counts as "already decided", so
     /// the swipe deck never re-offers a card the user has already acted on.

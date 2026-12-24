@@ -42,6 +42,8 @@ export interface LaunchOptions {
   site?: string | null;
   monitor?: string | null;
   fullscreen?: boolean | null;
+  /** Viewer window to close once this one is open. */
+  replaces?: string | null;
 }
 
 function boxOf(origin: Element | Box | null | undefined): Box | null {
@@ -69,7 +71,7 @@ export async function launchEpisode(opts: LaunchOptions): Promise<void> {
   const seq = state.seq;
   const startedAt = Date.now();
   try {
-    await openEpisode(opts.url, { monitor: opts.monitor, fullscreen: opts.fullscreen });
+    await openEpisode(opts.url, { monitor: opts.monitor, fullscreen: opts.fullscreen, replaces: opts.replaces });
     await new Promise((r) => setTimeout(r, holdRemaining(Date.now() - startedAt)));
     dispatchLaunch({ type: "resolved", seq });
   } catch (err) {
