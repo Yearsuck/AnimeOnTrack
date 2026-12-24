@@ -34,6 +34,7 @@ import {
   statusOf,
   tabCounts,
   visibleItems,
+  withNovelCounts,
   type MangaLibraryFilters,
   type MangaSort,
   type MangaStatus,
@@ -226,7 +227,7 @@ export function MangaLibraryView({
       .finally(() => void load());
   }
 
-  const all = items ?? [];
+  const all = useMemo(() => withNovelCounts(items ?? [], novels), [items, novels]);
   const scoped = useMemo(() => applyFilters(all, filters), [all, filters]);
   const counts = useMemo(() => tabCounts(scoped), [scoped]);
   const visible = useMemo(() => visibleItems(scoped, tab, sort), [scoped, tab, sort]);
