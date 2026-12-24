@@ -23,6 +23,7 @@ const RING_C = 2 * Math.PI * RING_R;
 const WAITING_ARC = Math.round(RING_C * 0.25);
 const WAITING_GAP = Math.round(RING_C - WAITING_ARC);
 const LABEL_THROTTLE_MS = 250;
+const ERROR_STAYS_MS = 20_000;
 
 interface LabelSnapshot {
   current: number;
@@ -76,6 +77,17 @@ export function ProgressBar({ error = false, onDismissError, quietErrors = false
   const progressRef = useRef<HTMLDivElement | null>(null);
   const pctRef = useRef<HTMLSpanElement | null>(null);
   const prevErrorRef = useRef(error);
+
+  const widgetRef = useRef<HTMLDivElement | null>(null);
+  const dismissRef = useRef(() => {});
+  // The news of a failure lies over the cards: it goes by itself unless somebody is on it.
+  useEffect(() => {
+    if (widget.status !== "error" || !widget.visible) return;
+    const timer = setInterval(() => {
+      if (!widgetRef.current?.matches(":hover, :focus-within")) dismissRef.current();
+    }, ERROR_STAYS_MS);
+    return () => clearInterval(timer);
+  }, [widget.status, widget.visible]);
 
   const presence = usePresence(widget.visible);
 
@@ -266,6 +278,14 @@ export function ProgressBar({ error = false, onDismissError, quietErrors = false
     applyRatioToDom(displayedRatio);
   }, [presence, applyRatioToDom, displayedRatio]);
 
+  const handleDismiss = () => {
+    if (widget.status !== "error") return;
+    widgetVisibleRef.current = false;
+    setWidget((prev) => reduceRefreshDismissError(prev));
+    onDismissError?.();
+  };
+  dismissRef.current = handleDismiss;
+
   if (presence === "hidden" || (quietErrors && widget.status === "error")) return null;
 
   const isDone = widget.status === "done";
@@ -291,15 +311,9 @@ export function ProgressBar({ error = false, onDismissError, quietErrors = false
       : null;
   const showCount = !isError && labelState.total > 0;
 
-  const handleDismiss = () => {
-    if (!isError) return;
-    widgetVisibleRef.current = false;
-    setWidget((prev) => reduceRefreshDismissError(prev));
-    onDismissError?.();
-  };
-
   return (
     <div
+      ref={widgetRef}
       className="scan-widget presence"
       data-state={widget.status}
       data-waiting={widget.waiting ? "true" : undefined}

@@ -172,6 +172,16 @@ pub fn plan_refresh(inputs: &RefreshInputs, now_unix: i64, force: bool) -> Refre
     plan
 }
 
+/// Series pages asked for in vain, after a listing that failed too, before the rest is left alone:
+/// without a connection each one takes seconds to fail, and a long library kept the user waiting
+/// for minutes.
+const GIVE_UP_AFTER: usize = 8;
+
+/// Whether `refresh` stops asking for the pages it has left.
+pub fn give_up(listing_scanned: bool, tried: usize, series_fetched: usize) -> bool {
+    tried >= GIVE_UP_AFTER && reached_nothing(listing_scanned, series_fetched)
+}
+
 /// The listing scan failed and no series page loaded either: no network, or
 /// the site is down. `refresh` reports it as an error instead of "0 new".
 pub fn reached_nothing(listing_scanned: bool, series_fetched: usize) -> bool {
@@ -464,5 +474,13 @@ mod tests {
         assert!(reached_nothing(false, 0));
         assert!(!reached_nothing(false, 1));
         assert!(!reached_nothing(true, 0));
+    }
+
+    #[test]
+    fn it_stops_after_a_few_only_when_nothing_at_all_answers() {
+        assert!(!give_up(false, GIVE_UP_AFTER - 1, 0));
+        assert!(give_up(false, GIVE_UP_AFTER, 0));
+        assert!(!give_up(false, 100, 1), "one page came");
+        assert!(!give_up(true, 100, 0), "the listing came");
     }
 }
