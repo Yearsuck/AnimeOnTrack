@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.0.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.1.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,7 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v100">What's New in v1.0.0</a></li>
+    <li><a href="#whats-new-in-v110">What's New in v1.1.0</a></li>
     <li><a href="#previous-release-v0390">Previous release: v0.39.0</a></li>
     <li><a href="#previous-release-v0381">Previous release: v0.38.1</a></li>
     <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
@@ -436,7 +436,22 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.0.0
+## What's New in v1.1.0
+
+* **Your year in anime, told properly**: thirteen pages that turn by themselves (your days, streaks, shows, genres, finds and the kind of viewer you were), earlier years too, and two pictures to share. Episodes marked all at once do not count, because nobody knows which day they were watched.
+* **Your days travel with you**: the JSON export and the device sync now carry the day you watched each episode, and the JSON also the day you read each chapter. Files saved with an earlier version do not have them: update both computers, then export again.
+* **Downloads that keep trying**: every server of the page, then the same episode on the other sites, and a second round later. The queue no longer stays at 0% when you click again, and a failure is just a small mark on the icon.
+* **Seen, and on to the next one**: at the end of an episode a button over the video marks it and opens the next. In Settings it can do it without asking, or not appear at all.
+* **Better skipping**: the opening and credits times are picked for the length of your video, and an episode with no times gets a 1:25 jump.
+* **Clearer words**: every text reviewed in English, Spanish and Catalan, and genres shown in your language.
+* **Fixes**: YouTube trailers showed "Error 153" in the installed app on Linux.
+* **Known limits**: tested by hand on Linux only; Windows passes the automatic tests. Opening the next episode without asking has not been tried on a real site. Downloaded episodes open in your system's player, without the skip button.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.0.0
 
 * **Your first minutes**: the app asks what you have already seen. Bring your public AniList or MyAnimeList list by user name, mark whole sagas with one click or paste a list, and watch from a search result.
 * **A better player**: episodes go on where you left them, a button skips the opening and the credits, on four sites the server you chose last opens by itself, and at the end the app offers to mark the episode and open the next one.
