@@ -349,7 +349,8 @@ pub async fn set_seen(
 /// seen also marks every earlier episode of the series seen; marking unseen
 /// also marks every later one unseen. When marking seen, downloaded video
 /// files for all affected episodes are automatically deleted from disk
-/// if auto-delete is enabled in settings.
+/// if auto-delete is enabled in settings. `joins` is the `undo` of an earlier mark of the show that
+/// is one action with this one: both are undone together, with that number.
 #[tauri::command]
 pub async fn set_seen_cascade(
     app: AppHandle,
@@ -358,6 +359,7 @@ pub async fn set_seen_cascade(
     number: String,
     seen: bool,
     from_pending: Option<bool>,
+    joins: Option<u64>,
 ) -> Result<Marked, String> {
     let (affected_ids, auto_delete, downloads_dir, finished, sids, marked) = state.with_db(|db| {
         let mut sids = db
@@ -404,7 +406,7 @@ pub async fn set_seen_cascade(
             _ => None,
         };
         let changed = db.seen_marks(&sids)?.changed_since(&before);
-        let marked = Marked { changed, undo: keep_for_undo(before) };
+        let marked = Marked { changed, undo: keep_for_undo(before, joins) };
         let auto_delete = db.get_auto_delete_seen_downloads().unwrap_or(true);
         let downloads_dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
         Ok((affected_ids, auto_delete, downloads_dir, finished, sids, marked))
@@ -438,10 +440,15 @@ pub struct Marked {
 static BEFORE_MARKS: std::sync::Mutex<Vec<(u64, crate::db::SeenMarks)>> = std::sync::Mutex::new(Vec::new());
 const UNDOS_KEPT: usize = 5;
 
-fn keep_for_undo(marks: crate::db::SeenMarks) -> u64 {
+fn keep_for_undo(marks: crate::db::SeenMarks, joins: Option<u64>) -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut kept = BEFORE_MARKS.lock_or_recover();
+    // What the first of the two found covers the second, unless somebody marked the show in between.
+    let last_of_show = kept.iter().rev().find(|(_, before)| before.sids.iter().any(|sid| marks.sids.contains(sid)));
+    if let Some((id, _)) = last_of_show.filter(|(id, _)| Some(*id) == joins) {
+        return *id;
+    }
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     kept.push((id, marks));
     if kept.len() > UNDOS_KEPT {
         kept.remove(0);
@@ -564,6 +571,28 @@ pub(crate) fn cleanup_downloads(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_marks_that_are_one_action_have_one_undo() {
+        let db = Db::open(":memory:").unwrap();
+        let marks = |sids: &[i64]| db.seen_marks(sids).unwrap();
+        let first = keep_for_undo(marks(&[901, 902]), None);
+        assert_eq!(keep_for_undo(marks(&[901, 902]), Some(first)), first);
+        // Marks in other shows do not push it out before its time: it takes one place, not two.
+        for sid in 911..915 {
+            keep_for_undo(marks(&[sid]), None);
+        }
+        assert!(take_undo(first).is_some());
+        assert!(take_undo(first).is_none());
+
+        // The show was marked by somebody else between the two: they are no longer one action.
+        let first = keep_for_undo(marks(&[901]), None);
+        keep_for_undo(marks(&[901]), None);
+        let second = keep_for_undo(marks(&[901]), Some(first));
+        assert_ne!(second, first);
+        assert!(take_undo(first).is_none());
+        assert!(take_undo(second).is_some());
+    }
 
     #[test]
     fn cleanup_downloads_deletes_file_and_clears_db() {
