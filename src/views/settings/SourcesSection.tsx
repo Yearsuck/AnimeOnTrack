@@ -105,8 +105,7 @@ export function SourcesSection({ onSiteChanged }: SourcesSectionProps) {
       } catch (scanErr) {
         setMsg(t("errors.generic", { detail: String(scanErr) }));
       }
-      // After the scan: App's handler navigates to the airing grid, which must
-      // load the freshly scanned listing rather than race it.
+      // After the scan, so that the airing grid reads the new listing rather than race it.
       onSiteChanged?.(result.site);
     } catch (e) {
       setMsg(t("errors.generic", { detail: String(e) }));
@@ -195,10 +194,7 @@ export function SourcesSection({ onSiteChanged }: SourcesSectionProps) {
         {pendingSite && (
           <div className="settings-inline-panel">
             <p className="settings-confirm-text">
-              {t("settings.switchSiteConfirm", {
-                site: pendingSite.name,
-                currentSite: activeSite?.name ?? t("settings.currentSiteFallback"),
-              })}
+              {t("settings.switchSiteConfirm", { site: pendingSite.name })}
             </p>
             <div className="row">
               <button className="btn btn-primary" onClick={confirmSiteSwitch} disabled={switchingSite}>

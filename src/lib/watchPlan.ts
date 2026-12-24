@@ -1,6 +1,5 @@
 // "I have an hour": a list of pending episodes that fits in it.
 import type { Episode, PendingGroup, Series, WatchPosition } from "../types";
-import { watchTarget } from "./watchTarget";
 
 export interface PlanItem {
   series: Series;
@@ -20,10 +19,9 @@ function shuffled<T>(items: readonly T[], random: () => number): T[] {
   return out;
 }
 
-/** What is left of an episode: less than all of it when it was left halfway. Not for a downloaded
- *  one, which the player of the computer opens from the start. */
+/** What is left of an episode: less than all of it when it was left halfway. */
 export function minutesLeft(episode: Episode, whole: number, known: ReadonlyMap<number, WatchPosition>): number {
-  const at = watchTarget(episode) === "download" ? undefined : known.get(episode.id);
+  const at = known.get(episode.id);
   return Math.max(1, at ? Math.ceil((at.duration - at.seconds) / 60) : whole);
 }
 
@@ -36,8 +34,7 @@ export function planWatch(
   random: () => number = Math.random,
 ): PlanItem[] {
   const order = [...known.keys()]; // last watched first
-  const halfway = (g: PendingGroup) =>
-    g.episodes.length > 0 && watchTarget(g.episodes[0]) !== "download" ? order.indexOf(g.episodes[0].id) : -1;
+  const halfway = (g: PendingGroup) => (g.episodes.length > 0 ? order.indexOf(g.episodes[0].id) : -1);
   const started = groups.filter((g) => halfway(g) >= 0).sort((a, b) => halfway(a) - halfway(b));
   const plan: PlanItem[] = [];
   let left = minutes;

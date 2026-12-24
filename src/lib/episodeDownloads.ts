@@ -34,6 +34,14 @@ export function downloadStateOf(row: Episode["download_status"], live: LiveDownl
   return row === "downloading" ? "queued" : (row ?? "none");
 }
 
+/** Episodes neither on disk nor in the queue: what "download all" would add. */
+export const downloadsLeft = (groups: readonly { episodes: Pick<Episode, "id" | "download_status">[] }[], live: Live): number =>
+  groups.reduce(
+    (sum, { episodes }) =>
+      sum + episodes.filter((e) => ["none", "failed"].includes(downloadStateOf(e.download_status, live.get(e.id)))).length,
+    0,
+  );
+
 let live: Live = new Map();
 const listeners = new Set<() => void>();
 let started = false;
@@ -70,3 +78,6 @@ export function useEpisodeDownload(episode: Pick<Episode, "id" | "download_statu
   const item = useSyncExternalStore(subscribe, useCallback(() => live.get(episode.id), [episode.id]));
   return { state: downloadStateOf(episode.download_status, item), percent: item?.percent ?? null };
 }
+
+export const useDownloadsLeft = (groups: Parameters<typeof downloadsLeft>[0]): number =>
+  useSyncExternalStore(subscribe, useCallback(() => downloadsLeft(groups, live), [groups]));

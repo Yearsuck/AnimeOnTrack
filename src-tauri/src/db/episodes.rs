@@ -212,8 +212,8 @@ impl Db {
         Ok(rows)
     }
 
-    /// The lowest-numbered episode's `released_at` for every airing series in
-    /// `source_id` that has one — the DB side of the "Esta temporada" filter
+    /// The lowest-numbered episode's `released_at` for every airing series, of any site,
+    /// that has one — the DB side of the "Esta temporada" filter
     /// (see docs/superpowers/specs/2026-07-13-airing-this-season-design.md).
     /// Only 37/118 currently-airing series have any scraped episodes at all
     /// (episodes are fetched on-demand, not for the whole catalog — see
@@ -224,12 +224,12 @@ impl Db {
     /// insertion order, so a re-scraped or out-of-order episode list still
     /// resolves to episode "1". Rows with a NULL/empty `released_at` (~11 of
     /// 2195 site-wide) are excluded rather than reported as an unparseable date.
-    pub fn first_episode_dates(&self, source_id: i64) -> Result<std::collections::HashMap<i64, String>> {
+    pub fn first_episode_dates(&self) -> Result<std::collections::HashMap<i64, String>> {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, e.released_at
              FROM series s
              JOIN episodes e ON e.series_id = s.id
-             WHERE s.source_id = ?1 AND s.is_airing = 1
+             WHERE s.is_airing = 1
                AND e.id = (
                  SELECT id FROM episodes e2
                  WHERE e2.series_id = s.id
@@ -239,7 +239,7 @@ impl Db {
                AND e.released_at IS NOT NULL AND e.released_at != ''",
         )?;
         let rows = stmt
-            .query_map([source_id], |r| {
+            .query_map([], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -883,16 +883,17 @@ impl Db {
     /// `SeriesDetail` shows as "next" for the same series.
     pub fn next_unseen_episode(&self, series_id: i64) -> Result<Option<crate::models::NextEpisode>> {
         let mut stmt = self.conn.prepare(
-            "SELECT number, title, url FROM episodes
+            "SELECT id, number, title, url FROM episodes
              WHERE series_id=?1 AND seen=0
              ORDER BY CAST(number AS INTEGER) ASC, id ASC
              LIMIT 1",
         )?;
         let mut rows = stmt.query_map([series_id], |r| {
             Ok(crate::models::NextEpisode {
-                number: r.get(0)?,
-                title: r.get(1)?,
-                url: r.get(2)?,
+                id: r.get(0)?,
+                number: r.get(1)?,
+                title: r.get(2)?,
+                url: r.get(3)?,
             })
         })?;
         rows.next().transpose().map_err(Into::into)
@@ -901,42 +902,69 @@ impl Db {
     /// The followed, still unseen episode at `url` and the one after it on the same site.
     /// `window` is left empty for the caller.
     pub fn finished_episode(&self, url: &str) -> Result<Option<crate::watch_progress::FinishedEpisode>> {
-        let found = self
+        let id: Option<i64> = self
             .conn
             .query_row(
-                "SELECT e.series_id, e.number, s.title, s.cover_url
-                 FROM episodes e JOIN series s ON s.id = e.series_id
+                "SELECT e.id FROM episodes e JOIN series s ON s.id = e.series_id
                  WHERE e.url = ?1 AND e.seen = 0 AND s.followed = 1
                  ORDER BY e.id LIMIT 1",
                 [url],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(id) = id else { return Ok(None) };
+        Ok(self.watched_episode(id)?.map(|w| w.episode))
+    }
+
+    /// The episode with its show and the one after it, for the player of the downloaded ones.
+    pub fn watched_episode(&self, id: i64) -> Result<Option<crate::watch_progress::WatchedEpisode>> {
+        let found = self
+            .conn
+            .query_row(
+                "SELECT e.series_id, e.number, COALESCE(c.title, s.title), s.cover_url, e.url, e.seen = 0 AND s.followed = 1
+                 FROM episodes e JOIN series s ON s.id = e.series_id
+                 LEFT JOIN anilist_catalog c ON c.id = s.anilist_id WHERE e.id = ?1",
+                [id],
                 |r| {
-                    Ok(crate::watch_progress::FinishedEpisode {
-                        series_id: r.get(0)?,
-                        number: r.get(1)?,
-                        title: r.get(2)?,
-                        cover_url: r.get(3)?,
-                        next_number: None,
-                        next_url: None,
-                        window: String::new(),
+                    Ok(crate::watch_progress::WatchedEpisode {
+                        episode: crate::watch_progress::FinishedEpisode {
+                            series_id: r.get(0)?,
+                            number: r.get(1)?,
+                            title: r.get(2)?,
+                            cover_url: r.get(3)?,
+                            next_number: None,
+                            next_url: None,
+                            next_episode_id: None,
+                            next_downloaded: false,
+                            window: String::new(),
+                        },
+                        url: r.get(4)?,
+                        asks: r.get(5)?,
                     })
                 },
             )
             .optional()?;
         let Some(mut found) = found else { return Ok(None) };
-        if let Some(current) = parse_ep_number(&found.number) {
-            let mut stmt = self.conn.prepare("SELECT number, url FROM episodes WHERE series_id = ?1")?;
-            let mut next: Option<(f64, String, String)> = None;
-            for row in stmt.query_map([found.series_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
-                let (number, url) = row?;
-                let Some(n) = parse_ep_number(&number).filter(|n| *n > current) else { continue };
-                if url.starts_with("http") && next.as_ref().is_none_or(|(best, ..)| n < *best) {
-                    next = Some((n, number, url));
-                }
+        let Some(current) = parse_ep_number(&found.episode.number) else { return Ok(Some(found)) };
+        let mut stmt = self.conn.prepare(
+            "SELECT number, url, id, COALESCE(download_status, '') = 'downloaded' FROM episodes WHERE series_id = ?1",
+        )?;
+        let mut next: Option<(f64, String, String, i64, bool)> = None;
+        let rows = stmt.query_map([found.episode.series_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        for row in rows {
+            let (number, url, id, downloaded) = row?;
+            let Some(n) = parse_ep_number(&number).filter(|n| *n > current) else { continue };
+            if url.starts_with("http") && next.as_ref().is_none_or(|(best, ..)| n < *best) {
+                next = Some((n, number, url, id, downloaded));
             }
-            if let Some((_, number, url)) = next {
-                found.next_number = Some(number);
-                found.next_url = Some(url);
-            }
+        }
+        if let Some((_, number, url, id, downloaded)) = next {
+            found.episode.next_number = Some(number);
+            found.episode.next_url = Some(url);
+            found.episode.next_episode_id = Some(id);
+            found.episode.next_downloaded = downloaded;
         }
         Ok(Some(found))
     }

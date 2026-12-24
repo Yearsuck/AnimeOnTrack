@@ -1,0 +1,360 @@
+/* The player of the downloaded episodes (player.html, src/player/). Over a video, so its colours
+   are the same in both themes. */
+:root {
+  --pl-black: #000;
+  --pl-white: #fff;
+  --pl-soft: rgba(255, 255, 255, 0.72);
+  --pl-line: rgba(255, 255, 255, 0.26);
+  --pl-mark: rgba(255, 255, 255, 0.5);
+  --pl-hover: rgba(255, 255, 255, 0.14);
+  --pl-panel: rgba(18, 18, 20, 0.92);
+  --pl-edge: rgba(255, 255, 255, 0.22);
+  --pl-shade: rgba(0, 0, 0, 0.78);
+}
+
+.pl {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--pl-black);
+  color: var(--pl-white);
+  user-select: none;
+}
+.pl.idle {
+  cursor: none;
+}
+.pl-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Title above, controls below, each on a shade that leaves the picture readable. */
+.pl-top,
+.pl-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.pl-top {
+  top: 0;
+  padding: var(--sp-5) var(--sp-6) var(--sp-8);
+  background: linear-gradient(var(--pl-shade), transparent);
+  pointer-events: none;
+}
+.pl-title,
+.pl-number {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-title {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+.pl-number {
+  color: var(--pl-soft);
+  font-size: var(--fs-base);
+}
+.pl-controls {
+  bottom: 0;
+  padding: var(--sp-8) var(--sp-5) var(--sp-3);
+  background: linear-gradient(transparent, var(--pl-shade));
+}
+.pl.idle .pl-top,
+.pl.idle .pl-controls:not(:focus-within) {
+  opacity: 0;
+}
+
+.pl-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.pl-space {
+  flex: 1;
+}
+.pl-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
+}
+.pl-btn:hover {
+  background: var(--pl-hover);
+}
+.pl-btn:active {
+  transform: scale(0.94);
+}
+.pl :is(button, input, .pl-seek):focus-visible {
+  outline: 2px solid var(--pl-white);
+  outline-offset: 2px;
+}
+.pl-time {
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+}
+.pl-time span {
+  color: var(--pl-soft);
+}
+.pl-volume {
+  display: flex;
+  align-items: center;
+}
+.pl-volume input {
+  width: 84px;
+  accent-color: var(--pl-white);
+  cursor: pointer;
+}
+.pl-rate {
+  min-width: 52px;
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.pl-speed {
+  position: relative;
+}
+.pl-menu {
+  position: absolute;
+  bottom: calc(100% + var(--sp-2));
+  left: 50%;
+  display: grid;
+  min-width: 84px;
+  padding: var(--sp-1);
+  border: 1px solid var(--pl-edge);
+  border-radius: var(--radius-sm);
+  background: var(--pl-panel);
+  transform: translateX(-50%);
+}
+.pl-menu button {
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--pl-soft);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pl-menu button:hover {
+  background: var(--pl-hover);
+}
+.pl-menu button[aria-checked="true"] {
+  color: var(--pl-white);
+  font-weight: var(--fw-bold);
+}
+
+/* The line of the video. Its hit area is much taller than what is drawn. */
+.pl-seek {
+  position: relative;
+  margin: 0 var(--sp-2);
+  padding: 10px 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  touch-action: none;
+}
+.pl-line {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--pl-line);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.pl-seek:hover .pl-line,
+.pl-seek.dragging .pl-line {
+  transform: scaleY(1.5);
+}
+.pl-mark,
+.pl-done {
+  position: absolute;
+  inset: 0;
+}
+.pl-mark {
+  right: auto;
+  background: var(--pl-mark);
+}
+.pl-done {
+  background: var(--accent-solid);
+  transform-origin: left;
+}
+.pl-knob {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--pl-white);
+  transform: scale(0);
+  transition: transform var(--dur-fast) var(--ease-out);
+  pointer-events: none;
+}
+.pl-seek:hover .pl-knob,
+.pl-seek.dragging .pl-knob,
+.pl-seek:focus-visible .pl-knob {
+  transform: scale(1);
+}
+.pl-preview {
+  position: absolute;
+  bottom: calc(100% + var(--sp-1));
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-1);
+  transform: translateX(-50%);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.pl-preview video {
+  width: 176px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  background: var(--pl-black);
+  box-shadow: 0 0 0 1px var(--pl-edge);
+  object-fit: contain;
+}
+
+.pl-preview > span {
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius-round);
+  background: var(--pl-panel);
+}
+
+/* What a key has just done. */
+.pl-flash {
+  position: absolute;
+  top: 18%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  pointer-events: none;
+}
+.pl-flash span {
+  display: inline-block;
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--radius-round);
+  background: var(--pl-panel);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  animation: pl-flash 1100ms var(--ease-out);
+}
+@keyframes pl-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  12%,
+  75% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.pl-skip,
+.pl-end {
+  position: absolute;
+  right: var(--sp-6);
+  bottom: 112px;
+  border: 1px solid var(--pl-edge);
+  background: var(--pl-panel);
+  color: var(--pl-white);
+  box-shadow: var(--shadow-lg);
+}
+.pl-skip {
+  padding: var(--sp-3) var(--sp-5);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  transition: opacity var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.pl-skip:active {
+  transform: scale(0.97);
+}
+.pl-skip.away {
+  opacity: 0;
+  pointer-events: none;
+}
+.pl-skip kbd {
+  margin-left: var(--sp-2);
+  color: var(--pl-soft);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.pl-end {
+  display: grid;
+  gap: var(--sp-3);
+  max-width: calc(100% - 2 * var(--sp-6));
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--radius);
+}
+.pl-end p {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+.pl-end-actions,
+.pl-broken-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.pl-end .btn {
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-broken {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-6);
+  text-align: center;
+}
+.pl-broken p {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.pl-broken-actions {
+  justify-content: center;
+}
+.pl-broken .pl-broken-why {
+  color: var(--pl-soft);
+  font-size: var(--fs-base);
+}
+
+@media (max-width: 640px) {
+  .pl-volume input {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-flash span {
+    animation-timing-function: step-end;
+  }
+  .pl :is(.pl-top, .pl-controls, .pl-skip, .pl-line, .pl-knob, .pl-btn) {
+    transition: none;
+  }
+}

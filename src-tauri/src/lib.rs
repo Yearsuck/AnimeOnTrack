@@ -40,6 +40,7 @@ mod scraper_engine;
 mod swipe;
 mod sync;
 mod trailer_page;
+mod video_server;
 mod cover_cache;
 #[cfg(desktop)]
 mod ui_watchdog;
@@ -406,6 +407,10 @@ pub fn run() {
             commands::uninstall_app,
             commands::download_episode,
             commands::play_download,
+            commands::open_player,
+            commands::player_episode,
+            commands::player_times,
+            commands::save_player_position,
             commands::get_allow_metered_data,
             commands::set_allow_metered_data,
             commands::download_pending,

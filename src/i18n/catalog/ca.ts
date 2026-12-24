@@ -211,11 +211,10 @@ export const ca: Messages = {
     "Buscarem les sèries que s'emeten ara en una web d'aquest idioma. La podràs canviar a Ajustos.",
 
   // Settings.tsx
-  "settings.activeSuffix": " (la que fas servir)",
+  "settings.activeSuffix": " (principal)",
   "settings.switchSiteConfirm":
-    "Veuràs la biblioteca de {site}. Les teves sèries de {currentSite} es desen i les tornaràs a tenir si hi tornes.",
-  "settings.currentSiteFallback": "la web actual",
-  "settings.activeSiteFallback": "la web que fas servir",
+    "L'app buscarà primer a {site} i hi obrirà els episodis que tingui. La biblioteca, els pendents i el que has vist no canvien.",
+  "settings.activeSiteFallback": "la web principal",
   "settings.switchTo": "Canvia a {site}",
   "settings.switching": "Canviant…",
   "settings.addNewSiteLabel": "Afegeix una web",
@@ -225,18 +224,18 @@ export const ca: Messages = {
   "settings.forceRefresh": "Comprova totes les sèries",
   "settings.forcing": "Comprovant…",
   "settings.siteChanged":
-    "Ara fas servir {site}. {count|Hi ha|Hi ha} {count} {count|sèrie|sèries} en emissió.",
+    "Ara la web principal és {site}. {count|Hi ha|Hi ha} {count} {count|sèrie|sèries} en emissió.",
   "settings.foundSeries": "{count} {count|sèrie|sèries} en emissió.",
   "settings.mirrorsSaved": "Adreces desades.",
   "settings.forceRefreshDone": "Comprovació acabada: {count} {count|episodi nou|episodis nous}.",
   "settings.appearanceHeading": "Aparença",
   "settings.siteHeading": "Web d'anime",
-  "settings.importHeading": "Porta la meva biblioteca a aquesta web",
-  "settings.importButton": "Porta la meva biblioteca",
-  "settings.importing": "Copiant…",
-  "settings.importProgress": "Copiant {title} ({done}/{total})…",
+  "settings.importHeading": "Busca les meves sèries a la web principal",
+  "settings.importButton": "Busca les meves sèries",
+  "settings.importing": "Buscant…",
+  "settings.importProgress": "Buscant {title} ({done}/{total})…",
   "settings.importDone":
-    "{linked} de {total} {linked|copiada|copiades}. {skipped} no {skipped|és|són} en aquesta web.",
+    "{linked} de {total} {linked|trobada|trobades}. {skipped} no {skipped|és|són} en aquesta web.",
   "settings.maintenanceHeading": "Manteniment",
   "settings.mobileDataHeading": "Dades mòbils",
   "settings.allowMeteredData": "Fes servir dades mòbils",
@@ -318,6 +317,22 @@ export const ca: Messages = {
   "player.endNextIn": "Vist, i mirar el {number} ({seconds})",
   "player.endSeen": "Marca com a vist",
   "player.endSeenIn": "Marca com a vist ({seconds})",
+  "player.play": "Reprodueix",
+  "player.pause": "Pausa",
+  "player.next": "Següent episodi: {number}",
+  "player.mute": "Treu el so",
+  "player.unmute": "Posa el so",
+  "player.volume": "Volum",
+  "player.speed": "Velocitat",
+  "player.full": "Pantalla completa",
+  "player.window": "Surt de la pantalla completa",
+  "player.seek": "Moment del vídeo",
+  "player.external": "Obre'l amb el reproductor de l'ordinador",
+  "player.cantPlay": "No s'ha pogut reproduir aquest vídeo aquí.",
+  "player.onSite": "Mira'l a la web",
+  "player.resumed": "Continua des del {at}",
+  "player.opening": "S'està obrint l'episodi {number}…",
+  "player.openFailed": "No s'ha pogut obrir l'episodi {number}.",
   "settings.playerSkip": "Intro i crèdits",
   "settings.playerSkipHelp":
     "Altres persones marquen els temps a AniSkip, que només rep el número de la sèrie i el de l'episodi. Si salta sense que ho vulguis, tens uns segons per tornar enrere. Si un episodi no té temps, mou el ratolí i podràs avançar 1:25. També serveix la tecla S.",
@@ -633,7 +648,7 @@ export const ca: Messages = {
   "catalog.batchStart": "Comença a mirar",
   "catalog.starting": "Buscant {current} de {total}…",
   "catalog.batchStartDone": "{started} a la teva biblioteca, {problems} amb problemes.",
-  "catalog.startNotFound": "«{title}» no és a la web que fas servir.",
+  "catalog.startNotFound": "«{title}» no és a cap de les webs.",
 
   // ProgressBar.tsx
   "progress.stageOpening": "Obrint la pàgina…",
@@ -857,6 +872,7 @@ export const ca: Messages = {
   "download.missed": "No s'ha pogut descarregar",
   "download.tryAgain": "No s'ha pogut descarregar. Torna-ho a provar",
   "download.downloaded": "✓ Descarregat",
+  "download.onDisk": "Descarregat: es veu sense internet",
   "download.meteredBlocked":
     "La descàrrega està aturada per no gastar dades mòbils. Per continuar, activa «Fes servir dades mòbils» a Ajustos.",
   "download.openPlayerFailed": "No s'ha pogut obrir el vídeo: {error}",
@@ -1051,7 +1067,7 @@ export const ca: Messages = {
   "discover.listas.startReasonAiring": "En emissió: un episodi nou cada setmana",
   "discover.listas.startReasonShort": "Curta: s'acaba aviat",
   "discover.listas.startReasonTop": "De les més ben valorades de la teva llista",
-  "discover.listas.startNoMatch": "No és a la web que fas servir.",
+  "discover.listas.startNoMatch": "No és a cap de les webs.",
   "discover.listas.startOpen": "Detalls",
   "discover.listas.bulkPartialFailure":
     "{failed} de {total} no {failed|s'ha pogut|s'han pogut} canviar. {failed|Continua seleccionada|Continuen seleccionades}.",
@@ -1133,13 +1149,13 @@ export const ca: Messages = {
   "settings.playerDesc": "Tria a quina pantalla s'obren els episodis i com es veuen.",
   "settings.sourcesIntro":
     "La informació, les portades i el catàleg venen d'AniList. De les webs només surten els episodis.",
-  "settings.sourcesActiveLabel": "Web que fas servir (cada una té la seva pròpia biblioteca)",
+  "settings.sourcesActiveLabel": "Web principal (on es busca primer)",
   "settings.sourcesAdvanced": "Avançat",
   "settings.addNewSiteDesc": "Escriu l'adreça d'una web per buscar-hi les sèries en emissió.",
   "settings.mirrorsDesc":
     "Altres adreces de {site}, per si la principal no funciona. Una per línia, la millor primer:",
   "settings.importDesc":
-    "Copia a la web que fas servir les sèries que segueixes en altres i els episodis vistos, per no començar de zero en canviar.",
+    "Troba a la web principal les sèries que segueixes, perquè els episodis s'hi obrin. El que has vist no canvia.",
   "settings.backupDesc":
     "Desa una còpia privada de la teva biblioteca al teu Google Drive, per no perdre res o portar-la a un altre ordinador.",
   "settings.backupAdvancedGoogle": "Dades de Google (avançat)",
@@ -1148,7 +1164,7 @@ export const ca: Messages = {
   "settings.uninstallDesc": "Obre el desinstal·lador de Windows. Les teves dades queden desades.",
   "settings.sitePriorityHeading": "Ordre de les webs",
   "settings.sitePriorityHint":
-    "Quan falta un anime o un episodi, l'app el busca a les webs de dalt a baix.",
+    "Si un anime o un episodi no és a la web principal, l'app el busca a les altres, de dalt a baix.",
   "settings.sitePriorityUp": "Puja",
   "settings.sitePriorityDown": "Baixa",
   "settings.sitePriorityMoveUp": "Puja {site}",

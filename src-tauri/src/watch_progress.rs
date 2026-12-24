@@ -109,13 +109,25 @@ pub fn recent(data_dir: &Path, limit: usize) -> Vec<(String, Position)> {
 /// a video that lasts the same). `play`: start by itself, the next episode of the one just watched.
 pub fn script_for(data_dir: &Path, url: &str, same_episode: &[String], play: bool) -> String {
     let url = key_of(url);
-    let saved = with_positions(data_dir, |p| {
-        let elsewhere = same_episode.iter().map(|u| key_of(u));
-        elsewhere.chain([url]).filter_map(|u| p.get(u)).max_by_key(|p| p.at).cloned()
-    })
-    .map(|p| serde_json::json!({ "url": url, "t": p.t, "d": p.d }));
+    let saved = saved(data_dir, url, same_episode).map(|p| serde_json::json!({ "url": url, "t": p.t, "d": p.d }));
     let saved = saved.unwrap_or(serde_json::Value::Null).to_string();
     include_str!("watch_progress.js").replace("__PLAY__", &play.to_string()).replace("__SAVED__", &saved)
+}
+
+/// Where the episode was left, on whatever of its addresses it was watched last.
+pub fn saved(data_dir: &Path, url: &str, same_episode: &[String]) -> Option<Position> {
+    with_positions(data_dir, |p| {
+        same_episode.iter().map(String::as_str).chain([url]).filter_map(|u| p.get(key_of(u))).max_by_key(|p| p.at).cloned()
+    })
+}
+
+/// Keeps where a downloaded episode is, under the address of its page.
+pub fn store(data_dir: &Path, url: &str, seconds: f64, duration: f64, finished: bool) -> anyhow::Result<()> {
+    let position = Position { t: seconds, d: duration, at: chrono::Utc::now().timestamp() };
+    with_positions(data_dir, |positions| {
+        note(positions, key_of(url), position, finished);
+        write(data_dir, positions)
+    })
 }
 
 const READ_SCRIPT: &str =
@@ -200,8 +212,21 @@ pub struct FinishedEpisode {
     pub cover_url: Option<String>,
     pub next_number: Option<String>,
     pub next_url: Option<String>,
+    pub next_episode_id: Option<i64>,
+    /// The next one is on disk: it opens in the player of the app.
+    pub next_downloaded: bool,
     /// The window it was watched in, closed when the next one opens.
     pub window: String,
+}
+
+/// An episode as the player of the downloaded ones needs it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WatchedEpisode {
+    #[serde(flatten)]
+    pub episode: FinishedEpisode,
+    pub url: String,
+    /// Followed and not seen yet: there is something to ask at its end.
+    pub asks: bool,
 }
 
 /// Without an answer by then the lookup failed.
@@ -456,6 +481,11 @@ mod tests {
         assert!(elsewhere.contains(r#""t":300.0"#) && elsewhere.contains(r#""url":"https://b.example/2""#));
         let older_here = script_for(&dir, "https://a.example/ep/1", &["https://a.example/ep/2".into()], false);
         assert!(older_here.contains(r#""t":300.0"#), "the last one watched, wherever");
+        // A downloaded one, under the address of its page.
+        store(&dir, "https://a.example/ep/3#x", 500.0, 1400.0, false).unwrap();
+        assert_eq!(super::saved(&dir, "https://a.example/ep/3", &[]).unwrap().t, 500.0);
+        store(&dir, "https://a.example/ep/3", 1390.0, 1400.0, true).unwrap();
+        assert!(super::saved(&dir, "https://a.example/ep/3", &[]).is_none(), "finished");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -64,6 +64,7 @@ export interface PendingGroup {
 }
 
 export interface NextEpisode {
+  id: number;
   number: string;
   title: string | null;
   url: string;
@@ -477,7 +478,40 @@ export interface FinishedEpisode {
   cover_url: string | null;
   next_number: string | null;
   next_url: string | null;
+  next_episode_id: number | null;
+  /** The next one is on disk: it opens in the player of the app. */
+  next_downloaded: boolean;
   window: string;
+}
+
+/** An episode in the player of the downloaded ones (`player_episode`). */
+export interface PlayerEpisode extends FinishedEpisode {
+  url: string;
+  path: string;
+  /** Address of the video where the engine does not take the file itself (Linux, macOS). */
+  stream: string | null;
+  /** Followed and not seen: there is something to ask at its end. */
+  asks: boolean;
+  /** Seconds, and length of the video it was left in. */
+  left_at: [number, number] | null;
+  end: SkipMode;
+}
+
+export interface SkipSegment {
+  kind: "op" | "ed" | "recap";
+  start: number;
+  end: number;
+  /** Length of the video it was timed on. */
+  length: number;
+  mixed: boolean;
+}
+
+export interface PlayerTimes {
+  segments: SkipSegment[];
+  skip: SkipMode;
+  credits: number | null;
+  /** From when the next episode may start by itself. */
+  next_from: number;
 }
 
 /** Payload of `episode-answered`: the question at the end, answered over the video. */

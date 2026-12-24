@@ -620,22 +620,12 @@ export default function App() {
     };
   }, [view]);
 
-  // After Settings.tsx switches the active site (and scans its airing
-  // listing), every other view is now showing stale, wrong-site data:
-  // - Stats stays mounted once visited (perf cache, see statsVisited's
-  //   comment) so it must be reset to unmount/refetch on next visit rather
-  //   than keep showing the old site's 3D graph.
-  // - AiringGrid needs its refreshSignal bumped so it re-fetches even if it
-  //   happens to already be mounted.
-  // - The pending badge *and* the Pendientes list are scoped to the active
-  //   source too, so both need re-fetching.
-  // Landing on "airing" gives an immediate, visible confirmation that the
-  // switch worked (the whole point of the live-verification requirement).
+  // The main site only says where to look first, but its first listing can bring new airing shows
+  // and episodes: what is mounted reads again. The user stays in Settings, where the answer is.
   async function onSiteChanged() {
     setStatsVisited((v) => ({ ...v, anime: false }));
     setAiringRefreshSignal((n) => n + 1);
     await onPendingDataChanged();
-    navigate("airing");
   }
 
   // System back (Android) / mouse back (desktop), top first: overlays (each

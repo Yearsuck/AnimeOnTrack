@@ -37,6 +37,16 @@ node tools/check-css-tokens.mjs   # CI: no colour literals outside :root
 node tools/arch-check.mjs          # CI: the layers of the Rust code
 ```
 
+End to end (Linux; Xvfb, xdotool and ffmpeg):
+```bash
+npm run test:e2e                  # builds the packaged app and uses it: real windows, videos, clicks and keys (~1.5 min)
+npm run test:e2e -- --no-build    # with the binary of the last time
+```
+`tools/e2e/` (`fixture.mjs` the made-up library, `app.mjs` the driver, `run.mjs` the tests). In a temporary home and without
+network, so it neither depends on the sites nor touches anyone's data. Not in CI. Run it after touching the player, Pending,
+the main site or the export. Windows opened in a test have no sound server: keep `openalsink` off with the others, or opening
+its device hangs the page now and then.
+
 Full app (dev, hot-reload):
 ```bash
 npm run tauri dev
@@ -112,7 +122,26 @@ search on every other downloadable site, then a second round after 90 s if some 
 - Cancelling frees the episode at once; the old task sees its own flag and writes to its own `.part`, so the two never mix.
 - Mega is AES-CTR with the key in the link; nothing is sent to it but the file id. Fragmented MP4 over HLS writes the init map first.
 - `AOT_URLS="<page> <page>" cargo test --lib live_servers -- --ignored --nocapture` says what each server of a page gives today.
-- A failure is shown by the icon only (`DownloadIcon` with a dot); the store is `lib/episodeDownloads.ts`.
+- A tile of Pending shows its download on itself, without words (`DownloadTag`): it fills while the file arrives, a line on the
+  edge says it is on disk, a dashed one that it waits, a dot that it failed; the words are in the tooltip. Do not add text there.
+  The store is `lib/episodeDownloads.ts`; "Download all" counts `useDownloadsLeft`.
+
+### The player of the downloaded episodes
+
+`commands/local_player.rs` opens one window, label `player`, with a page of its own: `player.html` -> `src/player/` (`Player` loads
+an episode and changes to the next, `Screen` is the video and its controls, `logic.ts` the rules, tested). Desktop only: Android
+opens the phone's player (`lib/playLocal.ts` decides). Unlike the viewer windows it is a page of the app, so it calls commands
+(`capabilities/player.json`). Things that bite:
+
+- WebKit refuses a video of the `asset:` protocol from `tauri://localhost`, and plays it from the `http://localhost` of
+  `tauri dev`. So on Linux and macOS `video_server.rs` serves the file on `127.0.0.1`, one at a time under a random name. Test
+  playback on a packaged page: `cargo build --features tauri/custom-protocol` after `npm run build`.
+- Marking an episode as watched deletes its file (`auto_delete_seen_downloads`), and the player marks it while it plays:
+  `hold` keeps the file until the episode is left (`leave`), which also asks in the main window what was not answered.
+- The rules for skipping and for the end are those of `watch_progress.js`, and the position is kept in the same file under the
+  address of the episode's page: change both.
+- Full screen is the window's (`setFullscreen`), not the page's.
+- The skip times are looked up when a download ends (`remember_skip_times`) and stay in `web_cache` for when there is no connection.
 
 ### Weight on a small computer
 
@@ -195,7 +224,24 @@ No countdown once every episode is out: `Db::next_air` (detail page) returns not
 
 ### Site adapters (pluggable, 10 implementations)
 
-**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. Each site has its **own library** — switching the active site in Settings shows that site's followed series/progress without touching the others (`sources.site_id`). animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
+**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. The **library is one, shared by all sites** (rows of a show are grouped by AniList id, else title); see "The main site" below. animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
+
+### The main site
+
+The site picked in Settings (`state.active_site_id`, "main site" in the UI) only says where to look first: the listing that is
+scanned, the first site searched, and where an episode opens (`episode_sources` puts it first, `lib/episodeTarget.ts` asks it).
+**No screen may change with it.** Rules that keep it so:
+
+- The reads behind the screens (`list_library`, `list_airing`, `list_pending`, `list_backlog`...) do not take a site. The row that
+  stands for a show is chosen by `row_rank` (`db/series.rs`: most episodes, a real row before an `anilist-N` placeholder,
+  followed, cover, oldest) and dates, counts and kind come from the whole group (`SiteFacts`).
+- A scan links its new rows to AniList before anything else (`link_scanned_rows`, only those rows), or every show is there twice
+  until the background pass. A follow is carried to a new row only for the same AniList id: by title, season 1 took the follow
+  of a season 3 that a site calls the same.
+- A command that reads the page of a stored row uses that row's site (`site_of_series`), not the main one.
+- Switching to a site never scanned creates its source at once, so a failed first scan does not send the app back to onboarding.
+
+Check a change here in the sandbox: read those commands, `set_active_site` and `scan_airing` on a site never used, read again.
 
 ### Trailers
 

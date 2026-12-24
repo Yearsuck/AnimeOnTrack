@@ -87,6 +87,62 @@ pub fn resolve_target_monitor(
     monitors.first().cloned()
 }
 
+/// Puts a new episode window on its screen, as large as the user wants it.
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn place(win: &tauri::WebviewWindow, monitor: Option<tauri::Monitor>, fullscreen: bool) {
+    if let Some(m) = monitor {
+        let pos = *m.position();
+        let scale = m.scale_factor();
+
+        if fullscreen {
+            // Maximised, not true fullscreen: a fullscreen window hides the
+            // title bar and its close button, so the episode window could not
+            // be closed without Alt+F4. The viewer goes fullscreen themselves
+            // once the episode plays.
+            let _ = win.set_position(tauri::Position::Physical(pos));
+            #[cfg(desktop)]
+            let _ = win.maximize();
+        } else {
+            let work_area = m.work_area();
+            let work: crate::window_fit::Rect = (
+                work_area.position.x,
+                work_area.position.y,
+                work_area.size.width,
+                work_area.size.height,
+            );
+            // The window was built at the DEFAULT monitor's scale. Move it
+            // onto the target monitor first so a DPI change (e.g. a 125 %
+            // laptop screen and a 100 % external one) is applied before
+            // sizing, then size it from the target scale: 1280x800 logical
+            // client area plus the frame.
+            let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
+                work.0, work.1,
+            )));
+            let frame = match (win.outer_size(), win.inner_size()) {
+                (Ok(o), Ok(i)) => (
+                    o.width.saturating_sub(i.width),
+                    o.height.saturating_sub(i.height),
+                ),
+                _ => (0, 0),
+            };
+            let outer = tauri::PhysicalSize::new(
+                (1280.0 * scale) as u32 + frame.0,
+                (800.0 * scale) as u32 + frame.1,
+            );
+            let (new_x, new_y, new_w, new_h) =
+                crate::window_fit::centered_in((outer.width, outer.height), work);
+            let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
+                new_w.saturating_sub(frame.0).max(1),
+                new_h.saturating_sub(frame.1).max(1),
+            )));
+            let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(new_x, new_y)));
+        }
+    } else if fullscreen {
+        #[cfg(desktop)]
+        let _ = win.maximize();
+    }
+}
+
 /// Adds what this window refused to the stored total once it closes: writing on each request
 /// would keep the UI thread waiting for the database.
 fn store_blocked_count_on_close(win: &tauri::WebviewWindow) {
@@ -200,57 +256,7 @@ impl EpisodePlayer for AppWindowPlayer {
             crate::watch_progress::follow(win.clone(), episode.url.clone());
         }
 
-        if let Some(m) = selected_monitor {
-            let pos = *m.position();
-            let scale = m.scale_factor();
-
-            if fullscreen {
-                // Maximised, not true fullscreen: a fullscreen window hides the
-                // title bar and its close button, so the episode window could not
-                // be closed without Alt+F4. The viewer goes fullscreen themselves
-                // once the episode plays.
-                let _ = win.set_position(tauri::Position::Physical(pos));
-                #[cfg(desktop)]
-                let _ = win.maximize();
-            } else {
-                let work_area = m.work_area();
-                let work: crate::window_fit::Rect = (
-                    work_area.position.x,
-                    work_area.position.y,
-                    work_area.size.width,
-                    work_area.size.height,
-                );
-                // The window was built at the DEFAULT monitor's scale. Move it
-                // onto the target monitor first so a DPI change (e.g. a 125 %
-                // laptop screen and a 100 % external one) is applied before
-                // sizing, then size it from the target scale: 1280x800 logical
-                // client area plus the frame.
-                let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
-                    work.0, work.1,
-                )));
-                let frame = match (win.outer_size(), win.inner_size()) {
-                    (Ok(o), Ok(i)) => (
-                        o.width.saturating_sub(i.width),
-                        o.height.saturating_sub(i.height),
-                    ),
-                    _ => (0, 0),
-                };
-                let outer = tauri::PhysicalSize::new(
-                    (1280.0 * scale) as u32 + frame.0,
-                    (800.0 * scale) as u32 + frame.1,
-                );
-                let (new_x, new_y, new_w, new_h) =
-                    crate::window_fit::centered_in((outer.width, outer.height), work);
-                let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
-                    new_w.saturating_sub(frame.0).max(1),
-                    new_h.saturating_sub(frame.1).max(1),
-                )));
-                let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(new_x, new_y)));
-            }
-        } else if fullscreen {
-            #[cfg(desktop)]
-            let _ = win.maximize();
-        }
+        place(&win, selected_monitor, fullscreen);
 
         let _ = win.show();
         let _ = win.set_focus();

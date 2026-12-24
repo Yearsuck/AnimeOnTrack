@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { setSeenCascade } from "../api";
+import { openPlayer, setSeenCascade } from "../api";
 import { useT } from "../i18n";
 import { launchEpisode } from "../lib/launchEpisode";
 import { resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
@@ -11,6 +11,18 @@ import "../styles/watched.css";
 const EXIT_MS = 200;
 
 const sameEpisode = (a: FinishedEpisode, b: FinishedEpisode) => a.series_id === b.series_id && a.number === b.number;
+
+/** The next one is on disk: it opens in the player of the app. */
+async function playedHere(done: FinishedEpisode): Promise<boolean> {
+  if (!done.next_downloaded || done.next_episode_id == null) return false;
+  return openPlayer(done.next_episode_id, done.window).then(
+    () => true,
+    (e) => {
+      console.error("openPlayer failed, opening the site:", e);
+      return false;
+    },
+  );
+}
 
 /** Asks what to do with the episode that has just ended in a viewer window. It waits for an answer
  *  because nobody is looking at this window while the credits roll. */
@@ -57,6 +69,16 @@ export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<
     };
   }, []);
 
+  // Marked in the player of the downloaded episodes.
+  const onMarked = useRef(onChanged);
+  onMarked.current = onChanged;
+  useEffect(() => {
+    const unlisten = listen("episode-marked", () => void onMarked.current());
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
+
   async function markSeen(origin: Element | null) {
     // Nothing to answer while it is leaving.
     if (episode) await finish(episode, origin !== null, origin);
@@ -75,7 +97,7 @@ export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<
       busy.current = false;
     }
     answered(episode);
-    if (next && episode.next_url) {
+    if (next && episode.next_url && !(await playedHere(episode))) {
       void launchEpisode({
         url: episode.next_url,
         origin,

@@ -1518,19 +1518,41 @@ button.ep-title:focus-visible {
   align-items: center;
   gap: var(--sp-2);
 }
-/* Under the label, so it never cuts the chapter number. */
-.dl-tag {
-  display: block;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-normal);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  text-overflow: ellipsis;
+/* The whole tile, under its buttons: what is on disk is a line on the edge, not one more text. */
+.dl-tile {
+  position: absolute;
+  inset: 0;
 }
-.dl-tag.downloaded {
-  color: var(--success);
+.dl-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--success);
+}
+.dl-tile.queued::before,
+.dl-tile.searching::before {
+  background: repeating-linear-gradient(var(--muted-2) 0 4px, transparent 4px 8px);
+}
+.dl-tile.failed::before {
+  inset: 50% auto auto 3px;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.dl-tile-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--success-dim);
+  transform-origin: left;
+  transition: transform var(--dur) var(--ease);
+}
+.pending-eps .ep-actions,
+.pending-eps .watched-tag {
+  position: relative;
+  z-index: 1;
 }
 .dl-icon {
   width: 16px;
@@ -1547,10 +1569,6 @@ button.ep-title:focus-visible {
 .dl-icon circle {
   fill: var(--accent);
   stroke: none;
-}
-.dl-tag .dl-icon {
-  width: 13px;
-  height: 13px;
 }
 /* seen checkbox: interruptible transition for the base states, a one-shot
    pop keyframe only for the moment it becomes checked. */
@@ -3330,6 +3348,7 @@ select.settings-select {
 .ep-item-content {
   min-height: 0;
   overflow: hidden;
+  border-radius: inherit;
 }
 .pending-eps .ep-row :focus-visible {
   outline-offset: -2px;
@@ -3352,6 +3371,18 @@ select.settings-select {
   white-space: nowrap;
   text-overflow: ellipsis;
   font-weight: var(--fw-semibold);
+}
+/* What does not fit next to the name wraps out of sight instead of leaving a "…". */
+.pending-eps .ep-label {
+  display: flex;
+  flex-wrap: wrap;
+  height: 1.5em;
+  line-height: 1.5;
+}
+.ep-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .split {
   display: inline-flex;

@@ -82,19 +82,19 @@ export function DownloadBar({ percent }: { percent: number }) {
 export const downloadRowClass = (state: DownloadState): string =>
   state === "downloaded" ? " dl-row-done" : isOnItsWay(state) ? " dl-row-active" : "";
 
-/** The state of a tile of Pendientes, next to its label. */
+/** The download of a tile of Pendientes, drawn on the tile itself: it fills up while the file
+ *  arrives and keeps a line on its edge once it is here (a dot: it could not be). The words are in its tooltip. */
 export function DownloadTag({ state, percent = null }: { state: DownloadState; percent?: number | null }) {
   const t = useT();
   const progressText = useProgressText();
   if (state === "none") return null;
-  if (state === "failed") {
-    return (
-      <span className="dl-tag" role="img" title={t("download.missed")} aria-label={t("download.missed")}>
-        <DownloadIcon missed />
-      </span>
-    );
-  }
-  return <span className={`dl-tag ${state}`}>{state === "downloaded" ? t("download.downloaded") : progressText(state, percent)}</span>;
+  const text =
+    state === "downloaded" ? t("download.onDisk") : state === "failed" ? t("download.missed") : progressText(state, percent);
+  return (
+    <span className={`dl-tile ${state}`} role="img" title={text} aria-label={text}>
+      {percent !== null && <span className="dl-tile-fill" style={{ transform: `scaleX(${percent / 100})` }} />}
+    </span>
+  );
 }
 
 /** `DownloadTag` of an anime episode, live from the queue. */

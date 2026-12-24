@@ -21,6 +21,10 @@ impl Db {
         Ok(id)
     }
 
+    pub fn has_any_source(&self) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT EXISTS(SELECT 1 FROM sources)", [], |r| r.get(0))?)
+    }
+
     pub fn get_source_base_url(&self, source_id: i64) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -72,7 +76,7 @@ mod tests {
         assert_eq!(sid, sid2);
 
         db.set_followed(sid, true).unwrap();
-        let airing = db.list_airing(src).unwrap();
+        let airing = db.list_airing().unwrap();
         assert_eq!(airing.len(), 1);
         assert!(airing[0].followed);
         assert_eq!(airing[0].title, "Baki-dou 2");

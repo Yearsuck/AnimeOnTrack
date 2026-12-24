@@ -16,7 +16,6 @@ import {
   listEpisodes,
   loadSeriesEpisodes,
   openEpisode,
-  playDownload,
   reclassifySeries,
   setFollowed,
   setPlayerSettings,
@@ -40,7 +39,9 @@ import { useEpisodeDownload } from "../lib/episodeDownloads";
 import { DownloadPanel } from "../components/downloads/DownloadPanel";
 import { summarizeDownloads } from "../lib/downloadSummary";
 import { epNum } from "../lib/episodeNumber";
+import { episodeTarget } from "../lib/episodeTarget";
 import { launchEpisode } from "../lib/launchEpisode";
+import { playLocal } from "../lib/playLocal";
 import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
@@ -328,20 +329,21 @@ export function SeriesDetail({
   // scroll position never jumps), then persist in the background. Marking an
   // episode seen also marks every earlier one seen; marking unseen also
   // un-marks every later one — watching stays gap-free.
-  function watchEpisode(ep: Episode, origin: Element) {
-    void launchEpisode({
-      url: ep.url,
+  async function watchEpisode(ep: Episode, origin: Element) {
+    const { url, site } = await episodeTarget(ep);
+    await launchEpisode({
+      url,
       origin,
       title: series.title,
       episode: ep.number,
       cover: detailCover,
-      site: siteInfo?.site_name ?? null,
+      site: site ?? siteInfo?.site_name ?? null,
     });
   }
 
   function playOffline(ep: Episode, onError?: () => void) {
     setPanelMsg(null);
-    playDownload(ep.id).catch((err) => {
+    playLocal(ep.id).catch((err) => {
       setPanelMsg(t("download.openPlayerFailed", { error: String(err) }));
       onError?.();
     });

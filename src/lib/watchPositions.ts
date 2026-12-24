@@ -1,8 +1,7 @@
-// Where each unfinished episode was left in the viewer windows. One list for the whole app, read
+// Where each unfinished episode was left in the episode windows. One list for the whole app, read
 // again whenever this window gets the focus back: that is when the viewer comes from watching.
 import { useSyncExternalStore } from "react";
 import { watchPositions } from "../api";
-import { watchTarget } from "./watchTarget";
 import type { Episode, PendingGroup, Series, WatchPosition } from "../types";
 
 let positions: ReadonlyMap<number, WatchPosition> = new Map();
@@ -42,8 +41,7 @@ export function useWatchPositions(): ReadonlyMap<number, WatchPosition> {
   return useSyncExternalStore(subscribe, () => positions);
 }
 
-/** The pending episodes left halfway, last watched first, one per show. Not the downloaded ones:
- *  the player of the computer opens those, from the start. */
+/** The pending episodes left halfway, last watched first, one per show. */
 export function leftHalfway(
   groups: readonly PendingGroup[],
   known: ReadonlyMap<number, WatchPosition>,
@@ -55,7 +53,7 @@ export function leftHalfway(
   const out = [];
   for (const [id, position] of known) {
     const found = byEpisode.get(id);
-    if (!found || shows.has(found.series.id) || watchTarget(found.episode) === "download") continue;
+    if (!found || shows.has(found.series.id)) continue;
     shows.add(found.series.id);
     out.push({ ...found, position });
     if (out.length === limit) break;
