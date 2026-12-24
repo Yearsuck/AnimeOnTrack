@@ -138,6 +138,27 @@
     transform: translateY(14px) scale(0.97);
   }
 }
+/* An undone one comes back from the side it left by. */
+.disc-card.back-from-discard,
+.disc-card.back-from-want,
+.disc-card.back-from-seen {
+  animation: disc-card-back var(--dur-slow) var(--ease-out);
+}
+.disc-card.back-from-discard {
+  --from: translateX(-80px) rotate(-8deg);
+}
+.disc-card.back-from-want {
+  --from: translateX(80px) rotate(8deg);
+}
+.disc-card.back-from-seen {
+  --from: translateY(-70px) scale(0.96);
+}
+@keyframes disc-card-back {
+  from {
+    opacity: 0;
+    transform: var(--from);
+  }
+}
 /* Each decision leaves the way its key points: ← discard, → want, ↑ seen. */
 .disc-card.swipe-out-discard {
   opacity: 0;
@@ -430,6 +451,11 @@
   .disc-card {
     animation: none;
     transition: opacity var(--dur-fast) linear;
+  }
+  .disc-card.back-from-discard,
+  .disc-card.back-from-want,
+  .disc-card.back-from-seen {
+    --from: none;
   }
   .disc-swipe-tint {
     transition: none;
