@@ -1041,6 +1041,46 @@ fn test_repair_season_mislinks_slug_season() {
 }
 
 #[test]
+fn a_search_does_not_link_another_season_that_the_repair_clears_again() {
+    // Real case: the row says "Dr. STONE" and only its address says season 2. The search linked
+    // it to season 1 on every start and the repair of the next start cleared it.
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let s1 = series_with(&db, src, "dr-stone", "Dr. STONE");
+    let other = db.upsert_source("TioAnime", "t", "tioanime").unwrap();
+    let s2 = series_with(&db, other, "dr-stone-temporada-2", "Dr. STONE");
+    let entry = catalog_anime(105333, "Dr. STONE", &[]);
+    assert_eq!(db.link_search_result(&[s2], &entry).unwrap(), 0);
+    assert_eq!(db.link_search_result(&[s1, s2], &entry).unwrap(), 1);
+    assert_eq!((linked_id(&db, s1), linked_id(&db, s2)), (Some(105333), None));
+    assert_eq!(db.repair_season_mislinks().unwrap(), 0);
+
+    // The repair does not read synonyms, so neither may this.
+    let mut named = catalog_anime(105333, "Dr. STONE", &[]);
+    named.synonyms = vec!["Dr. STONE Season 2".into()];
+    assert_eq!(db.link_search_result(&[s2, 99_999], &named).unwrap(), 0, "a removed row is skipped");
+
+    // A sequel with a subtitle of its own is not a contradiction.
+    let s3 = series_with(&db, src, "k3", "Kaguya-sama wa Kokurasetai Temporada 3");
+    let mut sequel = catalog_anime(101921, "Kaguya-sama: Ultra Romantic", &[]);
+    sequel.synonyms = vec!["Kaguya-sama wa Kokurasetai".into()];
+    assert_eq!(db.link_search_result(&[s3], &sequel).unwrap(), 1);
+}
+
+#[test]
+fn repair_keeps_the_link_of_a_row_made_from_that_entry() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let title = "Youkoso Jitsuryoku Shijou Shugi no Kyoushitsu e 5th Season";
+    let entry = format!("{title} 2-nensei-hen Ni Gakki - Zenhan");
+    db.upsert_catalog_anime(&catalog_anime(213477, &entry, &[]), 0).unwrap();
+    let row = series_with(&db, src, "anilist-213477", title);
+    db.set_anilist_id(row, 213477).unwrap();
+    assert_eq!(db.repair_season_mislinks().unwrap(), 0);
+    assert_eq!(linked_id(&db, row), Some(213477));
+}
+
+#[test]
 fn test_repair_season_mislinks_bare_digit_season() {
     // Real case: series id 2222 "Farming Life in Another World 2",
     // slug "isekai-nonbiri-nouka-temporada-2" linked to AniList 197824
