@@ -439,6 +439,27 @@
     max-height: none;
   }
 }
+/* A low window: the three decisions stay in sight without scrolling. */
+@media (max-height: 760px) and (min-width: 721px) {
+  .disc-main {
+    gap: var(--sp-4);
+  }
+  .disc-deck {
+    width: 240px;
+  }
+  .disc-info {
+    gap: var(--sp-2);
+  }
+  .disc-title {
+    font-size: var(--fs-2xl);
+  }
+  .disc-synopsis {
+    -webkit-line-clamp: 3;
+  }
+  .disc-actions {
+    margin-top: var(--sp-2);
+  }
+}
 @media (hover: hover) and (pointer: fine) {
   .disc-card:not(.disc-card-loading) {
     cursor: grab;
