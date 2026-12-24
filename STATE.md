@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 19 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.0.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
@@ -11,7 +11,57 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   pendientes.
 
 ## Publicado
-- Última versión: **v0.39.0** (2026-12-23, #313): capítulos de manga, manhwa y novelas para leer sin conexión (ficha,
+- Última versión: **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
+  - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
+    encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la
+    insignia de Pendientes y la lista podían diferir en uno tras enlazar en segundo plano; corregido.
+    Sin verificar: el actualizador desde la 0.39.0, y Linux y Android a mano.
+  - **Equipos modestos (#335, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-small-computers.md`.
+    - Una ruedecita oculta redibujaba la ventana sin parar: dibujar en reposo baja del 6-9 % de un núcleo al 0-1 %.
+    - En Windows la app suelta memoria cuando no está delante: con un episodio abierto, de unos 680 a 310-340 MB a los 30 s.
+    - El proceso de la app pasa de unos 90 a unos 50 MB. El motor gráfico de WebView2 sigue siendo casi todo (200-350 MB).
+    - Sin verificar: un equipo lento o de 4 GB de verdad, gráficas antiguas, Linux y Android a mano.
+  - **Velocidad (#333, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-speed-pass.md`.
+    - Pendientes, Biblioteca, En emisión, Estadísticas, los filtros del Catálogo y el gusto de Descubrir se calculan en segundo
+      plano tras cada cambio: de 25-190 ms a menos de 0,05 ms cuando ya están listos. CPU en reposo tras arrancar: del 1 % al
+      3-6 % de un núcleo.
+    - El reproductor limpio tapa antes la página de la web y la insignia de Pendientes siempre dice lo mismo que la lista.
+    - Probado en Windows con el ejecutable de release y una copia de la base. Sin verificar: Linux a mano, cuánto se ve la
+      página antes del reproductor, otras webs que TioAnime y una sincronización completa del catálogo.
+  - **La primera vez (#332, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-first-run.md`.
+    - Tras el idioma sale «¿Qué has visto ya?»: trae la lista pública de AniList o MyAnimeList por nombre de usuario (o el
+      archivo de MyAnimeList), sagas enteras con un clic y pegar una lista. También desde Biblioteca y Pendientes vacías,
+      Ajustes y Ctrl+K. «▶ Ver» en el Catálogo abre el primer episodio que falta.
+    - animeyt.cc titula igual todas las temporadas: sus secuelas no se enlazaban y ahora sí. Lo que se está viendo y no está en
+      la web activa se busca en las demás.
+    - Probado en Windows con el ejecutable de release y datos vacíos: 575 títulos de AniList, marcar, guardar, Pendientes y
+      Death Note hasta el reproductor. Sin verificar: Linux y Android a mano, un archivo real de MyAnimeList, una lista privada
+      y pegar una lista en la pantalla real (solo tests).
+    - El catálogo de arranque publicado tiene unos dos meses; subir uno nuevo espera el permiso del autor.
+  - **Tanda de la noche del 2026-12-24** (#315-#326 y #328-#331, sin release a petición del autor). Sin migración ni cambio del
+    formato de sincronización. Plan y medidas: `docs/superpowers/plans/2026-12-23-overnight-adblock-motion-speed.md`.
+    - **Bloqueo de anuncios (#317)**: el filtro llega a los reproductores incrustados (antes solo a la página), las listas se
+      actualizan solas y las ventanas emergentes reciben una ventana falsa.
+    - **Reproductor**: sigue en el minuto donde se dejó y pregunta al acabar (#319), saltar intro y créditos con AniSkip
+      (#321, botón, automático o nada en Ajustes), «Seguir viendo» en Pendientes (#322),
+      abre el último servidor que elegiste y viste en esa web, con su nombre real en los botones (#329).
+    - **Nuevo**: «Tu 2026 en anime» en Estadísticas, con imagen para guardar (#323); «¿Qué veo hoy?» en Pendientes, una lista que
+      cabe en el tiempo que hay (#324); la saga completa en orden de estreno en la ficha (#326); búsqueda rápida Ctrl+K, botón
+      del siguiente episodio en la ficha y movimiento más fluido (#316); luz de la portada en la ficha (#325).
+    - **Velocidad (#318)**: enlazado de arranque, Descubrir, sincronización de progreso y estadísticas entre un 10 y un 50 % menos.
+    - **Arreglos**: los menores de la #311 (#315) y Dr. STONE 2, que se volvía a enlazar con la primera temporada en cada
+      arranque (#320).
+      El vídeo empezaba de cero en los servidores con JW Player en vez de seguir donde se dejó (#328), y las sinopsis de TioAnime y MonosChinos enseñaban `d&iacute;a` (#331).
+    - Probado en Windows con el ejecutable de release sobre una copia de la base: «Seguir viendo» abre el episodio, sigue en su
+      minuto, sale «Saltar créditos», pregunta al acabar y «Visto, y ver el 2» marca y abre el siguiente; el resumen del año y
+      su imagen; una fila de «¿Qué veo hoy?», un título de la saga y el servidor recordado en TioAnime.
+    - Sin verificar: Linux y Android a mano, la app instalada con su instalador, el botón de saltar con el vídeo en pantalla
+      completa real, los créditos seguidos de una escena, la actualización de las listas en una app abierta varios días, la
+      página de manga del resumen con lecturas reales y las mejoras de tiempo medidas desde la interfaz.
+    - Límites: el servidor recordado solo va en TioAnime, AnimeFLV, JKAnime y MonosChinos, y no en espejos de otro dominio. Filemoon y AnimeYT piden comprobación humana y Doodstream no resolvía. Una película que AniList no enlaza como
+      precuela o secuela se queda en «Relacionados».
+      La cuenta de anuncios bloqueados puede perder los últimos segundos al cerrar la app.
+- Antes: **v0.39.0** (2026-12-23, #313): capítulos de manga, manhwa y novelas para leer sin conexión (ficha,
   Pendientes, ajustes), lecturas repetidas de Pendientes y En emisión desde memoria (15 ms a 1 ms), un capítulo que ya está en
   disco se abre sin preguntar a su web, y la insignia de Pendientes cuenta capítulos en modo manga. Probado en Linux con
   descargas reales y la red cortada. Plan: `docs/superpowers/plans/2026-12-23-offline-reading-and-speed.md`.
@@ -100,51 +150,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- **Equipos modestos (#335, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-small-computers.md`.
-  - Una ruedecita oculta redibujaba la ventana sin parar: dibujar en reposo baja del 6-9 % de un núcleo al 0-1 %.
-  - En Windows la app suelta memoria cuando no está delante: con un episodio abierto, de unos 680 a 310-340 MB a los 30 s.
-  - El proceso de la app pasa de unos 90 a unos 50 MB. El motor gráfico de WebView2 sigue siendo casi todo (200-350 MB).
-  - Sin verificar: un equipo lento o de 4 GB de verdad, gráficas antiguas, Linux y Android a mano.
-- **Velocidad (#333, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-speed-pass.md`.
-  - Pendientes, Biblioteca, En emisión, Estadísticas, los filtros del Catálogo y el gusto de Descubrir se calculan en segundo
-    plano tras cada cambio: de 25-190 ms a menos de 0,05 ms cuando ya están listos. CPU en reposo tras arrancar: del 1 % al
-    3-6 % de un núcleo.
-  - El reproductor limpio tapa antes la página de la web y la insignia de Pendientes siempre dice lo mismo que la lista.
-  - Probado en Windows con el ejecutable de release y una copia de la base. Sin verificar: Linux a mano, cuánto se ve la
-    página antes del reproductor, otras webs que TioAnime y una sincronización completa del catálogo.
-- **La primera vez (#332, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-first-run.md`.
-  - Tras el idioma sale «¿Qué has visto ya?»: trae la lista pública de AniList o MyAnimeList por nombre de usuario (o el
-    archivo de MyAnimeList), sagas enteras con un clic y pegar una lista. También desde Biblioteca y Pendientes vacías,
-    Ajustes y Ctrl+K. «▶ Ver» en el Catálogo abre el primer episodio que falta.
-  - animeyt.cc titula igual todas las temporadas: sus secuelas no se enlazaban y ahora sí. Lo que se está viendo y no está en
-    la web activa se busca en las demás.
-  - Probado en Windows con el ejecutable de release y datos vacíos: 575 títulos de AniList, marcar, guardar, Pendientes y
-    Death Note hasta el reproductor. Sin verificar: Linux y Android a mano, un archivo real de MyAnimeList, una lista privada
-    y pegar una lista en la pantalla real (solo tests).
-  - El catálogo de arranque publicado tiene unos dos meses; subir uno nuevo espera el permiso del autor.
-- **Tanda de la noche del 2026-12-24** (#315-#326 y #328-#331, sin release a petición del autor). Sin migración ni cambio del
-  formato de sincronización. Plan y medidas: `docs/superpowers/plans/2026-12-23-overnight-adblock-motion-speed.md`.
-  - **Bloqueo de anuncios (#317)**: el filtro llega a los reproductores incrustados (antes solo a la página), las listas se
-    actualizan solas y las ventanas emergentes reciben una ventana falsa.
-  - **Reproductor**: sigue en el minuto donde se dejó y pregunta al acabar (#319), saltar intro y créditos con AniSkip
-    (#321, botón, automático o nada en Ajustes), «Seguir viendo» en Pendientes (#322),
-    abre el último servidor que elegiste y viste en esa web, con su nombre real en los botones (#329).
-  - **Nuevo**: «Tu 2026 en anime» en Estadísticas, con imagen para guardar (#323); «¿Qué veo hoy?» en Pendientes, una lista que
-    cabe en el tiempo que hay (#324); la saga completa en orden de estreno en la ficha (#326); búsqueda rápida Ctrl+K, botón
-    del siguiente episodio en la ficha y movimiento más fluido (#316); luz de la portada en la ficha (#325).
-  - **Velocidad (#318)**: enlazado de arranque, Descubrir, sincronización de progreso y estadísticas entre un 10 y un 50 % menos.
-  - **Arreglos**: los menores de la #311 (#315) y Dr. STONE 2, que se volvía a enlazar con la primera temporada en cada
-    arranque (#320).
-    El vídeo empezaba de cero en los servidores con JW Player en vez de seguir donde se dejó (#328), y las sinopsis de TioAnime y MonosChinos enseñaban `d&iacute;a` (#331).
-  - Probado en Windows con el ejecutable de release sobre una copia de la base: «Seguir viendo» abre el episodio, sigue en su
-    minuto, sale «Saltar créditos», pregunta al acabar y «Visto, y ver el 2» marca y abre el siguiente; el resumen del año y
-    su imagen; una fila de «¿Qué veo hoy?», un título de la saga y el servidor recordado en TioAnime.
-  - Sin verificar: Linux y Android a mano, la app instalada con su instalador, el botón de saltar con el vídeo en pantalla
-    completa real, los créditos seguidos de una escena, la actualización de las listas en una app abierta varios días, la
-    página de manga del resumen con lecturas reales y las mejoras de tiempo medidas desde la interfaz.
-  - Límites: el servidor recordado solo va en TioAnime, AnimeFLV, JKAnime y MonosChinos, y no en espejos de otro dominio. Filemoon y AnimeYT piden comprobación humana y Doodstream no resolvía. Una película que AniList no enlaza como
-    precuela o secuela se queda en «Relacionados».
-    La cuenta de anuncios bloqueados puede perder los últimos segundos al cerrar la app.
+- Nada desde la 1.0.0. Lo que sigue son notas antiguas y pendientes.
 - Salió en 0.34.0:
 - 2026-12-19 manhwa y novelas (#296-#298, en `develop`): Weeb Central y Mangapill como fuentes de capítulos en inglés; lectura de novelas ligeras dentro de la app (`novel/`: Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español; lector de texto, lista de capítulos, caché `novel_cache` de 100 MB, tablas `novel_*` aditivas). Plan: `docs/superpowers/plans/2026-12-19-manhwa-and-light-novels.md`. Cada PR pasó 2-3 rondas de revisión independiente. Sin verificar: ninguna de las dos cosas se ha usado en la app real (solo tipos, build, tests y tres pruebas en vivo de las fuentes); maquetación, teclado, tema y «atrás» de Android del lector; un manhwa leído de punta a punta; las imágenes de Mangapill con el User-Agent de la app. Límites: los números de capítulo de novela son posiciones de la lista de cada sitio, las marcas de lectura van solo por número (dos idiomas con el mismo número comparten marca), Royal Road, Scribble Hub y FreeWebNovel dan 403 (Cloudflare), Weeb Central omite series con capítulos solo con prefijo de temporada (Tower of God), la API de Olympus no resolvía (no integrada). Reddit no se pudo consultar: Reddit bloquea las herramientas; las fuentes salen de la lista de plugins de LNReader y de sondeos a mano.
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.

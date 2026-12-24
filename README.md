@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.39.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.0.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,9 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0390">What's New in v0.39.0</a></li>
+    <li><a href="#whats-new-in-v100">What's New in v1.0.0</a></li>
+    <li><a href="#previous-release-v0390">Previous release: v0.39.0</a></li>
+    <li><a href="#previous-release-v0381">Previous release: v0.38.1</a></li>
     <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
     <li><a href="#previous-release-v0360">Previous release: v0.36.0</a></li>
     <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
@@ -285,7 +287,7 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 To build AnimeOnTrack from source, ensure your environment has:
 
 * **[Rust](https://rustup.rs/)** (stable toolchain, `x86_64-pc-windows-msvc`)
-* **[Node.js](https://nodejs.org/)** (v18+ with `npm`)
+* **[Node.js](https://nodejs.org/)** (20.19+ or 22.12+, with `npm`)
 * **Visual Studio 2022 Build Tools** with the *Desktop development with C++* workload (required for compiling bundled SQLite from C via `rusqlite`)
 
 On Linux (Ubuntu/Debian) the last two are replaced by the `x86_64-unknown-linux-gnu` toolchain and:
@@ -434,7 +436,22 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.39.0
+## What's New in v1.0.0
+
+* **Your first minutes**: the app asks what you have already seen. Bring your public AniList or MyAnimeList list by user name, mark whole sagas with one click or paste a list, and watch from a search result.
+* **A better player**: episodes go on where you left them, a button skips the opening and the credits, on four sites the server you chose last opens by itself, and at the end the app offers to mark the episode and open the next one.
+* **Fewer ads**: the filter now works inside the embedded players too, and on Windows its lists update by themselves.
+* **Always something to watch**: "Continue watching" on top of Pending, "What do I watch?" for the time you have, whole sagas in release order, and quick search with Ctrl+K.
+* **Your year in anime**: a review in Statistics, with a picture to save.
+* **Lighter and faster**: Pending, Library, Airing and Statistics are ready before you open them. The app's own process takes about half the memory, a quiet screen is no longer redrawn all the time, and on Windows memory is handed back while an episode plays.
+* **Fixes**: later seasons no longer link to the first one, the Pending tab always matches its list, and Spanish synopses show their accents.
+* **Known limits**: tested by hand on Windows only; Linux passes the automatic tests. A slow or 4 GB computer is still untested, and there is no Android package yet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.39.0
 
 * **Read offline**: download manga, manhwa and light novel chapters, one by one, the next few or everything left of a title. If a site fails the next one is tried, the queue goes on after a restart, and chapters are removed once read (you can turn that off).
 * **Pick the site from Pending** for manga too: the arrow next to **Read** lists the sites that have the chapter.
@@ -442,7 +459,11 @@ AnimeOnTrack/
 * **Fixes**: in manga mode the Pending badge counts chapters instead of anime episodes, and followed shows that have finished no longer count down to a next episode.
 * **Known limits**: offline chapters were tested on Linux only.
 
-## What's New in v0.38.1
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.38.1
 
 * **Light novels, really readable**: seven text sites (five in English, two in Spanish) feed the chapter list and the reader, and unread chapters show in Pending like everything else.
 * **Far more manga and manhwa**: ten sites are asked at once and titles are matched even when they are spelled differently. Tall pages open as a vertical strip, and the reader moves to another site when one fails.
