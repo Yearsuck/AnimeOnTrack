@@ -602,6 +602,13 @@ textarea.input {
 .airing-toolbar .search {
   min-width: 220px;
 }
+/* As narrow as its placeholder: any wider and "More filters" is left alone on a second row at 1280px. */
+.lib-filters .search {
+  min-width: 172px;
+}
+.lib-filters .filter-row {
+  gap: var(--sp-2);
+}
 .search .icon {
   position: absolute;
   left: 11px;
