@@ -61,6 +61,7 @@ impl ListEntry {
             // The app keeps half points.
             user_score: (self.score > 0.0).then(|| (self.score * 2.0).round() / 2.0),
             user_note: None,
+            watched_on: Default::default(),
         }
     }
 }

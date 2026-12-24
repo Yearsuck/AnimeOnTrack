@@ -373,14 +373,26 @@ impl Db {
     /// Every row-level `UPDATE` before this was its own implicit
     /// transaction — a wasted fsync per row on top of the atomicity gap.
     pub fn set_seen_cascade(&self, series_id: i64, number: &str, seen: bool) -> Result<()> {
+        self.cascade_seen(series_id, number, seen, true)
+    }
+
+    /// Mark everything up to `number` as seen without a date: progress that comes from another
+    /// site or computer was not made now, and a false date would count as a day of watching.
+    /// The real dates, when known, are filled in by `watch_dates.rs`.
+    pub fn set_seen_undated(&self, series_id: i64, number: &str) -> Result<()> {
+        self.cascade_seen(series_id, number, true, false)
+    }
+
+    fn cascade_seen(&self, series_id: i64, number: &str, seen: bool, dated: bool) -> Result<()> {
+        let now = if dated { "datetime('now')" } else { "NULL" };
         let Some(target) = parse_ep_number(number) else {
             // No leading digits at all: ordering is meaningless, so just
             // toggle the exact-matching episode(s) rather than cascade.
             // COALESCE, same reasoning as `set_seen`: don't reset an
             // already-seen episode's watch date to today.
             self.conn.execute(
-                "UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, datetime('now')) ELSE NULL END
-                 WHERE series_id=?2 AND number=?3",
+                &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
+                 WHERE series_id=?2 AND number=?3"),
                 (seen as i64, series_id, number),
             )?;
             return Ok(());
@@ -413,11 +425,14 @@ impl Db {
                 // date-bucketed stat (30-day heatmap, yearly activity,
                 // hourly distribution, dusty-watchlist ranges).
                 self.conn.execute(
-                    "UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, datetime('now')) ELSE NULL END
-                     WHERE id=?2",
+                    &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
+                     WHERE id=?2"),
                     (seen as i64, id),
                 )?;
             }
+        }
+        if !seen {
+            self.forget_carried_dates_from(series_id, target)?;
         }
         if let Some(tx) = tx {
             tx.commit()?;

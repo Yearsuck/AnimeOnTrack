@@ -7,7 +7,8 @@
 use super::episodes::{canonical_keys_from_rows, parse_ep_number, SeriesKeyRow};
 use super::manga_novels::effective_unit;
 use super::Db;
-use crate::library_export::{AnimeExport, LibraryExport, MangaExport};
+use super::watch_dates::{WatchDates, WatchMark};
+use crate::library_export::{AnimeExport, LibraryExport, MangaExport, NovelStep};
 use anyhow::Result;
 use std::collections::{BTreeSet, HashMap};
 
@@ -57,7 +58,10 @@ pub struct RawExport {
     seen: Vec<(i64, String, Option<String>)>,
     manga: Vec<MangaRow>,
     /// (manga_id, number, read_at) of every read chapter.
-    read: Vec<(i64, String, Option<String>)>,
+    read: Vec<(i64, String, WatchMark)>,
+    /// Series id -> its dates, by canonical episode number.
+    dates: HashMap<i64, WatchDates>,
+    novel_log: HashMap<i64, Vec<NovelStep>>,
 }
 
 impl Db {
@@ -106,9 +110,9 @@ impl Db {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        let mut p = self.conn.prepare("SELECT manga_id, number, read_at FROM manga_progress WHERE read_at IS NOT NULL")?;
+        let mut p = self.conn.prepare("SELECT manga_id, number, read_at, COALESCE(via = 'user', 0) FROM manga_progress WHERE read_at IS NOT NULL")?;
         let read = p
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, WatchMark { at: r.get(2)?, live: r.get(3)? })))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut stmt = self.conn.prepare(
             "SELECT id, anilist_id, title, reading_status, followed, genres, format,
@@ -134,7 +138,14 @@ impl Db {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(RawExport { series_keys, anime, seen, manga, read })
+        let mut log = self.conn.prepare("SELECT manga_id, at, delta FROM manga_novel_log ORDER BY at, rowid")?;
+        let mut novel_log: HashMap<i64, Vec<NovelStep>> = HashMap::new();
+        for row in log.query_map([], |r| Ok((r.get(0)?, NovelStep { at: r.get(1)?, delta: r.get(2)? })))? {
+            let (id, step) = row?;
+            novel_log.entry(id).or_default().push(step);
+        }
+        let dates = self.watch_dates_by_series()?;
+        Ok(RawExport { series_keys, anime, seen, manga, read, dates, novel_log })
     }
 }
 
@@ -142,8 +153,8 @@ impl RawExport {
     pub fn build(self) -> LibraryExport {
         let group_keys = canonical_keys_from_rows(self.series_keys);
         LibraryExport {
-            anime: build_anime(self.anime, self.seen, &group_keys),
-            manga: build_manga(self.manga, self.read),
+            anime: build_anime(self.anime, self.seen, self.dates, &group_keys),
+            manga: build_manga(self.manga, self.read, self.novel_log),
         }
     }
 }
@@ -151,6 +162,7 @@ impl RawExport {
 fn build_anime(
     rows: Vec<AnimeRow>,
     seen_rows: Vec<(i64, String, Option<String>)>,
+    mut dates: HashMap<i64, WatchDates>,
     group_keys: &HashMap<i64, String>,
 ) -> Vec<AnimeExport> {
     let mut seen: HashMap<i64, (f64, Option<String>)> = HashMap::new();
@@ -188,8 +200,12 @@ fn build_anime(
                 watch_status: None,
                 user_score: None,
                 user_note: None,
+                watched_on: WatchDates::new(),
             }
         });
+        for (episode, mark) in dates.remove(&row.id).unwrap_or_default() {
+            super::watch_dates::keep_earliest(&mut entry.watched_on, &episode, mark);
+        }
         entry.followed |= row.followed;
         // Progress waiting for the episode list (an imported or carried follow) counts too.
         entry.highest_seen_episode = entry.highest_seen_episode.max(row.carried.unwrap_or(0) as f64);
@@ -221,9 +237,16 @@ fn build_anime(
     out
 }
 
-fn build_manga(rows: Vec<MangaRow>, read_rows: Vec<(i64, String, Option<String>)>) -> Vec<MangaExport> {
+fn build_manga(
+    rows: Vec<MangaRow>,
+    read_rows: Vec<(i64, String, WatchMark)>,
+    mut novel_log: HashMap<i64, Vec<NovelStep>>,
+) -> Vec<MangaExport> {
     let mut read: HashMap<i64, (f64, Option<String>)> = HashMap::new();
-    for (id, number, at) in read_rows {
+    let mut read_on: HashMap<i64, WatchDates> = HashMap::new();
+    for (id, number, mark) in read_rows {
+        let at = Some(mark.at.clone());
+        read_on.entry(id).or_default().insert(number.clone(), mark);
         let slot = read.entry(id).or_insert((0.0, None));
         if let Some(n) = parse_ep_number(&number) {
             slot.0 = slot.0.max(n);
@@ -258,6 +281,8 @@ fn build_manga(rows: Vec<MangaRow>, read_rows: Vec<(i64, String, Option<String>)
                 novel_chapters: keep(m.novel_chapters),
                 user_score: m.user_score,
                 user_note: m.user_note,
+                read_on: read_on.remove(&m.id).unwrap_or_default(),
+                novel_log: novel_log.remove(&m.id).unwrap_or_default(),
             }
         })
         .collect()

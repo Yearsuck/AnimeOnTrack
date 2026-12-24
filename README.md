@@ -159,7 +159,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Manga, manhwa and light novels too**: download one chapter, the next 5, 10, 25 or 50, or everything left of a title, and from Pending the next few of every title at once. Downloaded chapters open first in the reader and need no connection; if a source fails, the next one is tried, and an interrupted chapter goes on from the pages it has. They are removed once read, like episodes (Settings turns it off).
 * **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
-* **Six download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, and MonosChinos, through Mp4upload, YourUpload, Mediafire, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
+* **Seven download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, MonosChinos and AnimeFenix, through Mp4upload, YourUpload, Mediafire, Mega, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. If a server fails the next one is tried, then the other sites; an interrupted download goes on from where it was, and the queue survives a restart. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
 * **Quarantine before a file is kept**: every download is a `.part` until it is a real, well-formed video container (MP4, MPEG-TS or Matroska, checked end to end, with no Windows executable hidden inside; the extension comes from the bytes, never the URL; HLS segments are checked one by one) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
 * **Auto-Delete on Seen**: the local file is removed once the episode is marked watched.
 
@@ -250,15 +250,15 @@ Ten adapters are bundled out of the box, all conforming to a pluggable `SiteAdap
 
 | Site | Default Domain | Adapter ID | Primary Language | Offline downloads |
 |:---|:---|:---|:---:|:---:|
-| **AnimeYT** | `animeyt.cc` | `animeytx` | Spanish (Castilian / LatAm) | direct mp4 player |
-| **TioAnime** | `tioanime.com` | `tioanime` | Spanish (Castilian / LatAm) | YourUpload, Mp4upload, Ok.ru… |
+| **AnimeYT** | `animeyt.cc` | `animeytx` | Spanish (Castilian / LatAm) | Mega, YourUpload, Ok.ru… |
+| **TioAnime** | `tioanime.com` | `tioanime` | Spanish (Castilian / LatAm) | Mega, YourUpload, Mp4upload, VOE, Ok.ru… |
 | **AnimeFLV** | `animeflv.or.at` | `animeflv` | Spanish (Castilian / LatAm) | Mp4upload, VOE |
-| **JKanime** | `jkanime.net` | `jkanime` | Spanish (Castilian / LatAm) | Mp4upload, Mediafire, Mixdrop, Vidhide, VOE… |
+| **JKanime** | `jkanime.net` | `jkanime` | Spanish (Castilian / LatAm) | Mediafire, Mega, Mp4upload, Mixdrop, Streamtape, VOE… |
 | **GogoAnime** | `gogoanime.by` | `gogoanime` | English (Sub / Dub) | HLS |
 | **AnimeLand** | `w7.animeland.tv` | `animeland` | English (Dubbed) | not possible (see research doc) |
 | **Aniwaves** | `aniwaves.pro` | `aniwaves` | English | - |
 | **MonosChinos** | `monoschinos.st` | `monoschinos` | Spanish (Castilian / LatAm) | Mp4upload, Ok.ru, VOE… |
-| **AnimeFenix** | `animefenix.com.co` | `animefenix` | Spanish (Castilian / LatAm) | - |
+| **AnimeFenix** | `animefenix.com.co` | `animefenix` | Spanish (Castilian / LatAm) | direct mp4 player |
 | **AnimoraTV** | `www.animoratv.com` | `animoratv` | Spanish (Castilian / LatAm) | - |
 
 Every adapter keeps a per-site mirror list that fails over automatically when a domain dies. AnimeFLV moved to a new WordPress site (`animeflv.or.at`) in October 2026; existing installs are migrated to it on first launch.

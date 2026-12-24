@@ -392,9 +392,10 @@ async fn find_on_site(
                     let matched_season = crate::matching::effective_season(&matched.title, &new_slug);
                     let cand_season = crate::matching::effective_season(&candidate.title, "");
                     if !matches!((matched_season, cand_season), (Some(a), Some(b)) if a != b) {
-                        let _ = db.set_seen_cascade(target_id, &n.to_string(), true);
+                        let _ = db.set_seen_undated(target_id, &n.to_string());
                     }
                 }
+                let _ = db.apply_watch_dates(target_id);
                 let _ = db.sync_seen_progress_across_sites();
                 Ok(())
             }) {

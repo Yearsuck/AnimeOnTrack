@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use crate::db::Db;
 use crate::models::SyncReport;
-use crate::sync::doc::{BaseEntry, FieldChange, ShowState};
+use crate::sync::doc::{BaseEntry, FieldChange, ShowRecord, ShowState};
 use crate::sync::merge::{merge, MergeInput};
 use crate::sync::remote::{run_cycle, SyncRemote};
 
@@ -122,6 +122,8 @@ pub async fn sync_once<R: SyncRemote>(
                         if snap_v != cur_v { return false; }
                         cur_v != Some(v) || snap_v.is_none()
                     }
+                    // Only ever adds or brings a date forward: nothing the user did is lost.
+                    FieldChange::Dates(_) => true,
                     FieldChange::Watermark(_) => {
                         let snap_v = snap.map(|s| s.watermark);
                         let cur_v = cur.map(|s| s.watermark);
@@ -173,6 +175,7 @@ pub async fn sync_once<R: SyncRemote>(
                         FieldChange::Status(_) => observed.status = after.status.clone(),
                         FieldChange::Score(_) => observed.score = after.score,
                         FieldChange::Note(_) => observed.note = after.note.clone(),
+                        FieldChange::Dates(_) => {}
                     }
                 }
                 if observed.anilist_id.is_none() {
@@ -192,12 +195,13 @@ pub async fn sync_once<R: SyncRemote>(
                     FieldChange::Status(_) => observed.status = snap.status.clone(),
                     FieldChange::Score(_) => observed.score = snap.score,
                     FieldChange::Note(_) => observed.note = snap.note.clone(),
+                    FieldChange::Dates(_) => {}
                 }
             }
             new_base.insert(
                 key.clone(),
                 BaseEntry {
-                    merged: record.clone(),
+                    merged: ShowRecord { dates: Default::default(), ..record.clone() },
                     observed,
                 },
             );
@@ -470,6 +474,50 @@ mod tests {
                     assert_eq!(seen, 0, "Episode {ep_num} must be unseen on B");
                 }
             }
+        });
+    }
+
+    /// The days A watched on reach B, before and after B knows the episodes, and an un-mark on B
+    /// takes them away from A too.
+    #[test]
+    fn watch_dates_travel_both_ways() {
+        let dir = TestDir::new("dates");
+        let remote = LocalFolderRemote::new(&dir.path);
+        let (db_a, db_b) = (make_db(), make_db());
+        let src_a = {
+            let d = db_a.lock().unwrap();
+            let src = setup_source(&d);
+            let sid = insert_series_with_anilist(&d, src, 1, "Show One", 5, 3);
+            d.set_followed_canonical(sid, true).unwrap();
+            d.conn.execute("UPDATE episodes SET seen_at='2026-03-0'||number||' 12:00:00' WHERE seen=1", []).unwrap();
+            src
+        };
+        let src_b = setup_source(&db_b.lock().unwrap());
+        let days = |db: &Mutex<Db>| -> Vec<String> {
+            let year = db.lock().unwrap().get_yearly_activity(2026).unwrap();
+            year.days.into_iter().filter(|d| d.count > 0).map(|d| d.day).collect()
+        };
+        let all = ["2026-03-01", "2026-03-02", "2026-03-03"];
+        tauri::async_runtime::block_on(async {
+            sync_once(&db_a, src_a, &remote, 1000).await.unwrap();
+            sync_once(&db_b, src_b, &remote, 2000).await.unwrap();
+            assert_eq!(days(&db_b), all, "before its episodes are known");
+
+            let sid_b = {
+                let d = db_b.lock().unwrap();
+                let sid: i64 = d.conn.query_row("SELECT id FROM series", [], |r| r.get(0)).unwrap();
+                insert_eps_seen_up_to(&d, sid, 5, 0);
+                sid
+            };
+            sync_once(&db_b, src_b, &remote, 3000).await.unwrap();
+            assert_eq!(days(&db_b), all);
+            let again = sync_once(&db_b, src_b, &remote, 3500).await.unwrap();
+            assert_eq!((again.local_changes, again.remote_changes, again.applied), (0, 0, 0));
+
+            db_b.lock().unwrap().set_seen_cascade(sid_b, "3", false).unwrap();
+            sync_once(&db_b, src_b, &remote, 4000).await.unwrap();
+            sync_once(&db_a, src_a, &remote, 5000).await.unwrap();
+            assert_eq!(days(&db_a), all[..2]);
         });
     }
 
