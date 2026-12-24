@@ -1,16 +1,20 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.1.0; en la rama `feature/downloads-look`, sin fusionar: lo de abajo). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.1.0; `develop` lleva sin publicar lo de abajo). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
-## En la rama `feature/downloads-look` (sin publicar)
+## En `develop`, sin publicar (#338)
 - **Descargas en Pendientes**: sin texto en las casillas (se llenan mientras baja, una línea verde al borde cuando está), y
   «Descargarlo todo» cuenta solo lo que falta por bajar.
 - **Web principal**: solo decide dónde se busca y se abre primero. Antes cambiaba la biblioteca, las listas, «Esta temporada» y
   los episodios de la ficha; y el primer escaneo de una web nueva duplicaba series y seguía temporadas que no tocaban.
 - **Reproductor propio** para los descargados (`src/player/`, sección en `AGENTS.md`): saltar la intro, seguir donde se dejó,
   imagen al pasar por la línea, velocidad y siguiente episodio. Probado en Linux con vídeos reales y con la app empaquetada.
-  Sin probar: Windows, y la pantalla completa con un gestor de ventanas de verdad (la pantalla de pruebas no lo tiene).
+  Sin probar: Windows, la pantalla completa con un gestor de ventanas de verdad (la pantalla de pruebas no lo tiene) y el sonido.
+- **Pruebas de punta a punta** (`npm run test:e2e`, Linux, 26 pruebas, fuera del CI): la app empaquetada con una biblioteca
+  inventada, vídeos, clics y teclas de verdad. Encontraron que el reproductor montaba un instante el episodio anterior con el
+  número del siguiente; corregido. Aparte, con red: una descarga real de 141 MB vista en el reproductor, y otra que pasó sola
+  de tres servidores caídos al siguiente (cancelada a medias por lenta).
 
 ## Abierto
 - Sin probar en Windows ni Android: los capítulos para leer sin conexión. El paso de descarga del recorrido de manga solo tiene test.
@@ -170,8 +174,8 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   reparación de temporadas mal enlazadas, una sola cuenta atrás, carga más fluida y la base de Android (#125-#138).
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
-## En `develop` sin publicar
-- Nada desde la 1.0.0. Lo que sigue son notas antiguas y pendientes.
+## Notas antiguas y pendientes
+- Lo que `develop` tiene sin publicar está arriba del todo.
 - Salió en 0.34.0:
 - 2026-12-19 manhwa y novelas (#296-#298, en `develop`): Weeb Central y Mangapill como fuentes de capítulos en inglés; lectura de novelas ligeras dentro de la app (`novel/`: Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español; lector de texto, lista de capítulos, caché `novel_cache` de 100 MB, tablas `novel_*` aditivas). Plan: `docs/superpowers/plans/2026-12-19-manhwa-and-light-novels.md`. Cada PR pasó 2-3 rondas de revisión independiente. Sin verificar: ninguna de las dos cosas se ha usado en la app real (solo tipos, build, tests y tres pruebas en vivo de las fuentes); maquetación, teclado, tema y «atrás» de Android del lector; un manhwa leído de punta a punta; las imágenes de Mangapill con el User-Agent de la app. Límites: los números de capítulo de novela son posiciones de la lista de cada sitio, las marcas de lectura van solo por número (dos idiomas con el mismo número comparten marca), Royal Road, Scribble Hub y FreeWebNovel dan 403 (Cloudflare), Weeb Central omite series con capítulos solo con prefijo de temporada (Tower of God), la API de Olympus no resolvía (no integrada). Reddit no se pudo consultar: Reddit bloquea las herramientas; las fuentes salen de la lista de plugins de LNReader y de sondeos a mano.
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
