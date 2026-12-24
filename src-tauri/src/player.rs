@@ -265,6 +265,7 @@ impl EpisodePlayer for AppWindowPlayer {
         })?;
         // Before `install`, which is what sends the window to the page.
         crate::viewer_guard::deny_permissions(&win);
+        crate::viewer_error::show_on_failure(&win);
         crate::ad_block::install(&win, &url);
         store_blocked_count_on_close(&win);
         if watched {

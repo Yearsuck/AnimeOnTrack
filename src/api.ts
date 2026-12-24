@@ -49,6 +49,7 @@ import type {
   PlayerSettings,
   SkipMode,
   EndLabels,
+  ErrorLabels,
   ListEntryMeta,
   NextAir,
   DownloadBatch,
@@ -99,7 +100,7 @@ export const openEpisode = (
     fullscreen?: boolean | null;
     replaces?: string | null;
     /** Words of the skip button, which the page of the viewer window draws. */
-    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string; end: EndLabels };
+    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string; end: EndLabels; error: ErrorLabels };
   }
 ) =>
   invoke<void>("open_episode", {

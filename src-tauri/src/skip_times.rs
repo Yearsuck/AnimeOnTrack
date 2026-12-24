@@ -64,6 +64,17 @@ pub struct SkipLabels {
     /// What to do at the end; `{number}` is the episode.
     #[serde(default)]
     pub end: EndLabels,
+    /// The page did not open.
+    #[serde(default)]
+    pub error: ErrorLabels,
+}
+
+/// Words of `viewer_error`; `{site}` in the title is the site.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ErrorLabels {
+    pub title: String,
+    pub text: String,
+    pub retry: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -91,6 +102,11 @@ static LABELS: std::sync::Mutex<Option<SkipLabels>> = std::sync::Mutex::new(None
 
 pub fn set_labels(labels: SkipLabels) {
     *LABELS.lock().unwrap_or_else(|e| e.into_inner()) = Some(labels);
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn error_labels() -> Option<ErrorLabels> {
+    LABELS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.error.clone())
 }
 
 /// Hands the segments to the window's page (`watch_progress.js`), which ignores them when it has
@@ -271,7 +287,7 @@ mod tests {
 
     #[test]
     fn the_page_gets_the_times_and_the_words() {
-        let labels = SkipLabels { op: "A \"b\"</script>".into(), recap: "r".into(), ed: "e".into(), back: "b".into(), jump: "j".into(), end: Default::default() };
+        let labels = SkipLabels { op: "A \"b\"</script>".into(), recap: "r".into(), ed: "e".into(), back: "b".into(), jump: "j".into(), end: Default::default(), error: Default::default() };
         set_labels(labels);
         let script = script_for("https://a.example/'\"x", &[segment("op", 1.0, 90.0, 1420.0)], SkipMode::Auto, true).unwrap();
         let call = script.split_once("p.skip(").unwrap().1.rsplit_once(")})()").unwrap().0;

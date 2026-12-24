@@ -320,6 +320,9 @@ export const ca: Messages = {
   "player.endTitle": "Fi de l'episodi {number}",
   "player.endNext": "Episodi següent",
   "player.endSeen": "Marca com a vist",
+  "player.errorTitle": "{site} no respon",
+  "player.errorText":
+    "Potser no hi ha connexió o la web ha caigut. Es tornarà a provar quan torni la connexió.",
   "player.play": "Reprodueix",
   "player.pause": "Pausa",
   "player.next": "Següent episodi: {number}",

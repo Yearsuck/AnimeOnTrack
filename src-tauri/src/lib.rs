@@ -43,6 +43,7 @@ mod swipe;
 mod sync;
 mod trailer_page;
 mod video_server;
+mod viewer_error;
 mod viewer_guard;
 mod cover_cache;
 #[cfg(desktop)]
