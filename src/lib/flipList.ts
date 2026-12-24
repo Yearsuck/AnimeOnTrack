@@ -21,6 +21,13 @@ export function slideFrom(before: Point | undefined, now: Point, scrollTop: numb
 
 const DURATION_MS = 280;
 
+/** Where the children are, with whatever is above the list counted: it can come and go too. */
+function placesOf(list: HTMLElement): [HTMLElement, Point][] {
+  const items = [...list.querySelectorAll<HTMLElement>(":scope > [data-series]")];
+  const above = items[0]?.offsetParent === list ? list.offsetTop : 0;
+  return items.map((el) => [el, { left: el.offsetLeft, top: el.offsetTop + above }]);
+}
+
 /**
  * Slides the children of `ref` to their new place when `order` changes (one left, or the sort
  * changed) instead of letting them jump. Children are told apart by `data-series`. Transform only;
@@ -40,10 +47,10 @@ export function useFlipList(ref: RefObject<HTMLElement | null>, order: string): 
     const still = prefersReducedMotion();
     const next = new Map<string, Point>();
     // Offsets ignore a running transform, so all are read first and in one layout.
-    const items = [...list.querySelectorAll<HTMLElement>(":scope > [data-series]")];
-    for (const el of items) next.set(el.dataset.series!, { left: el.offsetLeft, top: el.offsetTop });
-    for (const el of items) {
-      const slide = still ? null : slideFrom(places.current.get(el.dataset.series!), next.get(el.dataset.series!)!, scrollTop, viewHeight);
+    const items = placesOf(list);
+    for (const [el, place] of items) next.set(el.dataset.series!, place);
+    for (const [el, place] of items) {
+      const slide = still ? null : slideFrom(places.current.get(el.dataset.series!), place, scrollTop, viewHeight);
       if (!slide || typeof el.animate !== "function") continue;
       const running = new DOMMatrixReadOnly(getComputedStyle(el).transform);
       el.getAnimations().filter((a) => a.id === "flip-list").forEach((a) => a.cancel());
@@ -56,16 +63,16 @@ export function useFlipList(ref: RefObject<HTMLElement | null>, order: string): 
   }, [ref, order]);
 
   // A block that grows or shrinks (more episodes shown, a resized window) moves the ones below
-  // without a slide: note where they are now, or the next slide would start from the old place.
+  // without a slide, and so does what opens or closes above the list: note where they are now, or
+  // the next slide would start from the old place.
   useLayoutEffect(() => {
     const list = ref.current;
     if (!list || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      for (const el of list.querySelectorAll<HTMLElement>(":scope > [data-series]")) {
-        places.current.set(el.dataset.series!, { left: el.offsetLeft, top: el.offsetTop });
-      }
+      for (const [el, place] of placesOf(list)) places.current.set(el.dataset.series!, place);
     });
     observer.observe(list);
+    if (list.parentElement) observer.observe(list.parentElement);
     return () => observer.disconnect();
   }, [ref]);
 }

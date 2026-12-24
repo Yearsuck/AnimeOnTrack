@@ -75,11 +75,12 @@ export function pendingPlace(id: number, left: number): string {
 }
 
 /** The blocks of Pendientes, the first ones at once and the rest over the next frames. `order`
- *  names them (`pendingPlace`) in the order shown: when it changes they slide to their new place. */
-export function PendingList({ order, children }: { order: string[]; children: ReactNode[] }) {
+ *  names them (`pendingPlace`) in the order shown: when it changes they slide to their new place.
+ *  `count` is for a page where something above the list can leave with an episode. */
+export function PendingList({ order, count, children }: { order: string[]; count?: number; children: ReactNode[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const shown = useGradual(children.length, "", 12, 8);
-  useFlipList(ref, `${order.join()}#${shown}`);
+  useFlipList(ref, `${order.join()}#${shown}#${count ?? 0}`);
   return (
     <div className="pending-list" ref={ref}>
       {children.slice(0, shown)}

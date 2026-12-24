@@ -80,6 +80,39 @@ describe("the script of the viewer windows", () => {
     expect(again.video.currentTime).toBeGreaterThan(790);
   });
 
+  it("waits for the play button, which takes some players back to the start", () => {
+    const page = openPage({ url: PAGE, t: 700, d: 1400 });
+    page.video.paused = true;
+    page.run(10);
+    expect(page.video.currentTime).toBe(0);
+    page.video.paused = false;
+    page.run(4);
+    expect(page.video.currentTime).toBeGreaterThan(694);
+  });
+
+  it("goes on during the credits after a reload, and starts a finished episode over", () => {
+    const credits = openPage(null);
+    credits.run(4);
+    credits.video.currentTime = 1330; // 95 %
+    credits.run(10);
+    const reload = openPage(null, { ...credits.stored });
+    reload.run(6);
+    expect(reload.video.currentTime).toBeGreaterThan(1325);
+    // Another episode in between: this one was finished.
+    const other = openPage(null, { ...credits.stored });
+    other.location.href = "https://a.example/ep/10";
+    other.progress.read(); // opened, and left before its video played
+    const back = openPage(null, { ...other.stored });
+    back.run(6);
+    expect(back.video.currentTime).toBeLessThan(10);
+    // To the very end, and loaded again.
+    credits.video.currentTime = 1385;
+    credits.run(6);
+    const over = openPage(null, credits.stored);
+    over.run(6);
+    expect(over.video.currentTime).toBeLessThan(10);
+  });
+
   it("does not take the minute of another episode", () => {
     const page = openPage({ url: PAGE, t: 700, d: 1400 });
     page.location.href = "https://a.example/ep/10";

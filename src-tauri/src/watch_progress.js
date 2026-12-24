@@ -39,6 +39,18 @@
     }
     var first = saved;
     saved = savedFor(state.page);
+    // The page this window was on already: loaded again, not come back to after another episode.
+    var again = arrive(state.page);
+
+    function arrive(where) {
+      var all = kept(), same = all.last === where;
+      if (!same) keep(all, where);
+      return same;
+    }
+    function keep(all, where) {
+      all.last = where;
+      try { sessionStorage.setItem(NAME, JSON.stringify(all)); } catch (e) {}
+    }
 
     function follow() {
       var now = page(location.href);
@@ -46,6 +58,7 @@
       before = state.d && Date.now() - askedAt > 10000 ? { t: state.t, d: state.d } : null;
       state = { page: now, t: 0, d: 0 };
       saved = savedFor(now);
+      again = arrive(now);
       skip = null;
     }
 
@@ -71,8 +84,9 @@
         askedAt = Date.now();
         before = null;
         var at = state.d ? state : saved;
-        // Past the end it starts over; the app only keeps positions before it.
-        if (at && at !== first && at.t >= at.d * 0.92) at = null;
+        // A finished one starts over; the app only keeps positions before the end. Changing server
+        // or loading again during the credits is not finishing.
+        if (at && at !== first && at.t >= (at === state || again ? at.d - 30 : at.d * 0.92)) at = null;
         if (at && m.d >= MIN_SECONDS && e.source) e.source.postMessage({ aot: "resume", t: at.t, d: at.d }, "*");
         return;
       }
@@ -84,7 +98,7 @@
       if (m.t < 60 && saved) return;
       var all = kept();
       all[state.page] = { t: m.t, d: m.d };
-      try { sessionStorage.setItem(NAME, JSON.stringify(all)); } catch (e) {}
+      keep(all, state.page);
     });
   }
 
@@ -126,7 +140,8 @@
       tell(video, true);
       return;
     }
-    if (resume) {
+    // Once it plays: a player that waits for its button goes back to 0 when it is pressed.
+    if (resume && !video.paused && video.currentTime > 0) {
       var at = resume;
       resume = null;
       // Not when the player or the viewer already moved it, nor for another cut of the episode.

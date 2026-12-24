@@ -447,7 +447,10 @@ export function Pending({
         {planning && <WatchPlan groups={groups} onWatch={watch} />}
         <ContinueWatching groups={groups} onWatch={watch} />
         {/* Keyed by series id, not by title: two distinct `series` rows can carry the same title. */}
-        <PendingList order={groups.map((g) => pendingPlace(g.series.id, g.episodes.length))}>
+        <PendingList
+          order={groups.map((g) => pendingPlace(g.series.id, g.episodes.length))}
+          count={groups.reduce((sum, g) => sum + g.episodes.length, 0)}
+        >
           {groups.map(({ series, episodes: eps }) => (
             <PendingBlock
               key={series.id}
