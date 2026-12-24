@@ -82,6 +82,7 @@ export function PosterCard({
   meta,
   selected = false,
   selectable = false,
+  actionWhileSelectable = false,
   onActivate,
   corner,
   action,
@@ -99,6 +100,8 @@ export function PosterCard({
   selected?: boolean;
   /** Clicking toggles selection (adds the pressed state for assistive tech). */
   selectable?: boolean;
+  /** Clicking selects, and the action shows too until the card is selected. */
+  actionWhileSelectable?: boolean;
   /** Receives the `.poster` element (cover-grow animation origin). */
   onActivate: (poster?: HTMLElement | null) => void;
   corner?: ReactNode;
@@ -150,7 +153,7 @@ export function PosterCard({
             ✓
           </span>
         )}
-        {action && !selectable && (
+        {action && (!selectable || (actionWhileSelectable && !selected)) && (
           <div className="poster-action" onClick={stopCardEvent} onKeyDown={stopCardEvent}>
             {action}
           </div>
