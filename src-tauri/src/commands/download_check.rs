@@ -1,7 +1,8 @@
-//! Looks at the files behind what is stored as downloaded: one that is not there stops
-//! counting, so that it can be asked for again.
+//! Looks at the files behind what is stored as downloaded: one that is not there, or that is not the
+//! episode, stops counting, so that it can be asked for again.
 
 use super::*;
+use crate::download_safety::{far_too_short, is_decoy, is_safe_file_in_dir, mp4_seconds, remove_empty_dir_in_dir};
 use std::path::Path;
 use std::time::Duration;
 
@@ -15,6 +16,10 @@ type Stored = (i64, String, Option<i64>);
 enum Wrong {
     /// Moved, renamed or deleted by hand.
     Missing,
+    /// What a server shows in place of a deleted video. It is worth nothing: the file goes too.
+    Decoy,
+    /// Far too short to be the episode, which is no certainty: the file stays.
+    TooShort,
 }
 
 /// What is wrong with the stored downloads. Nothing is said of a file that cannot be looked for: the
@@ -27,11 +32,16 @@ fn wrong_downloads(downloads: &Path, stored: &[Stored]) -> Vec<(i64, String, Wro
     let there = |path: &str| Path::new(path).try_exists();
     let any_there = ours().any(|(_, path, _)| there(path).unwrap_or(false));
     ours()
-        .filter_map(|(id, path, _)| {
+        .filter_map(|(id, path, minutes)| {
             let file = Path::new(path);
             let wrong = match there(path) {
                 Ok(false) => (any_there || file.parent().is_some_and(Path::is_dir)).then_some(Wrong::Missing),
-                _ => None,
+                Ok(true) => mp4_seconds(file).and_then(|seconds| match far_too_short(seconds, *minutes) {
+                    true if is_decoy(seconds) => Some(Wrong::Decoy),
+                    true => Some(Wrong::TooShort),
+                    false => None,
+                }),
+                Err(_) => None,
             };
             Some((*id, path.clone(), wrong?))
         })
@@ -52,8 +62,14 @@ fn check(app: &AppHandle) -> Result<(), String> {
         wrong.retain(|(id, path, _)| db.forget_download(*id, path).unwrap_or(false));
         Ok(())
     })?;
-    for (id, _, why) in wrong {
+    for (id, path, why) in wrong {
         crate::file_log::info(&format!("download of episode {id} no longer counts: {why:?}"));
+        let file = Path::new(&path);
+        if why == Wrong::Decoy && is_safe_file_in_dir(&downloads, file) && std::fs::remove_file(file).is_ok() {
+            if let Some(parent) = file.parent() {
+                remove_empty_dir_in_dir(&downloads, parent);
+            }
+        }
         super::download::announce_gone(app, id);
     }
     Ok(())
@@ -116,14 +132,22 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_gone_stops_counting() {
+    fn what_is_not_the_episode_stops_counting() {
         let d = Dir::new("content");
         let stored = [
-            d.stored(1, "1/1.mp4", Some(video(1_420_000)), Some(24)),
-            d.stored(2, "1/2.mp4", None, Some(24)),
-            d.stored(3, "gone/3.mp4", None, Some(24)),
+            d.stored(1, "1/1.mp4", Some(video(281_899)), Some(24)),
+            d.stored(2, "1/2.mp4", Some(video(281_890)), Some(24)),
+            d.stored(3, "1/3.mp4", Some(video(1_420_000)), Some(24)),
+            d.stored(4, "1/4.mp4", Some(video(281_898)), None),
+            d.stored(5, "1/5.mp4", Some(video(281_898)), Some(5)),
+            d.stored(6, "1/6.ts", Some(vec![0x47; 400]), Some(24)),
+            d.stored(7, "1/7.mp4", None, Some(24)),
+            d.stored(8, "gone/8.mp4", None, Some(24)),
         ];
-        assert_eq!(d.wrong(&stored), [(2, Wrong::Missing), (3, Wrong::Missing)]);
+        assert_eq!(
+            d.wrong(&stored),
+            [(1, Wrong::Decoy), (2, Wrong::TooShort), (7, Wrong::Missing), (8, Wrong::Missing)],
+        );
     }
 
     #[test]

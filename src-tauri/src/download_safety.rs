@@ -293,6 +293,12 @@ pub fn far_too_short(seconds: f64, episode_minutes: Option<i64>) -> bool {
     episode_minutes.is_some_and(|m| m >= 15 && seconds < m as f64 * 60.0 / 4.0)
 }
 
+/// Whether it lasts what YourUpload answers in place of a deleted video: 281.899 s in the header of
+/// the file and 281.898 in its track.
+pub fn is_decoy(seconds: f64) -> bool {
+    (281.8975..281.9005).contains(&seconds)
+}
+
 fn read_exact_at(f: &mut std::fs::File, pos: u64, buf: &mut [u8]) -> std::io::Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     f.seek(SeekFrom::Start(pos))?;
