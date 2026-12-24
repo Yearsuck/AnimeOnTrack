@@ -1230,6 +1230,9 @@ impl Db {
              LEFT JOIN episodes e ON e.series_id = s.id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
              WHERE s.followed=1 OR s.watched_externally=1 OR s.watch_status IS NOT NULL
+                -- What was watched on a site that is not the followed one counts too.
+                OR (s.anilist_id IN (SELECT anilist_id FROM series WHERE followed=1)
+                    AND EXISTS (SELECT 1 FROM episodes x WHERE x.series_id=s.id AND x.seen=1))
              GROUP BY s.id",
         )?;
         struct Member {
@@ -1284,6 +1287,8 @@ impl Db {
         // are unioned across the group.
         struct Rep {
             member: Member,
+            /// What a site that is not followed adds to what was seen: episodes up to here are not next.
+            seen_elsewhere: i64,
             total_episodes: i64,
             seen_episodes: i64,
             watched_externally: bool,
@@ -1318,15 +1323,26 @@ impl Db {
                 .find(|m| m.catalog_episodes.is_some() || m.catalog_status.is_some())
                 .map(|m| (m.catalog_episodes, m.catalog_status.clone()))
                 .unwrap_or((None, None));
-            group.sort_by_key(|m| row_rank(&m.series, m.total));
+            // A row that is only here for what was seen on it never stands for the show.
+            let in_library = |m: &Member| m.series.followed || m.watched_externally || m.watch_status.is_some();
+            let seen_here = group.iter().filter(|m| in_library(m)).map(|m| m.seen).max().unwrap_or(0);
+            let seen_elsewhere = if seen_episodes > seen_here { seen_episodes } else { -1 };
+            group.sort_by_key(|m| (!in_library(m), row_rank(&m.series, m.total)));
             let site_facts = SiteFacts::of(group.iter().map(|m| &m.series));
             let kind = group.iter().find_map(|m| m.kind.clone().filter(|k| !k.is_empty()));
             let mut member = group.into_iter().next().unwrap();
+            // Without AniList to settle it, one site that lists old shows as airing is not enough:
+            // the row that stands for the show decides, or finished shows would go back to Watching.
+            let own_airing = member.series.is_airing;
             site_facts.apply(&mut member.series);
+            if group_anilist_id.is_none() {
+                member.series.is_airing = own_airing;
+            }
             member.series.followed = group_followed;
             member.kind = kind.or(member.kind);
             reps.push(Rep {
                 member,
+                seen_elsewhere,
                 total_episodes,
                 seen_episodes,
                 watched_externally,
@@ -1357,7 +1373,7 @@ impl Db {
 
         let mut out = Vec::with_capacity(reps.len());
         for r in reps {
-            let next_episode = self.next_unseen_episode(r.member.series.id)?;
+            let next_episode = self.next_unseen_episode_above(r.member.series.id, r.seen_elsewhere)?;
             let genres = genres_by_series.remove(&r.member.series.id).unwrap_or_default();
             let new_season = r
                 .group_anilist_id

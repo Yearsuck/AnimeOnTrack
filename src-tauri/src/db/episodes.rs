@@ -881,14 +881,15 @@ impl Db {
     /// INTEGER) ASC, id ASC`. Deliberately reuses that exact ORDER BY rather
     /// than a different numeric parse, so this can never disagree with what
     /// `SeriesDetail` shows as "next" for the same series.
-    pub fn next_unseen_episode(&self, series_id: i64) -> Result<Option<crate::models::NextEpisode>> {
+    /// Leaves out the episodes up to number `above`.
+    pub fn next_unseen_episode_above(&self, series_id: i64, above: i64) -> Result<Option<crate::models::NextEpisode>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, number, title, url FROM episodes
-             WHERE series_id=?1 AND seen=0
+             WHERE series_id=?1 AND seen=0 AND CAST(number AS INTEGER) > ?2
              ORDER BY CAST(number AS INTEGER) ASC, id ASC
              LIMIT 1",
         )?;
-        let mut rows = stmt.query_map([series_id], |r| {
+        let mut rows = stmt.query_map([series_id, above], |r| {
             Ok(crate::models::NextEpisode {
                 id: r.get(0)?,
                 number: r.get(1)?,

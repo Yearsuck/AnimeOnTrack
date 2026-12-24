@@ -2503,3 +2503,54 @@ fn upsert_series_folds_an_old_aniwaves_path_into_the_new_one() {
     let other = db.upsert_series(src, &mk_airing("200-one-piece-film", "One Piece Film", None)).unwrap();
     assert_ne!(old, other, "a different title stays its own row");
 }
+
+fn with_seen(db: &Db, src: i64, slug: &str, title: &str, airing: bool, seen: i64) -> i64 {
+    let row = crate::models::Series { is_airing: airing, ..mk_airing(slug, title, None) };
+    let sid = db.upsert_series(src, &row).unwrap();
+    for n in 1..=seen {
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: n.to_string(), title: None, url: format!("{src}/{slug}/{n}"),
+            released_at: None, seen: true, download_path: None, download_status: None,
+        }).unwrap();
+    }
+    sid
+}
+
+#[test]
+fn list_library_counts_what_was_seen_on_a_site_that_is_not_the_followed_one() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeFLV", "a", "animeflv").unwrap();
+    let b = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    let followed = with_seen(&db, a, "x", "Aristocrat 3", false, 8);
+    let other = with_seen(&db, b, "y", "Kizoku 3", false, 11);
+    with_seen(&db, b, "z", "Never Followed", false, 2);
+    db.set_anilist_id(followed, 5).unwrap();
+    db.set_anilist_id(other, 5).unwrap();
+    db.conn.execute("UPDATE series SET followed=(id=?1)", [followed]).unwrap();
+    let unseen = |sid: i64, n: i64| {
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: n.to_string(), title: None, url: format!("{sid}/{n}"),
+            released_at: None, seen: false, download_path: None, download_status: None,
+        }).unwrap();
+    };
+    (9..=12).for_each(|n| unseen(followed, n));
+    (12..=14).for_each(|n| unseen(other, n));
+    let items = db.list_library().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].seen_episodes, 11);
+    assert_eq!((items[0].series.id, items[0].series.followed), (followed, true), "the followed row stands for it");
+    assert_eq!(items[0].next_episode.as_ref().unwrap().number, "12", "not one already seen elsewhere");
+}
+
+#[test]
+fn an_unlinked_finished_show_is_not_airing_because_another_site_lists_it() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let b = db.upsert_source("MonosChinos", "b", "monoschinos").unwrap();
+    for (src, airing, seen) in [(a, false, 26), (b, true, 10)] {
+        let id = with_seen(&db, src, "kami", "Kami no Tou", airing, seen);
+        db.set_followed(id, true).unwrap();
+    }
+    let items = db.list_library().unwrap();
+    assert_eq!((items.len(), items[0].series.is_airing), (1, false));
+}
