@@ -225,13 +225,16 @@ pub struct CatalogFacets {
 /// frontend loads this once per mount, tolerating staleness until the next
 /// sync (facets only change after a re-sync).
 #[tauri::command]
-pub async fn get_catalog_facets(state: State<'_, AppState>) -> Result<CatalogFacets, String> {
-    Ok(state.with_db(|db| {
-        let genres = db.distinct_catalog_genres()?;
-        let formats = db.distinct_catalog_formats()?;
-        let studios = db.distinct_catalog_studios()?;
-        Ok(CatalogFacets { genres, formats, studios })
-    })?)
+pub async fn get_catalog_facets(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    super::heavy_reads::answer(&state, &super::heavy_reads::FACETS, 0)
+}
+
+pub(super) fn facets(db: &Db) -> Result<CatalogFacets, crate::error::AppError> {
+    Ok(CatalogFacets {
+        genres: db.distinct_catalog_genres()?,
+        formats: db.distinct_catalog_formats()?,
+        studios: db.distinct_catalog_studios()?,
+    })
 }
 
 #[derive(Serialize, Clone)]
@@ -421,6 +424,7 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
     let mut done = 0i64;
     let _ = app.emit("catalog-backfill-progress", CatalogBackfillProgress { done, total });
 
+    let _quiet = QuietJob(&state);
     for batch in stale_ids.chunks(crate::anilist::MAX_IDS_PER_REQUEST * crate::anilist::PAGES_PER_REQUEST as usize) {
         // Re-checked per batch: the phone may have left Wi-Fi since the start.
         if !crate::metered_data::should_run_background_heavy_work(&app) {
@@ -434,7 +438,7 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
                 let sort_order = db.catalog_sort_order(anime.id)?;
                 items.push((anime, sort_order));
             }
-            db.upsert_catalog_anime_batch(&items)?;
+            db.quietly(|db| db.upsert_catalog_anime_batch(&items))?;
             Ok(())
         })?;
         // Counted over the batch, not the response: ids AniList no longer
@@ -491,6 +495,7 @@ pub async fn refresh_catalog_status(state: State<'_, AppState>) -> Result<Option
     let stale_ids = state.with_db(|db| Ok(db.stale_status_ids()?))?;
 
     let mut done = 0i64;
+    let _quiet = QuietJob(&state);
     for batch in stale_ids.chunks(crate::anilist::MAX_IDS_PER_REQUEST * crate::anilist::PAGES_PER_REQUEST as usize) {
         let started = std::time::Instant::now();
         let fetched = crate::anilist::fetch_by_ids_multi(batch).await.map_err(|e| e.to_string())?;
@@ -500,7 +505,7 @@ pub async fn refresh_catalog_status(state: State<'_, AppState>) -> Result<Option
                 let sort_order = db.catalog_sort_order(anime.id)?;
                 items.push((anime, sort_order));
             }
-            db.upsert_catalog_anime_batch(&items)?;
+            db.quietly(|db| db.upsert_catalog_anime_batch(&items))?;
             Ok(())
         })?;
         done += batch.len() as i64;
@@ -650,6 +655,17 @@ pub async fn export_catalog_snapshot(app: AppHandle, state: State<'_, AppState>)
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// A job writing through `Db::quietly`: when it ends, well or badly, what it wrote counts.
+struct QuietJob<'a>(&'a AppState);
+impl Drop for QuietJob<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.with_db(|db| {
+            db.count_quiet_writes();
+            Ok(())
+        });
+    }
+}
+
 async fn run_catalog_sync(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -722,6 +738,7 @@ async fn run_catalog_sync(
 
     let mut synced = state.with_db(|db| Ok(db.catalog_count()?))?;
 
+    let quiet = QuietJob(&state);
     for partition in &partitions_to_run {
         let mut page = 1i64;
         loop {
@@ -743,7 +760,7 @@ async fn run_catalog_sync(
                     .enumerate()
                     .map(|(idx, anime)| (anime, synced + idx as i64))
                     .collect();
-                db.upsert_catalog_anime_batch(&items)?;
+                db.quietly(|db| db.upsert_catalog_anime_batch(&items))?;
                 Ok(db.catalog_count()?)
             })?;
             let total = FULL_SYNC_ESTIMATE.max(synced);
@@ -780,6 +797,7 @@ async fn run_catalog_sync(
         })?;
     }
 
+    drop(quiet);
     let _ = app.emit("catalog-sync-progress", CatalogSyncProgress { synced, total: synced });
     Ok(synced)
 }

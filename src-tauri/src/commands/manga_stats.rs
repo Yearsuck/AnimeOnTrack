@@ -10,9 +10,7 @@ use crate::models::YearlyActivity;
 /// something is written (see `read_memo.rs`).
 #[tauri::command]
 pub async fn manga_stats(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
-    let now = chrono::Utc::now().timestamp();
-    let json = state.with_db(|db| state.read_memo.json("manga_stats", db, 0, now, || Ok(db.manga_stats()?)))?;
-    Ok(tauri::ipc::Response::new(json))
+    super::heavy_reads::answer(&state, &super::heavy_reads::MANGA_STATS, 0)
 }
 
 #[tauri::command]

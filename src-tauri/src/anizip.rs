@@ -113,7 +113,7 @@ impl Drop for RunningGuard {
 fn store_map(app: &tauri::AppHandle, id: i64, entries: &[MapEntry], now: i64) {
     let state = app.state::<crate::commands::AppState>();
     let result = match state.db.lock() {
-        Ok(db) => db.replace_episode_map(id, entries, now),
+        Ok(db) => db.quietly(|db| db.replace_episode_map(id, entries, now)),
         Err(_) => return,
     };
     if let Err(e) = result {
@@ -170,6 +170,9 @@ async fn run_sync(app: tauri::AppHandle) {
             }
             tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         }
+    }
+    if let Ok(db) = app.state::<crate::commands::AppState>().db.lock() {
+        db.count_quiet_writes();
     }
 }
 

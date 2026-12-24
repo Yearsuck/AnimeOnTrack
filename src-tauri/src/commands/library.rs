@@ -1,15 +1,13 @@
 use crate::lock_util::LockRecover;
+use super::heavy_reads::{self, answer};
 use super::*;
+use crate::error::AppError;
 
 /// Followed series with episode counts, for the library view.
 #[tauri::command]
 pub async fn list_library(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = get_source_id(&state)?;
-    let now = chrono::Utc::now().timestamp();
-    let json = state.with_db(|db| {
-        state.read_memo.json("library", db, src, now, || Ok(db.list_library(src)?))
-    })?;
-    Ok(tauri::ipc::Response::new(json))
+    answer(&state, &heavy_reads::LIBRARY, src)
 }
 
 /// Pending queue grouped per series, ordered by episodes-remaining per series. `sort` is the
@@ -20,26 +18,31 @@ pub async fn list_pending(
     state: State<'_, AppState>,
     sort: Option<String>,
 ) -> Result<tauri::ipc::Response, String> {
-    let (name, sort) = match sort.as_deref() {
-        Some("remaining_desc") => ("pending_desc", crate::db::PendingSort::RemainingDesc),
-        _ => ("pending_asc", crate::db::PendingSort::RemainingAsc),
+    let read = match sort.as_deref() {
+        Some("remaining_desc") => &heavy_reads::PENDING_DESC,
+        _ => &heavy_reads::PENDING_ASC,
     };
     let src = state.source_id.lock_or_recover().unwrap_or(0);
-    let now = chrono::Utc::now().timestamp();
-    let json = state.with_db(|db| {
-        state.read_memo.json(name, db, src, now, || {
-            let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
-            let priority = db.get_site_priority(&known)?;
-            let mut groups = group_pending(db.list_pending(src, sort, &priority)?);
-            let ids: Vec<i64> = groups.iter().map(|g| g.series.id).collect();
-            let minutes = db.episode_minutes(&ids)?;
-            for g in &mut groups {
-                g.episode_minutes = minutes.get(&g.series.id).copied().unwrap_or(24);
-            }
-            Ok(groups)
-        })
-    })?;
-    Ok(tauri::ipc::Response::new(json))
+    answer(&state, read, src)
+}
+
+fn site_priority(db: &Db) -> Result<Vec<String>, AppError> {
+    let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
+    Ok(db.get_site_priority(&known)?)
+}
+
+pub(super) fn pending_groups(db: &Db, src: i64, sort: crate::db::PendingSort) -> Result<Vec<PendingGroup>, AppError> {
+    let mut groups = group_pending(db.list_pending(src, sort, &site_priority(db)?)?);
+    let ids: Vec<i64> = groups.iter().map(|g| g.series.id).collect();
+    let minutes = db.episode_minutes(&ids)?;
+    for g in &mut groups {
+        g.episode_minutes = minutes.get(&g.series.id).copied().unwrap_or(24);
+    }
+    Ok(groups)
+}
+
+pub(super) fn count_pending(db: &Db, src: i64) -> Result<i64, AppError> {
+    Ok(db.pending_count(src, &site_priority(db)?)?)
 }
 
 #[derive(serde::Serialize)]
@@ -68,15 +71,7 @@ fn group_pending(rows: Vec<(Series, Episode)>) -> Vec<PendingGroup> {
 #[tauri::command]
 pub async fn pending_count(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = state.source_id.lock_or_recover().unwrap_or(0);
-    let now = chrono::Utc::now().timestamp();
-    let json = state.with_db(|db| {
-        state.read_memo.json("pending_count", db, src, now, || {
-            let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
-            let priority = db.get_site_priority(&known)?;
-            Ok(db.pending_count(src, &priority)?)
-        })
-    })?;
-    Ok(tauri::ipc::Response::new(json))
+    answer(&state, &heavy_reads::PENDING_COUNT, src)
 }
 
 /// Series with the given backlog status ('want' or 'discarded'), for the

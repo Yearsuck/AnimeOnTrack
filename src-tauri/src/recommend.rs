@@ -120,7 +120,7 @@ pub fn recency_term(start_date: Option<i64>, now_unix: i64) -> f64 {
 /// User taste signals beyond broad genre and format: tags (sub-genres, tropes,
 /// themes) and studios. Both maps are normalized to `[0, 1]` by the maximum positive
 /// raw value, with non-positive values dropped. Empty maps represent cold start.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TasteSignals {
     pub tag_affinity: HashMap<String, f64>,
     pub studio_affinity: HashMap<String, f64>,
