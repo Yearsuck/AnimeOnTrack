@@ -398,8 +398,7 @@ export const ca: Messages = {
   "library.cancelSelect": "Cancel·la",
   "library.selectedCount": "{count} {count|seleccionat|seleccionats}",
   "library.bulkRemove": "Deixa de seguir",
-  "library.bulkRemoveConfirm":
-    "Vols deixar de seguir {count} {count|sèrie|sèries}? Perdràs els episodis que tenies marcats.",
+  "library.bulkRemoveConfirm": "Vols deixar de seguir {count} {count|sèrie|sèries}?",
   "library.deselectAll": "Treu la selecció",
   "library.moreFilters": "Més filtres",
   "library.lessFilters": "Menys filtres",

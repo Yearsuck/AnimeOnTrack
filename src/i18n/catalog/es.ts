@@ -402,8 +402,7 @@ export const es = {
   "library.cancelSelect": "Cancelar",
   "library.selectedCount": "{count} {count|seleccionado|seleccionados}",
   "library.bulkRemove": "Dejar de seguir",
-  "library.bulkRemoveConfirm":
-    "¿Dejar de seguir {count} {count|serie|series}? Perderás los episodios que tenías marcados.",
+  "library.bulkRemoveConfirm": "¿Dejar de seguir {count} {count|serie|series}?",
   "library.deselectAll": "Quitar la selección",
   "library.moreFilters": "Más filtros",
   "library.lessFilters": "Menos filtros",

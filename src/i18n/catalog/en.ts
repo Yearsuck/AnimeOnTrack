@@ -388,8 +388,7 @@ export const en: Messages = {
   "library.cancelSelect": "Cancel",
   "library.selectedCount": "{count} selected",
   "library.bulkRemove": "Unfollow",
-  "library.bulkRemoveConfirm":
-    "Unfollow {count} {count|show|shows}? You will lose the episodes you had marked.",
+  "library.bulkRemoveConfirm": "Unfollow {count} {count|show|shows}?",
   "library.deselectAll": "Clear selection",
   "library.moreFilters": "More filters",
   "library.lessFilters": "Fewer filters",

@@ -11,6 +11,7 @@ import {
   type NovelProgress,
 } from "../../api";
 import { BatchBar } from "../../components/BatchBar";
+import { ConfirmButton } from "../../components/ConfirmButton";
 import { GradualGrid } from "../../components/GradualGrid";
 import { GenreFilter } from "../../components/library/GenreFilter";
 import { LibraryFilterBar, SegRow } from "../../components/library/LibraryFilterBar";
@@ -364,18 +365,13 @@ export function MangaLibraryView({
                   >
                     {t("watch.moveTo", { status: t("manga.status.planned") })}
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    disabled={batching}
-                    onClick={() => {
-                      if (window.confirm(t("mlib.bulkRemoveConfirm", { count: selected.size }))) {
-                        void forSelected(mangaUnfollow);
-                      }
-                    }}
-                  >
-                    {t("library.bulkRemove")}
-                  </button>
+                  <ConfirmButton
+                    label={t("library.bulkRemove")}
+                    question={t("mlib.bulkRemoveConfirm", { count: selected.size })}
+                    className="btn btn-ghost"
+                    disabled={batching || selected.size === 0}
+                    onConfirm={() => void forSelected(mangaUnfollow)}
+                  />
                   <button type="button" className="btn btn-ghost" disabled={batching} onClick={endSelection}>
                     {t("library.deselectAll")}
                   </button>
