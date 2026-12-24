@@ -421,6 +421,8 @@ export const en: Messages = {
   "library.emptyWatching":
     "You are not watching anything right now. Start something from “Not started”.",
   "library.emptyPlan": "Nothing to start. The shows you save will be here.",
+  "library.emptyPaused": "No paused shows.",
+  "library.emptyDropped": "No dropped shows.",
   "library.emptyCompleted": "You haven't finished any show yet.",
   "library.epPill": "Ep {number}",
 

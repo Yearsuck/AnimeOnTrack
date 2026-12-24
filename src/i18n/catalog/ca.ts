@@ -430,6 +430,8 @@ export const ca: Messages = {
   "library.goPlan": "Ves a «Per començar»",
   "library.emptyWatching": "Ara mateix no estàs mirant res. Comença una sèrie de «Per començar».",
   "library.emptyPlan": "No hi ha res per començar. Les sèries que desis sortiran aquí.",
+  "library.emptyPaused": "No tens cap sèrie en pausa.",
+  "library.emptyDropped": "No has abandonat cap sèrie.",
   "library.emptyCompleted": "Encara no has acabat cap sèrie.",
   "library.epPill": "Ep {number}",
 

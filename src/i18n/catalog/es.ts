@@ -434,6 +434,8 @@ export const es = {
   "library.goPlan": "Ir a «Por empezar»",
   "library.emptyWatching": "No estás viendo nada ahora mismo. Empieza una serie de «Por empezar».",
   "library.emptyPlan": "No hay nada por empezar. Las series que guardes saldrán aquí.",
+  "library.emptyPaused": "No tienes ninguna serie en pausa.",
+  "library.emptyDropped": "No has abandonado ninguna serie.",
   "library.emptyCompleted": "Todavía no has terminado ninguna serie.",
   "library.epPill": "Ep {number}",
 
