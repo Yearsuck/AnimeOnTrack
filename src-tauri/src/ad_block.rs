@@ -468,15 +468,26 @@ pub fn install(win: &tauri::WebviewWindow, url: &url::Url) {
     #[cfg(windows)]
     {
         let target = url.to_string();
+        // The window is blank until then: whatever fails, it must get to its page. Later, and not
+        // from inside the callback, which runs in the middle of the window's own event.
+        let (late_win, late_url) = (win.clone(), url.clone());
+        let navigate_anyway = move || {
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = late_win.navigate(late_url) {
+                    eprintln!("[ad_block] second navigation: {e}");
+                }
+            });
+        };
         let queued = win.with_webview(move |platform| unsafe {
             let Ok(core) = platform.controller().CoreWebView2() else {
-                return;
+                return navigate_anyway();
             };
             if let Err(e) = windows_filter::register(&core) {
                 eprintln!("[ad_block] request filter: {e}");
             }
             if let Err(e) = core.Navigate(&windows::core::HSTRING::from(target)) {
                 eprintln!("[ad_block] first navigation: {e}");
+                navigate_anyway();
             }
         });
         if queued.is_err() {
