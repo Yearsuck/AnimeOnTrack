@@ -56,3 +56,13 @@ export function StatusChips<T extends string>({
     </div>
   );
 }
+
+/** The colours of the cover, out of focus, as light behind the top of a title page. */
+export function CoverGlow({ src }: { src: string | null }) {
+  if (!src) return null;
+  return (
+    <div className="detail-glow" aria-hidden="true">
+      <img key={src} src={src} alt="" />
+    </div>
+  );
+}

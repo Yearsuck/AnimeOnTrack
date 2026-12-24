@@ -30,7 +30,7 @@ import { NovelProgressPanel } from "./NovelProgress";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
 import { sourceLabel } from "../../lib/mangaSources";
 import { CheckMark } from "../../components/CheckMark";
-import { DetailFacts, DetailGenres, StatusChips } from "../../components/detail/DetailParts";
+import { CoverGlow, DetailFacts, DetailGenres, StatusChips } from "../../components/detail/DetailParts";
 import { RelatedRow } from "../../components/detail/RelatedRow";
 import { ProgressTrack } from "../../components/ProgressTrack";
 import { ScoreNote } from "../../components/ScoreNote";
@@ -335,6 +335,7 @@ export function MangaDetail({
         </p>
       )}
       <header className={`detail-hero${banner ? " has-banner" : ""}`}>
+        <CoverGlow src={cover} />
         {banner && (
           <img className="detail-banner" src={banner} alt="" aria-hidden="true" onError={() => setBannerFailed(banner)} />
         )}

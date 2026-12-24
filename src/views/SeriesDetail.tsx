@@ -43,7 +43,7 @@ import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
 import { CheckMark } from "../components/CheckMark";
-import { DetailFacts, DetailGenres } from "../components/detail/DetailParts";
+import { CoverGlow, DetailFacts, DetailGenres } from "../components/detail/DetailParts";
 import { RelatedRow } from "../components/detail/RelatedRow";
 import { ProgressTrack } from "../components/ProgressTrack";
 import { TrailerBox } from "../components/TrailerBox";
@@ -535,6 +535,7 @@ export function SeriesDetail({
       </button>
 
       <header className={`detail-hero${banner ? " has-banner" : ""}`}>
+        <CoverGlow src={detailCover} />
         {banner && (
           <img
             className="detail-banner"
