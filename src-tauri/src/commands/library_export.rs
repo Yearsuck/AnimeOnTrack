@@ -11,7 +11,7 @@ pub struct LibraryExportResult {
     pub counts: ExportCounts,
 }
 
-fn write_into(dir: &Path, file: &str, text: &str) -> Result<PathBuf, String> {
+fn write_into(dir: &Path, file: &str, text: &[u8]) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(file);
     if let Err(e) = std::fs::write(&path, text) {
@@ -39,19 +39,58 @@ pub async fn export_library(
     let (text, counts) = render(&lib, format, &now.to_rfc3339())?;
 
     let file = format!("{}.{}", now.format("animeontrack-library-%Y%m%d-%H%M%S"), format.extension());
+    let path = write_to_downloads(&app, file, text.into_bytes()).await?;
+    Ok(LibraryExportResult { path, counts })
+}
+
+/// Into the user's Downloads folder, else `<app_data>/exports`. Returns the real path.
+async fn write_to_downloads(app: &AppHandle, file: String, content: Vec<u8>) -> Result<String, String> {
     let downloads = app.path().download_dir().ok();
     let fallback = app.path().app_data_dir().map_err(|e| e.to_string())?.join("exports");
     let path = tauri::async_runtime::spawn_blocking(move || -> Result<PathBuf, String> {
         if let Some(dir) = downloads {
-            if let Ok(p) = write_into(&dir, &file, &text) {
+            if let Ok(p) = write_into(&dir, &file, &content) {
                 return Ok(p);
             }
         }
-        write_into(&fallback, &file, &text)
+        write_into(&fallback, &file, &content)
     })
     .await
     .map_err(|e| e.to_string())??;
-    Ok(LibraryExportResult { path: path.to_string_lossy().into_owned(), counts })
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// A copy on disk of an AniList cover, for that picture: their server does not let a page read the
+/// pixels of what it shows.
+#[tauri::command]
+pub async fn local_cover(app: AppHandle, url: String) -> Result<String, String> {
+    let path = crate::cover_cache::cache_cover_image(&app, &url).await.map_err(|e| e.to_string())?;
+    Ok(format!("file:{}", path.to_string_lossy().replace('\\', "/")))
+}
+
+/// Saves the picture of the year in review, drawn by the screen (a PNG in base64).
+#[tauri::command]
+pub async fn save_recap_image(app: AppHandle, year: i32, png: String) -> Result<String, String> {
+    let bytes = decode_png(&png)?;
+    write_to_downloads(&app, format!("animeontrack-{year}-{}.png", Local::now().format("%H%M%S")), bytes).await
+}
+
+fn decode_png(text: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| e.to_string())?;
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Ok(bytes) } else { Err("not a PNG image".into()) }
+}
+
+#[cfg(test)]
+mod image_tests {
+    #[test]
+    fn only_a_png_is_saved() {
+        use base64::Engine;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        assert!(super::decode_png(&b64(b"\x89PNG\r\n\x1a\nrest")).is_ok());
+        assert!(super::decode_png(&b64(b"MZ\x90")).is_err());
+        assert!(super::decode_png("%%%").is_err());
+    }
 }
 
 /// Merge a JSON file written by `export_library` (possibly on another computer) into this

@@ -28,6 +28,7 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 vi.mock("../i18n", () => ({ useT: () => (key: string, vars?: { count?: number }) => (vars?.count === undefined ? key : `${key}:${vars.count}`) }));
 vi.mock("../api", () => ({
+  watchPositions: vi.fn(() => Promise.resolve([])),
   getActiveSite: vi.fn(() => Promise.resolve({ id: "animeflv" })),
   listPending: vi.fn(() => Promise.resolve([])),
 }));
@@ -38,12 +39,13 @@ import { Pending } from "./Pending";
 
 const onOpenSeries = () => {};
 const onChanged = () => {};
+const onCount = () => {};
 
 function render(refreshSignal: number) {
   hooks.index = 0;
   hooks.cbIndex = 0;
   hooks.stateIndex = 0;
-  return Pending({ onOpenSeries, onChanged, refreshSignal });
+  return Pending({ onOpenSeries, onChanged, onCount, refreshSignal });
 }
 
 describe("Pending fetching", () => {

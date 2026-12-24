@@ -143,6 +143,26 @@ pub(crate) fn minutes_per_episode(format: Option<&str>) -> i64 {
     }
 }
 
+impl crate::db::Db {
+    /// Minutes of one episode of each series: AniList's figure, else an estimate from the format.
+    pub fn episode_minutes(&self, series_ids: &[i64]) -> rusqlite::Result<std::collections::HashMap<i64, i64>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT c.duration, c.format, s.kind FROM series s
+             LEFT JOIN anilist_catalog c ON c.id = s.anilist_id WHERE s.id = ?1",
+        )?;
+        let mut out = std::collections::HashMap::with_capacity(series_ids.len());
+        for &id in series_ids {
+            let minutes = stmt.query_row([id], |r| {
+                let (format, kind): (Option<String>, Option<String>) = (r.get(1)?, r.get(2)?);
+                Ok(known_duration(r.get(0)?)
+                    .unwrap_or_else(|| minutes_per_episode(format.as_deref().or(kind.as_deref()))))
+            })?;
+            out.insert(id, minutes);
+        }
+        Ok(out)
+    }
+}
+
 /// The type label of a series: the AniList catalog format when linked, else the
 /// site's free-text kind. Both are put in the vocabulary the Library filter
 /// already uses (`Library.tsx` `normalizeKind`: TV, MOVIE, OVA, ONA, SPECIAL
@@ -460,7 +480,7 @@ struct SeriesWatchRow {
 /// is missing data (AniList reports 0 for some entries), not a zero-minute
 /// episode, so callers fall back to their estimate instead of pricing every
 /// episode at nothing.
-fn known_duration(duration: Option<i64>) -> Option<i64> {
+pub(super) fn known_duration(duration: Option<i64>) -> Option<i64> {
     duration.filter(|&minutes| minutes > 0)
 }
 
@@ -752,11 +772,8 @@ impl Db {
     pub fn get_tag_cards(&self, limit: usize) -> Result<Vec<crate::models::GenreCard>> {
         self.taste_cards(
             |db, groups| {
-                let mut map = HashMap::new();
-                for id in groups.iter().flat_map(|g| g.member_ids.iter().copied()) {
-                    map.insert(id, db.stats_tags(id)?);
-                }
-                Ok(map)
+                let ids: Vec<i64> = groups.iter().flat_map(|g| g.member_ids.iter().copied()).collect();
+                db.stats_tags_batch(&ids)
             },
             Some(limit),
         )
@@ -824,7 +841,7 @@ impl Db {
     /// genres mapped through `stats_genre_label` (unmapped site labels
     /// dropped). Same precedence as the `series_effective_genres` view minus
     /// its AniList tags, which stay in that view for Descubrir's affinity but
-    /// read as a hairball of 15+ "genres" per show here (see `stats_tags`).
+    /// read as a hairball of 15+ "genres" per show here (see `stats_tags_batch`).
     /// Returns id -> sorted, de-duplicated genres (every requested id present,
     /// possibly empty).
     /// Also backs the Biblioteca genre filter, so the library and the stats
@@ -870,19 +887,24 @@ impl Db {
         Ok(map)
     }
 
-    /// AniList tags (rank >= `STATS_TAG_MIN_RANK`) of one linked series row.
-    fn stats_tags(&self, series_id: i64) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT DISTINCT ct.tag
-             FROM series s
-             JOIN anilist_catalog_tags ct ON ct.anilist_id = s.anilist_id
-             WHERE s.id = ?1 AND ct.rank >= ?2
-             ORDER BY ct.tag",
-        )?;
-        let rows = stmt
-            .query_map((series_id, STATS_TAG_MIN_RANK), |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+    /// AniList tags (rank >= `STATS_TAG_MIN_RANK`) of many series rows, in chunks like
+    /// `stats_genres_for_groups`. Unlinked rows have no entry.
+    fn stats_tags_batch(&self, series_ids: &[i64]) -> Result<HashMap<i64, Vec<String>>> {
+        let mut map: HashMap<i64, Vec<String>> = HashMap::new();
+        for chunk in series_ids.chunks(450) {
+            let ids = chunk.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT s.id, ct.tag
+                 FROM series s
+                 JOIN anilist_catalog_tags ct ON ct.anilist_id = s.anilist_id
+                 WHERE s.id IN ({ids}) AND ct.rank >= ?1"
+            ))?;
+            for row in stmt.query_map([STATS_TAG_MIN_RANK], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+                let (id, tag) = row?;
+                map.entry(id).or_default().push(tag);
+            }
+        }
+        Ok(map)
     }
 
     /// Show count per `kind` ("TV"/"OVA"/...) over followed and "Ya lo vi"
@@ -965,6 +987,17 @@ impl Db {
         Ok(ids)
     }
 
+    /// (anilist_id, label) rows of `sql`, grouped by entry.
+    fn labels_by_anilist_id(&self, sql: &str) -> Result<HashMap<i64, Vec<String>>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let mut out: HashMap<i64, Vec<String>> = HashMap::new();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, label) = row?;
+            out.entry(id).or_default().push(label);
+        }
+        Ok(out)
+    }
+
     /// The same taste weighting as `get_genre_affinity` (+2 followed, +1
     /// "want", -1.5 discarded, folded onto AniList's canonical genre names),
     /// but computed over the **whole library** instead of one `source_id`, and
@@ -982,64 +1015,79 @@ impl Db {
     /// site-agnostic; this one now is too.
     pub fn get_genre_affinity_across_sites(&self) -> Result<HashMap<String, f64>> {
         let dropped_ids = self.dropped_series_ids()?;
-        let mut stmt = self.conn.prepare(
-            "SELECT s.anilist_id, s.title, (s.followed=1 OR s.watched_externally=1),
-                    s.backlog_status, sg.genre, s.user_score, s.id
-             FROM series_effective_genres sg
-             JOIN series s ON s.id = sg.series_id",
+        // The labels of `series_effective_genres`, read once per AniList entry instead of joined
+        // through the view to every row of it (about 90k rows, most of this function's time).
+        let canonical = |raw: String| {
+            crate::genres::canonical_genre(&raw).map(str::to_string).unwrap_or(raw)
+        };
+        let mut catalog = self.labels_by_anilist_id(
+            "SELECT anilist_id, genre FROM anilist_catalog_genres
+             WHERE anilist_id IN (SELECT anilist_id FROM series)",
         )?;
-        struct GenreRow {
-            canon_key: String,
-            followed: bool,
-            backlog_status: Option<String>,
-            genre: String,
-            score: Option<f64>,
-            dropped: bool,
+        // Site genres only stand in while AniList has no *genres* (tags do not count).
+        let has_genres: HashSet<i64> = catalog.keys().copied().collect();
+        for (id, tags) in self.labels_by_anilist_id(
+            "SELECT anilist_id, tag FROM anilist_catalog_tags
+             WHERE rank >= 50 AND anilist_id IN (SELECT anilist_id FROM series)",
+        )? {
+            catalog.entry(id).or_default().extend(tags);
         }
-        let rows: Vec<GenreRow> = stmt
-            .query_map([], |r| {
-                let anilist_id: Option<i64> = r.get(0)?;
-                let title: String = r.get(1)?;
-                Ok(GenreRow {
-                    canon_key: super::library::canon_key(anilist_id, &title),
-                    followed: r.get::<_, i64>(2)? != 0,
-                    backlog_status: r.get(3)?,
-                    genre: r.get(4)?,
-                    score: r.get(5)?,
-                    dropped: dropped_ids.contains(&r.get::<_, i64>(6)?),
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for labels in catalog.values_mut() {
+            for label in labels.iter_mut() {
+                *label = canonical(std::mem::take(label));
+            }
+        }
+        let mut site: HashMap<i64, Vec<String>> = HashMap::new();
+        let mut stmt = self.conn.prepare("SELECT series_id, genre FROM series_genres")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, genre) = row?;
+            site.entry(id).or_default().push(canonical(genre));
+        }
 
         // One verdict per canonical show, with its genres unioned across sites
         // — the same shape `group_followed_canonically` gives the descriptive
         // stats. Status precedence matches `library::merge_backlog`: an actual
         // follow outranks any backlog tag, and "want" outranks "discarded".
         #[derive(Default)]
-        struct CanonicalShow {
+        struct CanonicalShow<'a> {
             followed: bool,
             want: bool,
             discarded: bool,
-            genres: HashSet<String>,
+            genres: HashSet<&'a str>,
             score: Option<f64>,
             dropped: bool,
         }
         let mut shows: HashMap<String, CanonicalShow> = HashMap::new();
-        for row in rows {
-            let entry = shows.entry(row.canon_key).or_default();
-            entry.followed |= row.followed;
-            entry.score = entry.score.or(row.score);
-            entry.dropped |= row.dropped;
-            match row.backlog_status.as_deref() {
+        // By id: the lowest scored row of a show gives its score.
+        let mut stmt = self.conn.prepare(
+            "SELECT id, anilist_id, title, (followed=1 OR watched_externally=1),
+                    backlog_status, user_score
+             FROM series ORDER BY id",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let id: i64 = r.get(0)?;
+            let anilist_id: Option<i64> = r.get(1)?;
+            let linked = anilist_id.and_then(|a| catalog.get(&a));
+            let scraped = match anilist_id {
+                Some(a) if has_genres.contains(&a) => None,
+                _ => site.get(&id),
+            };
+            // A row with no label at all says nothing about taste, not even its follow.
+            if linked.is_none() && scraped.is_none() {
+                continue;
+            }
+            let title: String = r.get(2)?;
+            let entry = shows.entry(super::library::canon_key(anilist_id, &title)).or_default();
+            entry.followed |= r.get::<_, i64>(3)? != 0;
+            entry.score = entry.score.or(r.get(5)?);
+            entry.dropped |= dropped_ids.contains(&id);
+            match r.get::<_, Option<String>>(4)?.as_deref() {
                 Some("want") => entry.want = true,
                 Some("discarded") => entry.discarded = true,
                 _ => {}
             }
-            entry.genres.insert(
-                crate::genres::canonical_genre(&row.genre)
-                    .map(|s| s.to_string())
-                    .unwrap_or(row.genre),
-            );
+            entry.genres.extend(linked.into_iter().chain(scraped).flatten().map(String::as_str));
         }
 
         let mut scores: HashMap<String, f64> = HashMap::new();
@@ -1056,8 +1104,8 @@ impl Db {
             } else {
                 0.0
             };
-            for genre in &show.genres {
-                *scores.entry(genre.clone()).or_insert(0.0) += delta;
+            for &genre in &show.genres {
+                *scores.entry(genre.to_string()).or_insert(0.0) += delta;
             }
         }
         Ok(scores)
@@ -1078,58 +1126,41 @@ impl Db {
     /// exist, returns empty maps (cold start).
     pub fn get_taste_signals_across_sites(&self) -> Result<crate::recommend::TasteSignals> {
         let dropped_ids = self.dropped_series_ids()?;
-        let mut tag_stmt = self.conn.prepare(
-            // Deliberately ignores "Ya lo vi" for now (not yet aligned with the genre/type
-            // affinity, which scores "Ya lo vi" like a follow).
-            "SELECT s.anilist_id, s.title, s.followed, s.backlog_status, act.tag, s.user_score, s.id
-             FROM series s
-             JOIN anilist_catalog_tags act ON act.anilist_id = s.anilist_id
-             WHERE s.anilist_id IS NOT NULL AND act.rank >= 50",
+        let tags = self.labels_by_anilist_id(
+            "SELECT anilist_id, tag FROM anilist_catalog_tags
+             WHERE rank >= 50 AND anilist_id IN (SELECT anilist_id FROM series)",
         )?;
-        struct TagRow {
-            canon_key: String,
-            followed: bool,
-            backlog_status: Option<String>,
-            tag: String,
-            score: Option<f64>,
-            dropped: bool,
-        }
-        let tag_rows: Vec<TagRow> = tag_stmt
-            .query_map([], |r| {
-                let anilist_id: i64 = r.get(0)?;
-                let title: String = r.get(1)?;
-                Ok(TagRow {
-                    canon_key: super::library::canon_key(Some(anilist_id), &title),
-                    followed: r.get::<_, i64>(2)? != 0,
-                    backlog_status: r.get(3)?,
-                    tag: r.get(4)?,
-                    score: r.get(5)?,
-                    dropped: dropped_ids.contains(&r.get::<_, i64>(6)?),
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-
         #[derive(Default)]
-        struct CanonicalTagShow {
+        struct CanonicalTagShow<'a> {
             followed: bool,
             want: bool,
             discarded: bool,
-            tags: HashSet<String>,
+            tags: HashSet<&'a str>,
             score: Option<f64>,
             dropped: bool,
         }
         let mut tag_shows: HashMap<String, CanonicalTagShow> = HashMap::new();
-        for row in tag_rows {
-            let entry = tag_shows.entry(row.canon_key).or_default();
-            entry.followed |= row.followed;
-            entry.score = entry.score.or(row.score);
-            entry.dropped |= row.dropped;
-            match row.backlog_status.as_deref() {
+        // Deliberately ignores "Ya lo vi" for now (not yet aligned with the genre/type
+        // affinity, which scores "Ya lo vi" like a follow). By id: the lowest scored row wins.
+        let mut tag_stmt = self.conn.prepare(
+            "SELECT id, anilist_id, title, followed, backlog_status, user_score
+             FROM series WHERE anilist_id IS NOT NULL ORDER BY id",
+        )?;
+        let mut series_rows = tag_stmt.query([])?;
+        while let Some(r) = series_rows.next()? {
+            let anilist_id: i64 = r.get(1)?;
+            let Some(of_entry) = tags.get(&anilist_id) else { continue };
+            let title: String = r.get(2)?;
+            let entry = tag_shows.entry(super::library::canon_key(Some(anilist_id), &title)).or_default();
+            entry.followed |= r.get::<_, i64>(3)? != 0;
+            entry.score = entry.score.or(r.get(5)?);
+            entry.dropped |= dropped_ids.contains(&r.get::<_, i64>(0)?);
+            match r.get::<_, Option<String>>(4)?.as_deref() {
                 Some("want") => entry.want = true,
                 Some("discarded") => entry.discarded = true,
                 _ => {}
             }
-            entry.tags.insert(row.tag);
+            entry.tags.extend(of_entry.iter().map(String::as_str));
         }
 
         let mut raw_tags: HashMap<String, f64> = HashMap::new();
@@ -1146,8 +1177,8 @@ impl Db {
             } else {
                 0.0
             };
-            for tag in &show.tags {
-                *raw_tags.entry(tag.clone()).or_insert(0.0) += delta;
+            for &tag in &show.tags {
+                *raw_tags.entry(tag.to_string()).or_insert(0.0) += delta;
             }
         }
 
@@ -1526,19 +1557,15 @@ impl Db {
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        let now = chrono::Utc::now().timestamp();
-        let mut aligns: HashMap<i64, super::episode_align::RowAlign> = HashMap::new();
+        let mut ids: Vec<i64> = raw.iter().map(|&(id, _)| id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let aligns = self.row_aligns(&ids, chrono::Utc::now().timestamp())?;
         let mut out: HashMap<i64, Vec<String>> = HashMap::new();
         for (series_id, number) in raw {
-            let align = match aligns.entry(series_id) {
-                std::collections::hash_map::Entry::Occupied(slot) => *slot.get(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    *slot.insert(self.row_align(series_id, now)?)
-                }
-            };
             out.entry(series_id)
                 .or_default()
-                .push(canonical_episode_label(align, &number));
+                .push(canonical_episode_label(aligns[&series_id], &number));
         }
         Ok(out)
     }
@@ -1823,6 +1850,9 @@ fn canonical_episode_label(align: super::episode_align::RowAlign, number: &str) 
 
 #[derive(Debug, Clone)]
 pub(crate) struct DeduplicatedSeenEpisode {
+    /// The show it belongs to, whatever site it was marked on (`canonical_group_keys`).
+    pub group: String,
+    pub series_id: i64,
     pub title: String,
     pub seen_at: String,
     pub local_day: String,
@@ -1848,9 +1878,7 @@ impl Db {
 
         let mut stmt = self.conn.prepare(
             "SELECT e.series_id, s.title, e.number, e.seen_at,
-                    DATE(e.seen_at, 'localtime') AS local_day,
-                    CAST(strftime('%H', e.seen_at, 'localtime') AS INTEGER) AS local_hour,
-                    CAST(strftime('%Y', DATE(e.seen_at, 'localtime')) AS INTEGER) AS local_year
+                    datetime(e.seen_at, 'localtime') AS local
              FROM episodes e
              JOIN series s ON s.id = e.series_id
              WHERE e.seen = 1 AND e.seen_at IS NOT NULL
@@ -1870,24 +1898,26 @@ impl Db {
 
         let raw_rows = stmt
             .query_map([pending_only], |r| {
+                // "YYYY-MM-DD HH:MM:SS": one timezone conversion per row, not one per part
+                // (it is the slow part of this query).
+                let local: String = r.get(4)?;
+                let part = |range: std::ops::Range<usize>| local.get(range).unwrap_or_default().to_string();
                 Ok(RawSeen {
                     series_id: r.get(0)?,
                     title: r.get(1)?,
                     number: r.get(2)?,
                     seen_at: r.get(3)?,
-                    local_day: r.get(4)?,
-                    local_hour: r.get(5)?,
-                    local_year: r.get(6)?,
+                    local_day: part(0..10),
+                    local_hour: part(11..13).parse().unwrap_or_default(),
+                    local_year: part(0..4).parse().unwrap_or_default(),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        let mut aligns: HashMap<i64, super::episode_align::RowAlign> = HashMap::new();
-        for r in &raw_rows {
-            if let std::collections::hash_map::Entry::Vacant(slot) = aligns.entry(r.series_id) {
-                slot.insert(self.row_align(r.series_id, now)?);
-            }
-        }
+        let mut ids: Vec<i64> = raw_rows.iter().map(|r| r.series_id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let aligns = self.row_aligns(&ids, now)?;
 
         let mut deduped: HashMap<(String, String), DeduplicatedSeenEpisode> = HashMap::new();
         for r in raw_rows {
@@ -1903,6 +1933,8 @@ impl Db {
             let canon_ep = canonical_episode_label(align, &r.number);
 
             let item = DeduplicatedSeenEpisode {
+                group: group.clone(),
+                series_id: r.series_id,
                 title: r.title,
                 seen_at: r.seen_at,
                 local_day: r.local_day,

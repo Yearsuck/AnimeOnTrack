@@ -272,8 +272,8 @@ a {
   align-items: center;
   gap: var(--sp-4);
   padding: var(--sp-2) var(--sp-5);
+  /* No blur: nothing scrolls behind the bar, and the GPU would redo it with every frame. */
   background: var(--overlay-bg);
-  backdrop-filter: blur(14px) saturate(140%);
   border-bottom: 1px solid var(--border-soft);
 }
 .brand {
@@ -463,6 +463,10 @@ a:focus-visible {
 /* ---------- Filter bar (Catálogo search/filters) ---------- */
 
 /* ---------- Layout ---------- */
+/* Beside the buttons of its row, `anywhere` lets a one-word title break in two. */
+.page-head .page-title {
+  overflow-wrap: break-word;
+}
 /* One-line explanation under a page title. Optional, but when a view uses it
    the treatment is the same everywhere instead of an inline muted span. */
 /* Generic flex row used to lay out a button/input group inline. Was
@@ -587,6 +591,14 @@ textarea.input {
 }
 .search .input {
   padding-left: 34px;
+}
+/* The airing toolbar holds more controls than fit beside the search at 1280px, and a flexible
+   search gave up its width (placeholder cut off, gone at the minimum window). Wrap instead. */
+.airing-toolbar {
+  flex-wrap: wrap;
+}
+.airing-toolbar .search {
+  min-width: 220px;
 }
 .search .icon {
   position: absolute;
@@ -874,7 +886,6 @@ textarea.input {
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   color: var(--accent);
-  backdrop-filter: blur(4px);
   /* Two chips share the top edge: the left one (Siguiendo) gets 55% so it fits
      a 150px card whole, the countdown gets the rest; 8px stays between them. */
   max-width: calc(55% - 12px);
@@ -1075,7 +1086,7 @@ html:not([data-platform="mobile"]) .topbar .tab {
    measured with the Catalan labels, the longest): logo without
    the name, short tab labels, and the tabs scroll as a last resort. Android uses the
    bottom bar at every width, so it is left out. */
-@media (max-width: 1320px) {
+@media (max-width: 1420px) {
   html:not([data-platform="mobile"]) .topbar {
     gap: var(--sp-2);
   }
@@ -1223,7 +1234,6 @@ html:not([data-platform="mobile"]) .topbar .tab {
   border: 1px solid var(--border);
   background: var(--overlay-strong);
   color: var(--text);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1908,6 +1918,10 @@ body:has(.update-banner) .scan-widget {
   opacity: 0;
   pointer-events: none;
 }
+.busy-label:not([data-busy]) .spinner {
+  /* Out of sight it would still have the window drawn again 60 times a second. */
+  animation: none;
+}
 .busy-label[data-busy] .busy-label-busy {
   opacity: 1;
   pointer-events: auto;
@@ -2557,6 +2571,47 @@ body:has(.update-banner) .scan-widget {
 .detail-hero.has-banner {
   padding-top: var(--sp-8);
 }
+/* Drawn at a quarter of its size and enlarged, so that the blur costs little. */
+.detail-glow {
+  position: absolute;
+  /* Under the back button too; `.view-panel` keeps it over the page. */
+  z-index: -1;
+  inset: -60px calc(-1 * var(--sp-5)) auto;
+  height: 560px;
+  overflow: hidden;
+  opacity: 0.28;
+  transition: opacity var(--dur-slow) var(--ease-out);
+  -webkit-mask-image: radial-gradient(ellipse 75% 100% at 22% 0%, black, transparent);
+  mask-image: radial-gradient(ellipse 75% 100% at 22% 0%, black, transparent);
+  pointer-events: none;
+}
+[data-theme="light"] .detail-glow {
+  opacity: 0.2;
+}
+/* A banner already colours the top, and the text must stay readable over both. */
+.detail-hero.has-banner .detail-glow {
+  opacity: 0.12;
+}
+.detail-glow img {
+  display: block;
+  width: 25%;
+  height: 25%;
+  object-fit: cover;
+  /* Not as bright as a white cover (nor, in the light theme, as dark as a black one): the grey
+     text is over it. */
+  filter: blur(14px) saturate(1.8) brightness(0.65);
+  transform: scale(4);
+  transform-origin: 0 0;
+  animation: glow-in 700ms var(--ease-out);
+}
+[data-theme="light"] .detail-glow img {
+  filter: blur(14px) saturate(1.8) brightness(1.4);
+}
+@keyframes glow-in {
+  from {
+    opacity: 0;
+  }
+}
 .detail-banner {
   position: absolute;
   inset: 0 0 auto 0;
@@ -2802,6 +2857,18 @@ body:has(.update-banner) .scan-widget {
 .related-card {
   flex: 0 0 112px;
   scroll-snap-align: start;
+}
+.related-card.current .related-cover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.related-card.current .related-card-btn {
+  cursor: default;
+}
+.related-note {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-normal);
 }
 .related-card-btn {
   display: flex;
@@ -3101,6 +3168,42 @@ select.settings-select {
 /* ---------- Pendientes (view-specific) ----------
    One block per show: a 2:3 poster on the left (sets the minimum height), the
    title header and a responsive grid of compact episode tiles beside it. */
+/* Opens the quick search; it only names its shortcut where the bar has room. */
+.topbar-quick {
+  gap: var(--sp-2);
+  color: var(--muted);
+}
+@media (max-width: 1100px) {
+  .topbar-quick {
+    display: none;
+  }
+}
+.pending-list {
+  /* What sits above it comes and goes: the rows are placed from here (flipList). */
+  position: relative;
+  display: grid;
+  gap: var(--sp-4);
+}
+.pending-list > .pending-block {
+  margin-bottom: 0;
+}
+/* One or two episodes left leave most of a full row empty: those titles go two to a row. `dense`
+   fills the gap an odd one would leave before a wide block. */
+@media (min-width: 900px) {
+  .pending-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+  }
+  .pending-list > .pending-block:not(.compact) {
+    grid-column: 1 / -1;
+  }
+  .compact .pending-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 .pending-block {
   display: flex;
   align-items: stretch;
@@ -3359,6 +3462,24 @@ select.settings-select {
 }
 
 /* ---------- Airing ---------- */
+/* A second row before squeezing: at the narrow end the title and every label broke in two and the
+   search box had no room to type. */
+html:not([data-platform="mobile"]) .airing-toolbar {
+  flex-wrap: wrap;
+  row-gap: var(--sp-2);
+}
+html:not([data-platform="mobile"]) .airing-toolbar > :not(.search):not(.spacer) {
+  flex: none;
+  white-space: nowrap;
+}
+.airing-sort {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+html:not([data-platform="mobile"]) .airing-toolbar .search {
+  min-width: 200px;
+}
 .airing-note {
   margin-top: 0;
   font-size: var(--fs-sm);
@@ -3476,7 +3597,6 @@ select.settings-select {
   border-radius: 6px;
   background: var(--overlay-strong);
   color: var(--text);
-  backdrop-filter: blur(4px);
 }
 .spotlight-badge.badge-score {
   color: var(--accent);
@@ -3527,7 +3647,6 @@ select.settings-select {
   justify-content: center;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
     transform var(--dur-xfast) var(--ease-spring);
-  backdrop-filter: blur(4px);
 }
 @media (hover: hover) and (pointer: fine) {
   .spotlight-nav:hover {

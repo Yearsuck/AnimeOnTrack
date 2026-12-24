@@ -62,6 +62,18 @@ impl Db {
             .ok())
     }
 
+    /// Those of `ids` the local catalogue does not have.
+    pub fn not_in_catalog(&self, ids: &[i64]) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare("SELECT 1 FROM anilist_catalog WHERE id=?1")?;
+        let mut missing = Vec::new();
+        for id in ids {
+            if !stmt.exists([id])? {
+                missing.push(*id);
+            }
+        }
+        Ok(missing)
+    }
+
     /// How many entries are synced locally — lets the frontend show sync
     /// progress and decide whether a first-time sync is needed. Always the
     /// *unfiltered* total (header text); see `catalog_count_filtered` for a

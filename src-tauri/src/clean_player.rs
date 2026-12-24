@@ -188,6 +188,24 @@ pub fn script_for(url: &str) -> String {
     format!("({})({})", CLEAN_SCRIPT, config_json(url))
 }
 
+/// The buttons that change server, on the sites with several of them that have a name. Not the whole
+/// switcher: it can also hold "next episode" or "autoplay", which must never be pressed by itself.
+const SERVER_BUTTONS: &[(&str, &str)] = &[
+    ("tioanime", "#episode-options a"),
+    ("animeflv", ".server-frames button"),
+    ("jkanime", ".bg-servers a.servers"),
+    ("monoschinos", "button.srv"),
+];
+
+/// Page script that opens the server the user last watched on (see `server_memory.js`), for a site
+/// that has one to remember.
+pub fn server_memory_script(url: &str) -> Option<String> {
+    let ids = site_ids_for_url(url);
+    let (_, buttons) = SERVER_BUTTONS.iter().find(|(site, _)| ids.contains(site))?;
+    let config = serde_json::json!({ "buttons": buttons }).to_string();
+    Some(include_str!("server_memory.js").replace("__CONFIG__", &config))
+}
+
 /// Keep applying the clean layout to `win` until it closes. Fire-and-forget
 /// (runs on the async runtime, never blocks the main thread): polls the page
 /// (condition-based, bounded) until a player appears, then re-checks slowly so
@@ -204,7 +222,7 @@ pub fn spawn_injection(win: tauri::WebviewWindow, url: String) {
         let started = Instant::now();
         let mut state = PollState::default();
         loop {
-            tokio::time::sleep(Duration::from_millis(if state.applied { 5000 } else { 900 })).await;
+            tokio::time::sleep(state.pause(started.elapsed())).await;
             let outcome = match crate::scraper_engine::eval(&win, &script, 5).await {
                 Ok(res) => EvalOutcome::Status(res),
                 Err(_) => EvalOutcome::Error,
@@ -240,13 +258,24 @@ struct PollState {
 /// fails every eval, so 3 in a row means it is gone.
 const MAX_CONSECUTIVE_ERRORS: u32 = 3;
 const GIVE_UP_WITHOUT_PLAYER: Duration = Duration::from_secs(120);
+/// While the page is loading: the player must not be seen in the raw page first.
+const OPENING: Duration = Duration::from_secs(8);
 
 impl PollState {
+    fn pause(&self, elapsed: Duration) -> Duration {
+        Duration::from_millis(match self.applied {
+            true => 5000,
+            false if elapsed < OPENING => 120,
+            false => 900,
+        })
+    }
+
     fn next(&mut self, outcome: EvalOutcome, elapsed: Duration) -> PollAction {
         match outcome {
             EvalOutcome::Error => {
                 self.consecutive_errors += 1;
-                if self.consecutive_errors >= MAX_CONSECUTIVE_ERRORS {
+                // The page being replaced as it opens fails a few quick ones in a row.
+                if self.consecutive_errors >= MAX_CONSECUTIVE_ERRORS && elapsed >= OPENING {
                     return PollAction::Stop;
                 }
             }
@@ -306,6 +335,9 @@ try{
     W.__aotClean.undo(); return 'noplayer';
   }
   if(!document.body) return 'noplayer';
+  // Half a page may show an ad before the player, and the pick stays. A page that goes on
+  // loading its ads for long is not waited for.
+  if(document.readyState==='loading'&&performance.now()<1500) return 'noplayer';
 
   function q(sel){
     sel=String(sel).replace(/^\s+|\s+$/g,'');
@@ -375,6 +407,14 @@ try{
     +'.aot-player{position:fixed!important;top:'+BAR+'px!important;left:0!important;right:0!important;bottom:var(--aot-sw,0px)!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;float:none!important;aspect-ratio:auto!important;display:block!important;overflow:hidden!important;background:#000!important;z-index:2147483000!important;transform:none!important}'
     +'.aot-wrap{position:static!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important}'
     +'.aot-sw,.aot-sw *{pointer-events:auto!important}'
+    // TioAnime writes "OPCION 1" and keeps the name of the server in a title.
+    +'.aot-sw a[data-original-title]:not([data-original-title=""])>span{display:none!important}'
+    +'.aot-sw a[data-original-title]::after{content:attr(data-original-title)}'
+    // AnimeFLV, "OPCION 1" too, with the name in a box that shows on hover.
+    +'.aot-sw .button-container{position:relative!important}'
+    +'.aot-sw .tooltip-text:not(:empty)+button{font-size:0!important}'
+    +'.aot-sw .button-container>.tooltip-text{all:unset!important;position:absolute!important;inset:0!important;display:flex!important;align-items:center!important;justify-content:center!important;color:#fff!important;font:700 13px system-ui,Segoe UI,sans-serif!important;pointer-events:none!important;z-index:1!important}'
+    +'.aot-sw:has(>button.srv){padding:4px 14px!important}'
     +'.aot-main:not(.aot-player){position:absolute!important;top:0!important;left:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border:0!important;display:block!important}'
     +'#aot-bar{position:fixed;top:0;left:0;right:0;height:'+BAR+'px;box-sizing:border-box;padding:0 14px;background:#0d0d10;color:#e8e8ee;font:600 13px/'+BAR+'px system-ui,Segoe UI,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2147483647;border-bottom:1px solid #26262c;pointer-events:none}';
   }
@@ -556,9 +596,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_server_memory_only_knows_real_server_buttons() {
+        for (site, buttons) in SERVER_BUTTONS {
+            let base = all_sites().iter().find(|s| s.id == *site).unwrap().default_base_url;
+            let script = server_memory_script(&format!("{base}/x")).unwrap();
+            assert!(script.contains(&serde_json::json!({ "buttons": buttons }).to_string()));
+            let page = std::fs::read_to_string(format!("tests/fixtures/{site}_episode.html")).unwrap();
+            let found = scraper::Html::parse_document(&page).select(&scraper::Selector::parse(buttons).unwrap()).count();
+            assert!(found > 1, "{site}: {found}");
+        }
+        assert!(server_memory_script("https://aniwaves.pro/watch/x").is_none());
+        assert!(server_memory_script("https://anilist.co/anime/1").is_none());
+    }
+
+    #[test]
     fn poll_tolerates_transient_errors_but_stops_when_gone() {
         let mut st = PollState::default();
-        let t = Duration::from_secs(1);
+        for _ in 0..5 {
+            assert_eq!(st.next(EvalOutcome::Error, Duration::from_secs(1)), PollAction::Continue, "still opening");
+        }
+        assert!(st.pause(Duration::from_secs(1)) < st.pause(Duration::from_secs(10)));
+        st = PollState::default();
+        let t = Duration::from_secs(10);
         assert_eq!(st.next(EvalOutcome::Error, t), PollAction::Continue);
         assert_eq!(st.next(EvalOutcome::Error, t), PollAction::Continue);
         assert_eq!(st.next(EvalOutcome::Status("\"ok\"".into()), t), PollAction::Continue);

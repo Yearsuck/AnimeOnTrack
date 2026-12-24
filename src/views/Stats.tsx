@@ -1,4 +1,4 @@
-import { lazy, useEffect, useMemo, useState } from "react";
+import { lazy, memo, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   getGenreCards,
@@ -17,7 +17,7 @@ import type { LibraryItem, SeriesGraphNode } from "../types";
 import { StatsRings } from "./StatsRings";
 import { StatsInsights } from "./StatsInsights";
 import { ScoreStatsCard } from "../components/ScoreStatsCard";
-import { StatsShell, loadStatsGraph } from "./stats/StatsShell";
+import { StatsShell, loadStatsGraph, stillHidden } from "./stats/StatsShell";
 
 const StatsGraph = lazy(() => loadStatsGraph().then((m) => ({ default: m.StatsGraph })));
 
@@ -35,7 +35,7 @@ async function loadAnimeStats() {
   return { summary, insights, popularityBias, genres, tags, types, graph, library };
 }
 
-export function Stats({
+export const Stats = memo(function Stats({
   active,
   onOpenSeries,
 }: {
@@ -74,7 +74,7 @@ export function Stats({
       genres={(d) => <StatsRings genres={d.genres} tags={d.tags} types={d.types} />}
     />
   );
-}
+}, stillHidden);
 
 function AnimeGraph({
   series,

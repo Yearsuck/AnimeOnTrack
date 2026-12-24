@@ -8,12 +8,17 @@ import { resolveCoverUrl } from "../lib/posterFallback";
 import { DownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
 import { Menu } from "../components/Menu";
-import { PendingBlock, PendingSort } from "../components/PendingBlock";
+import { PendingBlock, PendingList, PendingSort, pendingPlace } from "../components/PendingBlock";
 import { PendingSkeleton } from "../components/Skeletons";
 import { CheckMark } from "../components/CheckMark";
+import { ContinueWatching } from "../components/ContinueWatching";
+import { LibraryLookup } from "../components/LibraryLookup";
+import { WatchPlan, dropWatchPlan, hasWatchPlan } from "../components/WatchPlan";
+import { WatchedUpTo } from "../components/WatchedUpTo";
+import { readWatchPositions } from "../lib/watchPositions";
 import { watchTarget } from "../lib/watchTarget";
 import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downloadEvents";
-import { collapseAway } from "../lib/collapseAway";
+import { fadeAway } from "../lib/fadeAway";
 import { catchUp, undoCatchUp } from "../lib/catchUp";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
 
@@ -23,11 +28,15 @@ type PendingSort = "remaining_asc" | "remaining_desc";
 export function Pending({
   onOpenSeries,
   onChanged,
+  onCount,
   refreshSignal,
   onGoDiscover,
+  onAddSeen,
 }: {
   onOpenSeries: (s: Series) => void;
   onChanged: () => void;
+  /** How many episodes the list just read has: the tab says the same number. */
+  onCount: (episodes: number) => void;
   // Bumped by App.tsx whenever something outside this component changed the
   // pending set — a finished refresh() (including the one on startup, which
   // lands after this view has already mounted and fetched), the topbar
@@ -37,6 +46,7 @@ export function Pending({
   // Same pattern as AiringGrid's identically-named prop.
   refreshSignal?: number;
   onGoDiscover?: () => void;
+  onAddSeen?: () => void;
 }) {
   const t = useT();
   const [groups, setGroups] = useState<PendingGroup[]>([]);
@@ -55,6 +65,13 @@ export function Pending({
       .then((site) => setActiveSiteId(site.id))
       .catch(() => setActiveSiteId(null));
   }, []);
+  const [planning, setPlanning] = useState(hasWatchPlan);
+  // Nothing left to plan, and an old plan must not come back with the next episode.
+  useEffect(() => {
+    if (!loaded || groups.length > 0) return;
+    dropWatchPlan();
+    setPlanning(false);
+  }, [loaded, groups]);
   const [queueing, setQueueing] = useState(false);
   const [queueMsg, setQueueMsg] = useState<string | null>(null);
 
@@ -141,13 +158,18 @@ export function Pending({
 
   const load = useCallback(async () => {
     try {
-      const fresh = await listPending(sort);
+      // Together: "continue watching" goes above the list and would push it down later.
+      const list = listPending(sort).then((groups) => {
+        onCount(groups.reduce((n, g) => n + g.episodes.length, 0));
+        return groups;
+      });
+      const [fresh] = await Promise.all([list, readWatchPositions()]);
       setGroups(fresh);
       return fresh;
     } finally {
       setLoaded(true);
     }
-  }, [sort]);
+  }, [sort, onCount]);
 
   useEffect(() => {
     load();
@@ -215,7 +237,7 @@ export function Pending({
       group && group.episodes[group.episodes.length - 1]?.id === episode.id
         ? document.querySelector<HTMLElement>(`[data-series="${group.series.id}"]`)
         : null;
-    const fold = block ? collapseAway(block, REMOVE_MS) : null;
+    const fold = block ? fadeAway(block, REMOVE_MS) : null;
     try {
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
@@ -367,10 +389,23 @@ export function Pending({
 
   return (
     <div className="page">
-      <div className="page-head">
+      <div className="page-head pending-page-head">
         <h2 className="page-title">{t("nav.pending")}</h2>
         <span className="muted pending-head-count">{loaded ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
         <div className="spacer" />
+        {groups.length > 0 && (
+          <button
+            type="button"
+            className="btn"
+            aria-expanded={planning}
+            onClick={() => {
+              if (planning) dropWatchPlan();
+              setPlanning(!planning);
+            }}
+          >
+            {t(planning ? "plan.close" : "plan.open")}
+          </button>
+        )}
         {groups.length > 0 && (
           <button type="button" className="btn" disabled={queueing} onClick={() => void downloadAll()}>
             {t("download.downloadAllPending", { count: episodeCount })}
@@ -398,6 +433,8 @@ export function Pending({
         </p>
       )}
 
+      <LibraryLookup />
+
       {!loaded ? (
         <PendingSkeleton />
       ) : groups.length === 0 ? (
@@ -414,33 +451,52 @@ export function Pending({
               >
                 {t("continue.discover")}
               </button>
+              {onAddSeen && (
+                <button type="button" className="btn" onClick={onAddSeen}>
+                  {t("starter.open")}
+                </button>
+              )}
             </div>
           )}
         </div>
       ) : (
-        // Keyed by series id, not by title: two distinct `series` rows can carry the same title.
-        groups.map(({ series, episodes: eps }) => (
-          <PendingBlock
-            key={series.id}
-            id={series.id}
-            title={series.title}
-            coverUrl={series.cover_url}
-            count={t(eps.length === 1 ? "pending.new" : "pending.newPlural", { count: eps.length })}
-            onOpen={() => onOpenSeries(series)}
-            tiles={eps.map((episode) => ({
-              key: episode.id,
-              label: t("common.episodeNumber", { number: episode.number }),
-              removing: removing.has(episode.id),
-              tag: <DownloadTag state={episode.download_status ?? "none"} />,
-              actions: tileActions(series, episode),
-            }))}
-            catchUp={{
-              label: t("pending.catchUp"),
-              aria: t("pending.catchUpLabel", { title: series.title, count: eps.length }),
-              onClick: () => void catchUpSeries(series, eps),
-            }}
-          />
-        ))
+        <>
+        {planning && <WatchPlan groups={groups} onWatch={watch} />}
+        <ContinueWatching groups={groups} onWatch={watch} />
+        {/* Keyed by series id, not by title: two distinct `series` rows can carry the same title. */}
+        <PendingList
+          order={groups.map((g) => pendingPlace(g.series.id, g.episodes.length))}
+          count={groups.reduce((sum, g) => sum + g.episodes.length, 0)}
+        >
+          {groups.map(({ series, episodes: eps }) => (
+            <PendingBlock
+              key={series.id}
+              id={series.id}
+              title={series.title}
+              coverUrl={series.cover_url}
+              count={t(eps.length === 1 ? "pending.new" : "pending.newPlural", { count: eps.length })}
+              onOpen={() => onOpenSeries(series)}
+              tiles={eps.map((episode) => ({
+                key: episode.id,
+                label: t("common.episodeNumber", { number: episode.number }),
+                removing: removing.has(episode.id),
+                tag: (
+                  <>
+                    <DownloadTag state={episode.download_status ?? "none"} />
+                    <WatchedUpTo episodeId={episode.id} />
+                  </>
+                ),
+                actions: tileActions(series, episode),
+              }))}
+              catchUp={{
+                label: t("pending.catchUp"),
+                aria: t("pending.catchUpLabel", { title: series.title, count: eps.length }),
+                onClick: () => void catchUpSeries(series, eps),
+              }}
+            />
+          ))}
+        </PendingList>
+        </>
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>

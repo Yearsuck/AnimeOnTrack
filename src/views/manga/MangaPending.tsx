@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mangaPending, mangaSetRead, type Manga, type PendingManga } from "../../api";
 import { CheckMark } from "../../components/CheckMark";
-import { PendingBlock, PendingSort, type PendingOrder } from "../../components/PendingBlock";
+import { PendingBlock, PendingList, PendingSort, pendingPlace, type PendingOrder } from "../../components/PendingBlock";
 import { PendingSkeleton } from "../../components/Skeletons";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
-import { collapseAway } from "../../lib/collapseAway";
+import { fadeAway } from "../../lib/fadeAway";
 import { ChapterDownloadTag, ChapterTileActions, DownloadEachMenu, useDownloadMessage, type TitleChapters } from "./ChapterDownloads";
 import { NovelPendingList } from "./NovelPending";
 import "../../styles/manga-home.css";
@@ -71,7 +71,7 @@ export function MangaPendingList({
     setMarking((prev) => new Map(prev).set(manga.id, number));
     const last = number === numbers[numbers.length - 1];
     const block = last ? document.querySelector<HTMLElement>(`[data-series="${manga.id}"]`) : null;
-    const fold = block ? collapseAway(block, REMOVE_MS) : null;
+    const fold = block ? fadeAway(block, REMOVE_MS) : null;
     try {
       await Promise.all([
         mangaSetRead(manga.id, number, true),
@@ -167,56 +167,58 @@ export function MangaPendingList({
           </div>
         </div>
       ) : (
-        sorted.map((item) => {
-          const { manga, numbers, unread } = item;
-          const current = marking.get(manga.id);
-          const upTo = current === undefined ? -1 : numbers.indexOf(current);
-          return (
-            <PendingBlock
-              key={manga.id}
-              id={manga.id}
-              title={manga.title}
-              coverUrl={manga.cover_url}
-              count={t("manga.home.newCount", { count: unread })}
-              onOpen={() => onOpen(manga.anilist_id)}
-              tiles={numbers.map((number, index) => ({
-                key: number,
-                label: t("reader.chapter", { number }),
-                removing: index <= upTo,
-                tag: <ChapterDownloadTag mangaId={manga.id} number={number} />,
-                actions: (
-                  <>
-                    <ChapterTileActions
-                      manga={manga}
-                      number={number}
-                      onRead={() => onRead(manga, number)}
-                      onDownload={download}
-                    />
-                    <button
-                      type="button"
-                      className={`check ${index <= upTo ? "on" : ""}`}
-                      title={t("manga.markRead", { number })}
-                      aria-label={t("manga.markRead", { number })}
-                      onClick={() => void mark(item, number, t("manga.markedRead", { title: manga.title, number }))}
-                    >
-                      <CheckMark />
-                    </button>
-                  </>
-                ),
-              }))}
-              catchUp={{
-                label: t("manga.home.catchUp"),
-                aria: t("manga.home.catchUpLabel", { title: manga.title, count: unread }),
-                onClick: () =>
-                  void mark(
-                    item,
-                    numbers[numbers.length - 1],
-                    t("manga.home.caughtUp", { title: manga.title, count: unread })
+        <PendingList order={sorted.map((i) => pendingPlace(i.manga.id, i.numbers.length))}>
+          {sorted.map((item) => {
+            const { manga, numbers, unread } = item;
+            const current = marking.get(manga.id);
+            const upTo = current === undefined ? -1 : numbers.indexOf(current);
+            return (
+              <PendingBlock
+                key={manga.id}
+                id={manga.id}
+                title={manga.title}
+                coverUrl={manga.cover_url}
+                count={t("manga.home.newCount", { count: unread })}
+                onOpen={() => onOpen(manga.anilist_id)}
+                tiles={numbers.map((number, index) => ({
+                  key: number,
+                  label: t("reader.chapter", { number }),
+                  removing: index <= upTo,
+                  tag: <ChapterDownloadTag mangaId={manga.id} number={number} />,
+                  actions: (
+                    <>
+                      <ChapterTileActions
+                        manga={manga}
+                        number={number}
+                        onRead={() => onRead(manga, number)}
+                        onDownload={download}
+                      />
+                      <button
+                        type="button"
+                        className={`check ${index <= upTo ? "on" : ""}`}
+                        title={t("manga.markRead", { number })}
+                        aria-label={t("manga.markRead", { number })}
+                        onClick={() => void mark(item, number, t("manga.markedRead", { title: manga.title, number }))}
+                      >
+                        <CheckMark />
+                      </button>
+                    </>
                   ),
-              }}
-            />
-          );
-        })
+                }))}
+                catchUp={{
+                  label: t("manga.home.catchUp"),
+                  aria: t("manga.home.catchUpLabel", { title: manga.title, count: unread }),
+                  onClick: () =>
+                    void mark(
+                      item,
+                      numbers[numbers.length - 1],
+                      t("manga.home.caughtUp", { title: manga.title, count: unread })
+                    ),
+                }}
+              />
+            );
+          })}
+        </PendingList>
       )}
       <NovelPendingList
         version={version}

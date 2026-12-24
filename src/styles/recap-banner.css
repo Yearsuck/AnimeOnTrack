@@ -1,0 +1,61 @@
+/* The way into the year in review, on top of the statistics. */
+.recap-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  min-height: 84px;
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-3) var(--sp-5);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, var(--accent-solid), var(--accent-solid-hover));
+  color: var(--on-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease-out);
+}
+.recap-banner:active {
+  transform: scale(0.99);
+}
+.recap-banner-text {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.recap-banner-text strong {
+  font-size: var(--fs-xl);
+  letter-spacing: -0.015em;
+}
+.recap-banner-covers {
+  display: flex;
+  align-self: stretch;
+  margin: calc(-1 * var(--sp-3)) 0 calc(-1 * var(--sp-3)) auto;
+}
+.recap-banner-covers img {
+  width: 76px;
+  height: 108px;
+  margin: -12px 0 0 -14px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  box-shadow: var(--shadow-md);
+  transform: rotate(6deg);
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+.recap-banner-go {
+  flex: none;
+  font-size: var(--fs-2xl);
+}
+@media (hover: hover) and (pointer: fine) {
+  .recap-banner:hover .recap-banner-covers img {
+    transform: rotate(3deg) translateY(-4px);
+  }
+}
+@media (max-width: 700px) {
+  .recap-banner-covers img:nth-child(n + 3) {
+    display: none;
+  }
+}

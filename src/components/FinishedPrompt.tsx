@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { setSeenCascade } from "../api";
+import { useT } from "../i18n";
+import { launchEpisode } from "../lib/launchEpisode";
+import { resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
+import { usePresence } from "../lib/usePresence";
+import type { FinishedEpisode } from "../types";
+import "../styles/watched.css";
+
+const EXIT_MS = 200;
+
+/** Asks what to do with the episode that has just ended in a viewer window. It waits for an answer
+ *  because nobody is looking at this window while the credits roll. */
+export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<void> }) {
+  const t = useT();
+  // Two windows can end an episode while this one waits: one question at a time.
+  const [queue, setQueue] = useState<FinishedEpisode[]>([]);
+  const episode = queue[0] ?? null;
+  const [failed, setFailed] = useState(false);
+  const last = useRef<FinishedEpisode | null>(null);
+  if (episode) last.current = episode;
+  const presence = usePresence(episode !== null, EXIT_MS);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    const unlisten = listen<FinishedEpisode>("episode-finished", (e) => {
+      const same = (q: FinishedEpisode) => q.series_id === e.payload.series_id && q.number === e.payload.number;
+      setQueue((all) => (all.some(same) ? all : [...all, e.payload]));
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
+
+  const shown = episode ?? last.current;
+  const cover = shown ? resolveCoverUrl(shown.cover_url) : null;
+  const [coverFailed, markCoverFailed] = useCoverFailure(shown?.cover_url ?? null);
+
+  function answered(done: FinishedEpisode) {
+    setFailed(false);
+    setQueue((all) => all.filter((q) => q !== done));
+  }
+
+  async function markSeen(origin: Element | null) {
+    // Nothing to answer while it is leaving.
+    if (busy.current || !episode) return;
+    busy.current = true;
+    try {
+      await setSeenCascade(episode.series_id, episode.number, true, true);
+    } catch (e) {
+      console.error("marking the finished episode failed", e);
+      setFailed(true);
+      return;
+    } finally {
+      busy.current = false;
+    }
+    answered(episode);
+    if (origin && episode.next_url) {
+      void launchEpisode({
+        url: episode.next_url,
+        origin,
+        title: episode.title,
+        episode: episode.next_number,
+        cover,
+        replaces: episode.window,
+      });
+    }
+    await onChanged();
+  }
+
+  // The live region stays mounted, or a screen reader would not announce what appears in it.
+  if (!shown || presence === "hidden") return <div role="status" />;
+  return (
+    <div role="status">
+    <div className={`finished${presence === "leaving" ? " leaving" : ""}`}>
+      {cover && !coverFailed && (
+        <img className="finished-cover" src={cover} alt="" width={54} height={80} onError={markCoverFailed} />
+      )}
+      <div className="finished-main">
+        <p className="finished-title">{shown.title}</p>
+        <p className="finished-text">
+          {failed ? t("watch.markFailed") : t("watch.finished", { number: shown.number })}
+        </p>
+        {/* The second click of a double click would answer the next question, in the same place. */}
+        <div className="finished-actions" onClickCapture={(e) => e.detail > 1 && e.stopPropagation()}>
+          {shown.next_url && (
+            <button type="button" className="btn btn-sm btn-primary" onClick={(e) => void markSeen(e.currentTarget)}>
+              {t("watch.seenAndNext", { number: shown.next_number ?? "" })}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`btn btn-sm${shown.next_url ? "" : " btn-primary"}`}
+            onClick={() => void markSeen(null)}
+          >
+            {t("common.markSeen")}
+          </button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => episode && answered(episode)}>
+            {t("watch.notYet")}
+          </button>
+        </div>
+      </div>
+    </div>
+    </div>
+  );
+}

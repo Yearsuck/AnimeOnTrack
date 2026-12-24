@@ -369,11 +369,13 @@ async fn scan_airing_via_mirrors(
 /// then scan the airing list trying every configured mirror in order. Always
 /// scans the currently-active site (`state.active_site_id`) — after a
 /// Settings site switch, that's already been updated before this is called.
+/// `chained` is set when the caller tries another site if this one fails.
 #[tauri::command]
 pub async fn scan_airing(
     app: AppHandle,
     state: State<'_, AppState>,
     base_url: String,
+    chained: Option<bool>,
 ) -> Result<Vec<Series>, String> {
     let _keep_alive = crate::scraper_engine::keep_alive::scan_keep_alive(&app);
     let site_id = get_active_site_id(&state);
@@ -381,11 +383,9 @@ pub async fn scan_airing(
     let existing = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
     let mirrors = with_mirror(existing, &base_url);
     let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
-    // A failed scan sends no `done`: that would show a success check. The widget's
-    // inactivity watchdog hides it.
-    if result.is_ok() {
-        emit_refresh_progress(&app, 0, 0, "Completado", true);
-    }
+    // A failed scan (offline, site down) must end the widget now, not leave it at 0 % until its
+    // inactivity watchdog.
+    emit_scan_end(&app, result.is_ok(), scan_airing_chained(result.is_ok(), chained.unwrap_or(false)));
     result
 }
 
@@ -404,9 +404,7 @@ pub async fn rescan_airing(
     let a = get_active_adapter(&state)?;
     let mirrors = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
     let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
-    if result.is_ok() && !chained.unwrap_or(false) {
-        emit_refresh_progress(&app, 0, 0, "Completado", true);
-    }
+    emit_scan_end(&app, result.is_ok(), chained.unwrap_or(false));
     result
 }
 
@@ -448,9 +446,7 @@ mod has_source_tests {
 #[tauri::command]
 pub async fn list_airing(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = get_source_id(&state)?;
-    let now = chrono::Utc::now().timestamp();
-    let json = state.with_db(|db| state.read_memo.json("airing", db, src, now, || Ok(db.list_airing(src)?)))?;
-    Ok(tauri::ipc::Response::new(json))
+    super::heavy_reads::answer(&state, &super::heavy_reads::AIRING, src)
 }
 
 /// Cached value when `version` matches the stored key.
@@ -497,6 +493,7 @@ fn meta_cache_put<M>(
 pub async fn list_airing_season(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
     let src = get_source_id(&state)?;
     let now = chrono::Utc::now().timestamp();
+    state.read_memo.ask("airing_season", src);
     let ticket = match state.with_db(|db| state.read_memo.find("airing_season", db, src, now))? {
         Ok(json) => return Ok(tauri::ipc::Response::new(json)),
         Err(ticket) => ticket,
@@ -530,7 +527,36 @@ pub async fn list_airing_season(state: State<'_, AppState>) -> Result<tauri::ipc
             built
         }
     };
-    let items: Vec<AiringItem> = series
+    let items = airing_items(series, &rolled, &first_dates, &meta, &banners_and_scores);
+    Ok(tauri::ipc::Response::new(state.read_memo.store(ticket, &items)?))
+}
+
+/// The same answer read in one go, for the background thread: `db` is its own connection.
+pub(super) fn airing_season(state: &AppState, db: &Db, src: i64) -> Result<Vec<AiringItem>, AppError> {
+    let (series, rolled) = db.list_airing_with_rolled(src)?;
+    let first_dates = db.first_episode_dates(src)?;
+    let version = db.catalog_meta_version()?;
+    let meta = match meta_cache_get(&state.airing_meta_cache, version)? {
+        Some(meta) => meta,
+        None => {
+            let built = std::sync::Arc::new(Db::build_catalog_airing_meta(db.catalog_airing_meta_rows()?));
+            meta_cache_put(&state.airing_meta_cache, version, built.clone())?;
+            built
+        }
+    };
+    let ids: Vec<i64> = series.iter().map(|s| s.id).collect();
+    let banners_and_scores = db.series_banners_and_scores(&ids)?;
+    Ok(airing_items(series, &rolled, &first_dates, &meta, &banners_and_scores))
+}
+
+fn airing_items(
+    series: Vec<Series>,
+    rolled: &std::collections::HashSet<i64>,
+    first_dates: &std::collections::HashMap<i64, String>,
+    meta: &crate::db::CatalogAiringMeta,
+    banners_and_scores: &crate::db::SeriesBannerScore,
+) -> Vec<AiringItem> {
+    series
         .into_iter()
         .map(|mut s| {
             let scraped = first_dates
@@ -564,8 +590,7 @@ pub async fn list_airing_season(state: State<'_, AppState>) -> Result<tauri::ipc
                 next_episode_estimated,
             }
         })
-        .collect();
-    Ok(tauri::ipc::Response::new(state.read_memo.store(ticket, &items)?))
+        .collect()
 }
 
 /// Retrieve or fetch on-demand the wide banner URL for a series from AniList.

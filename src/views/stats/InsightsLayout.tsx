@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLang, useT } from "../../i18n";
+import { formatDay } from "../../lib/intl";
 import { useStatsShape } from "../../lib/statsShape";
 import type { DayCount, DustyEntry, HourCount } from "../../types";
 import { StatsHeatmap, type HeatmapSource } from "../StatsHeatmap";
@@ -45,9 +46,7 @@ export interface InsightsModel {
 }
 
 export function axisDay(iso: string, locale: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return formatDay(iso, locale, { day: "numeric", month: "short" });
 }
 
 function DayActivityChart({

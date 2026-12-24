@@ -4,9 +4,16 @@ import { Chip } from "../../components/Chip";
 import { listMonitors, getPlayerSettings, setPlayerSettings } from "../../api";
 import { useT } from "../../i18n";
 import { useSettingSave } from "../../lib/useSettingSave";
-import type { MonitorOption } from "../../types";
+import type { MonitorOption, SkipMode } from "../../types";
+import type { MessageKey } from "../../i18n";
 
-type PlayerPrefs = { monitor: string; fullscreen: boolean; clean: boolean; adblock: boolean };
+type PlayerPrefs = { monitor: string; fullscreen: boolean; clean: boolean; adblock: boolean; skip: SkipMode };
+
+const SKIP_MODES: { mode: SkipMode; label: MessageKey }[] = [
+  { mode: "button", label: "settings.playerSkipButton" },
+  { mode: "auto", label: "settings.playerSkipAuto" },
+  { mode: "off", label: "settings.playerSkipOff" },
+];
 
 /// Player preferences card: select target screen and windowed vs full-screen mode.
 export function PlayerSettingsCard() {
@@ -17,19 +24,23 @@ export function PlayerSettingsCard() {
     fullscreen: false,
     clean: true,
     adblock: true,
+    skip: "button",
   });
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [adsBlocked, setAdsBlocked] = useState(0);
 
   useEffect(() => {
     Promise.all([listMonitors(), getPlayerSettings()])
       .then(([mons, settings]) => {
         setMonitors(mons);
+        setAdsBlocked(settings.ads_blocked);
         replace({
           monitor: settings.monitor ?? "",
           fullscreen: settings.fullscreen,
           clean: settings.clean,
           adblock: settings.adblock,
+          skip: settings.skip,
         });
       })
       .catch((err) => {
@@ -41,7 +52,7 @@ export function PlayerSettingsCard() {
 
   const update = (patch: Partial<PlayerPrefs>) =>
     save(patch, (n) =>
-      setPlayerSettings(n.monitor.trim() === "" ? null : n.monitor, n.fullscreen, n.clean, n.adblock),
+      setPlayerSettings(n.monitor.trim() === "" ? null : n.monitor, n.fullscreen, n.clean, n.adblock, n.skip),
     );
 
   const targetMonitor = prefs.monitor;
@@ -121,6 +132,23 @@ export function PlayerSettingsCard() {
         </div>
       </SettingsRow>
 
+      <SettingsRow label={t("settings.playerSkip")} labelId="sf-settings-playerSkip" group>
+        <p className="settings-section-desc">{t("settings.playerSkipHelp")}</p>
+        <div className="row">
+          {SKIP_MODES.map(({ mode, label }) => (
+            <Chip
+              key={mode}
+              disabled={disabled}
+              active={prefs.skip === mode}
+              aria-pressed={prefs.skip === mode}
+              onClick={() => update({ skip: mode })}
+            >
+              {t(label)}
+            </Chip>
+          ))}
+        </div>
+      </SettingsRow>
+
       <SettingsRow label={t("settings.playerAdblock")} labelId="sf-settings-playerAdblock" group>
         <p className="settings-section-desc">{t("settings.playerAdblockHelp")}</p>
         <div className="row">
@@ -133,6 +161,9 @@ export function PlayerSettingsCard() {
             {adblock ? "✓ " : ""}
             {t("settings.playerAdblock")}
           </Chip>
+          {adsBlocked > 0 && (
+            <span className="muted text-sm">{t("settings.playerAdsBlocked", { count: adsBlocked })}</span>
+          )}
         </div>
       </SettingsRow>
     </div>

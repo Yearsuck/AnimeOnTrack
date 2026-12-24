@@ -688,13 +688,15 @@ impl Db {
             align: super::episode_align::RowAlign,
             canon_watermark: f64,
         }
+        let ids: Vec<i64> = base_rows.iter().map(|b| b.id).collect();
+        let aligns = self.row_aligns(&ids, now)?;
         let mut rows: Vec<Row> = Vec::with_capacity(base_rows.len());
         for base in base_rows {
             let key = group_keys
                 .get(&base.id)
                 .cloned()
                 .unwrap_or_else(|| canon_key(base.anilist_id, &base.title));
-            let align = self.row_align(base.id, now)?;
+            let align = aligns[&base.id];
             let mut own_watermark = 0.0f64;
             let mut canon_watermark = 0.0f64;
             if let Some(nums) = seen_eps_by_series.get(&base.id) {
@@ -747,10 +749,7 @@ impl Db {
                         [row.id],
                     )?;
                 } else {
-                    self.conn.execute(
-                        "UPDATE series SET sync_watermark_applied=?2 WHERE id=?1",
-                        (row.id, row.own_watermark),
-                    )?;
+                    self.save_sync_watermark(row.id, row.applied, row.own_watermark)?;
                     continue;
                 }
             } else if row.applied.is_some_and(|applied| row.own_watermark < applied) {
@@ -791,13 +790,22 @@ impl Db {
                 // Already at/above the ceiling: resync bookkeeping to the
                 // row's real current watermark so a future advance is
                 // judged against what it actually is now.
-                self.conn.execute(
-                    "UPDATE series SET sync_watermark_applied=?2 WHERE id=?1",
-                    (row.id, row.own_watermark),
-                )?;
+                self.save_sync_watermark(row.id, row.applied, row.own_watermark)?;
             }
         }
         Ok(advanced)
+    }
+
+    /// Writes only a changed value: this runs over every followed row, almost none of which
+    /// moved, and each UPDATE is its own transaction (and drops the read memo).
+    fn save_sync_watermark(&self, series_id: i64, stored: Option<f64>, now_at: f64) -> Result<()> {
+        if stored != Some(now_at) {
+            self.conn.execute(
+                "UPDATE series SET sync_watermark_applied=?2 WHERE id=?1",
+                (series_id, now_at),
+            )?;
+        }
+        Ok(())
     }
 
 
@@ -2123,6 +2131,20 @@ mod tests {
 
     fn total_changes(db: &Db) -> i64 {
         db.conn.query_row("SELECT total_changes()", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn unchanged_progress_sync_writes_no_rows() {
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+        seed_followed(&db, a, "op", "One Piece", Some(21), 5, 10);
+        seed_followed(&db, a, "x", "Some Show", None, 0, 3);
+        // The first run stores each row's watermark, including a 0.
+        db.sync_seen_progress_across_sites().unwrap();
+
+        let before = total_changes(&db);
+        db.sync_seen_progress_across_sites().unwrap();
+        assert_eq!(total_changes(&db) - before, 0, "nothing moved, nothing to write");
     }
 
     #[test]

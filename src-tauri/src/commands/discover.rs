@@ -378,7 +378,7 @@ fn filter_candidate_genres(all_genres: Vec<String>, banned_genres: &[String]) ->
 /// `discover_catalog_cards` builds it once per batch; computing it per card (affinity,
 /// type stats, taste signals, then normalising every engaged title) cost ~250 ms a
 /// card in recommended mode, and the deck asks for ten at a time.
-struct CatalogDeckSetup {
+pub(super) struct CatalogDeckSetup {
     affinity: HashMap<String, f64>,
     format_affinity: HashMap<String, f64>,
     taste_signals: crate::recommend::TasteSignals,
@@ -389,38 +389,44 @@ struct CatalogDeckSetup {
     max_start_date: Option<i64>,
     min_score: Option<i64>,
     candidates: Vec<String>,
-    excluded_norm_titles: HashSet<String>,
+    pub(super) excluded_norm_titles: HashSet<String>,
 }
 
-fn prepare_catalog_deck_setup(
-    db: &Db,
-    recommended: bool,
-) -> Result<Option<CatalogDeckSetup>, String> {
-    let affinity = if recommended {
-        // Cross-site, unlike `discover_swipe_card`'s per-site pick: the AniList
-        // catalog itself is site-agnostic (candidates are excluded globally via
-        // `engaged_series_titles`/`anilist_id NOT IN series`), so scoring which genre
-        // to recommend from it with only the active site's follow/want/discard signal
-        // reset the user's whole taste profile on every site switch.
-        db.get_genre_affinity_across_sites().map_err(|e| e.to_string())?
-    } else {
-        HashMap::new()
-    };
-    // Format-affinity map for the per-candidate score: empty for a brand-new user
-    // (the format term is then 0 for everyone) and in "Aleatorio" mode.
-    let format_affinity = if recommended {
-        crate::recommend::format_affinity_from_type_stats(&db.get_type_stats().map_err(|e| e.to_string())?)
-    } else {
-        HashMap::new()
-    };
-    // Taste signals (tags and studios) for the per-candidate score; empty in "Aleatorio".
-    let taste_signals = if recommended {
-        let mut signals = db.get_taste_signals_across_sites().map_err(|e| e.to_string())?;
-        signals.niche_bias = db.get_discover_niche().map_err(|e| e.to_string())?;
-        signals
-    } else {
-        crate::recommend::TasteSignals::default()
-    };
+/// What the user's library says about their taste: most of the time a deck takes to set up,
+/// so it is kept ready (`heavy_reads::TASTE`). Empty in "Aleatorio" and for a new user.
+#[derive(Default, Serialize, serde::Deserialize)]
+pub(super) struct DeckTaste {
+    /// Cross-site, unlike `discover_swipe_card`'s per-site pick: the AniList
+    /// catalog itself is site-agnostic (candidates are excluded globally via
+    /// `engaged_series_titles`/`anilist_id NOT IN series`), so scoring which genre
+    /// to recommend from it with only the active site's follow/want/discard signal
+    /// reset the user's whole taste profile on every site switch.
+    affinity: HashMap<String, f64>,
+    format_affinity: HashMap<String, f64>,
+    /// Tags and studios.
+    signals: crate::recommend::TasteSignals,
+}
+
+pub(super) fn deck_taste(db: &Db) -> Result<DeckTaste, crate::error::AppError> {
+    let mut signals = db.get_taste_signals_across_sites()?;
+    signals.niche_bias = db.get_discover_niche()?;
+    Ok(DeckTaste {
+        affinity: db.get_genre_affinity_across_sites()?,
+        format_affinity: crate::recommend::format_affinity_from_type_stats(&db.get_type_stats()?),
+        signals,
+    })
+}
+
+fn kept_taste(state: &AppState, db: &Db, recommended: bool) -> Result<DeckTaste, crate::error::AppError> {
+    if !recommended {
+        return Ok(DeckTaste::default());
+    }
+    let json = super::heavy_reads::text(state, db, &super::heavy_reads::TASTE, 0)?;
+    serde_json::from_str(&json).map_err(|e| crate::error::AppError::Internal(e.to_string()))
+}
+
+pub(super) fn prepare_catalog_deck_setup(db: &Db, taste: DeckTaste) -> Result<Option<CatalogDeckSetup>, String> {
+    let DeckTaste { affinity, format_affinity, signals: taste_signals } = taste;
     // Candidate-genre filter: only the user's own banned-genre list. Filtering is purely
     // user-driven; there is no hardcoded baseline exclusion.
     let banned_genres = db.get_banned_genres().map_err(|e| e.to_string())?;
@@ -485,7 +491,7 @@ pub struct DeckCard {
 /// what it already picked, which is not persisted yet). A pool of candidate genres still
 /// worth trying: a genre that yields nothing undecided is dropped so a retry never
 /// re-picks the same exhausted genre.
-fn pick_single_catalog_card(
+pub(super) fn pick_single_catalog_card(
     db: &Db,
     setup: &CatalogDeckSetup,
     recommended: bool,
@@ -584,7 +590,7 @@ pub async fn discover_catalog_card(
     let _ = get_source_id(&state)?;
     state
         .with_db(|db| {
-            let Some(setup) = prepare_catalog_deck_setup(db, recommended).map_err(crate::error::AppError::Other)? else {
+            let Some(setup) = prepare_catalog_deck_setup(db, kept_taste(&state, db, recommended)?).map_err(crate::error::AppError::Other)? else {
                 return Ok(None);
             };
             let res = pick_single_catalog_card(
@@ -613,7 +619,7 @@ pub async fn discover_catalog_cards(
     let _ = get_source_id(&state)?;
     state
         .with_db(|db| {
-        let Some(setup) = prepare_catalog_deck_setup(db, recommended).map_err(crate::error::AppError::Other)? else {
+        let Some(setup) = prepare_catalog_deck_setup(db, kept_taste(&state, db, recommended)?).map_err(crate::error::AppError::Other)? else {
             return Ok(Vec::new());
         };
         let count = count.clamp(1, 20);

@@ -9,11 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// One candidate title scraped off a search-results page.
 pub struct TitleCandidate<'a> {
     pub title: &'a str,
-    /// The candidate's source URL. `best_match` returns the winning index, so
-    /// callers read the URL from their own parallel list rather than from
-    /// here; the field is carried for callers that want a self-contained
-    /// candidate. `#[allow]` since nothing reads it through this struct today.
-    #[allow(dead_code)]
+    /// The candidate's source URL: `best_match_season_aware` reads the season off it.
     pub url: &'a str,
 }
 
@@ -319,7 +315,7 @@ impl CatalogIndex {
             }
             for pos in seen {
                 let (cand_norm, id, pop) = &self.fuzzy_titles[pos as usize];
-                let s = score(&qn, cand_norm);
+                let s = link_score(&qn, cand_norm);
                 if s < FUZZY_LINK_THRESHOLD {
                     continue;
                 }
@@ -783,6 +779,17 @@ fn score(query_norm: &str, candidate_norm: &str) -> f64 {
     }
 }
 
+/// `score` as far as `fuzzy_lookup` cares: exact from `FUZZY_LINK_THRESHOLD` up, 0 below it.
+/// The linking pass scores thousands of candidates per unlinked title and the edit distance is
+/// the slow part, so it is skipped when even a perfect one could not reach the threshold.
+fn link_score(query_norm: &str, candidate_norm: &str) -> f64 {
+    let best_blend = jaccard(query_norm, candidate_norm) * 0.6 + 0.4;
+    if best_blend < FUZZY_LINK_THRESHOLD && !same_franchise(query_norm, candidate_norm) {
+        return 0.0;
+    }
+    score(query_norm, candidate_norm)
+}
+
 /// Best candidate for any of `queries` (try romaji, then english — callers
 /// pass whichever titles they have), or `None` if nothing clears
 /// `MATCH_THRESHOLD`. Each candidate is scored against every query and the
@@ -924,7 +931,14 @@ pub fn best_match_season_aware(
     let mut best: Option<MatchResult> = None;
 
     for (index, candidate) in candidates.iter().enumerate() {
-        let candidate_norm = normalize_title(candidate.title);
+        let mut candidate_norm = normalize_title(candidate.title);
+        // Some sites give every season the same name and tell them apart only in the address
+        // ("sousou-no-frieren-temporada-2").
+        if !title_has_season_marker(candidate.title) {
+            if let Some(n) = season_from_slug(candidate.url).filter(|n| *n >= 2) {
+                candidate_norm.push_str(&format!(" season {n}"));
+            }
+        }
         let mut candidate_best_score = 0.0_f64;
 
         for q in &normalized_queries {
@@ -2529,6 +2543,19 @@ mod tests {
     }
 
     #[test]
+    fn season_aware_reads_the_season_off_the_address_when_every_card_has_the_same_name() {
+        // animeyt.cc, 2026-12-24.
+        let cands = ["sousou-no-frieren-temporada-2", "sousou-no-frieren"].map(|slug| TitleCandidate {
+            title: "Sousou no Frieren",
+            url: slug,
+        });
+        let pick = |q: &[&str]| best_match_season_aware(q, &cands).map(|m| m.index);
+        assert_eq!(pick(&["Sousou no Frieren 2nd Season", "Frieren: Beyond Journey’s End Season 2"]), Some(0));
+        assert_eq!(pick(&["Sousou no Frieren", "Frieren: Beyond Journey’s End"]), Some(1));
+        assert_eq!(pick(&["Sousou no Frieren 3rd Season"]), None);
+    }
+
+    #[test]
     fn season_aware_final_season_never_crosses_a_numbered_season() {
         let s2 = vec![TitleCandidate { title: "Attack on Titan Season 2", url: "" }];
         assert_eq!(best_match_season_aware(&["Attack on Titan: The Final Season"], &s2), None);
@@ -2644,5 +2671,32 @@ mod tests {
             Some(2)
         );
         assert_eq!(trailing_bare_digit_season("Steins;Gate 0"), None);
+    }
+}
+
+#[cfg(test)]
+mod link_score_tests {
+    use super::*;
+
+    #[test]
+    fn link_score_agrees_with_score_from_the_threshold_up() {
+        let titles = [
+            "Attack on Titan", "Attack on Titan Season 2", "Attack on Titan The Final Season",
+            "Shingeki no Kyojin", "Steins;Gate", "Steins;Gate 0", "Overlord III", "Overlord",
+            "JoJo no Kimyou na Bouken: Steel Ball Run", "Steel Ball Run: JoJo no Kimyou na Bouken",
+            "Hell Mode Yarikomizuki no Gamer", "Hell Mode Yarikomizuki no Gamer Temporada 2",
+            "One Piece", "One Piece Fan Letter", "Fruits Basket (2019)", "Fruits Basket",
+        ];
+        for a in titles {
+            for b in titles {
+                let (a, b) = (normalize_title(a), normalize_title(b));
+                let (full, short) = (score(&a, &b), link_score(&a, &b));
+                if full >= FUZZY_LINK_THRESHOLD {
+                    assert_eq!(full, short, "{a} / {b}");
+                } else {
+                    assert!(short < FUZZY_LINK_THRESHOLD, "{a} / {b}");
+                }
+            }
+        }
     }
 }

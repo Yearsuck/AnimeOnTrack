@@ -33,6 +33,7 @@ into the real downloads folder. Scans still hit the real sites from your IP.
 node tools/sandbox/start.mjs              # dev build, hot reload, CDP on :9222
 node tools/sandbox/start.mjs --fresh      # discard sandbox state, re-copy the real DB (close the sandbox app first)
 node tools/sandbox/start.mjs --release    # optimised build, frontend embedded (what users run)
+node tools/sandbox/start.mjs --no-port    # no debugging port, for trying the app by hand: Windows Defender can kill an app that opens one
 node tools/sandbox/start.mjs --empty      # brand-new install (own data dir com.animeontrack.sandbox-empty, nothing copied): find first-run bugs
 ```
 

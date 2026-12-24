@@ -1,8 +1,12 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useT } from "../i18n";
+import { useFlipList } from "../lib/flipList";
+import { useGradual } from "../lib/useGradual";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 
 const COLLAPSED = 8;
+/** Titles with this many left or fewer share a row where two fit. */
+const COMPACT = 2;
 /** A long-running manga can have a thousand chapters left: never mount them all at once. */
 const STEP = 100;
 
@@ -65,6 +69,25 @@ export function PendingSort({
   );
 }
 
+/** One title in the `order` of `PendingList`: it also moves when it starts to fit two to a row. */
+export function pendingPlace(id: number, left: number): string {
+  return left <= COMPACT ? `${id}c` : String(id);
+}
+
+/** The blocks of Pendientes, the first ones at once and the rest over the next frames. `order`
+ *  names them (`pendingPlace`) in the order shown: when it changes they slide to their new place.
+ *  `count` is for a page where something above the list can leave with an episode. */
+export function PendingList({ order, count, children }: { order: string[]; count?: number; children: ReactNode[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = useGradual(children.length, "", 12, 8);
+  useFlipList(ref, `${order.join()}#${shown}#${count ?? 0}`);
+  return (
+    <div className="pending-list" ref={ref}>
+      {children.slice(0, shown)}
+    </div>
+  );
+}
+
 /** One title of Pendientes: poster on the left, title and count, and a grid of what is left. */
 export function PendingBlock({
   id,
@@ -91,7 +114,7 @@ export function PendingBlock({
   const shown = tiles.slice(0, limit);
   const hidden = tiles.length - shown.length;
   return (
-    <div data-series={id} className="series-block pending-block">
+    <div data-series={id} className={`series-block pending-block${tiles.length <= COMPACT ? " compact" : ""}`}>
       {/* Mouse shortcut only; the title button is the keyboard path to the same action. */}
       <div className="pending-thumb clickable" aria-hidden="true" onClick={onOpen}>
         <PendingPoster title={title} coverUrl={coverUrl} />

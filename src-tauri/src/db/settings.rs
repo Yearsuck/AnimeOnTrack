@@ -135,6 +135,16 @@ impl Db {
         self.set_setting("player_clean", if clean { "true" } else { "false" })
     }
 
+    /// What to do with the opening and the credits in the viewer windows. A button by default.
+    pub fn get_player_skip(&self) -> Result<crate::skip_times::SkipMode> {
+        let stored = self.get_setting("player_skip")?;
+        Ok(stored.as_deref().and_then(crate::skip_times::SkipMode::parse).unwrap_or(crate::skip_times::SkipMode::Button))
+    }
+
+    pub fn set_player_skip(&self, mode: crate::skip_times::SkipMode) -> Result<()> {
+        self.set_setting("player_skip", mode.as_str())
+    }
+
     /// User preference: enable advanced ad blocking via open filter lists.
     /// Defaults to `true` when never set.
     pub fn get_player_adblock(&self) -> Result<bool> {
@@ -143,6 +153,15 @@ impl Db {
 
     pub fn set_player_adblock(&self, adblock: bool) -> Result<()> {
         self.set_setting("player_adblock", if adblock { "true" } else { "false" })
+    }
+
+    /// Ad and tracker requests refused in the episode windows since the app was installed.
+    pub fn get_ads_blocked(&self) -> Result<u64> {
+        Ok(self.get_setting("ads_blocked")?.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+
+    pub fn add_ads_blocked(&self, count: u64) -> Result<()> {
+        self.set_setting("ads_blocked", &self.get_ads_blocked()?.saturating_add(count).to_string())
     }
 
 
@@ -493,6 +512,28 @@ mod tests {
         assert!(!db.get_player_clean().unwrap());
         db.set_player_clean(true).unwrap();
         assert!(db.get_player_clean().unwrap());
+    }
+
+    #[test]
+    fn player_skip_defaults_to_the_button_and_round_trips() {
+        use crate::skip_times::SkipMode;
+        let db = Db::open(":memory:").unwrap();
+        assert_eq!(db.get_player_skip().unwrap(), SkipMode::Button);
+        db.set_player_skip(SkipMode::Auto).unwrap();
+        assert_eq!(db.get_player_skip().unwrap(), SkipMode::Auto);
+        db.set_setting("player_skip", "broken").unwrap();
+        assert_eq!(db.get_player_skip().unwrap(), SkipMode::Button);
+    }
+
+    #[test]
+    fn blocked_ads_add_up() {
+        let db = Db::open(":memory:").unwrap();
+        assert_eq!(db.get_ads_blocked().unwrap(), 0);
+        db.add_ads_blocked(3).unwrap();
+        db.add_ads_blocked(4).unwrap();
+        assert_eq!(db.get_ads_blocked().unwrap(), 7);
+        db.set_setting("ads_blocked", "broken").unwrap();
+        assert_eq!(db.get_ads_blocked().unwrap(), 0);
     }
 
     #[test]

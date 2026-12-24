@@ -1,0 +1,168 @@
+/* Where an episode was left (WatchedUpTo) and the question at its end (FinishedPrompt). */
+.watched-tag {
+  margin-left: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+}
+.pending-eps .ep-row,
+.series-block > .ep-row {
+  position: relative;
+}
+.watched-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent-solid);
+  transform-origin: left;
+  pointer-events: none;
+}
+
+.continue {
+  margin-bottom: var(--sp-5);
+}
+.continue-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.continue-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2);
+  padding-right: var(--sp-3);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease-out);
+}
+.continue-card:active {
+  transform: scale(0.98);
+}
+.continue-cover {
+  flex: none;
+  width: 48px;
+  height: 68px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.continue-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.continue-main {
+  display: grid;
+  flex: 1;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.continue-title {
+  overflow: hidden;
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.continue-text {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.continue-play {
+  flex: none;
+  color: var(--muted);
+  transition: color var(--dur) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .continue-card:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+  }
+  .continue-card:hover .continue-play {
+    color: var(--accent);
+  }
+}
+
+.finished {
+  position: fixed;
+  right: var(--sp-4);
+  bottom: var(--sp-4);
+  /* Over the update banner and the scan progress, under the readers: it can wait. */
+  z-index: 120;
+  display: flex;
+  gap: var(--sp-3);
+  width: min(440px, calc(100vw - 2 * var(--sp-4)));
+  padding: var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
+}
+@starting-style {
+  .finished {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.finished.leaving {
+  opacity: 0;
+  transform: translateY(12px);
+}
+.finished-cover {
+  flex: none;
+  width: 54px;
+  height: 80px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+.finished-main {
+  flex: 1;
+  min-width: 0;
+}
+.finished-title {
+  margin: 0;
+  overflow: hidden;
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finished-text {
+  margin: var(--sp-1) 0 var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.finished-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .continue-card:active {
+    transform: none;
+  }
+  .finished {
+    transition: opacity var(--dur) var(--ease);
+    transform: none;
+  }
+}

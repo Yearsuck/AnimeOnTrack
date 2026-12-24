@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v0.39.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.0.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,9 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v0390">What's New in v0.39.0</a></li>
+    <li><a href="#whats-new-in-v100">What's New in v1.0.0</a></li>
+    <li><a href="#previous-release-v0390">Previous release: v0.39.0</a></li>
+    <li><a href="#previous-release-v0381">Previous release: v0.38.1</a></li>
     <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
     <li><a href="#previous-release-v0360">Previous release: v0.36.0</a></li>
     <li><a href="#previous-release-v0350">Previous release: v0.35.0</a></li>
@@ -133,8 +135,18 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 
 ## Key Features
 
+### 🚀 Your years of anime, in a minute
+The first run asks for your language and then **what you have already seen**. Three ways in, to mix as you like:
+- **Your AniList or MyAnimeList user name** (public lists): titles, states, progress and scores. MyAnimeList's export file (`.xml`, `.xml.gz`) works too.
+- **Cards of the most popular sagas**: one click marks the whole saga as seen, being watched or wanted, and `−`/`+` says up to which part.
+- **Paste a list** from your notes in the search box, one title per line.
+
+What you are watching is then looked up on your site and lands in Pending with your progress. It is also in the empty Library, in Settings and in **Ctrl+K** ("Add what I have already seen"). It only ever adds. In the catalogue, **▶ Watch** on a search result starts a show and opens its first episode in one click.
+
 ### 🧭 A tour done on the real app
-The first run asks one question (Spanish or English subtitles) and finds a working site by itself. Then a tour rings the real buttons and waits until you press them: follow a show, see its episodes in Pending, choose which site to watch on, download an episode, mark it seen, drop it or unfollow it. The first time you switch to Manga a second tour does the same with a title and the reader. Leave at any point; both can be replayed from Settings.
+While you answer, the app finds a working site by itself. Then a tour rings the real buttons and waits until you press them: follow a show, see its episodes in Pending, choose which site to watch on, download an episode, mark it seen, drop it or unfollow it. The first time you switch to Manga a second tour does the same with a title and the reader. Leave at any point; both can be replayed from Settings.
+
+**Ctrl+K** opens the quick search from any screen: type part of a name to open a title of your library, your manga or the catalogue, or to jump to a screen.
 
 Following a show reads its episodes at once, so it reaches Pending in a second or two instead of at the next refresh. In Pending, the arrow next to **Watch** downloads that episode or looks for it on the other sites.
 
@@ -189,6 +201,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Comprehensive Stats**: View total hours watched, completion percentages, activity timelines, and genre distributions.
 * **Franchise Rollups**: Multi-season epics (e.g., *One Piece*, *Boruto*) consolidate into single franchises instead of fragmented arcs.
 * **3D Knowledge Graph**: Explore your entire anime universe with an interactive, GPU-accelerated 3D force-directed graph powered by Three.js: node and link weights follow watched episodes, click to select, right-click for a context menu.
+* **Your year in anime**: a full-screen review of the year (episodes, hours, top shows, months, genres, manga) from Statistics, with a picture to save. Worked out on your computer; episodes you marked many at a time count as history, not as watched.
 * **Yearly Activity Heatmap**: A full-year contribution-style grid with quartile-based intensity levels.
 
 ### ☁️ Encrypted Google Drive Backup
@@ -206,7 +219,17 @@ by your own score instead of treating every followed show alike. Scores stay on 
 
 ### 🛡️ Ad-Free Clean Player & Pop-Up Blocking
 * **Distraction-Free Playback**: Dedicated viewer window mode isolates the video stream and server switcher, stripping menus, banners, and third-party page clutter (`clean_player.rs`).
-* **Comprehensive Ad & Tracker Shield**: A curated blocklist of ad, pop-under, and tracker hosts is enforced at the network layer, and transparent click-hijack layers are neutralized (`ad_block.rs`).
+* **Comprehensive Ad & Tracker Shield**: EasyList, EasyPrivacy, the uBlock lists and a curated host list are enforced at the network layer, inside the embedded players too (Windows). The lists update themselves every few days, pop-ups are answered with a dummy window so a click goes to the player, and transparent click-hijack layers are neutralized (`ad_block.rs`). Settings shows how many requests were blocked.
+
+### ⏯️ Picks up where you left it
+
+* **Skip the intro**: a button over the video, inside the players of the sites, jumps over the opening, the recap and the credits. Settings can make it skip by itself or turn it off. The times come from [AniSkip](https://aniskip.com), timed by other viewers; only the public number of the show and the episode number are sent, and nothing appears for an episode nobody has timed.
+* **The saga in order**: a title page lists all its seasons, films and specials as they came out, with what you have watched and which one is next.
+* **What do I watch?**: say how long you have (30 minutes to 3 hours) and Pending puts together a list of episodes that fits, with the time each one starts and when you finish.
+* **Continue watching**: what you left halfway goes on top of Pending, one click away.
+* **Resume**: close the player halfway and the episode opens at the same minute next time, also when you change server. Pending and the title page show the time you reached.
+* **Your server first**: the player opens on the server you last chose and watched on that site, instead of the site's first one, which is often a deleted video. The server buttons show their real name (Mega, Voe, YourUpload), not "Option 1".
+* **The next one, one click away**: at the end of an episode the app asks whether to mark it as seen, or mark it and open the next. Nothing is marked without your answer. Desktop only, and kept on this computer.
 
 ### 🔄 Signed In-App Updates
 * **One-Click Auto-Updates**: Checks GitHub for newer releases in the background with manual "Check now" controls in Settings (`UpdateBanner.tsx`).
@@ -256,7 +279,7 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 3. Run it. On first launch choose your subtitle language; the app picks a working site and shows what is airing. The site can be changed later in **Settings**.
 
 > [!NOTE]
-> **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker uses a shorter host list, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.
+> **Linux** scrapes through WebKitGTK. Differences from Windows: the viewer's ad blocker only gets new filter lists with app updates, downloads are not antivirus-scanned, the Google Drive secrets are stored unencrypted and there is no in-app uninstaller.
 > **macOS** installers are no longer published (since 0.37.0): the scraper is not ported yet (see [`docs/cross-platform-porting.md`](docs/cross-platform-porting.md)).
 
 ### Prerequisites
@@ -264,7 +287,7 @@ Every adapter keeps a per-site mirror list that fails over automatically when a 
 To build AnimeOnTrack from source, ensure your environment has:
 
 * **[Rust](https://rustup.rs/)** (stable toolchain, `x86_64-pc-windows-msvc`)
-* **[Node.js](https://nodejs.org/)** (v18+ with `npm`)
+* **[Node.js](https://nodejs.org/)** (20.19+ or 22.12+, with `npm`)
 * **Visual Studio 2022 Build Tools** with the *Desktop development with C++* workload (required for compiling bundled SQLite from C via `rusqlite`)
 
 On Linux (Ubuntu/Debian) the last two are replaced by the `x86_64-unknown-linux-gnu` toolchain and:
@@ -413,7 +436,22 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v0.39.0
+## What's New in v1.0.0
+
+* **Your first minutes**: the app asks what you have already seen. Bring your public AniList or MyAnimeList list by user name, mark whole sagas with one click or paste a list, and watch from a search result.
+* **A better player**: episodes go on where you left them, a button skips the opening and the credits, on four sites the server you chose last opens by itself, and at the end the app offers to mark the episode and open the next one.
+* **Fewer ads**: the filter now works inside the embedded players too, and on Windows its lists update by themselves.
+* **Always something to watch**: "Continue watching" on top of Pending, "What do I watch?" for the time you have, whole sagas in release order, and quick search with Ctrl+K.
+* **Your year in anime**: a review in Statistics, with a picture to save.
+* **Lighter and faster**: Pending, Library, Airing and Statistics are ready before you open them. The app's own process takes about half the memory, a quiet screen is no longer redrawn all the time, and on Windows memory is handed back while an episode plays.
+* **Fixes**: later seasons no longer link to the first one, the Pending tab always matches its list, and Spanish synopses show their accents.
+* **Known limits**: tested by hand on Windows only; Linux passes the automatic tests. A slow or 4 GB computer is still untested, and there is no Android package yet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.39.0
 
 * **Read offline**: download manga, manhwa and light novel chapters, one by one, the next few or everything left of a title. If a site fails the next one is tried, the queue goes on after a restart, and chapters are removed once read (you can turn that off).
 * **Pick the site from Pending** for manga too: the arrow next to **Read** lists the sites that have the chapter.
@@ -421,7 +459,11 @@ AnimeOnTrack/
 * **Fixes**: in manga mode the Pending badge counts chapters instead of anime episodes, and followed shows that have finished no longer count down to a next episode.
 * **Known limits**: offline chapters were tested on Linux only.
 
-## What's New in v0.38.1
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v0.38.1
 
 * **Light novels, really readable**: seven text sites (five in English, two in Spanish) feed the chapter list and the reader, and unread chapters show in Pending like everything else.
 * **Far more manga and manhwa**: ten sites are asked at once and titles are matched even when they are spelled differently. Tall pages open as a vertical strip, and the reader moves to another site when one fails.
@@ -457,7 +499,7 @@ AnimeOnTrack/
 ## Previous release: v0.35.0
 
 * **Linux works**: the `.deb` and AppImage can now scan sites and detect new episodes (earlier Linux builds opened but could not get past setup). The episode viewer blocks ad hosts, and the packages bring the video plugins it needs.
-* **Known limits on Linux**: the ad blocker uses a shorter list than on Windows, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
+* **Known limits on Linux**: the ad blocker only gets new filter lists with app updates, downloads are not antivirus-scanned, Google Drive secrets are stored unencrypted, and video playback inside the viewer is not verified yet.
 * **Known broken site (every system)**: AnimoraTV's server is failing, so its scans return an error.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

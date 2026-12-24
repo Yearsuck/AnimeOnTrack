@@ -301,6 +301,8 @@ impl Db {
     /// Returns `catalog_next_airing` when that has a value. Otherwise, if the catalog row
     /// has status `RELEASING`, `next_airing_at <= now`, and expired less than 7 days ago,
     /// rolls forward by weekly intervals (matching the `list_airing` date rollover logic).
+    /// The date of the episode numbered exactly the total is not rolled: there is no episode after
+    /// it, unless a site is already past that total (see `site_past_catalog_total`).
     /// Returns None when not releasing, air date is too old, columns are NULL, or no row exists.
     pub fn catalog_next_airing_rolled(&self, anilist_id: i64, now: i64) -> Result<Option<(i64, i64, bool)>> {
         if let Some((ep, air)) = self.catalog_next_airing(anilist_id, now)? {
@@ -317,9 +319,10 @@ impl Db {
                    AND status = 'RELEASING'
                    AND next_airing_at IS NOT NULL
                    AND next_episode IS NOT NULL
+                   AND (episodes IS NULL OR next_episode != episodes OR ?4)
                    AND next_airing_at <= ?2
                    AND ?2 - next_airing_at < ?3",
-                rusqlite::params![anilist_id, now, SEVEN_DAYS_SECS],
+                rusqlite::params![anilist_id, now, SEVEN_DAYS_SECS, self.site_past_catalog_total(anilist_id)?],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -336,6 +339,32 @@ impl Db {
         }
 
         Ok(Some((next_episode + k, rolled, true)))
+    }
+
+    /// (episode, air time, estimated) of the next episode: the catalog's upcoming date, else the
+    /// episode map's, else the catalog date rolled forward. `None` for a finished or cancelled
+    /// show, whatever dates are still stored for it, unless a site is already past its total
+    /// (a split cour), as in `list_airing`.
+    pub fn next_air(&self, anilist_id: i64, now: i64) -> Result<Option<(i64, i64, bool)>> {
+        let over: bool = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(status IN ('FINISHED', 'CANCELLED'), 0) FROM anilist_catalog WHERE id = ?1",
+                [anilist_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if over && !self.site_past_catalog_total(anilist_id)? {
+            return Ok(None);
+        }
+        if let Some((episode, air_at)) = self.catalog_next_airing(anilist_id, now)? {
+            return Ok(Some((episode, air_at, false)));
+        }
+        if let Some((episode, air_at)) = self.next_airing_episode(anilist_id, now)? {
+            return Ok(Some((episode, air_at, false)));
+        }
+        self.catalog_next_airing_rolled(anilist_id, now)
     }
 
     /// Smallest future `air_at` (strictly > `now`) and its episode for `anilist_id`.

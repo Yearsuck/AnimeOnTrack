@@ -145,6 +145,25 @@ impl Db {
         Ok(rows)
     }
 
+    /// AniList ids of what the user has paused, dropped or completed.
+    pub fn shelved_anilist_ids(&self) -> Result<std::collections::HashSet<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT anilist_id FROM series
+             WHERE anilist_id IS NOT NULL AND watch_status IN ('paused', 'dropped', 'completed')",
+        )?;
+        let ids = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    /// Is the show on no site yet, only a placeholder?
+    pub fn on_no_site(&self, anilist_id: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM series WHERE anilist_id=?1 AND slug NOT LIKE 'anilist-%')",
+            [anilist_id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Highest parsed episode number of a row (0-based sentinel `None` when it has none).
     pub fn max_episode_number_of(&self, series_id: i64) -> Result<Option<f64>> {
         let mut stmt = self.conn.prepare("SELECT number FROM episodes WHERE series_id=?1")?;

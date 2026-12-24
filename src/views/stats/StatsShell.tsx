@@ -4,12 +4,19 @@ import { ViewSkeleton } from "../../components/ViewSkeleton";
 import { useT } from "../../i18n";
 import { BackLevel, useBackLayer } from "../../lib/backStack";
 import { isMobile } from "../../lib/platform";
+import { RecapBanner } from "./RecapBanner";
 import "../../styles/stats.css";
 
 export type StatsTab = "resumen" | "grafo" | "generos";
 
 /** The graph chunk (three.js) is only wanted by one tab: fetched on the way to it. */
 export const loadStatsGraph = () => import("../StatsGraph");
+
+/** For `memo` on a statistics page: both stay mounted once visited, and a hidden one has no reason
+ *  to render again with every change of the app. It catches up when it is shown. */
+export function stillHidden(before: { active: boolean }, now: { active: boolean }): boolean {
+  return !before.active && !now.active;
+}
 
 /**
  * The frame of a statistics page (anime and manga): title, sub-tabs, loading and error
@@ -155,6 +162,7 @@ export function StatsShell<T>({
         </div>
       )}
 
+      {data !== null && view === "resumen" && <RecapBanner active={active} />}
       {data !== null && (
         <>
           <div className={panel("resumen")}>{summary(data)}</div>

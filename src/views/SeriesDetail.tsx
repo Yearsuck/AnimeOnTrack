@@ -24,6 +24,8 @@ import {
   setSeriesNote,
   setSeriesScore,
 } from "../api";
+import { onUserAction } from "../lib/userActions";
+import { WatchedUpTo } from "../components/WatchedUpTo";
 import { ScoreNote } from "../components/ScoreNote";
 import { showDesktopOnlySettings } from "../lib/platform";
 
@@ -41,11 +43,11 @@ import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
 import { CheckMark } from "../components/CheckMark";
-import { DetailFacts, DetailGenres } from "../components/detail/DetailParts";
+import { CoverGlow, DetailFacts, DetailGenres } from "../components/detail/DetailParts";
 import { RelatedRow } from "../components/detail/RelatedRow";
 import { ProgressTrack } from "../components/ProgressTrack";
 import { TrailerBox } from "../components/TrailerBox";
-import { relatedAnimeItems, SeriesAbout } from "./SeriesInfo";
+import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
 import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
@@ -86,6 +88,7 @@ export function SeriesDetail({
   const [followed, setFollowedHere] = useState(series.followed);
   useEffect(() => setFollowedHere(series.followed), [series.id, series.followed]);
   const [stateVersion, setStateVersion] = useState(0);
+  const [sagaVersion, setSagaVersion] = useState(0);
   // Anime metadata (genres/studio/format/episodes/score/cover/AniList url)
   // comes from AniList, not the scraped site — the site only still supplies
   // episode links and the "is it airing" signal (see `listEpisodes` below).
@@ -170,6 +173,15 @@ export function SeriesDetail({
       setLoading(false);
     }
   }
+  // Marked from the question at the end of an episode, with this screen open.
+  useEffect(
+    () =>
+      onUserAction((action) => {
+        if (action.media === "anime" && action.kind === "seen")
+          listEpisodes(series.id).then(setEpisodes, (e) => console.error("listEpisodes failed", e));
+      }),
+    [series.id],
+  );
   // `catalogLoaded` gates the AniList link: until the lookup answers there is
   // no AniList URL to open, and the series' own (site) URL must never stand in
   // for it under an AniList label.
@@ -218,12 +230,31 @@ export function SeriesDetail({
       })
       .catch((err) => {
         console.error("getAnimeExtras failed", err);
-        if (!cancelled) setExtras({ description: null, relations: [], trailer: null, unavailable: true });
+        if (!cancelled) setExtras({ description: null, relations: [], saga: [], trailer: null, unavailable: true });
       });
     return () => {
       cancelled = true;
     };
   }, [catalogInfo?.id, extrasRetry]);
+
+  // The saga says what has been watched, this title included.
+  const seenHere = episodes.filter((e) => e.seen).length;
+  const hasSaga = (extras?.saga.length ?? 0) > 0;
+  useEffect(() => {
+    if (!hasSaga || !catalogInfo?.id) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      getAnimeExtras(catalogInfo.id)
+        .then(({ saga }) => {
+          if (!cancelled) setExtras((prev) => prev && { ...prev, saga });
+        })
+        .catch((err) => console.error("getAnimeExtras failed", err));
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [hasSaga, catalogInfo?.id, seenHere, stateVersion, sagaVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -365,6 +396,17 @@ export function SeriesDetail({
     });
   }
 
+  function playOffline(ep: Episode, onError?: () => void) {
+    setDl((prev) => ({ ...prev, [ep.id]: { percent: null } }));
+    playDownload(ep.id).catch((err) => {
+      setDl((prev) => ({
+        ...prev,
+        [ep.id]: { percent: null, error: t("download.openPlayerFailed", { error: String(err) }) },
+      }));
+      onError?.();
+    });
+  }
+
   function toggleSeen(ep: Episode) {
     const n = epNum(ep.number);
     const nextSeen = !ep.seen;
@@ -413,6 +455,7 @@ export function SeriesDetail({
   }
 
   const seenCount = episodes.filter((e) => e.seen).length;
+  const nextUp = episodes.find((e) => !e.seen);
   const when =
     nextAir != null
       ? countdown(nextAir.air_at, Math.floor(Date.now() / 1000), {
@@ -512,6 +555,7 @@ export function SeriesDetail({
       </button>
 
       <header className={`detail-hero${banner ? " has-banner" : ""}`}>
+        <CoverGlow src={detailCover} />
         {banner && (
           <img
             className="detail-banner"
@@ -559,6 +603,7 @@ export function SeriesDetail({
               onChanged={(status) => {
                 // Any state but Planned follows the show.
                 if (status !== "planned") setFollowedHere(true);
+                setSagaVersion((v) => v + 1);
                 onChanged();
               }}
             />
@@ -605,6 +650,17 @@ export function SeriesDetail({
                   {t("airing.followBtn")}
                 </button>
               )}
+              {nextUp && (
+                <button
+                  className={`btn ${followed ? "btn-primary" : ""}`}
+                  onClick={(e) =>
+                    // The error is written in the episode's row, further down: show it.
+                    nextUp.download_status === "downloaded" ? playOffline(nextUp, jumpToCurrent) : watchEpisode(nextUp, e.currentTarget)
+                  }
+                >
+                  {t("library.playNext", { number: nextUp.number })}
+                </button>
+              )}
               {episodes.length > 0 && (
                 <button className="btn" onClick={jumpToCurrent}>
                   {t("seriesDetail.jumpToCurrent")}
@@ -613,7 +669,7 @@ export function SeriesDetail({
               {/* Window and player mode only exist on desktop: a phone opens the system browser. */}
               {showDesktopOnlySettings() && episodes.length > 0 && (
                 <button
-                  className={`btn ${playerFullscreen ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn ${playerFullscreen ? "btn-toggle-on" : "btn-ghost"}`}
                   onClick={togglePlayerFullscreen}
                   title={t("settings.playerHelp")}
                 >
@@ -622,7 +678,7 @@ export function SeriesDetail({
               )}
               {showDesktopOnlySettings() && episodes.length > 0 && (
                 <button
-                  className={`btn ${playerClean ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn ${playerClean ? "btn-toggle-on" : "btn-ghost"}`}
                   onClick={togglePlayerClean}
                   aria-pressed={playerClean}
                   title={t("settings.playerCleanHelp")}
@@ -652,6 +708,12 @@ export function SeriesDetail({
 
       {extras?.trailer && <TrailerBox trailer={extras.trailer} title={series.title} />}
 
+      <SagaRow
+        saga={extras?.saga ?? []}
+        currentId={catalogInfo?.id}
+        onOpenRelated={(item) => void relatedToSheet(item).then((a) => relatedSheet.open(a))}
+        onOpenSeries={onOpenSeries}
+      />
       <RelatedRow
         items={relatedAnimeItems(
           t,
@@ -718,6 +780,7 @@ export function SeriesDetail({
                   >
                     {t("common.episodeNumber", { number: ep.number })}
                   </button>
+                  <WatchedUpTo episodeId={ep.id} />
                   {(ep.download_status === "failed" || dl[ep.id]?.error) && (
                     <div className="dl-error">
                       {dl[ep.id]?.error ? downloadErrorMessage(dl[ep.id]?.error) : t("download.failed")}
@@ -730,18 +793,7 @@ export function SeriesDetail({
                       type="button"
                       className="btn btn-sm btn-primary"
                       title={t("download.downloaded")}
-                      onClick={() => {
-                        setDl((prev) => ({ ...prev, [ep.id]: { percent: null } }));
-                        playDownload(ep.id).catch((err) =>
-                          setDl((prev) => ({
-                            ...prev,
-                            [ep.id]: {
-                              percent: null,
-                              error: t("download.openPlayerFailed", { error: String(err) }),
-                            },
-                          }))
-                        );
-                      }}
+                      onClick={() => playOffline(ep)}
                     >
                       {t("download.playOffline")}
                     </button>

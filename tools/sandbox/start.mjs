@@ -3,6 +3,7 @@
 //   node tools/sandbox/start.mjs            # dev build (hot reload), reuse existing sandbox data
 //   node tools/sandbox/start.mjs --fresh    # re-copy the real DB first (discards sandbox state)
 //   node tools/sandbox/start.mjs --release  # optimised build, frontend embedded (what users run)
+//   node tools/sandbox/start.mjs --no-port  # no debugging port: to use the app by hand (see README)
 //   node tools/sandbox/start.mjs --headless # Linux: run on an off-screen Xvfb display
 //   node tools/sandbox/start.mjs --empty    # brand-new install: no data copied, own identifier (--fresh wipes it again)
 //
@@ -98,17 +99,19 @@ writeFileSync(configPath, JSON.stringify({
 }));
 
 const port = process.env.CDP_PORT || '9222';
+const NO_PORT = args.has('--no-port');
 // NB: this variable REPLACES Tauri's own default WebView2 arguments instead of adding to
 // them. Setting only the debugging port made the packaged (release) app's IPC stall
 // forever (every command timed out while Rust sat idle) — a pure tooling artifact that
 // looks exactly like an app hang. Always keep Tauri's defaults in front of the port.
 const TAURI_DEFAULT_WEBVIEW2_ARGS = '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection';
+const WEBVIEW2_ARGS = NO_PORT ? TAURI_DEFAULT_WEBVIEW2_ARGS : `${TAURI_DEFAULT_WEBVIEW2_ARGS} --remote-debugging-port=${port}`;
 const env = {
   ...process.env,
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `${TAURI_DEFAULT_WEBVIEW2_ARGS} --remote-debugging-port=${port}`,
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: WEBVIEW2_ARGS,
   RUST_BACKTRACE: '1',
   // WebKitGTK's inspector server (debug builds only): tools/sandbox/webkit.mjs talks to it.
-  ...(LINUX ? { XDG_DATA_HOME: dataHome, WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${port}` } : {}),
+  ...(LINUX ? { XDG_DATA_HOME: dataHome, ...(NO_PORT ? {} : { WEBKIT_INSPECTOR_HTTP_SERVER: `127.0.0.1:${port}` }) } : {}),
   // rustc/cargo default to one job per logical core at normal priority: a release build then
   // pegs every core for ~1.5 min and freezes the whole PC. A third of the cores is plenty.
   CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? String(Math.max(2, Math.floor(cpus().length / 3))),
@@ -118,10 +121,10 @@ const tauriArgs = args.has('--release')
   ? ['run', 'tauri', 'build', '--', '--no-bundle', '--config', quoted]
   : ['run', 'tauri', 'dev', '--', '--config', quoted];
 
-console.log(`[sandbox] data dir: ${sandboxDir}\n[sandbox] CDP: http://127.0.0.1:${port}  (node tools/sandbox/cdp.mjs targets)`);
+console.log(`[sandbox] data dir: ${sandboxDir}\n[sandbox] ${NO_PORT ? 'no debugging port' : `CDP: http://127.0.0.1:${port}  (node tools/sandbox/cdp.mjs targets)`}`);
 if (args.has('--release')) {
   console.log('[sandbox] release build only compiles; then run src-tauri/target/release/aot-scaffold.exe with the same env:\n' +
-    `          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="${TAURI_DEFAULT_WEBVIEW2_ARGS} --remote-debugging-port=${port}"\n` +
+    `          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="${WEBVIEW2_ARGS}"\n` +
     '          WARNING: this overwrites target/release/aot-scaffold.exe with the SANDBOX identifier baked in;\n' +
     '          rebuild without --config before shipping or installing that binary.\n' +
     '          (use PowerShell Start-Process to detach it)');

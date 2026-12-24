@@ -18,6 +18,15 @@ pub enum PendingSort {
     RemainingDesc,
 }
 
+/// Whether a site row shows an episode past AniList's `total`: a split cour kept on one site
+/// page, so the catalog entry being over says nothing about the page. An estimated row's badge is
+/// the number after an episode that already aired (animeytx), not an episode that exists.
+pub(crate) fn past_catalog_total(total: Option<i64>, badge: Option<i64>, estimated: bool, max_ep: Option<f64>) -> bool {
+    let Some(total) = total else { return false };
+    let badge = badge.map(|n| n - i64::from(estimated));
+    badge.is_some_and(|n| n > total) || max_ep.is_some_and(|n| n > total as f64)
+}
+
 /// Whether `cover_url` is something the frontend's CSP (`img-src 'self'
 /// data: asset: https://asset.localhost https://*.anilist.co`) will actually
 /// render, rather than silently block — a `data:` URI (fetched by
@@ -81,7 +90,7 @@ impl Db {
                     s.title AS site_title, c.title AS c_title,
                     c.title_romaji AS c_romaji, c.title_english AS c_english,
                     s.site_episode_count, c.format AS c_format, c.status AS c_status,
-                    c.episodes AS c_episodes,
+                    c.episodes AS c_episodes, c.next_episode AS c_next_episode,
                     (SELECT MAX(CAST(e.number AS REAL)) FROM episodes e WHERE e.series_id = s.id) AS max_ep,
                     (SELECT COUNT(*) FROM episodes e WHERE e.series_id = s.id) AS total_ep
              FROM series s LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
@@ -101,6 +110,11 @@ impl Db {
             /// AniList says the linked (same-season) entry is over
             /// (FINISHED/CANCELLED): a site still listing it is replaying it.
             catalog_ended: bool,
+            /// The date of the last episode of this season has passed; the catalog row, synced
+            /// before that, still says RELEASING.
+            finale_aired: Option<i64>,
+            /// This site is already past the linked (same-season) entry's total.
+            past_total: bool,
             /// The catalog confirms an upcoming episode of this very season.
             catalog_upcoming: bool,
             next_episode_estimated: bool,
@@ -118,6 +132,8 @@ impl Db {
                 let mut catalog_upcoming = false;
                 let mut catalog_active = false;
                 let mut catalog_ended = false;
+                let mut finale_aired = None;
+                let mut past_total = false;
                 // A scraped date the adapter extrapolated stays an estimate; an AniList date below replaces it.
                 let mut next_episode_estimated = r.get::<_, i64>("scraped_estimated")? != 0;
                 let mut catalog_format: Option<String> = None;
@@ -139,9 +155,14 @@ impl Db {
                         let c_episodes: Option<i64> = r.get("c_episodes")?;
                         let site_count: Option<i64> = r.get("site_episode_count")?;
                         let max_ep: Option<f64> = r.get("max_ep")?;
-                        let site_max = site_count.map(|n| n as f64).into_iter().chain(max_ep).fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))));
-                        let past_total = matches!((c_episodes, site_max), (Some(total), Some(seen)) if seen > total as f64);
+                        past_total = past_catalog_total(c_episodes, site_count, next_episode_estimated, max_ep);
                         catalog_ended = !past_total && matches!(status.as_deref(), Some("FINISHED" | "CANCELLED"));
+                        let c_next_episode: Option<i64> = r.get("c_next_episode")?;
+                        let on_finale = !past_total
+                            && status.as_deref() == Some("RELEASING")
+                            // A number past the total means the total is stale, not a finale.
+                            && c_next_episode.is_some() && c_next_episode == c_episodes;
+                        finale_aired = catalog_next.filter(|&cat| on_finale && cat <= now);
                         if let Some(cat) = catalog_next.filter(|&cat| cat > now) {
                             effective_next = Some(cat);
                             catalog_upcoming = true;
@@ -153,6 +174,7 @@ impl Db {
                                 && cat <= now
                                 && now - cat < SEVEN_DAYS_SECS
                                 && !scraped_upcoming
+                                && finale_aired.is_none()
                             {
                                 let mut rolled = cat;
                                 while rolled <= now {
@@ -173,6 +195,8 @@ impl Db {
                     catalog_format,
                     catalog_active,
                     catalog_ended,
+                    finale_aired,
+                    past_total,
                     catalog_upcoming,
                     next_episode_estimated,
                     series: crate::models::Series {
@@ -243,7 +267,25 @@ impl Db {
             // AniList is the source of truth: a linked, same-season entry it
             // marks FINISHED/CANCELLED is not airing, whatever date the
             // site's listing carries (sites replay or re-date finished shows).
-            let ended = group.iter().any(|m| m.catalog_ended) && !group.iter().any(|m| m.catalog_active);
+            // Any one site past the total outweighs the others that stop at it.
+            let past_total = group.iter().any(|m| m.past_total);
+            let ended = !past_total
+                && group.iter().any(|m| m.catalog_ended)
+                && !group.iter().any(|m| m.catalog_active);
+            let finale = group
+                .iter()
+                .filter_map(|m| m.finale_aired)
+                .max()
+                .filter(|_| !past_total && !group.iter().any(|m| m.catalog_upcoming));
+            // The site publishes the last episode some hours or days after its broadcast: a real
+            // date of its own that close still counts down to it.
+            const PUBLISHED_WITHIN_SECS: i64 = 6 * 86400;
+            let finale_on_site = finale.and_then(|aired| {
+                let real = group.iter().filter(|m| !m.next_episode_estimated);
+                real.filter_map(|m| m.series.next_episode_at)
+                    .filter(|&at| at > now && at < aired + PUBLISHED_WITHIN_SECS)
+                    .max()
+            });
             // A site keeps listing OVAs, "Specials" and shows that stopped
             // weeks ago on its airing page. Hide them at read time (nothing is
             // rewritten) unless the user follows them or AniList confirms an
@@ -300,10 +342,11 @@ impl Db {
                 }
             }
             series.followed = followed_any;
-            // Followed, so still listed, but there is no next episode to count down to.
-            let over = ended && freshest_next_episode_at.is_some_and(|t| t > now);
+            // Still listed (followed, or its finale just aired), but there is no next episode to
+            // count down to: a future date here is a site's own guess.
+            let over = (ended || finale.is_some()) && freshest_next_episode_at.is_some_and(|t| t > now);
             let next_date_rolled = next_date_rolled && !over;
-            series.next_episode_at = freshest_next_episode_at.filter(|_| !over);
+            series.next_episode_at = if over { finale_on_site.filter(|_| !ended) } else { freshest_next_episode_at };
             series.next_episode_estimated = next_date_rolled;
             if next_date_rolled {
                 rolled_series_ids.insert(series.id);
@@ -320,6 +363,29 @@ impl Db {
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
         Ok((out, rolled_series_ids))
+    }
+
+    /// Whether any airing site row linked to `anilist_id`, of the same season, is past the
+    /// catalog total: the override `list_airing` applies, for callers that know only the id.
+    pub(crate) fn site_past_catalog_total(&self, anilist_id: i64) -> Result<bool> {
+        let mut stmt = self.conn.prepare(
+            "SELECT c.episodes, c.title, c.title_romaji, c.title_english, s.title,
+                    s.site_episode_count, s.next_episode_estimated,
+                    (SELECT MAX(CAST(e.number AS REAL)) FROM episodes e WHERE e.series_id = s.id)
+             FROM series s JOIN anilist_catalog c ON c.id = s.anilist_id
+             WHERE s.anilist_id = ?1 AND s.is_airing = 1",
+        )?;
+        let mut rows = stmt.query([anilist_id])?;
+        while let Some(r) = rows.next()? {
+            let titles: [Option<String>; 3] = [r.get(1)?, r.get(2)?, r.get(3)?];
+            let refs: Vec<&str> = titles.iter().flatten().map(String::as_str).collect();
+            if crate::matching::season_consistent(&r.get::<_, String>(4)?, &refs)
+                && past_catalog_total(r.get(0)?, r.get(5)?, r.get::<_, i64>(6)? != 0, r.get(7)?)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn list_airing(&self, active_source_id: i64) -> Result<Vec<crate::models::Series>> {

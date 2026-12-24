@@ -81,6 +81,8 @@ pub struct AnimeExtras {
     /// Raw AniList description markup; the frontend renders it as plain text.
     pub description: Option<String>,
     pub relations: Vec<crate::db::extras::RelatedAnime>,
+    /// The title with its prequels and sequels, as they came out; empty under three.
+    pub saga: Vec<crate::db::extras::RelatedAnime>,
     pub trailer: Option<crate::anilist::Trailer>,
     /// AniList could not be asked and nothing is cached: "no data" is not known.
     pub unavailable: bool,
@@ -103,7 +105,7 @@ pub async fn get_anime_extras(
     retry: Option<bool>,
 ) -> Result<AnimeExtras, String> {
     if anilist_id <= 0 {
-        return Ok(AnimeExtras { description: None, relations: Vec::new(), trailer: None, unavailable: false });
+        return Ok(AnimeExtras { description: None, relations: Vec::new(), saga: Vec::new(), trailer: None, unavailable: false });
     }
     let now = chrono::Utc::now().timestamp();
     if retry == Some(true) {
@@ -152,8 +154,8 @@ pub async fn get_anime_extras(
         Some(e) => (e.description, e.relations, e.trailer),
         None => (None, Vec::new(), None),
     };
-    let relations = state.with_db(|db| Ok(db.related_anime(anilist_id, &fetched_relations)?))?;
-    Ok(AnimeExtras { description, relations, trailer, unavailable })
+    let (relations, saga) = state.with_db(|db| Ok(db.related_titles(anilist_id, &fetched_relations)?))?;
+    Ok(AnimeExtras { description, relations, saga, trailer, unavailable })
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -167,22 +169,13 @@ pub struct NextAir {
 /// read first from `anilist_catalog` when an upcoming date is stored, then from
 /// the stored ani.zip episode map, and only then from the catalog date rolled
 /// forward by a week (a RELEASING show whose date just expired, as `list_airing`
-/// does) so an exact map entry is never shadowed by a guess.
+/// does) so an exact map entry is never shadowed by a guess (see `Db::next_air`).
 /// Returns None when no upcoming episodes exist.
 #[tauri::command]
 pub async fn get_next_air(state: State<'_, AppState>, anilist_id: i64) -> Result<Option<NextAir>, String> {
     let now = chrono::Utc::now().timestamp();
-    let next = state.with_db(|db| {
-        Ok(match db.catalog_next_airing(anilist_id, now)? {
-            Some((episode, air_at)) => Some(NextAir { episode, air_at, estimated: false }),
-            None => match db.next_airing_episode(anilist_id, now)? {
-                Some((episode, air_at)) => Some(NextAir { episode, air_at, estimated: false }),
-                None => db
-                    .catalog_next_airing_rolled(anilist_id, now)?
-                    .map(|(episode, air_at, estimated)| NextAir { episode, air_at, estimated }),
-            },
-        })
-    })?;
+    let next = state.with_db(|db| Ok(db.next_air(anilist_id, now)?))?;
+    let next = next.map(|(episode, air_at, estimated)| NextAir { episode, air_at, estimated });
     Ok(next)
 }
 
@@ -232,13 +225,16 @@ pub struct CatalogFacets {
 /// frontend loads this once per mount, tolerating staleness until the next
 /// sync (facets only change after a re-sync).
 #[tauri::command]
-pub async fn get_catalog_facets(state: State<'_, AppState>) -> Result<CatalogFacets, String> {
-    Ok(state.with_db(|db| {
-        let genres = db.distinct_catalog_genres()?;
-        let formats = db.distinct_catalog_formats()?;
-        let studios = db.distinct_catalog_studios()?;
-        Ok(CatalogFacets { genres, formats, studios })
-    })?)
+pub async fn get_catalog_facets(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    super::heavy_reads::answer(&state, &super::heavy_reads::FACETS, 0)
+}
+
+pub(super) fn facets(db: &Db) -> Result<CatalogFacets, crate::error::AppError> {
+    Ok(CatalogFacets {
+        genres: db.distinct_catalog_genres()?,
+        formats: db.distinct_catalog_formats()?,
+        studios: db.distinct_catalog_studios()?,
+    })
 }
 
 #[derive(Serialize, Clone)]
@@ -428,6 +424,7 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
     let mut done = 0i64;
     let _ = app.emit("catalog-backfill-progress", CatalogBackfillProgress { done, total });
 
+    let _quiet = QuietJob(&state);
     for batch in stale_ids.chunks(crate::anilist::MAX_IDS_PER_REQUEST * crate::anilist::PAGES_PER_REQUEST as usize) {
         // Re-checked per batch: the phone may have left Wi-Fi since the start.
         if !crate::metered_data::should_run_background_heavy_work(&app) {
@@ -441,7 +438,7 @@ pub async fn backfill_catalog_metadata(app: AppHandle, state: State<'_, AppState
                 let sort_order = db.catalog_sort_order(anime.id)?;
                 items.push((anime, sort_order));
             }
-            db.upsert_catalog_anime_batch(&items)?;
+            db.quietly(|db| db.upsert_catalog_anime_batch(&items))?;
             Ok(())
         })?;
         // Counted over the batch, not the response: ids AniList no longer
@@ -498,6 +495,7 @@ pub async fn refresh_catalog_status(state: State<'_, AppState>) -> Result<Option
     let stale_ids = state.with_db(|db| Ok(db.stale_status_ids()?))?;
 
     let mut done = 0i64;
+    let _quiet = QuietJob(&state);
     for batch in stale_ids.chunks(crate::anilist::MAX_IDS_PER_REQUEST * crate::anilist::PAGES_PER_REQUEST as usize) {
         let started = std::time::Instant::now();
         let fetched = crate::anilist::fetch_by_ids_multi(batch).await.map_err(|e| e.to_string())?;
@@ -507,7 +505,7 @@ pub async fn refresh_catalog_status(state: State<'_, AppState>) -> Result<Option
                 let sort_order = db.catalog_sort_order(anime.id)?;
                 items.push((anime, sort_order));
             }
-            db.upsert_catalog_anime_batch(&items)?;
+            db.quietly(|db| db.upsert_catalog_anime_batch(&items))?;
             Ok(())
         })?;
         done += batch.len() as i64;
@@ -531,7 +529,7 @@ const SNAPSHOT_URL: &str =
     "https://github.com/Yearsuck/AnimeOnTrack/releases/download/catalog-snapshot/catalog-snapshot.json.gz";
 /// A catalog this small is treated as "new install"; anything bigger already
 /// has data the snapshot must not second-guess.
-const BOOTSTRAP_MAX_EXISTING: i64 = 1_000;
+pub(super) const BOOTSTRAP_MAX_EXISTING: i64 = 1_000;
 const MAX_SNAPSHOT_DOWNLOAD_BYTES: usize = 64 * 1024 * 1024;
 
 async fn download_snapshot(url: &str) -> Result<Vec<u8>, String> {
@@ -560,7 +558,7 @@ async fn download_snapshot(url: &str) -> Result<Vec<u8>, String> {
 /// record the full sync as completed so the regular incremental sync only has
 /// to close the gap. Best effort: any failure returns `None` and the caller
 /// falls back to the normal crawl.
-async fn try_snapshot_bootstrap(app: &AppHandle, state: &State<'_, AppState>) -> Option<i64> {
+pub(super) async fn try_snapshot_bootstrap(app: &AppHandle, state: &State<'_, AppState>) -> Option<i64> {
     use crate::anilist::CatalogSyncState;
 
     let skip = {
@@ -657,6 +655,17 @@ pub async fn export_catalog_snapshot(app: AppHandle, state: State<'_, AppState>)
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// A job writing through `Db::quietly`: when it ends, well or badly, what it wrote counts.
+struct QuietJob<'a>(&'a AppState);
+impl Drop for QuietJob<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.with_db(|db| {
+            db.count_quiet_writes();
+            Ok(())
+        });
+    }
+}
+
 async fn run_catalog_sync(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -729,6 +738,7 @@ async fn run_catalog_sync(
 
     let mut synced = state.with_db(|db| Ok(db.catalog_count()?))?;
 
+    let quiet = QuietJob(&state);
     for partition in &partitions_to_run {
         let mut page = 1i64;
         loop {
@@ -750,7 +760,7 @@ async fn run_catalog_sync(
                     .enumerate()
                     .map(|(idx, anime)| (anime, synced + idx as i64))
                     .collect();
-                db.upsert_catalog_anime_batch(&items)?;
+                db.quietly(|db| db.upsert_catalog_anime_batch(&items))?;
                 Ok(db.catalog_count()?)
             })?;
             let total = FULL_SYNC_ESTIMATE.max(synced);
@@ -787,6 +797,7 @@ async fn run_catalog_sync(
         })?;
     }
 
+    drop(quiet);
     let _ = app.emit("catalog-sync-progress", CatalogSyncProgress { synced, total: synced });
     Ok(synced)
 }
@@ -826,9 +837,13 @@ pub async fn link_unlinked_via_anilist(state: State<'_, AppState>) -> Result<i64
         state.with_db(|db| {
             match &picked {
                 Some(anime) => match db.link_search_result(&target.series_ids, anime) {
-                    Ok(()) => {
+                    Ok(0) => {
+                        // The show is there, but not the season these rows are.
+                        let _ = db.record_search_miss(&target.norm_title, now);
+                    }
+                    Ok(linked) => {
                         eprintln!("[anilist-search] '{}' -> {} ({})", target.title, anime.id, anime.title);
-                        linked_count += target.series_ids.len() as i64;
+                        linked_count += linked as i64;
                     }
                     Err(e) => eprintln!("[anilist-search] linking '{}' failed: {e}", target.title),
                 },

@@ -1,6 +1,7 @@
 import { announce } from "./lib/userActions";
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  WatchPosition,
   AnimeExtras,
   SeriesSiteInfo,
   Series,
@@ -20,6 +21,7 @@ import type {
   DustyEntry,
   PopularityBias,
   YearlyActivity,
+  YearRecap,
   SeriesGraphNode,
   SwipeCard,
   SwipeDecision,
@@ -42,13 +44,14 @@ import type {
   GenreCard,
   MonitorOption,
   PlayerSettings,
+  SkipMode,
   ListEntryMeta,
   NextAir,
   DownloadBatch,
 } from "./types";
 
-export const scanAiring = (baseUrl: string) =>
-  invoke<Series[]>("scan_airing", { baseUrl });
+export const scanAiring = (baseUrl: string, chained = false) =>
+  invoke<Series[]>("scan_airing", { baseUrl, chained });
 
 export const listAiring = () => invoke<Series[]>("list_airing");
 // Cheap startup check (one mutex read): is a source configured yet?
@@ -87,13 +90,22 @@ export const pendingCount = () => invoke<number>("pending_count");
 
 export const openEpisode = (
   url: string,
-  options?: { monitor?: string | null; fullscreen?: boolean | null }
+  options?: {
+    monitor?: string | null;
+    fullscreen?: boolean | null;
+    replaces?: string | null;
+    /** Words of the skip button, which the page of the viewer window draws. */
+    skipLabels?: { op: string; recap: string; ed: string };
+  }
 ) =>
   invoke<void>("open_episode", {
     url,
     monitor: options?.monitor ?? null,
     fullscreen: options?.fullscreen ?? null,
+    replaces: options?.replaces ?? null,
+    skipLabels: options?.skipLabels ?? null,
   });
+export const watchPositions = () => invoke<WatchPosition[]>("watch_positions");
 
 export const episodeSources = (episodeId: number) =>
   invoke<EpisodeSource[]>("episode_sources", { episodeId });
@@ -106,8 +118,13 @@ export const listMonitors = () => invoke<MonitorOption[]>("list_monitors");
 
 export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settings");
 
-export const setPlayerSettings = (monitor: string | null, fullscreen: boolean, clean: boolean, adblock?: boolean) =>
-  invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null });
+export const setPlayerSettings = (
+  monitor: string | null,
+  fullscreen: boolean,
+  clean: boolean,
+  adblock?: boolean,
+  skip?: SkipMode
+) => invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null, skip: skip ?? null });
 
 export const getAllowMeteredData = () => invoke<boolean>("get_allow_metered_data");
 
@@ -168,6 +185,14 @@ export const getPopularityBias = () => invoke<PopularityBias>("get_popularity_bi
 
 export const getYearlyActivity = (year: number) =>
   invoke<YearlyActivity>("get_yearly_activity", { year });
+
+export const getYearRecap = (year: number) => invoke<YearRecap>("get_year_recap", { year });
+
+/** A copy on disk (`file:`) of a remote cover, whose pixels a page may read. */
+export const localCover = (url: string) => invoke<string>("local_cover", { url });
+
+/** Saves the picture of the year in review (PNG in base64) and returns where. */
+export const saveRecapImage = (year: number, png: string) => invoke<string>("save_recap_image", { year, png });
 
 export const getActivityYears = () => invoke<number[]>("get_activity_years");
 
@@ -394,6 +419,51 @@ export interface LibraryImportReport {
 }
 export const importLibraryFile = (content: string) =>
   invoke<LibraryImportReport>("import_library", { content });
+// The first run: a list from another site, and the "what have you seen?" cards.
+/** A title as the library import takes it (`AnimeExport` in the backend). */
+export interface ListTitle {
+  title: string;
+  anilist_id: number | null;
+  sites: string[];
+  followed: boolean;
+  watched_externally: boolean;
+  backlog_status: string | null;
+  highest_seen_episode: number;
+  total_episodes: number | null;
+  last_seen_at: string | null;
+  watch_status?: string | null;
+  user_score?: number | null;
+  user_note?: string | null;
+}
+export interface StarterEntry {
+  id: number;
+  title: string;
+  format: string | null;
+  year: number | null;
+  episodes: number | null;
+  releasing: boolean;
+  aired: number;
+  mine: "seen" | "following" | "want" | null;
+}
+export interface StarterSaga {
+  id: number;
+  title: string;
+  cover_url: string | null;
+  entries: StarterEntry[];
+}
+export type StarterEra = "all" | "y2020" | "y2010" | "y2000" | "older" | "movies";
+export type ListService = "anilist" | "mal";
+/** Resolves once there is a catalogue to search in (or none could be had): how many titles it has. */
+export const prepareCatalog = () => invoke<number>("prepare_catalog");
+export const starterSagas = (query: string, era: StarterEra, page: number) =>
+  invoke<StarterSaga[]>("starter_sagas", { query, era, page });
+/** The first `unsure` found only look like a line of the text. */
+export const matchTitles = (text: string) =>
+  invoke<{ found: StarterSaga[]; unsure: number; missing: string[] }>("match_titles", { text });
+export const fetchUserList = (service: ListService, user: string) =>
+  invoke<ListTitle[]>("fetch_user_list", { service, user });
+export const readMalExport = (content: string) => invoke<ListTitle[]>("read_mal_export", { content });
+export const addTitles = (anime: ListTitle[]) => invoke<LibraryImportReport>("add_titles", { anime });
 export const revealInFolder = (path: string) =>
   invoke<void>("reveal_in_folder", { path });
 

@@ -541,6 +541,8 @@ mod tests {
             fullscreen: true,
             clean: false,
             adblock: true,
+            skip: crate::skip_times::SkipMode::Button,
+            ads_blocked: 0,
         };
         let j = serde_json::to_string(&p).unwrap();
         let back: PlayerSettings = serde_json::from_str(&j).unwrap();
@@ -597,6 +599,54 @@ pub struct PlayerSettings {
     /// Advanced ad blocking via filter lists.
     #[serde(default = "default_true")]
     pub adblock: bool,
+    /// Opening and credits: `off`, a `button`, or `auto`.
+    #[serde(default)]
+    pub skip: crate::skip_times::SkipMode,
+    /// Ad and tracker requests refused so far.
+    #[serde(default)]
+    pub ads_blocked: u64,
+}
+
+/// The year in review (`Db::year_recap`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct YearRecap {
+    pub year: i32,
+    pub episodes: i64,
+    pub minutes: i64,
+    pub shows: i64,
+    /// Episodes marked many at a time: from before, left out of everything else.
+    pub noted: i64,
+    pub active_days: i64,
+    pub longest_streak: i64,
+    /// Episodes in each month.
+    pub months: [i64; 12],
+    pub busiest_day: Option<RecapDay>,
+    pub top: Vec<RecapShow>,
+    pub genres: Vec<RecapGenre>,
+    pub chapters: i64,
+    pub top_manga: Vec<RecapShow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapDay {
+    pub day: String,
+    pub episodes: i64,
+    pub shows: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapShow {
+    pub title: String,
+    pub cover_url: Option<String>,
+    /// Episodes or chapters.
+    pub count: i64,
+    pub minutes: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapGenre {
+    pub genre: String,
+    pub episodes: i64,
 }
 
 /// One sync cycle's outcome, returned by [`sync_now`] and stored in

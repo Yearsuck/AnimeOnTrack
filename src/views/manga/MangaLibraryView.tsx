@@ -11,6 +11,7 @@ import {
   type NovelProgress,
 } from "../../api";
 import { BatchBar } from "../../components/BatchBar";
+import { GradualGrid } from "../../components/GradualGrid";
 import { GenreFilter } from "../../components/library/GenreFilter";
 import { LibraryFilterBar, SegRow } from "../../components/library/LibraryFilterBar";
 import { Menu } from "../../components/Menu";
@@ -18,7 +19,7 @@ import { PosterGridSkeleton } from "../../components/Skeletons";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
 import { createFilterCache } from "../../lib/createFilterCache";
-import { genreFilterCount } from "../../lib/genreFilter";
+import { genreFilterCount, genreKey } from "../../lib/genreFilter";
 import type { MangaFormat } from "../../lib/mangaFormat";
 import {
   applyFilters,
@@ -380,7 +381,7 @@ export function MangaLibraryView({
                   </button>
                 </BatchBar>
               )}
-              <div className="grid">
+              <GradualGrid resetKey={[tab, sort, JSON.stringify(filters), genreKey(filters.genres)].join("|")}>
                 {visible.map((item) => {
                   const { manga } = item;
                   return (
@@ -407,7 +408,7 @@ export function MangaLibraryView({
                     />
                   );
                 })}
-              </div>
+              </GradualGrid>
             </>
           )}
         </>

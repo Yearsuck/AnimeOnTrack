@@ -59,6 +59,8 @@ export interface EpisodeSource {
 export interface PendingGroup {
   series: Series;
   episodes: Episode[];
+  /** Length of one episode; an estimate when AniList does not say. */
+  episode_minutes: number;
 }
 
 export interface NextEpisode {
@@ -324,6 +326,8 @@ export interface RelatedAnime {
   cover_url: string | null;
   format: string | null;
   year: number | null;
+  /** Known to be out: AniList says so, or its date has passed. */
+  released: boolean;
   url: string;
   /** The user's own row for this title, to open it here; null if none. */
   series: Series | null;
@@ -335,6 +339,8 @@ export interface AnimeExtras {
   /** Raw AniList markup — always go through parseDescription. */
   description: string | null;
   relations: RelatedAnime[];
+  /** The title with its prequels and sequels, as they came out; empty under three. */
+  saga: RelatedAnime[];
   /** Validated by the backend; only youtube / dailymotion. */
   trailer: Trailer | null;
   /** AniList could not be asked: offer a retry instead of "no synopsis". */
@@ -418,11 +424,16 @@ export interface MonitorOption {
   height: number;
 }
 
+/** Opening and credits in the viewer windows. */
+export type SkipMode = "off" | "button" | "auto";
+
 export interface PlayerSettings {
   monitor: string | null;
   fullscreen: boolean;
   clean: boolean;
   adblock: boolean;
+  skip: SkipMode;
+  ads_blocked: number;
 }
 
 export interface ListEntryMeta {
@@ -449,4 +460,48 @@ export interface DownloadBatch {
   queued: number;
   unsupported: number;
   already: number;
+}
+
+/** How far an unseen episode was watched in a viewer window. */
+export interface WatchPosition {
+  episode_id: number;
+  seconds: number;
+  duration: number;
+}
+
+/** Payload of `episode-finished`: the end of an episode in a viewer window. */
+export interface FinishedEpisode {
+  series_id: number;
+  number: string;
+  title: string;
+  cover_url: string | null;
+  next_number: string | null;
+  next_url: string | null;
+  window: string;
+}
+
+export interface RecapShow {
+  title: string;
+  cover_url: string | null;
+  /** Episodes or chapters. */
+  count: number;
+  minutes: number;
+}
+
+/** The year in review (`Db::year_recap`). */
+export interface YearRecap {
+  year: number;
+  episodes: number;
+  minutes: number;
+  shows: number;
+  /** Episodes marked many at a time: from before, left out of everything else. */
+  noted: number;
+  active_days: number;
+  longest_streak: number;
+  months: number[];
+  busiest_day: { day: string; episodes: number; shows: number } | null;
+  top: RecapShow[];
+  genres: { genre: string; episodes: number }[];
+  chapters: number;
+  top_manga: RecapShow[];
 }

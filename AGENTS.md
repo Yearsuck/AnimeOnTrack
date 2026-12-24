@@ -23,6 +23,12 @@ debug info only) and runs in ~13 s. The sandbox overrides the Tauri config, whic
 `CARGO_TARGET_DIR` (`src-tauri/target-sandbox`, ignored) or every switch between running and testing rebuilds the crate.
 Rust unit tests are unlikely to hit Windows Application Control / Smart App Control blocking the freshly-built test binary (`os error 4551`, "Una directiva de Control de aplicaciones bloqueó este archivo") — this is a machine-level policy issue unrelated to the code; if it happens, verify via `cargo build` + manual app testing instead of fighting it.
 
+Timings of the heavy reads, on a **copy** of a real database (never the live one; the test writes to it):
+`AOT_PERF_DB=<copy> cargo test --release --manifest-path src-tauri/Cargo.toml --lib <name> -- --ignored --nocapture`
+with `<name>` = `perf_hot_reads` (reads) or `perf_write_passes` (one pass of the startup writes). Run them one at a
+time, each on its own fresh copy (`commands/perf_bench.rs`; `AOT_PERF_DUMP=<file>`, one file per test, writes the
+outputs to compare two builds).
+
 Frontend:
 ```bash
 npx tsc --noEmit     # type-check only
@@ -41,7 +47,7 @@ The app's SQLite DB lives at `%APPDATA%\com.animeontrack.app\animeontrack.sqlite
 
 ### Debug sandbox (reproduce bugs without touching your data)
 
-`node tools/sandbox/start.mjs [--fresh|--release]` runs the app on a **copy** of the real DB under a separate Tauri identifier (own data dir and WebView2 profile), with the WebView2 remote-debugging port open; `tools/sandbox/cdp.mjs` then calls any Tauri command, evals JS, or probes whether the UI/IPC is responsive. See `tools/sandbox/README.md` — notably, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` *replaces* Tauri's default WebView2 args, and omitting them makes the release app's IPC stall (a tooling artifact that looks like a real hang). A Windows *application hang* (event 1002) never writes `panic.log`; debug it with `cdb -pv -p <pid> -c "~*kn 28; q"` and local symbols.
+`node tools/sandbox/start.mjs [--fresh|--release|--no-port]` runs the app on a **copy** of the real DB under a separate Tauri identifier (own data dir and WebView2 profile), with the WebView2 remote-debugging port open (Windows Defender can kill the app for it without a word: `--no-port` leaves it out); `tools/sandbox/cdp.mjs` then calls any Tauri command, evals JS, or probes whether the UI/IPC is responsive. See `tools/sandbox/README.md` — notably, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` *replaces* Tauri's default WebView2 args, and omitting them makes the release app's IPC stall (a tooling artifact that looks like a real hang). A Windows *application hang* (event 1002) never writes `panic.log`; debug it with `cdb -pv -p <pid> -c "~*kn 28; q"` and local symbols.
 
 ### CI/CD (GitHub Actions)
 
@@ -91,18 +97,53 @@ The target sites sit behind Cloudflare, which at times answers plain HTTP with a
 
 `src-tauri/src/download_safety.rs`: a finished `.part` goes through `inspect` (sniff the container, `check_structure` end to end, `contains_executable_stub`, then Defender) before it is renamed. HLS segments go through `segment_payload` while streaming: MPEG-TS is trimmed to start at the first sync byte (resync window 1 KiB) and end on a packet boundary (keeps later segments aligned), at least 80% of packets must carry `0x47`; fragmented-MP4 pieces (init / `.m4s`) pass as they are (only TS is downloadable today, fMP4 init maps are refused earlier). Validation is strict on structure but tolerant of what real hosts leave behind: MP4 must start with `ftyp` (or `moov`/`mdat`/`free`/`wide`/`skip`/`styp`, as old QuickTime files do) and hold `moov`/`moof` + `mdat`, and may end in zero padding, `free`/`skip`/`uuid` boxes or a last box cut off with under 64 KiB left; a TS file may have stray leading bytes, an incomplete last packet and up to 20% damaged packets. Test fixtures for downloader tests must be structurally valid (`mp4_body`, `ts_segment`). No third-party scanner is bundled; YARA/ClamAV/hash-feed options from the T6 plan are not implemented.
 
+### Weight on a small computer
+
+Measure the whole process tree, not `aot-scaffold.exe`: most of the memory is WebView2's GPU process. Things that bite:
+
+- An endless CSS animation costs CPU and GPU all the time even at `opacity: 0` (the hidden spinner of `BusyLabel` took 6-9 % of
+  a core on every screen). Animate only while it shows. `document.getAnimations()` on a quiet screen must be empty.
+- No `backdrop-filter` on something that is always there or repeated in a grid.
+- `idle_memory.rs` (Windows) asks WebView2 for `MEMORY_USAGE_TARGET_LEVEL_LOW` after 30 s behind another window, or 3 s after
+  being minimised, and back to normal with the focus. The guided tour polls 8 times a second: close it before measuring.
+
 ### UI-hang watchdog
 
 `src-tauri/src/ui_watchdog.rs` pings the main thread every 2 s. After 25 s without an answer it appends a line to `hang.log` (next to `panic.log`, with the last 8 scraper-window events from `scraper_engine::describe_window_activity`); if the main thread is still silent after 60 s it relaunches the app. Relaunches are bounded by `hang-relaunch.marker` (one unix timestamp per line): >= 120 s apart and at most 2 in 10 minutes, after which stalls are only logged, so a stall at every start cannot loop. This exists because `WebviewWindowBuilder::build()` runs on the main thread and has been seen to hang forever right after a batch of scraper windows closes; a Windows *application hang* (event 1002) writes no `panic.log`. Synchronous `#[tauri::command]`s also run on the main thread, so keep them well under 25 s (or make them `async`). The loop forgives wall-clock jumps from suspend/resume. Set `AOT_NO_WATCHDOG=1` when attaching a debugger. Window builds are also spaced >= 250 ms apart.
 
 **Confirmed cause of the 0.5.20 refresh freeze (2026-10-02, found with `cdb` on a hung sandbox):** `Db::stale_status_ids` correlated on `series.anilist_id` once per catalog row with no index (22k x 6k, twice = ~220 s) while holding the `state.db` mutex, and the UI's synchronous commands wait on that mutex on the main thread. `idx_series_anilist_id` fixes it and a test pins the plan and the time at real size. Rule: nothing may hold `state.db` for more than a moment, so index every column a per-row subquery touches and test heavy queries at real data size; probe with a DB-backed sync command (`pending_count`), not one that skips the mutex.
 
+### Ad blocker (viewer windows)
+
+`ad_block.rs`: a request is refused when its host is in `BLOCKED_HOSTS`, or when the `adblock` engine says so and the host is not in `ALLOWED_HOSTS`. The lists never decide on the video itself (`is_playback`: media context, `.m3u8`/`.ts`/`.mp4`...). Things that bite on Windows:
+
+- The players are iframes of another site, and `AddWebResourceRequestedFilter` does not report those: it needs `ICoreWebView2_22` with all source kinds, registered **before** the navigation. So the window is created on `about:blank` and `ad_block::install` sends it to the page. A request is judged against its `Referer` (the iframe), not the page.
+- `popup_guard.js` runs in every frame: with pop-ups denied `window.open` answered null, and ad scripts kept their click trap until one opened. It returns a dummy window instead, and hides ad boxes that stay empty.
+- `ad_block/lists.rs` downloads the public lists every 4 days (`!#include` and `!#if` are followed: most uBlock rules live in yearly included files) into `<app data>/filters`; `filters/lists.txt.gz` is the fallback and what Linux compiles. The app's own rules are in `filters/aot.txt`; keep video and images out of them. See `filters/README.md`.
+- `AOT_ADBLOCK_LOG=<file>` writes every request with its verdict: start there when an ad gets through or a player stops.
+
 ### Clean player and click hijacking
 
 Ad scripts listen on `window` in the capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go, so the docked server buttons did nothing (seen on Linux with TioAnime). `clean_player::GUARD_SCRIPT` is injected before any page script and keeps such listeners away from events on `.aot-sw`. Test a change with real clicks (`xdotool` on the sandbox display), `element.click()` alone proves less.
 
+The page is polled every 120 ms for the first 8 seconds (`OPENING`), so that the raw page is hardly seen, then every 900 ms.
+
 Between the player root and the video, every wrapper gets `.aot-wrap` (static, so the video is sized by the player and not by them): a 16:9 box in there (Gogoanime)
 made the video taller than the window, and the server bar covered its subtitles and controls.
+
+`server_memory.js` (top page only, injected before the guard so that it sees the clicks) opens the server the user last chose
+on that site, by name, once `watch_progress.js` has reported 20 s of playing video on it. The name is in the site's own
+`localStorage`. Only on the sites in `SERVER_BUTTONS` (TioAnime, AnimeFLV, JKAnime, MonosChinos), whose selector must match servers
+and nothing else in the bar ("next", "autoplay"). A server that is only a number ("Option 2") is not kept: `nameOf` reads the name
+from the title or tooltip.
+
+### Watch progress of the viewer windows
+
+`watch_progress.js` runs in every frame of a viewer (before the page's scripts), finds the longest video over 5 minutes and posts its position to the top page with `postMessage`; the top page keeps the last one per page (also over a reload, in `sessionStorage`) and `watch_progress.rs` reads that with `eval` every 8 s. There is no other channel: the app's IPC is never exposed to a scraped page, so treat the answer (an address and two numbers) as untrusted (`parse_answer`) and never write to the database from it. A frame that sees a new video, or a new source in the same element, asks the top page for the saved position, so a server change resumes too; it seeks once, only if the video is still under 20 s and lasts the same (3 %), and not before it plays: JW Player goes back to 0 when its play button is pressed.
+
+Positions are in `<app data>/watch_progress.json` by page address (300, not backed up nor synced), dropped at 92 %, or where the closing credits start when that is known. Crossing it emits `episode-finished` (once per window and page, only for a followed unseen episode), which `components/FinishedPrompt.tsx` turns into a question. `watch_positions` maps the 12 latest to episode ids on every site; `lib/watchPositions.ts` reads them again when the main window gets the focus.
+
+**Skipping the opening.** `follow` looks up the episode by address (`canonical_episode_at`: AniList id and number within the season), its MyAnimeList id at ani.zip and its times at AniSkip (`skip_times.rs`, `commands/skip.rs`, both kept in `web_cache`), and hands them to the top page on every read; the top page passes them to the frame that has the video, which draws the button. The button is a popover, so that the browser's top layer keeps it over the player, its ads and a full-screen video, and its clicks are taken on `window` before any listener of the page. Times taken on a video that lasts 30 s more or less are ignored, and credits with nothing after them get no button. The words come from the app with `open_episode` (`skip_labels`).
 
 ### Watch states (anime)
 
@@ -114,9 +155,11 @@ Sync: `ShowRecord`/`ShowState` carry stamped `status`, `score` and `note` (schem
 
 `series.next_episode_estimated` (`Series.next_episode_estimated`, scan-owned like `next_episode_at`) is 1 when the adapter extrapolated the date (animeytx: aired slot + 1 week). `list_airing_with_rolled` keeps it unless an AniList date replaces the scraped one, and ORs it with the rolled-AniList case into the single per-series flag the UI shows as "≈". Any new adapter that guesses a date must set it.
 
+No countdown once every episode is out: `Db::next_air` (detail page) returns nothing for FINISHED/CANCELLED, and neither it nor `list_airing` rolls a date past the last episode (the catalog can still say RELEASING the day after the finale). A next number above the total means a stale total and still rolls. A site's own real date within 6 days of the finale stays: it has not published it yet. One site past the total (`past_catalog_total`; an estimated animeytx badge counts as one less) lifts both rules for the whole show.
+
 ### Site adapters (pluggable, 10 implementations)
 
-**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. Each site has its **own library** — switching the active site in Settings shows that site's followed series/progress without touching the others (`sources.site_id`). animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
+**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. Each site has its **own library** — switching the active site in Settings shows that site's followed series/progress without touching the others (`sources.site_id`). animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
 
 ### Mirror fallback
 
@@ -191,6 +234,21 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from ten sites
 
 `import_library(content)` (`db/import.rs`) merges a JSON export, usually from another computer. It only adds: no unfollow, no unmark, local scores/notes/states win. The file has no episodes, so a show without a row becomes an `anilist-N` placeholder on the active site and its progress waits in `series.carried_seen_number` (`apply_carried_seen` applies it once episodes exist; linking and merging must keep it); the command then starts the background library import, which links the followed ones. `sync_library_from_series` counts `carried_seen_number` in the watermark, so linking to another site keeps it. Titles with no AniList id go through `CatalogIndex` (exact only); the rest are returned by name. A new export field needs `#[serde(default)]` and its merge rule here. Watch dates do not travel.
 
+### First run
+
+`views/Onboarding.tsx` asks the language and goes on to `views/Starter.tsx` ("what have you seen?") while the site is scanned behind it; the scan is awaited only when saving (`add_titles` needs a source). If no site opens, going back to the language keeps what was marked: both steps stay mounted.
+
+- `prepare_catalog` (`commands/first_run.rs`) imports the published snapshot when onboarding appears. Await it before `runCatalogMaintenance`: a sync that finds another one running returns at once, and `maybe_sync_catalog_incremental` would count that as done for 12 h. `App.tsx` links the scanned series right after it; the maintenance links only after minutes of paced requests.
+- `db/starter.rs` groups the catalogue by PREQUEL/SEQUEL into sagas (OVAs and specials only when there is nothing else), off the database lock, kept in `StarterCache`. `lib/starter.ts` turns the marks into titles. "Seen" on a part still coming out follows it with what has aired marked, never "seen".
+- `list_import.rs` reads AniList (`MediaListCollection`) and MyAnimeList (`load.json`, 300 a page; an unknown user and a private list both answer 400), or MyAnimeList's export. MyAnimeList ids become AniList ids through `idMal_in`. 0 is "no score".
+- Everything is an `AnimeExport` saved by `import_library`. A completed show is `watched_externally` and not followed, or each one would be searched on the site.
+- `spawn_library_import` looks up what is followed: shows being watched first, paused and dropped last, `series-episodes` after each one. A call while it runs makes it go again (`library_import_again`). What is being watched and is on
+  no site yet is searched on the other sites too, once a session (`looked_everywhere`).
+
+### Related titles and saga
+
+`Db::related_titles` (`db/extras.rs`) gives a title page both rows at once: the saga (everything reachable through the PREQUEL/SEQUEL edges of `anilist_catalog_relations`, read from both ends, by start date, the title itself included, empty under three) and the other relations, without what the saga already shows. It is local except for the relations AniList adds on demand.
+
 ### Own score and note
 
 `series.user_score REAL` (0-10 in half steps, NULL = none) and `user_note TEXT` (<= 2000 characters, counted as chars,
@@ -211,10 +269,17 @@ quality term are untouched. Writes bump `total_changes()`, so `read_memo.rs` dro
 
 ### Read memo
 
-`read_memo.rs` keeps the last JSON of the heavy reads (`list_library`, `list_pending`, `pending_count`, `list_airing`,
-`list_airing_season`, the watch summary and insights, manga and score statistics) until
-`total_changes()` moves, the minute changes or the scope differs. It relies on the app writing through the single
-`state.db` connection: a second writing connection would serve stale answers.
+`read_memo.rs` keeps the last JSON of the heavy reads (Pending and its count, the library, airing, both statistics pages, the
+catalogue's filter lists, the taste behind the deck) until `Db::changes()` moves, the minute changes (a quarter
+of an hour for all but Pending, the library and airing, `HeavyRead::now`) or the scope differs. It
+relies on the app writing through the single `state.db` connection: a second writing connection would serve stale answers.
+
+`commands/heavy_reads.rs` lists those reads (`reads!`, the first screens first) and, on desktop, works out again in a thread
+what has gone stale, through a read-only connection (`Db::open_reader`), so that opening a screen finds the answer ready. A
+new heavy read goes in that list and its command calls `answer`; it must not write. The thread only prepares what was asked
+for in the last 5 minutes and has one time budget for everything (`SHARE`): a limit per read adds up to half a core
+while something writes all the time. Jobs that fill in AniList's data for minutes write through `Db::quietly`, which leaves the
+answers standing until the next minute, and end with `count_quiet_writes`. Never use it for something the user did.
 
 ### Stats (franchise roll-up)
 
@@ -223,6 +288,8 @@ quality term are untouched. Writes bump `total_changes()`, so `read_memo.rs` dro
 Both statistics pages are one UI: `views/stats/StatsShell.tsx` (title, sub-tabs, loading/error, load on activation) and `InsightsLayout.tsx` (hero, heatmap/30 days, ledgers, rankings, habits), plus `StatsRings` (genre/tag cards, types), `StatsGraph` and `StatsHeatmap`. Each page only maps its data to `InsightsModel` (`StatsInsights.tsx`, `manga/MangaInsights.tsx`); wording that differs by medium lives in `views/stats/texts.ts`. Add a block to the shared layout, not to one page. Anime and manga pages are kept mounted separately from their first visit.
 
 **Manga statistics** (`db/manga_stats.rs`, `commands/manga_stats.rs`, behind the read memo): chapters of a title are its distinct numbers in the reader's languages plus marked ones, read up to the highest mark; a Completed title is read whole (at least AniList's total). Activity is only `via='user'` marks. Light novels count in volumes or chapters, never added to chapter figures; they join times, cards, title counts, graph and streak (`manga_novel_log`), not the heatmap, 30-day chart, hours or record. Times are estimates (5 min a chapter, 4 for manhwa/manhua, 4 h a volume, 12 min a novel chapter). Tags, authors, start year, popularity and chapter total come from AniList (`anilist/manga_facts.rs`, `db/manga_facts.rs`), asked in batches after the background details fill or with the page's button, and again after 14 days. Graph nodes are keyed by AniList id.
+
+**Year in review** (`db/recap.rs`, `views/stats/YearRecapStory.tsx`, opened from `RecapBanner` on both statistics pages; the past year until the end of February). It counts watched episodes, not written-down ones: more than 4 marks in the same second (an import, "seen up to here") are `noted` and stay out of every figure, which is why its numbers are lower than the heatmap's. Shows are named and grouped by their AniList title. The picture is a canvas; AniList's covers have no CORS header, so `local_cover` puts a copy in the covers cache and the canvas reads that one.
 
 ### Google Drive backup
 
@@ -240,6 +307,13 @@ Both statistics pages are one UI: `views/stats/StatsShell.tsx` (title, sub-tabs,
 the other lacks. The manga catalogue's results are AniList requests (`manga_catalog_page`, `anilist/manga_filter.rs`, kept in
 `web_cache`): filters picked in a row are sent as one, and `manga_follow` takes the card's data (`known`) instead of asking again.
 
+**Long lists mount gradually** (`lib/useGradual.ts`, `components/GradualGrid.tsx`): the first rows at once, the rest over the next
+frames, sliced from one array of elements so React skips what it already has. Give it a `resetKey` that changes with the tab, sort
+and filters. Pending slides its blocks to their new place with `useFlipList` (transform only) after `fadeAway` removes one.
+`lib/intl.ts` keeps `Intl` formatters: never build one per cell or call `toLocaleDateString` in a list. Quick search (Ctrl+K,
+`views/QuickSearch.tsx`, ranking in `lib/quickSearch.ts`) reads the library, the manga library and the local catalogue only.
+Measure frames on a production build: React's dev runtime alone makes a big list look 5 times slower.
+
 `src/styles.css` is a single hand-written design system — a full token set (spacing/color/radius/shadow **and** type scale `--fs-*`, weights, motion durations, focus ring), light + dark themes via `data-theme`, on a bundled **Inter variable** font (`@fontsource-variable/inter`, latin + latin-ext only, declared in `styles/fonts.css`, not a CDN). The brand accent is the logo's **red** (`--accent`/`--accent-solid`) in both themes; `--danger` stays a distinct rose. No component library, no Tailwind. Views carry **no static inline styles** — every fixed value is a class/token; only data-driven values (computed widths/colours) are inline.
 
 `src/i18n/` is a dependency-free catalog layer: `catalog/es.ts` is the source of truth for the key set, and `catalog/en.ts` + `catalog/ca.ts` (English, Catalan) are typed against `Messages` so a missing key is a `tsc` error. Counts use `{count|one|other}` in the catalog text (singular only for 1), e.g. `{count} {count|serie|series}`. Adding a language = one `catalog/xx.ts` + one entry each in `LANGS`/`CATALOGS`/`isLang` + a locale in `lib/formatNumber.ts`.
@@ -254,7 +328,7 @@ Every screen panel in `App.tsx` sits inside `components/ErrorBoundary.tsx`: a re
 
 **View transitions on Linux**: with `WEBKIT_DISABLE_DMABUF_RENDERER` or `WEBKIT_DISABLE_COMPOSITING_MODE` set (common on VMs and some NVIDIA setups, and in the headless sandbox) WebKitGTK's web process segfaults in a view transition, so `lib.rs` removes the API there and `viewTransition.ts` falls back. Set `WEBKIT_DISABLE_DMABUF_RENDERER=0` to see the transitions in the sandbox.
 
-Scan/refresh progress is pushed from Rust via Tauri events (`refresh-progress` for per-series X/Y progress, `scrape-stage` for sub-steps; `catalog-sync-progress`, `catalog-backfill-progress`), consumed by the relevant views — no polling from the frontend. Pending reloads its list on the last `download-progress` event of each download (`lib/downloadEvents.ts`): "Watch" opens the file or the site depending on the stored state. `App.tsx` guards its startup effect with a `useRef` flag against React StrictMode's dev-only double-invoke, and keeps Stats mounted (hidden via CSS) once visited to preserve the 3D graph's three.js/d3-force state. `refresh` returns an error when the listing scan fails and no series page loads (offline or site down), after starting the manga check; the progress widget shows it without needing hover.
+Scan/refresh progress is pushed from Rust via Tauri events (`refresh-progress` for per-series X/Y progress, `scrape-stage` for sub-steps; `catalog-sync-progress`, `catalog-backfill-progress`), consumed by the relevant views — no polling from the frontend. Pending reloads its list on the last `download-progress` event of each download (`lib/downloadEvents.ts`): "Watch" opens the file or the site depending on the stored state. `App.tsx` guards its startup effect with a `useRef` flag against React StrictMode's dev-only double-invoke, and keeps Stats mounted (hidden via CSS) once visited to preserve the 3D graph's three.js/d3-force state. `refresh` returns an error when the listing scan fails and no series page loads (offline or site down), after starting the manga check; the progress widget shows it without needing hover. A failed `scan_airing` (and `rescan_airing` outside the refresh button's chain) ends the widget with the same error event, so an offline first run does not sit at 0 % until the inactivity watchdog. A `chained` `scan_airing` (another site follows) stays silent when it fails, and Onboarding hides the widget's error state (`quietErrors`) because it reports failures inline.
 
 <!-- ai-hub:delegation:start -->
 ## Delegation (orchestrating agents only)

@@ -4,8 +4,7 @@ use crate::backup as backup_lib;
 use crate::dates::parse_spanish_date;
 use crate::db::Db;
 use crate::models::{
-    AiringItem, BackupStatus, BingeRecord, Episode, FinishedCard, GenreAffinity, GenreStat, HourCount,
-    Series, SeriesDetail, SeriesGraphNode, TypeStat,
+    AiringItem, BackupStatus, Episode, FinishedCard, GenreAffinity, Series, SeriesDetail,
 };
 #[cfg(desktop)]
 use crate::player::AppWindowPlayer;
@@ -17,6 +16,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+pub mod heavy_reads;
 mod backup;
 pub use backup::*;
 
@@ -62,12 +62,17 @@ pub use download::*;
 mod diagnostics;
 pub use diagnostics::*;
 
+mod first_run;
+pub use first_run::*;
 mod library_export;
 pub use library_export::*;
 mod storage;
 pub use storage::*;
 
 mod web_cache;
+mod skip;
+#[cfg_attr(mobile, allow(unused_imports))]
+pub(crate) use skip::skip_segments;
 mod manga;
 pub use manga::*;
 
@@ -117,6 +122,31 @@ fn emit_refresh_failed(app: &AppHandle) {
     );
 }
 
+#[derive(Debug, PartialEq)]
+enum ScanEnd {
+    Done,
+    Failed,
+}
+
+/// The terminal event an airing scan owes the progress widget. A chained one owes none.
+fn scan_end(ok: bool, chained: bool) -> Option<ScanEnd> {
+    (!chained).then_some(if ok { ScanEnd::Done } else { ScanEnd::Failed })
+}
+
+/// Whether a `scan_airing` owes no final event: a failed attempt with another site to try. A
+/// success always ends the widget, since no further scan follows it.
+fn scan_airing_chained(ok: bool, has_fallback: bool) -> bool {
+    has_fallback && !ok
+}
+
+fn emit_scan_end(app: &AppHandle, ok: bool, chained: bool) {
+    match scan_end(ok, chained) {
+        Some(ScanEnd::Done) => emit_refresh_progress(app, 0, 0, "Completado", true),
+        Some(ScanEnd::Failed) => emit_refresh_failed(app),
+        None => {}
+    }
+}
+
 pub struct AppState {
     pub db: Mutex<Db>,
     pub source_id: Mutex<Option<i64>>,
@@ -161,6 +191,10 @@ pub struct AppState {
     /// import is in flight, later triggers no-op, and the next scan after it
     /// finishes picks up whatever is still missing.
     pub library_import_running: std::sync::atomic::AtomicBool,
+    /// Asked for while one was running: what was added meanwhile is not in its list, so it goes again.
+    pub library_import_again: std::sync::atomic::AtomicBool,
+    /// AniList ids the library import has already searched for on every site.
+    pub looked_everywhere: std::sync::Mutex<std::collections::HashSet<i64>>,
     /// Same one-at-a-time guard as `library_import_running`, for the
     /// post-scan episode backfill (`spawn_episode_backfill`) — a separate
     /// flag because the two background jobs do unrelated work and either can
@@ -189,6 +223,10 @@ pub struct AppState {
     pub airing_meta_cache: Mutex<Option<(i64, std::sync::Arc<crate::db::CatalogAiringMeta>)>>,
     /// Library and stats answers, reused until something is written.
     pub read_memo: crate::read_memo::ReadMemo,
+    /// Wakes the thread that keeps `read_memo` up to date.
+    pub bell: heavy_reads::Bell,
+    /// The catalogue grouped by saga, for "what have you seen?".
+    pub starter_cache: crate::db::StarterCache,
 }
 
 /// Run `f` under `m`'s lock. A poisoned mutex (a previous holder panicked,
@@ -206,12 +244,40 @@ pub(crate) fn with_lock<D, T>(
 }
 
 impl AppState {
+    pub fn new(db: Db, source_id: Option<i64>, active_site_id: String) -> Self {
+        AppState {
+            db: Mutex::new(db),
+            source_id: Mutex::new(source_id),
+            active_site_id: Mutex::new(active_site_id),
+            swipe_buffer: Mutex::new(HashMap::new()),
+            swipe_last_page: Mutex::new(HashMap::new()),
+            swipe_served: Mutex::new(HashMap::new()),
+            swipe_history: Mutex::new(VecDeque::new()),
+            html_cache: Mutex::new(crate::html_cache::HtmlCache::default()),
+            sticky_mirror: Mutex::new(HashMap::new()),
+            library_import_running: std::sync::atomic::AtomicBool::new(false),
+            episode_backfill_running: std::sync::atomic::AtomicBool::new(false),
+            episode_fallback_running: std::sync::atomic::AtomicBool::new(false),
+            catalog_sync_running: std::sync::atomic::AtomicBool::new(false),
+            backup_running: std::sync::atomic::AtomicBool::new(false),
+            extras_guard: crate::extras_guard::ExtrasGuard::default(),
+            airing_meta_cache: Mutex::new(None),
+            read_memo: crate::read_memo::ReadMemo::default(),
+            bell: Default::default(),
+            starter_cache: crate::db::StarterCache::default(),
+            library_import_again: std::sync::atomic::AtomicBool::new(false),
+            looked_everywhere: Default::default(),
+        }
+    }
+
     /// Run `f` with the DB locked; see [`with_lock`] for poison handling.
     pub fn with_db<T>(
         &self,
         f: impl FnOnce(&Db) -> Result<T, crate::error::AppError>,
     ) -> Result<T, crate::error::AppError> {
-        with_lock(&self.db, f)
+        let answer = with_lock(&self.db, f);
+        self.bell.ring();
+        answer
     }
 }
 
@@ -564,6 +630,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failed_scan_ends_the_progress_widget_unless_a_refresh_follows() {
+        assert_eq!(scan_end(true, false), Some(ScanEnd::Done));
+        assert_eq!(scan_end(false, false), Some(ScanEnd::Failed));
+        assert_eq!(scan_end(true, true), None);
+        assert_eq!(scan_end(false, true), None);
+    }
+
+    #[test]
+    fn a_first_run_attempt_with_a_fallback_stays_quiet_only_when_it_fails() {
+        assert_eq!(scan_end(false, scan_airing_chained(false, true)), None);
+        assert_eq!(scan_end(false, scan_airing_chained(false, false)), Some(ScanEnd::Failed));
+        assert_eq!(scan_end(true, scan_airing_chained(true, true)), Some(ScanEnd::Done));
+    }
+
+    #[test]
     fn push_history_keeps_most_recent_at_front_and_caps_at_five() {
         let mut h = VecDeque::new();
         for sid in 1..=7 {
@@ -634,3 +715,6 @@ mod tests {
         assert_eq!(site_for_mirror("https://unknown-mirror.example", &sites), None);
     }
 }
+
+#[cfg(test)]
+mod perf_bench;

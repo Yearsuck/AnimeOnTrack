@@ -20,9 +20,12 @@ mod file_log;
 mod genres;
 mod hls;
 mod html_cache;
+#[cfg(windows)]
+mod idle_memory;
 mod manga;
 mod novel;
 mod library_export;
+mod list_import;
 mod matching;
 mod metered_data;
 mod models;
@@ -39,10 +42,11 @@ mod sync;
 mod cover_cache;
 #[cfg(desktop)]
 mod ui_watchdog;
+mod skip_times;
+mod watch_progress;
 mod window_fit;
 
 use commands::AppState;
-use std::sync::Mutex;
 use tauri::Manager;
 
 /// The app-data directory name used before 0.5.5, when the Tauri identifier
@@ -203,25 +207,10 @@ pub fn run() {
                 .unwrap_or_else(|| "animeytx".to_string());
             let source_id: Option<i64> = db.get_source_id_for_site(&active_site_id).ok().flatten();
             crate::ad_block::set_engine_enabled(db.get_player_adblock().unwrap_or(true));
-            app.manage(AppState {
-                db: Mutex::new(db),
-                source_id: Mutex::new(source_id),
-                active_site_id: Mutex::new(active_site_id),
-                swipe_buffer: Mutex::new(std::collections::HashMap::new()),
-                swipe_last_page: Mutex::new(std::collections::HashMap::new()),
-                swipe_served: Mutex::new(std::collections::HashMap::new()),
-                swipe_history: Mutex::new(std::collections::VecDeque::new()),
-                html_cache: Mutex::new(html_cache::HtmlCache::default()),
-                sticky_mirror: Mutex::new(std::collections::HashMap::new()),
-                library_import_running: std::sync::atomic::AtomicBool::new(false),
-                episode_backfill_running: std::sync::atomic::AtomicBool::new(false),
-                episode_fallback_running: std::sync::atomic::AtomicBool::new(false),
-                catalog_sync_running: std::sync::atomic::AtomicBool::new(false),
-                backup_running: std::sync::atomic::AtomicBool::new(false),
-                extras_guard: extras_guard::ExtrasGuard::default(),
-                airing_meta_cache: Mutex::new(None),
-                read_memo: read_memo::ReadMemo::default(),
-            });
+            app.manage(AppState::new(db, source_id, active_site_id));
+            // On a phone it would only cost battery.
+            #[cfg(desktop)]
+            commands::heavy_reads::spawn(app.handle().clone(), db_path);
             // Only now may the page exist (see `context` above).
             #[cfg(mobile)]
             tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;
@@ -269,6 +258,8 @@ pub fn run() {
             // the Windows taskbar or off-screen on the current display.
             if let Some(main_win) = app.get_webview_window("main") {
                 window_fit::fit_window_to_work_area(&main_win);
+                #[cfg(windows)]
+                idle_memory::watch(&main_win);
             }
 
             // Start the main-thread liveness watchdog. It posts a tiny
@@ -311,6 +302,12 @@ pub fn run() {
             commands::load_series_episodes,
             commands::find_episode_sources,
             commands::has_source,
+            commands::prepare_catalog,
+            commands::starter_sagas,
+            commands::match_titles,
+            commands::fetch_user_list,
+            commands::read_mal_export,
+            commands::add_titles,
             commands::list_airing_season,
             commands::get_series_banner,
             commands::list_library,
@@ -323,6 +320,9 @@ pub fn run() {
             commands::get_dusty_watchlist,
             commands::get_binge_record,
             commands::get_avg_completion_days,
+            commands::get_year_recap,
+            commands::save_recap_image,
+            commands::local_cover,
             commands::get_yearly_activity,
             commands::get_activity_years,
             commands::get_stats_graph,
@@ -336,6 +336,7 @@ pub fn run() {
             commands::list_pending,
             commands::pending_count,
             commands::open_episode,
+            commands::watch_positions,
             commands::episode_sources,
             commands::list_monitors,
             commands::get_player_settings,

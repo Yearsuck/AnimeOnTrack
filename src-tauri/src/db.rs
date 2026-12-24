@@ -25,6 +25,8 @@ fn ensure_column(conn: &Connection, table: &str, column: &str, coltype: &str) ->
 
 pub struct Db {
     pub conn: Connection,
+    /// Rows written by [`Db::quietly`].
+    quiet: std::cell::Cell<i64>,
 }
 
 /// SQLite's memory statistics take one process-wide lock on every allocation, and nothing
@@ -39,6 +41,43 @@ fn configure_sqlite() {
 }
 
 impl Db {
+    /// A second connection that only reads, for work that must not hold up the app's own.
+    pub fn open_reader(path: &std::path::Path) -> Result<Self> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.execute_batch("PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY;")?;
+        Ok(Db { conn, quiet: Default::default() })
+    }
+
+    /// Hands back the memory of the pages it keeps: they are read again in no time.
+    pub fn let_go_of_pages(&self) {
+        let _ = self.conn.execute_batch("PRAGMA shrink_memory;");
+    }
+
+    /// Grows with every write but the quiet ones: what was read since is still good.
+    pub fn changes(&self) -> Result<i64> {
+        Ok(self.total_changes()? - self.quiet.get())
+    }
+
+    fn total_changes(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT total_changes()", [], |r| r.get(0))?)
+    }
+
+    /// For the background jobs that fill in AniList's data a few rows at a time, for minutes:
+    /// their writes do not make `read_memo.rs` forget its answers, which change with the
+    /// clock anyway. End the job with [`Db::count_quiet_writes`].
+    pub fn quietly<T>(&self, write: impl FnOnce(&Db) -> Result<T>) -> Result<T> {
+        let before = self.total_changes()?;
+        let out = write(self);
+        self.quiet.set(self.quiet.get() + self.total_changes()? - before);
+        out
+    }
+
+    /// From now on the quiet writes count like the others.
+    pub fn count_quiet_writes(&self) {
+        self.quiet.set(0);
+    }
+
     /// Open a DB at `path` (":memory:" for tests) and ensure schema exists.
     pub fn open(path: &str) -> Result<Self> {
         configure_sqlite();
@@ -61,15 +100,16 @@ impl Db {
                 Ok(mode) => eprintln!("[db] journal_mode stayed {mode}"),
                 Err(e) => eprintln!("[db] could not enable WAL: {e}"),
             }
+            // 16 MB: with 8 the reads over the whole library take twice as long, with 32 the same.
             if let Err(e) = conn.execute_batch(
                 "PRAGMA synchronous = NORMAL;
-                 PRAGMA cache_size = -32000;
+                 PRAGMA cache_size = -16000;
                  PRAGMA temp_store = MEMORY;",
             ) {
                 eprintln!("[db] pragma tuning failed: {e}");
             }
         }
-        let db = Db { conn };
+        let db = Db { conn, quiet: Default::default() };
         db.init_schema()?;
         db.create_web_cache()?;
         db.create_reading_downloads()?;
@@ -217,7 +257,8 @@ impl Db {
         // that mutex) froze with Windows reporting "not responding". Indexed it
         // is a few milliseconds.
         self.conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_series_anilist_id ON series(anilist_id);",
+            "CREATE INDEX IF NOT EXISTS idx_series_anilist_id ON series(anilist_id);
+             CREATE INDEX IF NOT EXISTS idx_episodes_url ON episodes(url);",
         )?;
         // watched_externally: set by decide_catalog_card's "seen" decision —
         // "I've watched this outside the app, don't show it to me again,
@@ -861,6 +902,8 @@ mod export;
 mod web_cache;
 mod import;
 pub use import::ImportReport;
+mod starter;
+pub use starter::{build_sagas, match_lines, search_sagas, StarterCache, StarterEra, StarterSaga};
 mod sources;
 mod settings;
 mod episodes;
@@ -870,6 +913,7 @@ mod manga_facts;
 pub use manga_facts::MangaFacts;
 mod manga_sources;
 pub use manga_sources::SourceLink;
+mod recap;
 pub(crate) mod manga_stats;
 pub(crate) mod novel_reading;
 pub(crate) mod reading_downloads;
@@ -885,7 +929,7 @@ pub(crate) mod episode_align;
 pub mod sync_state;
 
 pub use series::SwipeHistoryRow;
-pub use catalog::{CatalogAiringMeta, CatalogFilter};
+pub use catalog::{CatalogAiringMeta, CatalogFilter, SeriesBannerScore};
 pub use airing::{EpisodeSourceCandidate, PendingSort};
 pub(crate) use airing::is_csp_displayable_cover;
 pub(crate) use episodes::parse_ep_number;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { RelatedItem } from "../components/detail/RelatedRow";
+import { RelatedRow, type RelatedItem } from "../components/detail/RelatedRow";
 import { useLang, useT } from "../i18n";
 import {
   hasSpoilers,
@@ -188,4 +188,34 @@ export function relatedAnimeItems(
         : null,
     onOpen: () => (item.series && onOpenSeries ? onOpenSeries(item.series) : onOpenRelated(item)),
   }));
+}
+
+/** The saga of a title in the order it came out, with the first one still to watch pointed at. */
+export function SagaRow({
+  saga,
+  currentId,
+  onOpenRelated,
+  onOpenSeries,
+}: {
+  saga: RelatedAnime[];
+  currentId: number | undefined;
+  onOpenRelated: (item: RelatedAnime) => void;
+  onOpenSeries?: (s: Series) => void;
+}) {
+  const t = useT();
+  const watched = saga.filter((i) => i.watched).length;
+  const next = watched > 0 ? saga.findIndex((i) => i.released && !i.watched) : -1;
+  const items = relatedAnimeItems(t, saga, onOpenRelated, onOpenSeries).map((item, i) => ({
+    ...item,
+    label: String(i + 1),
+    current: saga[i].anilist_id === currentId,
+    badge: i === next ? { text: t("seriesDetail.saga.next") } : item.badge,
+  }));
+  return (
+    <RelatedRow
+      items={items}
+      title={t("seriesDetail.saga")}
+      note={watched > 0 ? t("seriesDetail.saga.watched", { count: watched, total: saga.filter((i) => i.released || i.watched).length }) : undefined}
+    />
+  );
 }

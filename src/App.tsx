@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { BackLevel, useBackLayer } from "./lib/backStack";
+import { UndoToast, type ToastContent } from "./components/UndoToast";
 import { Onboarding } from "./views/Onboarding";
 import { AiringGrid } from "./views/AiringGrid";
 import { Pending } from "./views/Pending";
@@ -9,9 +10,12 @@ import { BusyLabel } from "./components/BusyLabel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ViewSkeleton } from "./components/ViewSkeleton";
 import { WindowControls } from "./views/WindowControls";
+import type { QuickAction } from "./views/QuickSearch";
+import { useTheme } from "./theme";
 import { ShortcutsOverlay } from "./views/ShortcutsOverlay";
 import { UpdateBanner } from "./views/UpdateBanner";
 import { Tutorial } from "./views/Tutorial";
+import { FinishedPrompt } from "./components/FinishedPrompt";
 import { LaunchHost } from "./components/LaunchOverlay";
 import {
   TUTORIAL_AFTER_SPLASH_MS,
@@ -32,6 +36,7 @@ import { pop } from "./lib/motion";
 import { shortcutFor, shouldNavigateToCatalogOnSearch } from "./lib/shortcuts";
 import {
   hasSource,
+  prepareCatalog,
   refresh,
   rescanAiring,
   mangaPendingCount,
@@ -49,8 +54,10 @@ import { useT } from "./i18n";
 import type { Series, SyncReport } from "./types";
 import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
+import { runCatalogMaintenance, type MaintenanceSteps } from "./lib/catalogMaintenance";
 import { useIdlePreload } from "./lib/useIdlePreload";
-import type { Manga } from "./api";
+import type { LibraryImportReport, Manga } from "./api";
+import { addedMessage } from "./lib/starter";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
 import { MangaPendingList } from "./views/manga/MangaPending";
@@ -64,6 +71,10 @@ const loadLibrary = () => import("./views/Library");
 // The text reader is only needed once a novel is opened.
 const NovelReader = lazy(() => import("./views/NovelReader").then((m) => ({ default: m.NovelReader })));
 const Library = lazy(() => loadLibrary().then((m) => ({ default: m.Library })));
+
+const QuickSearch = lazy(() => import("./views/QuickSearch").then((m) => ({ default: m.QuickSearchHost })));
+
+const StarterOverlay = lazy(() => import("./views/StarterOverlay").then((m) => ({ default: m.StarterOverlay })));
 
 const loadDescubrir = () => import("./views/Descubrir");
 const Descubrir = lazy(() => loadDescubrir().then((m) => ({ default: m.Descubrir })));
@@ -117,33 +128,13 @@ type View =
   | "catalog"
   | "settings";
 
-/**
- * Fire-and-forget catalog maintenance, none of which blocks the UI.
- * Deliberately sequential, not Promise.all: the two AniList-facing
- * steps are each paced at ~28.6 req/min against a 30/min cap, so
- * overlapping them would just earn 429s.
- * Also called right after Onboarding: a brand-new install never reaches the startup call
- * (hasSource is false first), so without this the catalog would not start syncing until the
- * next launch and "Esta temporada" would stay empty.
- */
-async function runCatalogMaintenance() {
-  // Backfills anilist_catalog.start_date so "Esta temporada" can
-  // resolve unfollowed airing shows too. Throttled server-side.
-  await maybeSyncCatalogIncremental().catch(() => {});
-  // Refills the columns that predate the first full catalog crawl
-  // (duration, romaji, studio...). Self-throttling: once no rows are
-  // stale it returns immediately, and an interrupted run simply picks
-  // up where it left off on the next launch.
-  await backfillCatalogMetadata().catch(() => {});
-  // Local and instant, but it needs the backfilled romaji titles to
-  // match well, so it goes right after the backfill.
-  await linkSeriesToCatalog().catch(() => {});
-  // Paced AniList refresh of airing/recent statuses (~20s of
-  // requests, once per 45 min): last so it never delays the linking.
-  await refreshCatalogStatus().catch(() => {});
-  // Last: ~1 request per unlinked title, so it never delays the steps above.
-  await linkUnlinkedViaAnilist().catch(() => {});
-}
+const MAINTENANCE_STEPS: MaintenanceSteps = {
+  syncCatalog: maybeSyncCatalogIncremental,
+  backfill: backfillCatalogMetadata,
+  link: linkSeriesToCatalog,
+  refreshStatus: refreshCatalogStatus,
+  linkViaAnilist: linkUnlinkedViaAnilist,
+};
 
 /** One history entry per manga page opened from a related title: system back returns to the previous page. */
 function MangaBackStep({ onBack }: { onBack: () => void }) {
@@ -233,6 +224,16 @@ export default function App() {
   // not in the view, so it survives switching tabs and back.
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [starterOpen, setStarterOpen] = useState(false);
+  const openStarter = useCallback(() => setStarterOpen(true), []);
+  const closeStarter = useCallback(() => setStarterOpen(false), []);
+  const [toast, setToast] = useState<ToastContent | null>(null);
+  // Its chunk loads with the first use and stays: it also holds the sheet it opens.
+  const quickUsed = useRef(false);
+  quickUsed.current ||= quickOpen;
+  const closeQuick = useCallback(() => setQuickOpen(false), []);
+  const { theme, setTheme } = useTheme();
   // Manga shares the Pendientes, Biblioteca and Catálogo tabs with anime.
   const [kind, setKind] = useState<MediaKind>(readKind);
   const [mangaId, setMangaIdRaw] = useState<number | null>(null);
@@ -282,6 +283,8 @@ export default function App() {
   const [mangaVersion, setMangaVersion] = useState(0);
   const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
   const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
+  const readingRef = useRef(false);
+  readingRef.current = reading !== null;
   const closeReader = useCallback(() => {
     setReading(null);
     mangaChanged();
@@ -337,6 +340,8 @@ export default function App() {
 
   const kindRef = useRef(kind);
   kindRef.current = kind;
+  /** Episodes in the list on screen, as Pending last read it. */
+  const listedCount = useRef<number | null>(null);
   const refreshBadge = useCallback(async () => {
     try {
       const asked = kindRef.current;
@@ -345,9 +350,21 @@ export default function App() {
       popOk.current = countLoaded.current;
       countLoaded.current = true;
       setPending(n);
+      // Something changed since the list was read (a link made in the background).
+      if (asked === "anime" && listedCount.current !== null && listedCount.current !== n) {
+        setPendingRefreshSignal((v) => v + 1);
+      }
     } catch {
       /* no source yet */
     }
+  }, []);
+  // The list may have been read after the count, with more written in between.
+  const onPendingCount = useCallback((n: number) => {
+    if (kindRef.current === "manga") return;
+    listedCount.current = n;
+    popOk.current = countLoaded.current;
+    countLoaded.current = true;
+    setPending(n);
   }, []);
   // The badge counts what this mode's Pendientes lists. Changing mode is not news: no pop.
   useEffect(() => {
@@ -365,6 +382,11 @@ export default function App() {
     await refreshBadge();
     setPendingRefreshSignal((n) => n + 1);
   }, [refreshBadge]);
+  // The quick search follows titles over any screen, the season grid and the library included.
+  const onQuickChanged = useCallback(() => {
+    setAiringRefreshSignal((n) => n + 1);
+    return onPendingDataChanged();
+  }, [onPendingDataChanged]);
 
   // Decide first screen: onboarding if no source yet, else pending (+ refresh-on-open).
   // Guarded against React StrictMode's dev-only double-invoke so we don't hit
@@ -389,7 +411,7 @@ export default function App() {
         // Pending is already mounted by now (it's the first screen), so it has
         // fetched the *pre*-refresh list — reload it, not just the badge.
         await onPendingDataChanged();
-        void runCatalogMaintenance();
+        void runCatalogMaintenance(MAINTENANCE_STEPS, onPendingDataChanged);
       } catch (e) {
         console.error("startup failed", e);
         setView("onboarding");
@@ -563,7 +585,7 @@ export default function App() {
   }
   useEffect(() => {
     const target = scrollPositions.current[view];
-    if (target === undefined) return;
+    if (!target) return;
     // The incoming tab's data (Pending/Library/Catalog...) often fetches and
     // renders after this effect first fires, growing the panel past what it
     // was on the previous paint — a one-shot scroll here would just get
@@ -572,11 +594,19 @@ export default function App() {
     // frame count: a Tauri IPC round-trip for a long list can easily take
     // longer than a handful of animation frames.
     const deadline = performance.now() + 5000;
+    // Whoever starts scrolling, clicking or typing meanwhile decides where the page is.
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+    };
+    const INPUTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    // On capture: the Enter that chose this tab in the quick search is still on its way up.
+    INPUTS.forEach((name) => window.addEventListener(name, stop, { passive: true, capture: true }));
     let lastHeight = -1;
     let stableFrames = 0;
     const tick = () => {
       const el = panelRef.current;
-      if (!el) return;
+      if (!el || stopped) return;
       el.scrollTop = target;
       const h = el.scrollHeight;
       stableFrames = h === lastHeight ? stableFrames + 1 : 0;
@@ -584,6 +614,10 @@ export default function App() {
       if (stableFrames < 6 && performance.now() < deadline) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    return () => {
+      stop();
+      INPUTS.forEach((name) => window.removeEventListener(name, stop, { capture: true }));
+    };
   }, [view]);
 
   // After Settings.tsx switches the active site (and scans its airing
@@ -667,6 +701,13 @@ export default function App() {
             });
           });
           break;
+        case "quick":
+          e.preventDefault();
+          if (view !== "loading" && view !== "onboarding" && !tutorialOpenRef.current && !readingRef.current) {
+            setShortcutsOpen(false);
+            setQuickOpen((prev) => !prev);
+          }
+          break;
         case "help":
           e.preventDefault();
           setShortcutsOpen((prev) => !prev);
@@ -695,6 +736,8 @@ export default function App() {
   // Frameless window: every screen needs *some* draggable strip with the
   // window controls, or the loading/onboarding views (which don't render the
   // main topbar) would leave the user unable to move or close the window.
+  const toastAdded = (report: LibraryImportReport) => setToast({ id: Date.now(), message: addedMessage(report, t) });
+
   const MiniTitleBar = () => isMobile ? null : (
     <div className="titlebar-min" data-tauri-drag-region>
       <WindowControls />
@@ -714,17 +757,33 @@ export default function App() {
       <>
         <MiniTitleBar />
         <Onboarding
-          onDone={async () => {
+          onDone={async ({ watching, report }) => {
+            if (report) toastAdded(report);
             await refreshBadge();
-            setView("airing");
-            void runCatalogMaintenance();
+            // What they are watching fills Pendientes as it is found on the site.
+            setView(watching ? "pending" : "airing");
+            // A brand-new install never reaches the startup call (hasSource is false first), so
+            // without this the catalog would not sync until the next launch.
+            // The airing grid is the screen being shown: it needs the covers too.
+            const onLinked = async () => {
+              setAiringRefreshSignal((n) => n + 1);
+              await onPendingDataChanged();
+            };
+            // The catalogue must be in first: a sync that finds another at it counts as done for 12 h.
+            // Then link at once: the maintenance only does it after minutes of paced AniList requests.
+            void prepareCatalog()
+              .then(linkSeriesToCatalog)
+              .then(onLinked)
+              .catch((e) => console.error("first link failed", e))
+              .then(() => runCatalogMaintenance(MAINTENANCE_STEPS, onLinked));
             // Same once-only rule as the startup path; replayable from Ajustes.
             if (shouldAutoShowTutorial({ seen: readTutorialSeen("anime") })) {
               startTutorial();
             }
           }}
         />
-        <ProgressBar error={refreshError} onDismissError={dismissRefreshError} />
+        {/* Onboarding says inline that a scan failed. */}
+        <ProgressBar error={refreshError} onDismissError={dismissRefreshError} quietErrors />
       </>
     );
 
@@ -788,9 +847,35 @@ export default function App() {
     ),
   };
 
+  const refreshWord = t("common.refresh").replace(/^↻\s*/, "");
+  const quickActions: QuickAction[] = [
+    { id: "pending", label: t("nav.pending"), keys: "1", run: () => navigate("pending") },
+    { id: "airing", label: t("nav.airing"), keys: "2", run: () => navigate("airing") },
+    { id: "library", label: t("nav.library"), keys: "3", run: () => navigate("library") },
+    { id: "catalog", label: t("nav.catalog"), keys: "4", run: () => goCatalogSection("explore") },
+    { id: "discover", label: t("nav.discover"), run: () => goCatalogSection("swipe") },
+    { id: "starter", label: t("starter.open"), run: openStarter },
+    { id: "stats", label: t("nav.stats"), keys: "5", run: () => navigate("stats") },
+    { id: "settings", label: t("nav.settings"), keys: "6", run: () => navigate("settings") },
+    { id: "refresh", label: refreshWord, keys: "R", run: () => void (refreshing || doRefresh()) },
+    {
+      id: "theme",
+      label: t(theme === "dark" ? "quick.light" : "quick.dark"),
+      run: () => setTheme(theme === "dark" ? "light" : "dark"),
+    },
+    { id: "shortcuts", label: t("quick.shortcuts"), keys: "?", run: () => setShortcutsOpen(true) },
+  ];
+  const openQuickSeries = (s: Series) => {
+    setMangaId(null);
+    void openSeries(s, { morph: false });
+  };
+  const openQuickManga = (id: number) => {
+    setSelected(null);
+    setMangaId(id);
+  };
+
   const dragProp = isMobile ? undefined : "";
   const KIND_VIEWS: View[] = ["pending", "library", "catalog", "stats"];
-  const refreshWord = t("common.refresh").replace(/^↻\s*/, "");
 
   // On a narrow desktop window the long labels give way to the short ones (CSS).
   const tab = (id: View, label: string, short?: string) => (
@@ -834,6 +919,12 @@ export default function App() {
           {tab("settings", isMobile ? t("nav.settingsShort") : t("nav.settings"))}
         </div>
         <div className="spacer" data-tauri-drag-region={dragProp} />
+        {!isMobile && (
+          <button type="button" className="btn btn-ghost topbar-quick" onClick={() => setQuickOpen(true)} disabled={tutorial !== null} aria-label={t("quick.title")}>
+            <span aria-hidden="true">⌕</span>
+            <kbd className="shortcuts-key">Ctrl K</kbd>
+          </button>
+        )}
         {/* Anime or manga applies to these tabs only, and not under an open detail; it sits by
             Refresh, so hiding it moves nothing else. */}
         {KIND_VIEWS.includes(view) && !selected && mangaId === null && !reading && (
@@ -884,8 +975,10 @@ export default function App() {
             <Pending
               onOpenSeries={openSeries}
               onChanged={onPendingDataChanged}
+              onCount={onPendingCount}
               refreshSignal={pendingRefreshSignal}
               onGoDiscover={() => goCatalogSection("swipe")}
+              onAddSeen={openStarter}
             />
             )}
             </ErrorBoundary>
@@ -917,9 +1010,11 @@ export default function App() {
             ) : (
               <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
                 <Library
+                  refreshSignal={airingRefreshSignal}
                   onOpenSeries={openSeries}
                   onGoToListas={() => goCatalogSection("listas")}
                   onGoAiring={() => navigate("airing")}
+                  onAddSeen={openStarter}
                 />
               </Suspense>
             )}
@@ -987,7 +1082,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <ErrorBoundary name="settings">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
-              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={startTutorial} />
+              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={startTutorial} onAddSeen={openStarter} />
             </Suspense>
             </ErrorBoundary>
           </div>
@@ -1032,8 +1127,33 @@ export default function App() {
           </div>
         )}
       </div>
+      {quickUsed.current && (
+        <Suspense fallback={null}>
+          <QuickSearch
+            open={quickOpen}
+            actions={quickActions}
+            onClose={closeQuick}
+            onOpenSeries={openQuickSeries}
+            onOpenManga={openQuickManga}
+            onChanged={onQuickChanged}
+          />
+        </Suspense>
+      )}
+      {starterOpen && (
+        <Suspense fallback={null}>
+          <StarterOverlay
+            onClose={closeStarter}
+            onAdded={(report) => {
+              toastAdded(report);
+              void onQuickChanged();
+            }}
+          />
+        </Suspense>
+      )}
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
+      <FinishedPrompt onChanged={onQuickChanged} />
       <LaunchHost />
       {reading && (
         <ErrorBoundary name="manga-reader" fixed onBack={closeReader} backLabel={t("common.close")} resetKey={`${reading.manga.anilist_id}:${reading.number}`}>
