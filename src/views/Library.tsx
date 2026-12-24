@@ -659,7 +659,11 @@ export function Library({
                       ? "library.emptyWatching"
                       : statusFilter === "plan"
                         ? "library.emptyPlan"
-                        : "library.emptyCompleted"
+                        : statusFilter === "paused"
+                          ? "library.emptyPaused"
+                          : statusFilter === "dropped"
+                            ? "library.emptyDropped"
+                            : "library.emptyCompleted"
                   )}
               {statusFilter === "watching" && !anyFilterActive && (
                 <div className="empty-actions">

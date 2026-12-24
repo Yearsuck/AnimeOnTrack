@@ -211,6 +211,8 @@ impl Db {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
+        // Before the catalogue is here nothing is linked, and that says nothing about a show.
+        let catalog_known = rows.iter().any(|r| r.anilist_id.is_some());
         let group_keys = self.canonical_group_keys()?;
         // Group by canonical identity; a group is followed if *any* member is.
         let mut order: Vec<String> = Vec::new();
@@ -293,7 +295,13 @@ impl Db {
                 });
                 let stale = !group.iter().any(|m| m.catalog_active)
                     && freshest_next_episode_at.is_some_and(|t| t < now - STALE_AIRING_SECS);
-                if side_content || stale || ended {
+                // Some sites list as airing shows that ended years ago. AniList settles it for the
+                // linked ones; an unlinked one needs a date, or every site ever scanned as the
+                // main one would leave its own behind in the list.
+                let unproven = catalog_known
+                    && !key.starts_with("al:")
+                    && freshest_next_episode_at.is_none();
+                if side_content || stale || ended || unproven {
                     continue;
                 }
             }

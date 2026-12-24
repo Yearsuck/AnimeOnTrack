@@ -283,11 +283,16 @@ export function Screen({ id, info, prefs, setPrefs, full, setFull, onNext, onBro
           setEnded(false);
           wake();
         }}
-        onPause={() => {
-          setPlaying(false);
+        onPause={(e) => {
+          // The browser also pauses at the very end, just before `ended`: nobody stopped it, and
+          // a stop would call off the count to the next episode.
+          if (!e.currentTarget.ended) setPlaying(false);
           save.current();
         }}
-        onEnded={() => setEnded(true)}
+        onEnded={() => {
+          setPlaying(false);
+          setEnded(true);
+        }}
         onSeeked={() => save.current()}
         onError={onBroken}
         onClick={() => (menu ? setMenu(false) : toggle())}

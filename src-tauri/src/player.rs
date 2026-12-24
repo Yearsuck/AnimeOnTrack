@@ -207,17 +207,15 @@ impl EpisodePlayer for AppWindowPlayer {
         } else {
             url.clone()
         };
-        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(first));
         // Before the guard, which keeps the clicks on the servers from listeners like this one.
-        if let Some(script) = crate::clean_player::server_memory_script(&episode.url) {
-            builder = builder.initialization_script(script);
-        }
+        let mut top_scripts: Vec<String> = crate::clean_player::server_memory_script(&episode.url).into_iter().collect();
         if clean {
-            builder = builder.initialization_script(crate::clean_player::GUARD_SCRIPT);
+            top_scripts.push(crate::clean_player::GUARD_SCRIPT.into());
         }
+        let mut frame_scripts: Vec<String> = Vec::new();
         // Off with the ad blocker: it is what the user turns off when a player misbehaves.
         if crate::ad_block::engine_enabled() && !crate::clean_player::is_exempt(&episode.url) {
-            builder = builder.initialization_script_for_all_frames(crate::ad_block::POPUP_GUARD_SCRIPT);
+            frame_scripts.push(crate::ad_block::POPUP_GUARD_SCRIPT.into());
         }
         let watched = !crate::clean_player::is_exempt(&episode.url);
         if let (true, Ok(data_dir)) = (watched, app.path().app_data_dir()) {
@@ -225,31 +223,40 @@ impl EpisodePlayer for AppWindowPlayer {
                 .state::<crate::commands::AppState>()
                 .with_db(|db| Ok(db.same_episode_elsewhere(&episode.url)?))
                 .unwrap_or_default();
-            let script = crate::watch_progress::script_for(&data_dir, &episode.url, &elsewhere, play);
-            builder = builder.initialization_script_for_all_frames(script);
+            frame_scripts.push(crate::watch_progress::script_for(&data_dir, &episode.url, &elsewhere, play));
         }
         let page = episode.url.clone();
-        let left_blank = std::sync::atomic::AtomicBool::new(false);
-        let win = builder
-            .title("AnimeOnTrack")
-            .inner_size(1280.0, 800.0)
-            .resizable(true)
-            .visible(false)
-            // Pop-ups and pop-unders are the worst of the ads on these sites:
-            // nothing the user wants to watch needs a second window.
-            .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
-            // A navigation to a known ad host is cancelled instead of replacing
-            // the video page (e.g. ad scripts attempting `location.href = ...`).
-            .on_navigation(move |to| {
-                use std::sync::atomic::Ordering;
-                if crate::ad_block::NAVIGATES_ON_INSTALL && to.as_str() == "about:blank" {
-                    // The page the window starts on is in its history: going back must not reach it.
-                    return !left_blank.load(Ordering::Relaxed);
-                }
-                left_blank.store(true, Ordering::Relaxed);
-                !crate::ad_block::is_blocked_navigation(to, Some(&page))
-            })
-            .build()?;
+        let builder_app = app.clone();
+        let win = crate::window_build::build_window(app, move || {
+            let mut builder = WebviewWindowBuilder::new(&builder_app, &label, WebviewUrl::External(first));
+            for script in top_scripts {
+                builder = builder.initialization_script(script);
+            }
+            for script in frame_scripts {
+                builder = builder.initialization_script_for_all_frames(script);
+            }
+            let left_blank = std::sync::atomic::AtomicBool::new(false);
+            Ok(builder
+                .title("AnimeOnTrack")
+                .inner_size(1280.0, 800.0)
+                .resizable(true)
+                .visible(false)
+                // Pop-ups and pop-unders are the worst of the ads on these sites:
+                // nothing the user wants to watch needs a second window.
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
+                // A navigation to a known ad host is cancelled instead of replacing
+                // the video page (e.g. ad scripts attempting `location.href = ...`).
+                .on_navigation(move |to| {
+                    use std::sync::atomic::Ordering;
+                    if crate::ad_block::NAVIGATES_ON_INSTALL && to.as_str() == "about:blank" {
+                        // The page the window starts on is in its history: going back must not reach it.
+                        return !left_blank.load(Ordering::Relaxed);
+                    }
+                    left_blank.store(true, Ordering::Relaxed);
+                    !crate::ad_block::is_blocked_navigation(to, Some(&page))
+                })
+                .build()?)
+        })?;
         crate::ad_block::install(&win, &url);
         store_blocked_count_on_close(&win);
         if watched {

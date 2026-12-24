@@ -124,8 +124,10 @@ pub fn saved(data_dir: &Path, url: &str, same_episode: &[String]) -> Option<Posi
 /// Keeps where a downloaded episode is, under the address of its page.
 pub fn store(data_dir: &Path, url: &str, seconds: f64, duration: f64, finished: bool) -> anyhow::Result<()> {
     let position = Position { t: seconds, d: duration, at: chrono::Utc::now().timestamp() };
+    // The player resumes before it plays, so being near the start means someone went back to it.
+    let from_the_start = position.t < STARTED_SECONDS;
     with_positions(data_dir, |positions| {
-        note(positions, key_of(url), position, finished);
+        note(positions, key_of(url), position, finished || from_the_start);
         write(data_dir, positions)
     })
 }
@@ -484,6 +486,9 @@ mod tests {
         // A downloaded one, under the address of its page.
         store(&dir, "https://a.example/ep/3#x", 500.0, 1400.0, false).unwrap();
         assert_eq!(super::saved(&dir, "https://a.example/ep/3", &[]).unwrap().t, 500.0);
+        store(&dir, "https://a.example/ep/3", 12.0, 1400.0, false).unwrap();
+        assert!(super::saved(&dir, "https://a.example/ep/3", &[]).is_none(), "gone back to the start");
+        store(&dir, "https://a.example/ep/3", 500.0, 1400.0, false).unwrap();
         store(&dir, "https://a.example/ep/3", 1390.0, 1400.0, true).unwrap();
         assert!(super::saved(&dir, "https://a.example/ep/3", &[]).is_none(), "finished");
         std::fs::remove_dir_all(&dir).unwrap();

@@ -881,14 +881,15 @@ impl Db {
     /// INTEGER) ASC, id ASC`. Deliberately reuses that exact ORDER BY rather
     /// than a different numeric parse, so this can never disagree with what
     /// `SeriesDetail` shows as "next" for the same series.
-    pub fn next_unseen_episode(&self, series_id: i64) -> Result<Option<crate::models::NextEpisode>> {
+    /// Leaves out the episodes up to number `above`.
+    pub fn next_unseen_episode_above(&self, series_id: i64, above: i64) -> Result<Option<crate::models::NextEpisode>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, number, title, url FROM episodes
-             WHERE series_id=?1 AND seen=0
+             WHERE series_id=?1 AND seen=0 AND CAST(number AS INTEGER) > ?2
              ORDER BY CAST(number AS INTEGER) ASC, id ASC
              LIMIT 1",
         )?;
-        let mut rows = stmt.query_map([series_id], |r| {
+        let mut rows = stmt.query_map([series_id, above], |r| {
             Ok(crate::models::NextEpisode {
                 id: r.get(0)?,
                 number: r.get(1)?,
@@ -985,6 +986,20 @@ impl Db {
         let number = parse_ep_number(&number).and_then(|n| align.to_canonical(n));
         // A half episode has no number of its own on the other side.
         Ok(number.filter(|n| *n >= 1.0 && n.fract() == 0.0).map(|n| (anilist_id, n as i64)))
+    }
+
+    /// Minutes AniList gives to each episode of the show, when it is linked.
+    pub fn known_minutes(&self, episode_id: i64) -> Result<Option<i64>> {
+        let minutes = self
+            .conn
+            .query_row(
+                "SELECT c.duration FROM episodes e JOIN series s ON s.id = e.series_id
+                 JOIN anilist_catalog c ON c.id = s.anilist_id WHERE e.id = ?1",
+                [episode_id],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?;
+        Ok(minutes.flatten())
     }
 
     /// For each address of an unseen episode, that episode and the same one on the other sites.
@@ -1094,8 +1109,15 @@ impl Db {
             }
         }
         let mut inserted = 0i64;
+        // A list that was read in part comes whole later: what goes before the first one stored is
+        // no news, and is seen when a later one is.
+        let first_known = known.iter().filter_map(|n| parse_ep_number(n)).min_by(f64::total_cmp);
+        let highest_seen = self.highest_seen_number(series_id)?;
         for mut e in crate::diff::new_episodes(eps, &known) {
             e.series_id = series_id;
+            let number = parse_ep_number(&e.number);
+            let earlier = number.zip(first_known).is_some_and(|(n, first)| n < first);
+            e.seen = e.seen || earlier && number < highest_seen;
             match self.insert_episode(&e) {
                 // Only a row the INSERT actually wrote is a new episode.
                 // `new_episodes()` keys on episode *number*, the UNIQUE
@@ -1106,7 +1128,7 @@ impl Db {
                 // episode is offered as new on every single refresh, the
                 // INSERT does nothing each time, and counting it regardless
                 // reported a phantom "1 nuevo episodio" forever.
-                Ok((_, true)) => inserted += 1,
+                Ok((_, true)) => inserted += !earlier as i64,
                 Ok((_, false)) => {
                     eprintln!("[refresh] series {series_id} episode {}: not new after all, its url already belongs to a stored episode", e.number);
                 }
@@ -1165,6 +1187,33 @@ impl Db {
             )?;
         }
         Ok(())
+    }
+
+    fn highest_seen_number(&self, series_id: i64) -> Result<Option<f64>> {
+        let mut stmt = self.conn.prepare("SELECT number FROM episodes WHERE series_id=?1 AND seen=1")?;
+        let numbers = stmt.query_map([series_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(numbers.iter().filter_map(|n| parse_ep_number(n)).max_by(f64::total_cmp))
+    }
+
+    /// What is stored as downloaded: episode, file, and the minutes AniList gives the episode.
+    pub fn stored_downloads(&self) -> Result<Vec<(i64, String, Option<i64>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.id, e.download_path, c.duration FROM episodes e JOIN series s ON s.id = e.series_id
+             LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
+             WHERE e.download_status = 'downloaded' AND e.download_path IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The episode stops being downloaded, if `path` is still its file. Whether it was.
+    pub fn forget_download(&self, episode_id: i64, path: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE episodes SET download_path = NULL, download_status = NULL
+             WHERE id = ?1 AND download_path = ?2 AND download_status = 'downloaded'",
+            (episode_id, path),
+        )?;
+        Ok(changed > 0)
     }
 
     /// Set the download status (and optionally the path) for an episode.

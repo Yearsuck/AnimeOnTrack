@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerTimes, SkipSegment } from "../types";
-import { actionOf, endOf, rateAfter, resumeAt, skipAt, spanOf } from "./logic";
+import { actionOf, endOf, nextIn, rateAfter, resumeAt, skipAt, spanOf } from "./logic";
 
 const seg = (kind: SkipSegment["kind"], start: number, end: number, length = 1420, mixed = false): SkipSegment => ({
   kind, start, end, length, mixed,
@@ -13,6 +13,14 @@ describe("spanOf", () => {
     expect(spanOf(seg("op", 90, 180), 1440)).toEqual([110, 180]);
     expect(spanOf(seg("op", 90, 180), 1400)).toEqual([90, 160]);
     expect(spanOf(seg("op", 90, 180), 1480), "another cut").toBeNull();
+  });
+});
+
+describe("nextIn", () => {
+  it("sends what this player cannot show to the computer's own", () => {
+    expect(nextIn({ next_downloaded: true, next_outside: false })).toBe("here");
+    expect(nextIn({ next_downloaded: true, next_outside: true })).toBe("outside");
+    expect(nextIn({ next_downloaded: false, next_outside: false })).toBe("site");
   });
 });
 

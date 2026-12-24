@@ -542,7 +542,12 @@ impl Db {
         let siblings = Self::sibling_index(&linked_series);
         let mut linked = 0i64;
         for (series_id, title, slug) in targets {
-            if let Some(new_id) = self.resolve_catalog_link(&title, &slug, series_id, index, catalog_titles, &siblings)? {
+            let mut found = self.resolve_catalog_link(&title, &slug, series_id, index, catalog_titles, &siblings)?;
+            // Some sites write "Satō" where AniList has "Satou".
+            if let (None, Some(spelled)) = (found, crate::matching::spell_long_vowels(&title)) {
+                found = self.resolve_catalog_link(&spelled, &slug, series_id, index, catalog_titles, &siblings)?;
+            }
+            if let Some(new_id) = found {
                 self.set_anilist_id(series_id, new_id)?;
                 linked += 1;
             }

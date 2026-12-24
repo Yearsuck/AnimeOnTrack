@@ -57,7 +57,9 @@ mod fallback;
 pub use fallback::*;
 
 mod download;
+mod download_check;
 mod download_run;
+pub use download_check::check_downloads_after_starting;
 pub use download::*;
 
 mod diagnostics;

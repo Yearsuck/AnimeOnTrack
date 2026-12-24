@@ -430,6 +430,8 @@ export const ca: Messages = {
   "library.goPlan": "Ves a «Per començar»",
   "library.emptyWatching": "Ara mateix no estàs mirant res. Comença una sèrie de «Per començar».",
   "library.emptyPlan": "No hi ha res per començar. Les sèries que desis sortiran aquí.",
+  "library.emptyPaused": "No tens cap sèrie en pausa.",
+  "library.emptyDropped": "No has abandonat cap sèrie.",
   "library.emptyCompleted": "Encara no has acabat cap sèrie.",
   "library.epPill": "Ep {number}",
 
@@ -875,6 +877,7 @@ export const ca: Messages = {
   "download.onDisk": "Descarregat: es veu sense internet",
   "download.meteredBlocked":
     "La descàrrega està aturada per no gastar dades mòbils. Per continuar, activa «Fes servir dades mòbils» a Ajustos.",
+  "download.fileMissing": "no es troba el fitxer descarregat. L'has mogut o esborrat?",
   "download.openPlayerFailed": "No s'ha pogut obrir el vídeo: {error}",
   "download.playOffline": "▶ Mira sense connexió",
   "download.cancel": "Cancel·la la descàrrega",

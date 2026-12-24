@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
-import { playLocal } from "../lib/playLocal";
+import { playLocal, playLocalError } from "../lib/playLocal";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
@@ -214,7 +214,7 @@ export function Pending({
         return;
       } catch (e) {
         console.error("playLocal failed, opening site:", e);
-        setPlayError(t("download.openPlayerFailed", { error: String(e) }));
+        setPlayError(playLocalError(t, e));
       }
     }
     const { url } = await episodeTarget(episode);

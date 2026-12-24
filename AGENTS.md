@@ -92,7 +92,7 @@ tras validar el diff con los checks de arriba.
 
 The target sites sit behind Cloudflare, which at times answers plain HTTP with a JS challenge only a browser engine can pass. Since Dec 2026 most of them answer a normal GET, so a page is asked for over plain HTTP first and through a browser window when that is not enough:
 
-- **`page_fetch.rs` (plain HTTP first).** `scraper_engine::fetch_page(app, url, script, accept)` does a GET with a browser User-Agent and keeps the page if `accept` finds content in it; else the browser renders it. A 403/503 or challenge title leaves the host to the browser for 30 min. Requests to one host are spaced (`spacing`: 80 ms, jkanime 400 ms, whose firewall blocks bursts for up to 14 min) and a 429 pauses the host for its `Retry-After` for both paths. An empty page counts as empty only once the same kind of page gave results. An adapter must read what the raw HTML carries (TioAnime: `var episodes`, JKAnime: `var animes`, not what their scripts draw); the paginated lists of jkanime and MonosChinos are read natively. `cargo test --lib -- --ignored --nocapture live_sites_over` shows what every site gives without a browser.
+- **`page_fetch.rs` (plain HTTP first).** `scraper_engine::fetch_page(app, url, script, accept)` does a GET with a browser User-Agent and keeps the page if `accept` finds content in it; else the browser renders it. A 403/503 or challenge title leaves the host to the browser for 30 min. Requests to one host are spaced (`spacing`: 80 ms, jkanime 400 ms, whose firewall blocks bursts for up to 14 min) and a 429 pauses the host for its `Retry-After` for both paths. An empty page counts as empty only once the same kind of page gave results. An adapter must read what the raw HTML carries (TioAnime: `var episodes`, JKAnime: `var animes`, not what their scripts draw); the paginated lists of jkanime, MonosChinos and AnimeYT (whose page has only the last block of 50) are read natively, whole or not at all: a hole would be filled later as new episodes. `cargo test --lib -- --ignored --nocapture live_sites_over` shows what every site gives without a browser.
 
 - **`src-tauri/src/scraper_engine.rs`** drives a real WebView2 window (via Tauri's `WebviewWindowBuilder`) to a target URL, polls (condition-based, not a fixed sleep) until the page is past the Cloudflare interstitial, then pulls the rendered HTML back to Rust host-side via WebView2's `ICoreWebView2::ExecuteScript` (the `eval()` helper). This is **not** Tauri's page-side IPC — Tauri doesn't inject its IPC into external/remote pages, and exposing it to an untrusted scraped site would be a security hole regardless.
 - **`eval()` has one arm per engine**: WebView2 `ExecuteScript` (Windows, deps behind `cfg(windows)`) and WebKitGTK `evaluate_javascript` + `JSCValue::to_json` (Linux, `webkit2gtk`/`javascriptcore-rs` pinned to the versions wry uses). Both return the JSON encoding of the script's value. macOS still has a stub, so only the local (AniList/catalog/stats) side works there. On Linux the viewer ad blocker is two WebKit content filters (`ad_block/webkit.rs`): `BLOCKED_HOSTS`, and the bundled lists compiled once per version in the background (38 MB in `<cache>/content-filters`). Downloads get no antivirus scan and `secure_store` keeps secrets in plain text. Build deps (Ubuntu): `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev libxdo-dev pkg-config patchelf`; video in the viewer needs GStreamer good/bad/libav (declared in the `.deb`, bundled in the AppImage).
@@ -120,6 +120,11 @@ search on every other downloadable site, then a second round after 90 s if some 
 - `transfer` continues with `Range` (3 attempts, only if the answer is a 206 at the right byte) and every wait has a limit: a
   server that never answered used to block the queue at 0 % for ever.
 - Cancelling frees the episode at once; the old task sees its own flag and writes to its own `.part`, so the two never mix.
+- A server can answer with a perfectly good video that is not the episode (YourUpload's `novideo.mp4`): it is refused by name, and
+  so is any MP4 under a quarter of the length AniList gives to an episode (`far_too_short`).
+- `commands/download_check.rs` looks at the files behind the rows 5 s after starting, and when one is missing on playing it: a file
+  that is gone, that decoy or one far too short stop counting as downloaded. Only the decoy is deleted (`is_decoy`, its exact
+  length). Nothing is concluded without the downloads folder, or with it empty: the disk may not be connected.
 - Mega is AES-CTR with the key in the link; nothing is sent to it but the file id. Fragmented MP4 over HLS writes the init map first.
 - `AOT_URLS="<page> <page>" cargo test --lib live_servers -- --ignored --nocapture` says what each server of a page gives today.
 - A tile of Pending shows its download on itself, without words (`DownloadTag`): it fills while the file arrives, a line on the
@@ -141,6 +146,9 @@ opens the phone's player (`lib/playLocal.ts` decides). Unlike the viewer windows
 - The rules for skipping and for the end are those of `watch_progress.js`, and the position is kept in the same file under the
   address of the episode's page: change both.
 - Full screen is the window's (`setFullscreen`), not the page's.
+- The browser fires `pause` just before `ended`: look at `video.ended` before taking a pause for the viewer's.
+- WebView2 cannot play a `.ts` (a download in pieces): on Windows `open_player` hands it to the computer's
+  own player, and `Player` asks it to when the next episode is one (`next_outside`).
 - The skip times are looked up when a download ends (`remember_skip_times`) and stay in `web_cache` for when there is no connection.
 
 ### Weight on a small computer
@@ -156,6 +164,11 @@ Measure the whole process tree, not `aot-scaffold.exe`: most of the memory is We
 ### UI-hang watchdog
 
 `src-tauri/src/ui_watchdog.rs` pings the main thread every 2 s. After 25 s without an answer it appends a line to `hang.log` (next to `panic.log`, with the last 8 scraper-window events from `scraper_engine::describe_window_activity`); if the main thread is still silent after 60 s it relaunches the app. Relaunches are bounded by `hang-relaunch.marker` (one unix timestamp per line): >= 120 s apart and at most 2 in 10 minutes, after which stalls are only logged, so a stall at every start cannot loop. This exists because `WebviewWindowBuilder::build()` runs on the main thread and has been seen to hang forever right after a batch of scraper windows closes; a Windows *application hang* (event 1002) writes no `panic.log`. Synchronous `#[tauri::command]`s also run on the main thread, so keep them well under 25 s (or make them `async`). The loop forgives wall-clock jumps from suspend/resume. Set `AOT_NO_WATCHDOG=1` when attaching a debugger. Window builds are also spaced >= 250 ms apart.
+
+**Every window is built through `window_build::build_window`** (the scraper's, the viewer's, the player's). Its cause, found on
+Windows on 2026-12-24 with `cdb`: the main thread runs what is queued also while it answers a message *sent* by a WebView2
+process (full screen, maximise, focus); a WebView2 created in there waits for that process, which waits for the answer. With
+hidden windows being built, toggling full screen hung the app in every run. The build is put off while `InSendMessageEx` says so.
 
 **Confirmed cause of the 0.5.20 refresh freeze (2026-10-02, found with `cdb` on a hung sandbox):** `Db::stale_status_ids` correlated on `series.anilist_id` once per catalog row with no index (22k x 6k, twice = ~220 s) while holding the `state.db` mutex, and the UI's synchronous commands wait on that mutex on the main thread. `idx_series_anilist_id` fixes it and a test pins the plan and the time at real size. Rule: nothing may hold `state.db` for more than a moment, so index every column a per-row subquery touches and test heavy queries at real data size; probe with a DB-backed sync command (`pending_count`), not one that skips the mutex.
 
@@ -236,9 +249,11 @@ scanned, the first site searched, and where an episode opens (`episode_sources` 
   stands for a show is chosen by `row_rank` (`db/series.rs`: most episodes, a real row before an `anilist-N` placeholder,
   followed, cover, oldest) and dates, counts and kind come from the whole group (`SiteFacts`).
 - A scan links its new rows to AniList before anything else (`link_scanned_rows`, only those rows), or every show is there twice
-  until the background pass. A follow is carried to a new row only for the same AniList id: by title, season 1 took the follow
+  until the background pass. A title that finds nothing is tried again with its macrons spelled out (`spell_long_vowels`: ō is "ou"). A follow is carried to a new row only for the same AniList id: by title, season 1 took the follow
   of a season 3 that a site calls the same.
 - A command that reads the page of a stored row uses that row's site (`site_of_series`), not the main one.
+- Sites list as airing shows that ended years ago. AniList settles it for the linked ones; an unlinked, unfollowed one needs a date
+  to be in the airing list, and only the row that stands for a show says whether an unlinked one is airing in the library.
 - Switching to a site never scanned creates its source at once, so a failed first scan does not send the app back to onboarding.
 
 Check a change here in the sandbox: read those commands, `set_active_site` and `scan_airing` on a site never used, read again.

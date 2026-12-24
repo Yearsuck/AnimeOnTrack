@@ -60,6 +60,12 @@ fn leave(app: &AppHandle, next: Option<i64>) {
     });
 }
 
+/// WebView2 has no MPEG-TS (what a download in pieces leaves): on Windows it goes straight to the
+/// computer's own player. GStreamer plays it, so on Linux it is like any other.
+fn plays_here(file: &str) -> bool {
+    !cfg!(windows) || !file.to_ascii_lowercase().ends_with(".ts")
+}
+
 /// Opens a downloaded episode in the player of the app. `replaces`: the window of the episode
 /// before, closed once this one is open.
 #[tauri::command]
@@ -69,15 +75,22 @@ pub async fn open_player(
     episode_id: i64,
     replaces: Option<String>,
 ) -> Result<(), String> {
-    downloaded_file(&app, &state, episode_id)?;
+    let file = downloaded_file(&app, &state, episode_id)?;
     #[cfg(mobile)]
     {
-        let _ = replaces;
+        let _ = (file, replaces);
         Err("there is no player window on a phone".into())
     }
     #[cfg(desktop)]
     {
-        if let Some(win) = app.get_webview_window(WINDOW) {
+        if !plays_here(&file) {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener().open_path(&file, None::<&str>).map_err(|e| e.to_string())?;
+            // The episode before would go on playing behind it.
+            if let Some(win) = app.get_webview_window(WINDOW) {
+                let _ = win.close();
+            }
+        } else if let Some(win) = app.get_webview_window(WINDOW) {
             let mut url = win.url().map_err(|e| e.to_string())?;
             url.set_query(Some(&format!("id={episode_id}")));
             win.navigate(url).map_err(|e| e.to_string())?;
@@ -89,14 +102,17 @@ pub async fn open_player(
             let (monitor, fullscreen) =
                 state.with_db(|db| Ok((screen.or(db.get_player_monitor()?), db.get_player_fullscreen()?)))?;
             let page = tauri::WebviewUrl::App(format!("player.html?id={episode_id}").into());
-            let win = tauri::WebviewWindowBuilder::new(&app, WINDOW, page)
-                .title("AnimeOnTrack")
-                .inner_size(1280.0, 720.0)
-                .min_inner_size(480.0, 270.0)
-                .background_color(tauri::window::Color(0, 0, 0, 255))
-                .visible(false)
-                .build()
-                .map_err(|e| e.to_string())?;
+            let builder_app = app.clone();
+            let win = crate::window_build::build_window(&app, move || {
+                Ok(tauri::WebviewWindowBuilder::new(&builder_app, WINDOW, page)
+                    .title("AnimeOnTrack")
+                    .inner_size(1280.0, 720.0)
+                    .min_inner_size(480.0, 270.0)
+                    .background_color(tauri::window::Color(0, 0, 0, 255))
+                    .visible(false)
+                    .build()?)
+            })
+            .map_err(|e| e.to_string())?;
             let handle = app.clone();
             win.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::Destroyed) {
@@ -129,6 +145,8 @@ pub struct PlayerEpisode {
     left_at: Option<(f64, f64)>,
     /// What to do at the end of it.
     end: SkipMode,
+    /// The next one is downloaded and this player cannot show it (`plays_here`).
+    next_outside: bool,
 }
 
 /// The episode the player is going to show; the one before is left.
@@ -136,7 +154,7 @@ pub struct PlayerEpisode {
 pub async fn player_episode(app: AppHandle, state: State<'_, AppState>, episode_id: i64) -> Result<PlayerEpisode, String> {
     let path = downloaded_file(&app, &state, episode_id)?;
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let (watched, elsewhere, end) = state.with_db(|db| {
+    let (mut watched, elsewhere, end) = state.with_db(|db| {
         let watched = db
             .watched_episode(episode_id)?
             .ok_or_else(|| crate::error::AppError::Other("this episode does not exist".to_string()))?;
@@ -144,9 +162,14 @@ pub async fn player_episode(app: AppHandle, state: State<'_, AppState>, episode_
         Ok((watched, elsewhere, db.get_player_next()?))
     })?;
     leave(&app, Some(episode_id));
+    let next = watched.episode.next_episode_id.filter(|_| watched.episode.next_downloaded);
+    let next = next.and_then(|id| downloaded_file(&app, &state, id).ok());
+    // Its file may be gone: then it is on its site.
+    watched.episode.next_downloaded = next.is_some();
+    let next_outside = next.is_some_and(|file| !plays_here(&file));
     let stream = if cfg!(windows) { None } else { Some(crate::video_server::address(std::path::Path::new(&path)).await?) };
     let left_at = crate::watch_progress::saved(&data_dir, &watched.url, &elsewhere).map(|p| (p.t, p.d));
-    Ok(PlayerEpisode { watched, path, stream, left_at, end })
+    Ok(PlayerEpisode { watched, path, stream, left_at, end, next_outside })
 }
 
 /// Opening and credits of the video in the player.
@@ -210,6 +233,12 @@ pub async fn save_player_position(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_windows_sends_a_ts_to_another_player() {
+        assert!(plays_here("downloads/1/2.mp4"));
+        assert_eq!(plays_here("downloads/1/2.TS"), !cfg!(windows));
+    }
 
     #[test]
     fn the_file_on_screen_waits_to_be_deleted() {

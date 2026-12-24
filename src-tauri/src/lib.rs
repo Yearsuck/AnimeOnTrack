@@ -46,6 +46,7 @@ mod cover_cache;
 mod ui_watchdog;
 mod skip_times;
 mod watch_progress;
+mod window_build;
 mod window_fit;
 
 use commands::AppState;
@@ -295,6 +296,7 @@ pub fn run() {
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
             commands::resume_downloads(app.handle().clone(), interrupted);
+            commands::check_downloads_after_starting(app.handle());
             ad_block::init_engine_in_background(app.handle().clone());
 
             Ok(())

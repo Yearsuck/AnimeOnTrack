@@ -151,6 +151,29 @@ fn new_cards(doc: &Html) -> Vec<FinishedCard> {
     out
 }
 
+/// The page and the blocks of 50 episodes before the last one, which is the only one it carries.
+/// What `page_fetch` does without a browser. All of them or none: with a hole in the list, what is
+/// missing would come later as new.
+const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
+    var html = document.documentElement.outerHTML;
+    try {
+        var el = document.querySelector('[data-abismo-episode-browser]');
+        if (!el) return html;
+        var earlier = '';
+        var blocks = Math.min(Number(el.dataset.blocks) || 1, 500);
+        for (var b = 0; b < blocks - 1; b++) {
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', el.dataset.endpoint + '?anime_id=' + el.dataset.animeId + '&block=' + b + '&order=ASC', false);
+            xhr.send(null);
+            if (xhr.status !== 200) return html;
+            earlier += JSON.parse(xhr.responseText).html || '';
+        }
+        return html + earlier;
+    } catch (e) {
+        return html;
+    }
+})()"#;
+
 fn is_new_theme(html: &str) -> bool {
     html.contains("wp-theme-aniyt") || html.contains("aniyt-main")
 }
@@ -320,6 +343,10 @@ impl SiteAdapter for AnimeytxAdapter {
             });
         }
         Ok(out)
+    }
+
+    fn episode_fetch_script(&self) -> Option<&'static str> {
+        Some(EPISODE_FETCH_SCRIPT)
     }
 
     fn genre_list_url(&self, base_url: &str) -> String {
@@ -706,6 +733,16 @@ mod tests {
         assert_eq!(eps[21].number, "1159");
         assert!(eps[0].url.starts_with("https://animeyt.cc/"));
         assert!(eps[0].title.is_none() && eps[0].released_at.is_none(), "links and numbers only");
+    }
+
+    #[test]
+    fn the_blocks_added_to_the_page_are_part_of_the_list() {
+        let card = |n: u32| {
+            format!(r#"<article class="aniyt-episode-card"><a class="aniyt-episode-media" href="https://animeyt.cc/{n}/anime/x-capitulo-{n}/"><span class="aniyt-card-code">EP {n}</span></a></article>"#)
+        };
+        let page = format!(r#"<html><body class="wp-theme-aniyt">{}{}</body></html>"#, card(52), card(51));
+        let eps = AnimeytxAdapter.parse_series(&format!("{page}{}{}", card(1), card(2))).unwrap();
+        assert_eq!(eps.iter().map(|e| e.number.as_str()).collect::<Vec<_>>(), ["52", "51", "1", "2"]);
     }
 
     #[test]

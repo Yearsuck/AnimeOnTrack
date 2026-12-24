@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { openEpisode, playDownload, playerEpisode } from "../api";
+import { openEpisode, openPlayer, playDownload, playerEpisode } from "../api";
 import { useT } from "../i18n";
 import { episodeTarget } from "../lib/episodeTarget";
 import { viewerLabels } from "../lib/launchEpisode";
 import type { PlayerEpisode } from "../types";
+import { nextIn } from "./logic";
 import { Screen } from "./Screen";
 
 const PREFS = "aot.player";
@@ -97,7 +98,10 @@ export function Player({ first }: { first: number }) {
     // It may have been downloaded while this one played.
     const now = await playerEpisode(id).catch(() => from);
     if (now.next_episode_id == null || !now.next_url) return;
-    if (now.next_downloaded) {
+    const how = nextIn(now);
+    // It opens the other player and closes this window.
+    if (how === "outside") await openPlayer(now.next_episode_id);
+    else if (how === "here") {
       // The address too, for the page to come back to it if it is loaded again.
       history.replaceState(null, "", `?id=${now.next_episode_id}`);
       setId(now.next_episode_id);

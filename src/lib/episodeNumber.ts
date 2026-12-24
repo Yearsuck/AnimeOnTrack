@@ -38,3 +38,9 @@ export function epNum(number: string): number | null {
   const m = trimmed.match(/^\d+(\.\d+)?/);
   return m ? parseFloat(m[0]) : null;
 }
+
+/** Whether the first episodes are missing from the list, oldest first ("2x01" is not the 200001st). */
+export function startsLate(episodes: readonly { number: string }[]): boolean {
+  const first = episodes.length > 0 ? epNum(episodes[0].number) : null;
+  return first !== null && first >= 2 && first < 100_000;
+}

@@ -35,12 +35,6 @@ const SCRAPE_CONCURRENCY: usize = 4;
 static SCRAPE_PERMITS: LazyLock<tokio::sync::Semaphore> =
     LazyLock::new(|| tokio::sync::Semaphore::new(SCRAPE_CONCURRENCY));
 
-/// How long to wait for `WebviewWindowBuilder::build()` before giving up —
-/// see `build_webview_window_with_timeout`'s doc comment for why this needs
-/// a dedicated-thread timeout rather than an `async` one.
-#[cfg(not(target_os = "android"))]
-const WINDOW_BUILD_TIMEOUT: Duration = Duration::from_secs(20);
-
 // ── Window-activity ring ──────────────────────────────────────────────────────
 //
 // A small, bounded audit trail of the last 8 window events (build start, build
@@ -140,7 +134,7 @@ fn remaining_spacing(last: Option<Instant>, now: Instant, min_gap: Duration) -> 
 }
 
 /// Enforce the minimum inter-build gap. Must be `await`ed immediately before
-/// every `build_webview_window_with_timeout` call.
+/// every `build_window` call.
 ///
 /// Locks `LAST_BUILD_START`, computes the remaining wait (if any), sleeps for
 /// that duration, then records `Instant::now()` as the new last-build-start.
@@ -175,55 +169,6 @@ pub struct ScrapeResult {
 
 fn emit_stage(app: &AppHandle, stage: &str) {
     let _ = app.emit("scrape-stage", stage);
-}
-
-/// Run a `WebviewWindowBuilder::build()` call on the app's **main** thread
-/// (via `AppHandle::run_on_main_thread`), with a real wall-clock timeout on
-/// waiting for the result.
-///
-/// Two separate constraints drive this shape:
-///
-/// - `.build()` is a **synchronous** function (confirmed in tauri's own
-///   source: it returns `tauri::Result<WebviewWindow>` directly, not a
-///   `Future`), and it has been live-observed to hang indefinitely (zero
-///   CPU, 10+ minutes, no error) right after a batch of concurrent scraper
-///   windows closes. A hang inside a synchronous call with no `.await`
-///   point can't be preempted by `tokio::time::timeout` on the async
-///   caller — that was live-verified to NOT fire even wrapping this exact
-///   call.
-/// - WebView2/Win32 window creation is thread-affine: it must happen on the
-///   thread that owns the app's GUI event loop. An earlier version of this
-///   function called `.build()` from a freshly spawned `std::thread`, which
-///   is off that thread — this crashed the whole process (an unhandled
-///   native access violation, invisible to Rust's panic hook: silent exit
-///   with no panic message, reproduced live right at the point the first
-///   concurrent cover-fetch window build started).
-///
-/// So the build itself is posted to the main thread with
-/// `run_on_main_thread` (satisfying thread affinity), while this function's
-/// caller waits for the result via `recv_timeout` on a plain channel — a
-/// real OS-level wait, not cooperative, so it still returns even if the
-/// main-thread build never completes. If the build genuinely never
-/// returns, the queued main-thread closure is leaked (there is no way to
-/// cancel it once posted), but the caller gets its timeout error back
-/// immediately.
-#[cfg(not(target_os = "android"))]
-fn build_webview_window_with_timeout<F>(app: &AppHandle, build: F, timeout: Duration) -> Result<WebviewWindow>
-where
-    F: FnOnce() -> tauri::Result<WebviewWindow> + Send + 'static,
-{
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(build());
-    })
-    .map_err(|e| anyhow!("failed to queue window build on main thread: {e}"))?;
-    match rx.recv_timeout(timeout) {
-        Ok(Ok(window)) => Ok(window),
-        Ok(Err(e)) => Err(anyhow!("window build failed: {e}")),
-        Err(_) => Err(anyhow!(
-            "window build timed out after {timeout:?} (main thread likely stuck)"
-        )),
-    }
 }
 
 /// Reject navigation targets that could reach a local file or an internal
@@ -407,7 +352,7 @@ async fn fetch_html_with_script_inner(
 
     let build_started = std::time::Instant::now();
     let app_for_build = app.clone();
-    let build_result = build_webview_window_with_timeout(
+    let build_result = crate::window_build::build_window(
         app,
         move || {
             WebviewWindowBuilder::new(&app_for_build, &label_for_build, WebviewUrl::External(parsed_url))
@@ -425,8 +370,8 @@ async fn fetch_html_with_script_inner(
                 .visible(false)
                 .on_navigation(|url| navigation_allowed(url.as_str()))
                 .build()
+                .map_err(Into::into)
         },
-        WINDOW_BUILD_TIMEOUT,
     );
     let window_build_ms = build_started.elapsed().as_millis();
 
@@ -659,7 +604,7 @@ async fn fetch_cover_image_inner(app: &AppHandle, label: &str, image_url: &str) 
     note_window_activity(&format!("cover build start: {host_for_log}"));
 
     let app_for_build = app.clone();
-    let build_result = build_webview_window_with_timeout(
+    let build_result = crate::window_build::build_window(
         app,
         move || {
             WebviewWindowBuilder::new(&app_for_build, &label_for_build, WebviewUrl::External(parsed_url))
@@ -668,8 +613,8 @@ async fn fetch_cover_image_inner(app: &AppHandle, label: &str, image_url: &str) 
                 .visible(false)
                 .on_navigation(|url| navigation_allowed(url.as_str()))
                 .build()
+                .map_err(Into::into)
         },
-        WINDOW_BUILD_TIMEOUT,
     );
 
     let window = match build_result {

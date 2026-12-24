@@ -421,6 +421,8 @@ export const en: Messages = {
   "library.emptyWatching":
     "You are not watching anything right now. Start something from “Not started”.",
   "library.emptyPlan": "Nothing to start. The shows you save will be here.",
+  "library.emptyPaused": "No paused shows.",
+  "library.emptyDropped": "No dropped shows.",
   "library.emptyCompleted": "You haven't finished any show yet.",
   "library.epPill": "Ep {number}",
 
@@ -858,6 +860,7 @@ export const en: Messages = {
   "download.onDisk": "Downloaded: works without internet",
   "download.meteredBlocked":
     "The download is stopped to save mobile data. To go on, turn on “Use mobile data” in Settings.",
+  "download.fileMissing": "the downloaded file isn't there. Did you move or delete it?",
   "download.openPlayerFailed": "Couldn't open the video: {error}",
   "download.playOffline": "▶ Watch offline",
   "download.cancel": "Cancel download",

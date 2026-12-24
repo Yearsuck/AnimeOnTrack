@@ -865,7 +865,10 @@ fn apply_backfill_writes(
     // uses, so a later real refresh() sees these as already-known
     // and doesn't duplicate them. One transaction for the whole list
     // — see `apply_episode_diff`'s doc comment.
-    db.apply_episode_diff(series_id, new_url, eps).map_err(|e| e.to_string())?;
+    let before_max = db.max_episode_number_of(series_id).map_err(|e| e.to_string())?;
+    if db.apply_episode_diff(series_id, new_url, eps).map_err(|e| e.to_string())? > 0 {
+        db.after_new_episodes(series_id, before_max).map_err(|e| e.to_string())?;
+    }
     db.apply_carried_seen(series_id).map_err(|e| e.to_string())?;
     Ok(true)
 }
@@ -915,10 +918,14 @@ async fn read_series_episodes(app: &AppHandle, series_id: i64) -> Result<i64, St
     Ok(eps.len() as i64)
 }
 
-/// Read a show's episodes on demand: the detail page of a show nobody has scanned yet.
+/// Read a show's episodes on demand: the detail page of a show nobody has scanned yet, or whose
+/// first episodes are not here.
 #[tauri::command]
-pub async fn load_series_episodes(app: AppHandle, series_id: i64) -> Result<i64, String> {
-    read_series_episodes(&app, series_id).await
+pub async fn load_series_episodes(app: AppHandle, state: State<'_, AppState>, series_id: i64) -> Result<i64, String> {
+    let read = read_series_episodes(&app, series_id).await?;
+    // What was seen on another site is seen among the ones that have just come.
+    state.with_db(|db| Ok(db.sync_seen_progress_across_sites()?))?;
+    Ok(read)
 }
 
 /// Following a show puts its episodes in Pendientes at once instead of at the next refresh.

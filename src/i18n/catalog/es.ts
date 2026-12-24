@@ -434,6 +434,8 @@ export const es = {
   "library.goPlan": "Ir a «Por empezar»",
   "library.emptyWatching": "No estás viendo nada ahora mismo. Empieza una serie de «Por empezar».",
   "library.emptyPlan": "No hay nada por empezar. Las series que guardes saldrán aquí.",
+  "library.emptyPaused": "No tienes ninguna serie en pausa.",
+  "library.emptyDropped": "No has abandonado ninguna serie.",
   "library.emptyCompleted": "Todavía no has terminado ninguna serie.",
   "library.epPill": "Ep {number}",
 
@@ -879,6 +881,7 @@ export const es = {
   "download.onDisk": "Descargado: se ve sin internet",
   "download.meteredBlocked":
     "La descarga está parada para no gastar datos móviles. Para seguir, activa «Usar datos móviles» en Ajustes.",
+  "download.fileMissing": "no se encuentra el archivo descargado. ¿Lo has movido o borrado?",
   "download.openPlayerFailed": "No se ha podido abrir el vídeo: {error}",
   "download.playOffline": "▶ Ver sin conexión",
   "download.cancel": "Cancelar descarga",

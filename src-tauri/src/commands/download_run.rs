@@ -253,6 +253,8 @@ pub(super) struct Run {
     cancel: Arc<AtomicBool>,
     priority: Vec<String>,
     preferred_height: Option<u32>,
+    /// How long an episode of this show is, if AniList knows.
+    minutes: Option<i64>,
     slot: Option<tokio::sync::OwnedSemaphorePermit>,
     attempted: HashSet<String>,
     errors: Vec<(String, String)>,
@@ -279,11 +281,12 @@ pub(super) async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<
     if !crate::metered_data::should_run_background_heavy_work(app) {
         return Err(DlError::Metered);
     }
-    let (ep, priority, preferred_height) = dl_db(&app.state::<AppState>(), |db| {
+    let (ep, priority, preferred_height, minutes) = dl_db(&app.state::<AppState>(), |db| {
         let ep = db.get_episode(episode_id).map_err(|e| DlError::Io(e.to_string()))?;
         let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
         let height = db.get_download_quality().ok().and_then(|q| q.parse().ok());
-        Ok((ep, db.get_site_priority(&known).unwrap_or_default(), height))
+        let minutes = db.known_minutes(episode_id).unwrap_or_default();
+        Ok((ep, db.get_site_priority(&known).unwrap_or_default(), height, minutes))
     })?;
     let dir = app.path().app_data_dir().map_err(|e| DlError::Io(e.to_string()))?.join("downloads");
     // Created and locked down (no execute rights on its files) before anything lands in it.
@@ -299,6 +302,7 @@ pub(super) async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<
         cancel: cancel.clone(),
         priority,
         preferred_height,
+        minutes,
         slot,
         attempted: HashSet::new(),
         errors: Vec::new(),
@@ -475,6 +479,10 @@ impl Run {
         } else {
             downloader::fetch_to_part(media, &self.base, &self.cancel, progress).await?
         };
+        if staged.far_too_short(self.minutes) {
+            staged.discard().await;
+            return Err(DlError::Rejected("the video is far shorter than the episode".into()));
+        }
         // The next one in the queue can start while this file is scanned.
         drop(host_permit);
         self.slot = None;
