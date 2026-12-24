@@ -296,6 +296,7 @@ pub fn run() {
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
             commands::resume_downloads(app.handle().clone(), interrupted);
+            commands::check_downloads_after_starting(app.handle());
             ad_block::init_engine_in_background(app.handle().clone());
 
             Ok(())

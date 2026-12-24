@@ -43,6 +43,11 @@ fn emit(app: &AppHandle, episode_id: i64, status: &'static str, percent: Option<
     let _ = app.emit("download-progress", DownloadProgress { episode_id, status, percent });
 }
 
+/// Its file no longer counts: the screens read the episode again.
+pub(super) fn announce_gone(app: &AppHandle, episode_id: i64) {
+    emit(app, episode_id, "cancelled", None);
+}
+
 impl Stage {
     fn name(self) -> &'static str {
         match self {
@@ -360,6 +365,7 @@ pub(crate) fn downloaded_file(app: &AppHandle, state: &AppState, episode_id: i64
     let downloads = app.path().app_data_dir().map_err(|e| e.to_string())?.join("downloads");
     let file = std::path::PathBuf::from(&path);
     if !file.starts_with(&downloads) || !file.is_file() {
+        super::download_check::check_downloads(app);
         return Err("the downloaded file is missing".into());
     }
     Ok(path)

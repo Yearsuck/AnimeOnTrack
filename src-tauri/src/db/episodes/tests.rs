@@ -1831,3 +1831,19 @@ fn an_address_gives_the_show_and_its_own_episode_number() {
     assert_eq!(db.canonical_episode_at("https://a.example/3.5").unwrap(), None);
     assert_eq!(db.canonical_episode_at("https://a.example/9").unwrap(), None);
 }
+
+#[test]
+fn a_download_is_forgotten_only_while_it_is_still_that_file() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("a", "https://a.example", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("show", "Some Show", None)).unwrap();
+    let (id, _) = db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: "1".into(), title: None, url: "https://a.example/1".into(), released_at: None, seen: false, download_path: None, download_status: None }).unwrap();
+    db.set_download_status(id, "downloading", None).unwrap();
+    assert!(db.stored_downloads().unwrap().is_empty());
+    db.set_download_status(id, "downloaded", Some("1/1.mp4")).unwrap();
+    assert_eq!(db.stored_downloads().unwrap(), [(id, "1/1.mp4".to_string(), None)]);
+    assert!(!db.forget_download(id, "1/other.mp4").unwrap());
+    assert!(db.forget_download(id, "1/1.mp4").unwrap());
+    let episode = db.get_episode(id).unwrap();
+    assert_eq!((episode.download_path, episode.download_status), (None, None));
+}

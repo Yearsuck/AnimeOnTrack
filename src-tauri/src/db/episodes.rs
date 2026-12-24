@@ -1182,6 +1182,27 @@ impl Db {
         Ok(())
     }
 
+    /// What is stored as downloaded: episode, file, and the minutes AniList gives the episode.
+    pub fn stored_downloads(&self) -> Result<Vec<(i64, String, Option<i64>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.id, e.download_path, c.duration FROM episodes e JOIN series s ON s.id = e.series_id
+             LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
+             WHERE e.download_status = 'downloaded' AND e.download_path IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The episode stops being downloaded, if `path` is still its file. Whether it was.
+    pub fn forget_download(&self, episode_id: i64, path: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE episodes SET download_path = NULL, download_status = NULL
+             WHERE id = ?1 AND download_path = ?2 AND download_status = 'downloaded'",
+            (episode_id, path),
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Set the download status (and optionally the path) for an episode.
     pub fn set_download_status(
         &self,
