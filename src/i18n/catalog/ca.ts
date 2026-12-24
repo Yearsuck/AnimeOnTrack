@@ -788,6 +788,7 @@ export const ca: Messages = {
   "recap.imageShows": "{count|sèrie|sèries}",
   "recap.imageStreak": "{count|dia seguit|dies seguits}",
   "recap.imageChapters": "{count|capítol|capítols} de manga",
+  "recap.imageShowsLead": "El que més he vist",
   "recap.imageManga": "El que més he llegit",
   "recap.pause": "Atura",
   "recap.play": "Continua",

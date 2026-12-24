@@ -771,6 +771,7 @@ export const en: Messages = {
   "recap.imageShows": "{count|show|shows}",
   "recap.imageStreak": "{count|day|days} in a row",
   "recap.imageChapters": "manga {count|chapter|chapters}",
+  "recap.imageShowsLead": "What I watched most",
   "recap.imageManga": "What I read most",
   "recap.pause": "Pause",
   "recap.play": "Continue",

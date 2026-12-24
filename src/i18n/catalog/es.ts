@@ -792,6 +792,7 @@ export const es = {
   "recap.imageShows": "{count|serie|series}",
   "recap.imageStreak": "{count|día seguido|días seguidos}",
   "recap.imageChapters": "{count|capítulo|capítulos} de manga",
+  "recap.imageShowsLead": "Lo que más he visto",
   "recap.imageManga": "Lo que más he leído",
   "recap.pause": "Parar",
   "recap.play": "Seguir",

@@ -2,20 +2,68 @@
 @property --recap-a {
   syntax: "<color>";
   inherits: true;
-  initial-value: #b3261e;
+  initial-value: firebrick;
 }
 @property --recap-b {
   syntax: "<color>";
   inherits: true;
-  initial-value: #4a0d28;
+  initial-value: black;
 }
 :root {
   --recap-ink: #ffffff;
   --recap-soft: rgba(255, 255, 255, 0.8);
   --recap-faint: rgba(255, 255, 255, 0.18);
   --recap-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  /* The two colours of each page, and of each way of watching. */
+  --recap-intro-a: #b3261e;
+  --recap-intro-b: #4a0d28;
+  --recap-time-a: #c4570a;
+  --recap-time-b: #6d1420;
+  --recap-calendar-a: #0f7a4f;
+  --recap-calendar-b: #0b3350;
+  --recap-rhythm-a: #4b39c9;
+  --recap-rhythm-b: #131d52;
+  --recap-marathon-a: #d13a12;
+  --recap-marathon-b: #640c36;
+  --recap-shows-a: #a3123f;
+  --recap-shows-b: #2c0d48;
+  --recap-favourite-a: #20222b;
+  --recap-favourite-b: #08090c;
+  --recap-genres-a: #a02b9b;
+  --recap-genres-b: #241664;
+  --recap-scored-a: #966400;
+  --recap-scored-b: #47200a;
+  --recap-finds-a: #0b7d86;
+  --recap-finds-b: #102f5c;
+  --recap-manga-a: #1f5fd0;
+  --recap-manga-b: #191857;
+  --recap-type-night-a: #3a35a8;
+  --recap-type-night-b: #0c0f2e;
+  --recap-type-marathon-a: #d1430f;
+  --recap-type-marathon-b: #570b24;
+  --recap-type-constant-a: #0f7f57;
+  --recap-type-constant-b: #08303f;
+  --recap-type-loyal-a: #bb1f4a;
+  --recap-type-loyal-b: #3a0a3c;
+  --recap-type-explorer-a: #0a7f93;
+  --recap-type-explorer-b: #1b1f5e;
+  --recap-type-reader-a: #2862c9;
+  --recap-type-reader-b: #2a0f55;
+  /* White laid over them, by its strength. */
+  --recap-veil-07: rgba(255, 255, 255, 0.07);
+  --recap-veil-10: rgba(255, 255, 255, 0.1);
+  --recap-veil-12: rgba(255, 255, 255, 0.12);
+  --recap-veil-24: rgba(255, 255, 255, 0.24);
+  --recap-veil-36: rgba(255, 255, 255, 0.36);
+  --recap-veil-40: rgba(255, 255, 255, 0.4);
+  --recap-veil-42: rgba(255, 255, 255, 0.42);
+  --recap-veil-62: rgba(255, 255, 255, 0.62);
+  --recap-veil-82: rgba(255, 255, 255, 0.82);
+  --recap-on-light: #17181d;
 }
 .recap {
+  --recap-a: var(--recap-intro-a);
+  --recap-b: var(--recap-intro-b);
   position: fixed;
   inset: 0;
   z-index: 300;
@@ -36,69 +84,69 @@
   }
 }
 .recap[data-page="time"] {
-  --recap-a: #c4570a;
-  --recap-b: #6d1420;
+  --recap-a: var(--recap-time-a);
+  --recap-b: var(--recap-time-b);
 }
 .recap[data-page="calendar"] {
-  --recap-a: #0f7a4f;
-  --recap-b: #0b3350;
+  --recap-a: var(--recap-calendar-a);
+  --recap-b: var(--recap-calendar-b);
 }
 .recap[data-page="rhythm"] {
-  --recap-a: #4b39c9;
-  --recap-b: #131d52;
+  --recap-a: var(--recap-rhythm-a);
+  --recap-b: var(--recap-rhythm-b);
 }
 .recap[data-page="marathon"] {
-  --recap-a: #d13a12;
-  --recap-b: #640c36;
+  --recap-a: var(--recap-marathon-a);
+  --recap-b: var(--recap-marathon-b);
 }
 .recap[data-page="shows"] {
-  --recap-a: #a3123f;
-  --recap-b: #2c0d48;
+  --recap-a: var(--recap-shows-a);
+  --recap-b: var(--recap-shows-b);
 }
 .recap[data-page="favourite"] {
-  --recap-a: #20222b;
-  --recap-b: #08090c;
+  --recap-a: var(--recap-favourite-a);
+  --recap-b: var(--recap-favourite-b);
 }
 .recap[data-page="genres"] {
-  --recap-a: #a02b9b;
-  --recap-b: #241664;
+  --recap-a: var(--recap-genres-a);
+  --recap-b: var(--recap-genres-b);
 }
 .recap[data-page="scored"] {
-  --recap-a: #966400;
-  --recap-b: #47200a;
+  --recap-a: var(--recap-scored-a);
+  --recap-b: var(--recap-scored-b);
 }
 .recap[data-page="finds"] {
-  --recap-a: #0b7d86;
-  --recap-b: #102f5c;
+  --recap-a: var(--recap-finds-a);
+  --recap-b: var(--recap-finds-b);
 }
 .recap[data-page="manga"] {
-  --recap-a: #1f5fd0;
-  --recap-b: #191857;
+  --recap-a: var(--recap-manga-a);
+  --recap-b: var(--recap-manga-b);
 }
 /* The last two pages, and the picture that is saved, take the colours of how someone watches. */
 .recap:is([data-page="type"], [data-page="end"])[data-type="night"] {
-  --recap-a: #3a35a8;
-  --recap-b: #0c0f2e;
+  --recap-a: var(--recap-type-night-a);
+  --recap-b: var(--recap-type-night-b);
 }
 .recap:is([data-page="type"], [data-page="end"])[data-type="marathon"] {
-  --recap-a: #d1430f;
-  --recap-b: #570b24;
+  --recap-a: var(--recap-type-marathon-a);
+  --recap-b: var(--recap-type-marathon-b);
 }
 .recap:is([data-page="type"], [data-page="end"])[data-type="constant"] {
-  --recap-a: #0f7f57;
-  --recap-b: #08303f;
+  --recap-a: var(--recap-type-constant-a);
+  --recap-b: var(--recap-type-constant-b);
 }
 .recap:is([data-page="type"], [data-page="end"])[data-type="loyal"] {
-  --recap-a: #bb1f4a;
-  --recap-b: #3a0a3c;
+  --recap-a: var(--recap-type-loyal-a);
+  --recap-b: var(--recap-type-loyal-b);
 }
 .recap:is([data-page="type"], [data-page="end"])[data-type="explorer"] {
-  --recap-a: #0a7f93;
-  --recap-b: #1b1f5e;
+  --recap-a: var(--recap-type-explorer-a);
+  --recap-b: var(--recap-type-explorer-b);
 }
 .recap:is([data-page="type"], [data-page="end"])[data-type="reader"] {
-  --recap-a: #2862c9;
-  --recap-b: #2a0f55;
+  --recap-a: var(--recap-type-reader-a);
+  --recap-b: var(--recap-type-reader-b);
 }
 .recap > * {
   z-index: 1;
@@ -153,7 +201,7 @@
   height: 100%;
   opacity: 0.42;
   object-fit: cover;
-  mask-image: linear-gradient(#000 30%, transparent);
+  mask-image: linear-gradient(black 30%, transparent);
   animation: recap-settle 6s var(--ease-out);
 }
 @keyframes recap-settle {
@@ -458,7 +506,7 @@
 .recap-cells i {
   aspect-ratio: 1;
   border-radius: 22%;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--recap-veil-12);
   animation: recap-light 500ms var(--ease-out) backwards;
   animation-delay: calc(var(--i) * 70ms);
 }
@@ -466,13 +514,13 @@
   visibility: hidden;
 }
 .recap-cells [data-level="1"] {
-  background: rgba(255, 255, 255, 0.4);
+  background: var(--recap-veil-40);
 }
 .recap-cells [data-level="2"] {
-  background: rgba(255, 255, 255, 0.62);
+  background: var(--recap-veil-62);
 }
 .recap-cells [data-level="3"] {
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--recap-veil-82);
 }
 .recap-cells [data-level="4"] {
   background: var(--recap-ink);
@@ -535,7 +583,7 @@
   width: 100%;
   height: max(3px, calc(var(--share) * 100%));
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.36);
+  background: var(--recap-veil-36);
   transform-origin: bottom;
   animation: recap-grow-up 800ms var(--ease-out) backwards;
   animation-delay: calc(var(--i) * 70ms);
@@ -561,7 +609,7 @@
   stroke: var(--recap-faint);
 }
 .recap-clock rect {
-  fill: rgba(255, 255, 255, 0.42);
+  fill: var(--recap-veil-42);
   animation: recap-light 600ms var(--ease-out) backwards;
   animation-delay: calc(var(--i) * 70ms);
 }
@@ -673,7 +721,7 @@
   overflow: hidden;
   padding: var(--sp-3) var(--sp-5);
   border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--recap-veil-10);
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
 }
@@ -685,7 +733,7 @@
   display: block;
   width: calc(var(--share) * 100%);
   height: 100%;
-  background: rgba(255, 255, 255, 0.24);
+  background: var(--recap-veil-24);
   transform-origin: left;
   animation: recap-fill 900ms var(--ease-out) backwards;
   animation-delay: calc(var(--i) * 70ms + 120ms);
@@ -781,8 +829,8 @@
   width: 150vmax;
   height: 150vmax;
   margin: -75vmax;
-  background: repeating-conic-gradient(rgba(255, 255, 255, 0.07) 0 7.5deg, transparent 7.5deg 15deg);
-  mask-image: radial-gradient(closest-side, #000, transparent 80%);
+  background: repeating-conic-gradient(var(--recap-veil-07) 0 7.5deg, transparent 7.5deg 15deg);
+  mask-image: radial-gradient(closest-side, black, transparent 80%);
   animation: recap-rays 1600ms var(--ease-out);
 }
 @keyframes recap-rays {
@@ -832,12 +880,12 @@
 .recap-formats [aria-pressed="true"] {
   border-color: var(--recap-ink);
   background: var(--recap-ink);
-  color: #17181d;
+  color: var(--recap-on-light);
 }
 .recap .btn-primary {
   border-color: var(--recap-ink);
   background: var(--recap-ink);
-  color: #17181d;
+  color: var(--recap-on-light);
 }
 
 @media (max-width: 700px) {

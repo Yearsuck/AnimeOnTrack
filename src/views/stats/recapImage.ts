@@ -1,6 +1,6 @@
 // The picture of the year in review: drawn on a canvas so that what is saved is what was shown.
 import { localCover } from "../../api";
-import { fitText } from "../../lib/recap";
+import { fitText, recapType } from "../../lib/recap";
 import { resolveCoverUrl } from "../../lib/posterFallback";
 import type { YearRecap } from "../../types";
 
@@ -79,7 +79,7 @@ function clear(colour: string): string {
   return probe ? `#${probe[1]}00` : colour.trim().replace(/^rgb\((.*)\)$/, "rgba($1, 0)");
 }
 
-/** Draws with the colours of the page the canvas is on (`--recap-a`, `--recap-b`). */
+/** Draws with the colours of how someone watches; not `--recap-a`, which is still changing as the page opens. */
 export async function drawRecap(
   canvas: HTMLCanvasElement,
   recap: YearRecap,
@@ -104,7 +104,7 @@ export async function drawRecap(
   const width = (s: string) => g.measureText(s).width;
   const inner = WIDTH - 2 * EDGE;
   const page = getComputedStyle(canvas);
-  const [from, to] = ["--recap-a", "--recap-b"].map((name) => page.getPropertyValue(name).trim() || "#4a0d28");
+  const [from, to] = ["a", "b"].map((side) => page.getPropertyValue(`--recap-type-${recapType(recap)}-${side}`).trim() || "#4a0d28");
 
   const colours = g.createLinearGradient(0, 0, WIDTH * 0.5, at.height);
   colours.addColorStop(0, from);
@@ -119,7 +119,8 @@ export async function drawRecap(
   g.fillStyle = fade;
   g.fillRect(0, 0, WIDTH, at.height);
   // Some of the first colour again below the figures, or the lower half is flat.
-  const glow = g.createLinearGradient(0, at.year, WIDTH, at.height);
+  // Straight down: at a slant it would already be there on one side of the first row, as an edge.
+  const glow = g.createLinearGradient(0, at.year, 0, at.height);
   glow.addColorStop(0, clear(from));
   glow.addColorStop(1, from);
   g.fillStyle = glow;

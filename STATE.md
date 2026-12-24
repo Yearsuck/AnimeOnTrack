@@ -19,7 +19,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - **Tráileres**: YouTube daba el error 153 en la app instalada en Linux; ahora se ven.
 - **Textos** revisados en los tres idiomas, con los géneros traducidos.
 - Probado en Linux con una copia de la base. Sin verificar: Windows, Android, que el siguiente episodio se abra sin preguntar en
-  una web real y el botón de guardar la imagen nueva.
+  una web real.
 - Pendiente de que el autor decida: ver los episodios descargados en una ventana de la app, para tener ahí el botón de saltar.
 
 ## Publicado

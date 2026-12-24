@@ -41,7 +41,7 @@ export function RecapEnd({ recap }: { recap: YearRecap }) {
         heading: t("recap.imageHeading"),
         type: t(`recap.type.${recapType(recap)}`),
         figures,
-        topHeading: t(anime ? "recap.showsLead" : "recap.imageManga"),
+        topHeading: t(anime ? "recap.imageShowsLead" : "recap.imageManga"),
         counts: (anime ? recap.top : recap.top_manga).map((s) =>
           t(anime ? "recap.episodes" : "recap.chapters", { count: s.count }),
         ),
