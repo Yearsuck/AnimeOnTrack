@@ -107,6 +107,19 @@
   line-height: 1.5;
   color: var(--muted);
 }
+.tour-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.tour-choice > span {
+  flex: 1;
+}
+.tour-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
 .tutorial-actions {
   display: flex;
   align-items: center;

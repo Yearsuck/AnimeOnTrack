@@ -9,6 +9,7 @@ import {
   readTutorialSeen,
   shouldAutoShowTutorial,
   stepBefore,
+  stepsOf,
   writeTutorialSeen,
   type Box,
   type KeyValueStore,
@@ -53,13 +54,18 @@ describe("TOURS", () => {
 
   it("goes from following to leaving a show", () => {
     expect(TOURS.anime.map((s) => s.id)).toEqual([
-      "welcome", "follow", "pendingTab", "episodes", "sites", "download", "seen", "openDetail", "drop", "unfollow",
+      "welcome", "follow", "pendingTab", "episodes", "sites", "playback", "download", "seen", "openDetail", "drop", "unfollow",
       "library", "catalog", "finish",
     ]);
     expect(TOURS.manga.map((s) => s.id)).toEqual([
       "welcome", "mode", "follow", "pendingTab", "episodes", "read", "reader", "closeReader", "download", "seen", "openDetail",
       "sources", "drop", "unfollow", "finish",
     ]);
+  });
+
+  it("asks how to play only where the app has a player", () => {
+    expect(stepsOf("anime", true).some((s) => s.playback)).toBe(true);
+    expect(stepsOf("anime", false).some((s) => s.playback)).toBe(false);
   });
 
   it("advances only on the real action", () => {
