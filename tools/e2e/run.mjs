@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { App, IDENTIFIER, sleep, until } from './app.mjs';
-import { ALPHA, BETA, CREDITS, LENGTH, OPENING, fill, makeVideo } from './fixture.mjs';
+import { ALPHA, BETA, CREDITS, DELTA, LENGTH, OPENING, fill, makeVideo } from './fixture.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = new Set(process.argv.slice(2));
@@ -70,7 +70,7 @@ const closePlayer = async () => {
 };
 const open = (id) => app.invoke('open_player', { episodeId: id, replaces: null }).then(() => playing(id));
 const seen = (id) => app.query('SELECT seen FROM episodes WHERE id = ?', id)[0].seen === 1;
-const file = (series, id) => existsSync(join(app.data, 'downloads', String(series), `${id}.mp4`));
+const file = (series, id, kind = 'mp4') => existsSync(join(app.data, 'downloads', String(series), `${id}.${kind}`));
 const settings = async (change) => {
   const { ads_blocked, ...now } = await app.invoke('get_player_settings');
   await app.invoke('set_player_settings', { ...now, ...change });
@@ -151,11 +151,11 @@ try {
 
 
   await test('shows each pending episode once, named as in the catalogue', async () => {
-    await until('the list', async () => (await pending()).length >= 7);
-    assert.deepEqual((await pending()).sort(), [...ALPHA, ...BETA, 301].sort());
+    await until('the list', async () => (await pending()).length >= 9);
+    assert.deepEqual((await pending()).sort(), [...ALPHA, ...BETA, 301, ...DELTA].sort());
     const titles = await app.js('main', "[...document.querySelectorAll('.pending-title')].map((x) => x.textContent)");
-    assert.deepEqual(titles.sort(), ['Alpha of the Catalogue', 'Beta of the Catalogue', 'Gamma of the Catalogue']);
-    assert.equal(await app.invoke('pending_count'), 7);
+    assert.deepEqual(titles.sort(), ['Alpha of the Catalogue', 'Beta of the Catalogue', 'Delta of the Catalogue', 'Gamma of the Catalogue']);
+    assert.equal(await app.invoke('pending_count'), 9);
   });
   await test('"Download all" counts only what is not on disk', async () => {
     const text = await app.js('main', "[...document.querySelectorAll('button')].map((b) => b.textContent).find((x) => /download all/i.test(x))");
@@ -163,7 +163,7 @@ try {
   });
   await test('a downloaded tile says so without words', async () => {
     const tiles = await app.js('main', "[...document.querySelectorAll('.dl-tile')].map((x) => [x.className, x.textContent, x.title])");
-    assert.equal(tiles.length, 4);
+    assert.equal(tiles.length, 6);
     for (const [look, text, title] of tiles) {
       assert.match(look, /downloaded/);
       assert.equal(text, '');
@@ -231,6 +231,14 @@ try {
     await app.click('main', '.continue-card');
     const p = await playing(ALPHA[0]);
     assert.ok(p.t >= 214 && p.t < 224, `at ${p.t}`);
+  });
+  await test('started again and closed, does not go back to where it was before', async () => {
+    await app.key('0');
+    await until('the start', async () => (await player()).t < 5);
+    await sleep(1000);
+    await closePlayer();
+    const p = await open(ALPHA[0]);
+    assert.ok(p.t < 10, `at ${p.t}`);
   });
   await test('closed at the end without an answer, asks in the main window', async () => {
     await at(CREDITS + 3);
@@ -304,6 +312,29 @@ try {
     await playing(ALPHA[2]);
     assert.equal(seen(ALPHA[1]), true);
     await settings({ next: 'button' });
+  });
+  await test('a .ts plays, moves and, at 1.5x, goes on by itself once it is over', async () => {
+    await settings({ next: 'auto' });
+    await closePlayer();
+    const first = await open(DELTA[0]);
+    assert.ok(Math.abs(first.d - LENGTH) < 2, `lasts ${first.d}`);
+    await at(200);
+    await until('the middle', async () => { const p = await player(); return p.t > 201 && p.t < 215 && !p.broken; });
+    await app.key('plus', 'plus');
+    await until('1.5x', async () => (await player()).rate === 1.5);
+    // The video is over before the count is.
+    await at(LENGTH - 8);
+    await until('episode 2', async () => (await player()).id === DELTA[1], 25_000);
+    const p = await playing(DELTA[1]);
+    assert.equal(p.rate, 1.5);
+    assert.equal(seen(DELTA[0]), true);
+    await until('the file deleted', () => !file(5, DELTA[0], 'ts'));
+    assert.equal(file(5, DELTA[1]), true);
+    await app.key('minus', 'minus');
+    await until('1x', async () => (await player()).rate === 1);
+    await settings({ next: 'button' });
+    await closePlayer();
+    await open(ALPHA[2]);
   });
   await test('the next one is not downloaded: opens its site in place of the player', async () => {
     await app.xdo('mousemove', 700, 400);

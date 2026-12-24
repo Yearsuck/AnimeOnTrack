@@ -1,4 +1,4 @@
-// What the tests start from: three made-up shows and the videos of the downloaded episodes.
+// What the tests start from: four made-up shows and the videos of the downloaded episodes.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,12 +12,15 @@ export const CREDITS = 350;
 export const ALPHA = [101, 102, 103, 104];
 export const BETA = [201, 202];
 export const GAMMA = [301];
+/** Its first episode is a `.ts`, what a download in pieces leaves. */
+export const DELTA = [501, 502];
 
 export function makeVideo(file) {
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y',
     '-f', 'lavfi', '-i', `testsrc2=size=320x180:rate=8:duration=${LENGTH}`,
     '-f', 'lavfi', '-i', `sine=frequency=330:duration=${LENGTH}`,
     '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '48k', file]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', file, '-c', 'copy', '-f', 'mpegts', file.replace(/mp4$/, 'ts')]);
 }
 
 /** Fills the database the app has just created. */
@@ -39,9 +42,11 @@ export function fill(app, video) {
   catalog(1001, 'Alpha of the Catalogue');
   catalog(1002, 'Beta of the Catalogue');
   catalog(1003, 'Gamma of the Catalogue');
+  catalog(1004, 'Delta of the Catalogue');
   show(1, 1, 'alpha', 'Alpha as the site says', 1001);
   show(2, 1, 'beta', 'Beta as the site says', 1002);
   show(3, 2, 'gamma', 'Gamma as the site says', 1003);
+  show(5, 1, 'delta', 'Delta as the site says', 1004);
   // Alpha is on the other site too: one show, not two.
   show(4, 2, 'alpha-jk', 'Alpha elsewhere', 1001);
 
@@ -49,12 +54,12 @@ export function fill(app, video) {
     id, series_id: series, number: String(number), url: `${site}/ver/${slug}-${number}`,
     download_path: file ?? null, download_status: file ? 'downloaded' : null,
   });
-  const file = (series, id, bytes) => {
+  const file = (series, id, bytes, kind = 'mp4') => {
     const dir = join(app.data, 'downloads', String(series));
     mkdirSync(dir, { recursive: true });
-    const path = join(dir, `${id}.mp4`);
+    const path = join(dir, `${id}.${kind}`);
     if (bytes) writeFileSync(path, bytes);
-    else copyFileSync(video, path);
+    else copyFileSync(video.replace(/mp4$/, kind), path);
     return path;
   };
   const tio = 'https://tioanime.com';
@@ -62,6 +67,8 @@ export function fill(app, video) {
   episode(BETA[0], 2, tio, 'beta', 1, file(2, BETA[0], Buffer.alloc(200_000, 7)));
   episode(BETA[1], 2, tio, 'beta', 2);
   episode(GAMMA[0], 3, 'https://jkanime.net', 'gamma', 1);
+  episode(DELTA[0], 5, tio, 'delta', 1, file(5, DELTA[0], null, 'ts'));
+  episode(DELTA[1], 5, tio, 'delta', 2, file(5, DELTA[1]));
   [401, 402].forEach((id, i) => episode(id, 4, 'https://jkanime.net', 'alpha', i + 1));
 
   // What AniSkip would say, as if it had been asked today.

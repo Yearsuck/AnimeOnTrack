@@ -11,7 +11,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - **Reproductor propio** para los descargados (`src/player/`, sección en `AGENTS.md`): saltar la intro, seguir donde se dejó,
   imagen al pasar por la línea, velocidad y siguiente episodio. Probado en Linux con vídeos reales y con la app empaquetada.
   Sin probar: la pantalla completa en Linux con un gestor de ventanas de verdad.
-- **Pruebas de punta a punta** (`npm run test:e2e`, Linux, 26 pruebas, fuera del CI): la app empaquetada con una biblioteca
+- **Pruebas de punta a punta** (`npm run test:e2e`, Linux, 28 pruebas, fuera del CI): la app empaquetada con una biblioteca
   inventada, vídeos, clics y teclas de verdad. Encontraron que el reproductor montaba un instante el episodio anterior con el
   número del siguiente; corregido. Aparte, con red: una descarga real de 141 MB vista en el reproductor, y otra que pasó sola
   de tres servidores caídos al siguiente (cancelada a medias por lenta).
