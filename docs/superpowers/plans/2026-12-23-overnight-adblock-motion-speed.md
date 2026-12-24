@@ -28,11 +28,11 @@ Countdown on finished shows, endless "Updating 0 %" offline, technical error in 
 placeholder, inflated manga pending.
 
 ## Result
-All merged into `develop` on 2026-12-24, nothing released. The last six were not in the plan.
+All merged into `develop` on 2026-12-24, nothing released. From #319 on nothing was in the plan.
 
 | PR | What |
 | --- | --- |
-| #315 | Track D, the minor findings of #311 |
+| #315 | Track D, the minor findings of #311 (the inflated manga pending stays open) |
 | #316 | Track B: fluid motion, quick search (Ctrl+K), next-episode button |
 | #317 | Track A: ad blocking inside embedded players |
 | #318 | Track C: backend latency |
@@ -44,15 +44,23 @@ All merged into `develop` on 2026-12-24, nothing released. The last six were not
 | #324 | "What do I watch?", a list that fits in the time there is |
 | #325 | Title pages lit by their cover |
 | #326 | The saga of a title in the order it came out |
+| #328 | Resume with JW Player, blank viewer, reload in the credits, a jump in Pending |
+| #329 | The viewer opens the server last watched on, and shows the servers' names |
+| #330 | The ad buttons in YourUpload's player |
+| #331 | Accents in the synopses of TioAnime and MonosChinos |
 
 Measured on a copy of the real library:
 
 - Longest frame, production build: Library "All" 158 to 18 ms, back to Pending from Statistics 67 to 24 ms.
-- Requests the ad filter sees on 8 player pages: 383 to 692. Clean and playing: VOE, Mixdrop, Streamtape, Mp4upload, Desu,
-  GogoAnime, AnimeLand. Not tested: Filemoon and AnimeYT (human check), Doodstream (did not resolve).
+- Requests the ad filter sees on 8 player pages: 383 to 692. Clean and playing: VOE, Mixdrop, Streamtape, Mp4upload, Magi,
+  GogoAnime. Not tested: Filemoon and AnimeYT (human check), Doodstream (did not resolve).
 - Database layer, release build, ms: startup linking 1300-1650 to 640-870, discover deck 700-840 to 385-420, progress sync
   175-210 to 90-140, insights 300-370 to 230-255.
 - Intro and credit times exist for 20 of 25 sampled followed titles.
+
+The release build was tried on a copy of the real database at the end: Continue watching, resume, skip credits, the question at
+the end, the next episode, the remembered server, a row of the plan, a title of the saga, the year in review and its picture. That run found the JW Player bug of #328, which headless tests with
+a fake video had not.
 
 Left as it was: `Db::open` takes 120-160 ms on the main thread at startup. It is spread over reading every title,
 `sync_library_from_series` and `reconcile_completion_across_sites`; what could be saved (about 50 ms) was not worth touching the

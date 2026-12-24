@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 12 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 16 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
@@ -100,23 +100,29 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
-- **Tanda de la noche del 2026-12-24** (#315-#326, sin release a petición del autor). Sin migración ni cambio del
+- **Tanda de la noche del 2026-12-24** (#315-#326 y #328-#331, sin release a petición del autor). Sin migración ni cambio del
   formato de sincronización. Plan y medidas: `docs/superpowers/plans/2026-12-23-overnight-adblock-motion-speed.md`.
   - **Bloqueo de anuncios (#317)**: el filtro llega a los reproductores incrustados (antes solo a la página), las listas se
     actualizan solas y las ventanas emergentes reciben una ventana falsa.
   - **Reproductor**: sigue en el minuto donde se dejó y pregunta al acabar (#319), saltar intro y créditos con AniSkip
-    (#321, botón, automático o nada en Ajustes), «Seguir viendo» en Pendientes (#322).
+    (#321, botón, automático o nada en Ajustes), «Seguir viendo» en Pendientes (#322),
+    abre el último servidor que elegiste y viste en esa web, con su nombre real en los botones (#329).
   - **Nuevo**: «Tu 2026 en anime» en Estadísticas, con imagen para guardar (#323); «¿Qué veo hoy?» en Pendientes, una lista que
     cabe en el tiempo que hay (#324); la saga completa en orden de estreno en la ficha (#326); búsqueda rápida Ctrl+K, botón
     del siguiente episodio en la ficha y movimiento más fluido (#316); luz de la portada en la ficha (#325).
-  - **Velocidad (#318)**: enlazado de arranque, Descubrir, sincronización de progreso y estadísticas entre un 20 y un 50 % menos.
+  - **Velocidad (#318)**: enlazado de arranque, Descubrir, sincronización de progreso y estadísticas entre un 10 y un 50 % menos.
   - **Arreglos**: los menores de la #311 (#315) y Dr. STONE 2, que se volvía a enlazar con la primera temporada en cada
     arranque (#320).
-  - Sin verificar: Linux y Android a mano, la app instalada, el botón de saltar con el vídeo en pantalla completa real, los
-    créditos seguidos de una escena, la actualización de las listas en una app abierta varios días y la página de manga del
-    resumen con lecturas reales.
-  - Límites: Filemoon y AnimeYT piden comprobación humana y Doodstream no resolvía. Una película que AniList no enlaza como
+    El vídeo empezaba de cero en los servidores con JW Player en vez de seguir donde se dejó (#328), y las sinopsis de TioAnime y MonosChinos enseñaban `d&iacute;a` (#331).
+  - Probado en Windows con el ejecutable de release sobre una copia de la base: «Seguir viendo» abre el episodio, sigue en su
+    minuto, sale «Saltar créditos», pregunta al acabar y «Visto, y ver el 2» marca y abre el siguiente; el resumen del año y
+    su imagen; una fila de «¿Qué veo hoy?», un título de la saga y el servidor recordado en TioAnime.
+  - Sin verificar: Linux y Android a mano, la app instalada con su instalador, el botón de saltar con el vídeo en pantalla
+    completa real, los créditos seguidos de una escena, la actualización de las listas en una app abierta varios días, la
+    página de manga del resumen con lecturas reales y las mejoras de tiempo medidas desde la interfaz.
+  - Límites: el servidor recordado solo va en TioAnime, AnimeFLV, JKAnime y MonosChinos, y no en espejos de otro dominio. Filemoon y AnimeYT piden comprobación humana y Doodstream no resolvía. Una película que AniList no enlaza como
     precuela o secuela se queda en «Relacionados».
+    La cuenta de anuncios bloqueados puede perder los últimos segundos al cerrar la app.
 - Salió en 0.34.0:
 - 2026-12-19 manhwa y novelas (#296-#298, en `develop`): Weeb Central y Mangapill como fuentes de capítulos en inglés; lectura de novelas ligeras dentro de la app (`novel/`: Baka-Tsuki y ReadNovelFull en inglés, TuNovelaLigera en español; lector de texto, lista de capítulos, caché `novel_cache` de 100 MB, tablas `novel_*` aditivas). Plan: `docs/superpowers/plans/2026-12-19-manhwa-and-light-novels.md`. Cada PR pasó 2-3 rondas de revisión independiente. Sin verificar: ninguna de las dos cosas se ha usado en la app real (solo tipos, build, tests y tres pruebas en vivo de las fuentes); maquetación, teclado, tema y «atrás» de Android del lector; un manhwa leído de punta a punta; las imágenes de Mangapill con el User-Agent de la app. Límites: los números de capítulo de novela son posiciones de la lista de cada sitio, las marcas de lectura van solo por número (dos idiomas con el mismo número comparten marca), Royal Road, Scribble Hub y FreeWebNovel dan 403 (Cloudflare), Weeb Central omite series con capítulos solo con prefijo de temporada (Tower of God), la API de Olympus no resolvía (no integrada). Reddit no se pudo consultar: Reddit bloquea las herramientas; las fuentes salen de la lista de plugins de LNReader y de sondeos a mano.
 - Límite aceptado del export: con numeración `NxM` exporta el mayor número de episodio entre temporadas.
@@ -167,5 +173,6 @@ Ver "Git workflow" en `AGENTS.md`: versión en `package.json`, `src-tauri/Cargo.
 `src-tauri/tauri.conf.json`; el tag `vX.Y.Z` dispara `release.yml`. Siempre con el permiso explícito del autor.
 
 ## Herramientas de prueba
-`node tools/sandbox/start.mjs` abre la app sobre una copia de la base real (ver `tools/sandbox/README.md`).
+`node tools/sandbox/start.mjs` abre la app sobre una copia de la base real (ver `tools/sandbox/README.md`);
+con `--no-port`, sin el puerto de depuración por el que Defender puede matarla.
 `AOT_DOWNLOAD_PREFER=<host>` y `AOT_CATALOG_SNAPSHOT_URL=<url>` solo para desarrollo.
