@@ -50,7 +50,9 @@ async function openOnSite(episode: { id: number; url: string }) {
 export function Player({ first }: { first: number }) {
   const t = useT();
   const [id, setId] = useState(first);
-  const [info, setInfo] = useState<PlayerEpisode | null>(null);
+  // With its id: until the next one is read, the one before is not it.
+  const [read, setRead] = useState<{ id: number; info: PlayerEpisode } | null>(null);
+  const info = read?.id === id ? read.info : null;
   const [broken, setBroken] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [prefs, setPrefs] = useState(storedPrefs);
@@ -58,13 +60,12 @@ export function Player({ first }: { first: number }) {
 
   useEffect(() => {
     let left = false;
-    setInfo(null);
     setBroken(false);
     setFailed(null);
     playerEpisode(id).then(
       (found) => {
         if (left) return;
-        setInfo(found);
+        setRead({ id, info: found });
         const title = `${found.title} · ${t("common.episodeNumber", { number: found.number })}`;
         document.title = title;
         getCurrentWindow().setTitle(title).catch(() => {});
