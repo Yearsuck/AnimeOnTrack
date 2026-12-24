@@ -1077,8 +1077,8 @@ html:not([data-platform="mobile"]) .topbar .tabs {
   scrollbar-width: none;
   /* Room for the focus ring, which the scroll box would otherwise clip; the negative
      margin keeps the bar's height. */
-  padding-block: var(--sp-1);
-  margin-block: calc(-1 * var(--sp-1));
+  padding: var(--sp-1);
+  margin: calc(-1 * var(--sp-1));
 }
 html:not([data-platform="mobile"]) .topbar .tab {
   flex: none;
