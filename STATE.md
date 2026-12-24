@@ -1,14 +1,22 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.3.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.3.1; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## Lo que trae la v1.3.1 (2026-12-24)
+- **Mega**: con «Pasar al siguiente», el episodio nuevo se abría pero se quedaba parado (desde la 1.1.0). El guion del visor no
+  conocía el botón de Mega, que no carga el vídeo hasta que se pulsa.
+- Probado en Linux con la app empaquetada, TioAnime y una copia de los datos: el arreglo, el botón del final, el paso nuevo del
+  recorrido, las 28 pruebas de punta a punta, el sonido en los dos reproductores y Black Clover entero en AnimeYT. El programa
+  del `.deb` arranca de cero y con datos. Sin verificar: el arreglo en Windows, el AppImage, instalar el `.rpm` y el actualizador.
+- Menor, sin arreglar: con la ventana al ancho mínimo la pestaña «Ajustes» sale algo cortada.
 
 ## Lo que trae la v1.3.0 (2026-12-24, #341)
 - **Un solo botón al final**: «Siguiente episodio», que marca el que acaba, y una ✕. Con «Pasar al siguiente» espera 5 segundos
   mientras se llena el contorno. Los cuadros sobre el vídeo dejan ver la imagen. El recorrido de anime pregunta si saltar la intro
   y si pasar solo. Plan: `docs/superpowers/plans/2026-12-24-next-episode-button.md`.
-- Probado en Windows con vídeos reales, en el reproductor propio y en TioAnime. Sin verificar: la prueba de punta a punta de Linux
-  (adaptada, no ejecutada) y el modo de movimiento reducido.
+- Probado en Windows con vídeos reales, en el reproductor propio y en TioAnime. En Linux, ver la v1.3.1.
+  Sin verificar: el modo de movimiento reducido.
 
 ## Lo que trae la v1.2.0 (2026-12-24, #338-#340)
 - **Descargas en Pendientes**: sin texto en las casillas (se llenan mientras baja, una línea verde al borde cuando está), y
@@ -17,7 +25,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   los episodios de la ficha; y el primer escaneo de una web nueva duplicaba series y seguía temporadas que no tocaban.
 - **Reproductor propio** para los descargados (`src/player/`, sección en `AGENTS.md`): saltar la intro, seguir donde se dejó,
   imagen al pasar por la línea, velocidad y siguiente episodio. Probado en Linux con vídeos reales y con la app empaquetada.
-  La pantalla completa va también en GNOME con Wayland (con teclas simuladas). Sin probar en Linux: el sonido.
+  La pantalla completa va también en GNOME con Wayland (con teclas simuladas). El sonido, probado en la v1.3.1.
 - **Pruebas de punta a punta** (`npm run test:e2e`, Linux, 28 pruebas, fuera del CI): la app empaquetada con una biblioteca
   inventada, vídeos, clics y teclas de verdad. Encontraron que el reproductor montaba un instante el episodio anterior con el
   número del siguiente; corregido. Aparte, con red: una descarga real de 141 MB vista en el reproductor, y otra que pasó sola
@@ -60,7 +68,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   una web real.
 
 ## Publicado
-- Última versión: **v1.3.0** (2026-12-24), descrita arriba. Antes, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
+- Última versión: **v1.3.1** (2026-12-24), descrita arriba. Antes, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la

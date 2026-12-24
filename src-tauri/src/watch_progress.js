@@ -165,8 +165,13 @@
       return;
     }
     // Players that load the video when their button is pressed.
-    var big = document.querySelector(".jw-display-icon-container .jw-icon-display, .vjs-big-play-button, .plyr__control--overlaid");
-    if (big && presses++ < 3) big.click();
+    // Mega has two, one of them hidden, and hides the other as soon as it is pressed.
+    var all = document.querySelectorAll(".jw-display-icon-container .jw-icon-display, .vjs-big-play-button, .plyr__control--overlaid, .embedplayer .play-video-button");
+    for (var i = 0; i < all.length; i++)
+      if (all[i].offsetWidth) {
+        if (presses++ < 3) all[i].click();
+        return;
+      }
   }
 
   function sourceOf(video) { return video.currentSrc || video.src; }

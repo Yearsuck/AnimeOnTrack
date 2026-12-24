@@ -209,7 +209,8 @@ both. What is drawn over a video is see-through (`GLASS`, `--pl-glass`) and soli
 the episode it asked about and only when that is at its end, and emits `episode-answered`: `FinishedPrompt` in the main window, which holds
 the same question, does the marking and opens the next one on the same screen. So a hostile page can at most answer for the episode
 that is open. A window opened in place of another (`replaces`) gets `__PLAY__`: its frames ask the top page once a second whether
-to start (`waiting`/`play`), until a video plays, the viewer clicks, a minute passes or the page loads again.
+to start (`waiting`/`play`), until a video plays, the viewer clicks, a minute passes or the page loads again. Players that load the
+video only when their button is pressed (JW, video.js, Plyr, Mega) need that button in the list of `begin`; the visible one is pressed.
 
 Positions are in `<app data>/watch_progress.json` by page address (300, not backed up nor synced), dropped at 92 %, or where the closing credits start when that is known. Crossing it emits `episode-finished` (once per window and page, only for a followed unseen episode), which `components/FinishedPrompt.tsx` turns into a question. `watch_positions` maps the 12 latest to episode ids on every site; `lib/watchPositions.ts` reads them again when the main window gets the focus.
 

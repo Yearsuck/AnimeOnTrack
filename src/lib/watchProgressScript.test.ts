@@ -28,6 +28,7 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
   const listeners: Record<string, Fn[]> = {};
   const video = { currentTime: 0, duration: 1400, paused: false, seeking: false, isConnected: true, currentSrc: "one", src: "", ended: false, pause: () => void (video.paused = true), play: () => void (video.paused = false) };
   const videos = [video];
+  const buttons: { offsetWidth: number; click: () => void }[] = [];
   const made: Fake[] = [];
   function element(tag = "button"): Fake {
     const el: Fake = {
@@ -56,6 +57,7 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
   win.window = win.top = win;
   const document = {
     getElementsByTagName: () => videos,
+    querySelectorAll: () => buttons,
     addEventListener: () => {},
     createElement: (tag: string) => {
       const el = element(tag);
@@ -81,6 +83,8 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
   return {
     video,
     videos,
+    /** The big play buttons of the player. */
+    buttons,
     /** The skip button: the first one, outside the card. */
     get button() {
       const inCard = new Set(made.flatMap((el) => el.children));
@@ -356,6 +360,23 @@ describe("the script of the viewer windows", () => {
     expect(page.video.paused, "paused by the viewer").toBe(true);
     expect(open(stored).video.paused, "loaded again").toBe(true);
     expect(open({}, false).video.paused, "opened by hand").toBe(true);
+  });
+
+  it("presses the play button on screen when the video only comes with it", () => {
+    const page = openPage(null, {}, true);
+    page.videos.length = 0;
+    page.video.paused = true;
+    const pressed: string[] = [];
+    const shown = { offsetWidth: 80, click: () => {
+      pressed.push("shown");
+      shown.offsetWidth = 0;
+      page.videos.push(page.video);
+      page.video.paused = false;
+    } };
+    page.buttons.push({ offsetWidth: 0, click: () => void pressed.push("hidden") }, shown);
+    page.run(10);
+    expect(pressed).toEqual(["shown"]);
+    expect(page.video.paused).toBe(false);
   });
 
   it("takes the button away with the video, and listens to the pointer once", () => {
