@@ -89,14 +89,17 @@ pub async fn open_player(
             let (monitor, fullscreen) =
                 state.with_db(|db| Ok((screen.or(db.get_player_monitor()?), db.get_player_fullscreen()?)))?;
             let page = tauri::WebviewUrl::App(format!("player.html?id={episode_id}").into());
-            let win = tauri::WebviewWindowBuilder::new(&app, WINDOW, page)
-                .title("AnimeOnTrack")
-                .inner_size(1280.0, 720.0)
-                .min_inner_size(480.0, 270.0)
-                .background_color(tauri::window::Color(0, 0, 0, 255))
-                .visible(false)
-                .build()
-                .map_err(|e| e.to_string())?;
+            let builder_app = app.clone();
+            let win = crate::window_build::build_window(&app, move || {
+                Ok(tauri::WebviewWindowBuilder::new(&builder_app, WINDOW, page)
+                    .title("AnimeOnTrack")
+                    .inner_size(1280.0, 720.0)
+                    .min_inner_size(480.0, 270.0)
+                    .background_color(tauri::window::Color(0, 0, 0, 255))
+                    .visible(false)
+                    .build()?)
+            })
+            .map_err(|e| e.to_string())?;
             let handle = app.clone();
             win.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::Destroyed) {

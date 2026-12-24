@@ -46,6 +46,7 @@ mod cover_cache;
 mod ui_watchdog;
 mod skip_times;
 mod watch_progress;
+mod window_build;
 mod window_fit;
 
 use commands::AppState;
