@@ -39,12 +39,13 @@ import { Pending } from "./Pending";
 
 const onOpenSeries = () => {};
 const onChanged = () => {};
+const onCount = () => {};
 
 function render(refreshSignal: number) {
   hooks.index = 0;
   hooks.cbIndex = 0;
   hooks.stateIndex = 0;
-  return Pending({ onOpenSeries, onChanged, refreshSignal });
+  return Pending({ onOpenSeries, onChanged, onCount, refreshSignal });
 }
 
 describe("Pending fetching", () => {

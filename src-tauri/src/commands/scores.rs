@@ -36,9 +36,7 @@ pub fn get_manga_review(state: State<'_, AppState>, manga_id: i64) -> Result<Use
 
 #[tauri::command]
 pub async fn anime_score_stats(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
-    let now = chrono::Utc::now().timestamp();
-    let json = state.with_db(|db| state.read_memo.json("anime_scores", db, 0, now, || Ok(db.anime_score_stats()?)))?;
-    Ok(tauri::ipc::Response::new(json))
+    super::heavy_reads::answer(&state, &super::heavy_reads::ANIME_SCORES, 0)
 }
 
 #[tauri::command]

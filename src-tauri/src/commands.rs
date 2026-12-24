@@ -4,8 +4,7 @@ use crate::backup as backup_lib;
 use crate::dates::parse_spanish_date;
 use crate::db::Db;
 use crate::models::{
-    AiringItem, BackupStatus, BingeRecord, Episode, FinishedCard, GenreAffinity, GenreStat, HourCount,
-    Series, SeriesDetail, SeriesGraphNode, TypeStat,
+    AiringItem, BackupStatus, Episode, FinishedCard, GenreAffinity, Series, SeriesDetail,
 };
 #[cfg(desktop)]
 use crate::player::AppWindowPlayer;
@@ -17,6 +16,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+pub mod heavy_reads;
 mod backup;
 pub use backup::*;
 
@@ -223,6 +223,8 @@ pub struct AppState {
     pub airing_meta_cache: Mutex<Option<(i64, std::sync::Arc<crate::db::CatalogAiringMeta>)>>,
     /// Library and stats answers, reused until something is written.
     pub read_memo: crate::read_memo::ReadMemo,
+    /// Wakes the thread that keeps `read_memo` up to date.
+    pub bell: heavy_reads::Bell,
     /// The catalogue grouped by saga, for "what have you seen?".
     pub starter_cache: crate::db::StarterCache,
 }
@@ -242,12 +244,40 @@ pub(crate) fn with_lock<D, T>(
 }
 
 impl AppState {
+    pub fn new(db: Db, source_id: Option<i64>, active_site_id: String) -> Self {
+        AppState {
+            db: Mutex::new(db),
+            source_id: Mutex::new(source_id),
+            active_site_id: Mutex::new(active_site_id),
+            swipe_buffer: Mutex::new(HashMap::new()),
+            swipe_last_page: Mutex::new(HashMap::new()),
+            swipe_served: Mutex::new(HashMap::new()),
+            swipe_history: Mutex::new(VecDeque::new()),
+            html_cache: Mutex::new(crate::html_cache::HtmlCache::default()),
+            sticky_mirror: Mutex::new(HashMap::new()),
+            library_import_running: std::sync::atomic::AtomicBool::new(false),
+            episode_backfill_running: std::sync::atomic::AtomicBool::new(false),
+            episode_fallback_running: std::sync::atomic::AtomicBool::new(false),
+            catalog_sync_running: std::sync::atomic::AtomicBool::new(false),
+            backup_running: std::sync::atomic::AtomicBool::new(false),
+            extras_guard: crate::extras_guard::ExtrasGuard::default(),
+            airing_meta_cache: Mutex::new(None),
+            read_memo: crate::read_memo::ReadMemo::default(),
+            bell: Default::default(),
+            starter_cache: crate::db::StarterCache::default(),
+            library_import_again: std::sync::atomic::AtomicBool::new(false),
+            looked_everywhere: Default::default(),
+        }
+    }
+
     /// Run `f` with the DB locked; see [`with_lock`] for poison handling.
     pub fn with_db<T>(
         &self,
         f: impl FnOnce(&Db) -> Result<T, crate::error::AppError>,
     ) -> Result<T, crate::error::AppError> {
-        with_lock(&self.db, f)
+        let answer = with_lock(&self.db, f);
+        self.bell.ring();
+        answer
     }
 }
 

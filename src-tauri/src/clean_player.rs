@@ -222,7 +222,7 @@ pub fn spawn_injection(win: tauri::WebviewWindow, url: String) {
         let started = Instant::now();
         let mut state = PollState::default();
         loop {
-            tokio::time::sleep(Duration::from_millis(if state.applied { 5000 } else { 900 })).await;
+            tokio::time::sleep(state.pause(started.elapsed())).await;
             let outcome = match crate::scraper_engine::eval(&win, &script, 5).await {
                 Ok(res) => EvalOutcome::Status(res),
                 Err(_) => EvalOutcome::Error,
@@ -258,13 +258,24 @@ struct PollState {
 /// fails every eval, so 3 in a row means it is gone.
 const MAX_CONSECUTIVE_ERRORS: u32 = 3;
 const GIVE_UP_WITHOUT_PLAYER: Duration = Duration::from_secs(120);
+/// While the page is loading: the player must not be seen in the raw page first.
+const OPENING: Duration = Duration::from_secs(8);
 
 impl PollState {
+    fn pause(&self, elapsed: Duration) -> Duration {
+        Duration::from_millis(match self.applied {
+            true => 5000,
+            false if elapsed < OPENING => 120,
+            false => 900,
+        })
+    }
+
     fn next(&mut self, outcome: EvalOutcome, elapsed: Duration) -> PollAction {
         match outcome {
             EvalOutcome::Error => {
                 self.consecutive_errors += 1;
-                if self.consecutive_errors >= MAX_CONSECUTIVE_ERRORS {
+                // The page being replaced as it opens fails a few quick ones in a row.
+                if self.consecutive_errors >= MAX_CONSECUTIVE_ERRORS && elapsed >= OPENING {
                     return PollAction::Stop;
                 }
             }
@@ -324,6 +335,9 @@ try{
     W.__aotClean.undo(); return 'noplayer';
   }
   if(!document.body) return 'noplayer';
+  // Half a page may show an ad before the player, and the pick stays. A page that goes on
+  // loading its ads for long is not waited for.
+  if(document.readyState==='loading'&&performance.now()<1500) return 'noplayer';
 
   function q(sel){
     sel=String(sel).replace(/^\s+|\s+$/g,'');
@@ -598,7 +612,12 @@ mod tests {
     #[test]
     fn poll_tolerates_transient_errors_but_stops_when_gone() {
         let mut st = PollState::default();
-        let t = Duration::from_secs(1);
+        for _ in 0..5 {
+            assert_eq!(st.next(EvalOutcome::Error, Duration::from_secs(1)), PollAction::Continue, "still opening");
+        }
+        assert!(st.pause(Duration::from_secs(1)) < st.pause(Duration::from_secs(10)));
+        st = PollState::default();
+        let t = Duration::from_secs(10);
         assert_eq!(st.next(EvalOutcome::Error, t), PollAction::Continue);
         assert_eq!(st.next(EvalOutcome::Error, t), PollAction::Continue);
         assert_eq!(st.next(EvalOutcome::Status("\"ok\"".into()), t), PollAction::Continue);

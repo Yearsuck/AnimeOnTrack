@@ -45,7 +45,6 @@ mod watch_progress;
 mod window_fit;
 
 use commands::AppState;
-use std::sync::Mutex;
 use tauri::Manager;
 
 /// The app-data directory name used before 0.5.5, when the Tauri identifier
@@ -206,28 +205,10 @@ pub fn run() {
                 .unwrap_or_else(|| "animeytx".to_string());
             let source_id: Option<i64> = db.get_source_id_for_site(&active_site_id).ok().flatten();
             crate::ad_block::set_engine_enabled(db.get_player_adblock().unwrap_or(true));
-            app.manage(AppState {
-                db: Mutex::new(db),
-                source_id: Mutex::new(source_id),
-                active_site_id: Mutex::new(active_site_id),
-                swipe_buffer: Mutex::new(std::collections::HashMap::new()),
-                swipe_last_page: Mutex::new(std::collections::HashMap::new()),
-                swipe_served: Mutex::new(std::collections::HashMap::new()),
-                swipe_history: Mutex::new(std::collections::VecDeque::new()),
-                html_cache: Mutex::new(html_cache::HtmlCache::default()),
-                sticky_mirror: Mutex::new(std::collections::HashMap::new()),
-                library_import_running: std::sync::atomic::AtomicBool::new(false),
-                episode_backfill_running: std::sync::atomic::AtomicBool::new(false),
-                episode_fallback_running: std::sync::atomic::AtomicBool::new(false),
-                catalog_sync_running: std::sync::atomic::AtomicBool::new(false),
-                backup_running: std::sync::atomic::AtomicBool::new(false),
-                extras_guard: extras_guard::ExtrasGuard::default(),
-                airing_meta_cache: Mutex::new(None),
-                read_memo: read_memo::ReadMemo::default(),
-                starter_cache: db::StarterCache::default(),
-                library_import_again: std::sync::atomic::AtomicBool::new(false),
-                looked_everywhere: Default::default(),
-            });
+            app.manage(AppState::new(db, source_id, active_site_id));
+            // On a phone it would only cost battery.
+            #[cfg(desktop)]
+            commands::heavy_reads::spawn(app.handle().clone(), db_path);
             // Only now may the page exist (see `context` above).
             #[cfg(mobile)]
             tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?.build()?;

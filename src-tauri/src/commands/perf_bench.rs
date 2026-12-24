@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use super::discover::{pick_single_catalog_card, prepare_catalog_deck_setup};
+use super::discover::{deck_taste, pick_single_catalog_card, prepare_catalog_deck_setup};
 use crate::db::{CatalogFilter, Db, PendingSort};
 
 const RUNS: usize = 7;
@@ -79,9 +79,9 @@ fn perf_hot_reads() {
     bench(path, "get_stats_graph", |db| db.get_stats_graph_data().unwrap());
     bench(path, "get_activity_years", |db| db.get_activity_years().unwrap());
     bench(path, "get_yearly_activity", |db| db.get_yearly_activity(2026).unwrap());
-    bench(path, "deck setup", |db| prepare_catalog_deck_setup(db, true).unwrap().is_some());
+    bench(path, "deck setup", |db| prepare_catalog_deck_setup(db, deck_taste(db).unwrap()).unwrap().is_some());
     let deck_db = Db::open(path).unwrap();
-    let setup = prepare_catalog_deck_setup(&deck_db, true).unwrap().unwrap();
+    let setup = prepare_catalog_deck_setup(&deck_db, deck_taste(&deck_db).unwrap()).unwrap().unwrap();
     drop(deck_db);
     bench(path, "deck pick one card", |db| {
         pick_single_catalog_card(db, &setup, true, &setup.excluded_norm_titles, &HashSet::new()).unwrap()
