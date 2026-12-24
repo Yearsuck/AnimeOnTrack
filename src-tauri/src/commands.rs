@@ -68,6 +68,9 @@ mod storage;
 pub use storage::*;
 
 mod web_cache;
+mod skip;
+#[cfg_attr(mobile, allow(unused_imports))]
+pub(crate) use skip::skip_segments;
 mod manga;
 pub use manga::*;
 

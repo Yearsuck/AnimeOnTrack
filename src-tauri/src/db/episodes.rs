@@ -922,6 +922,24 @@ impl Db {
         Ok(Some(found))
     }
 
+    /// AniList id of the show whose episode is at `url`, and the episode's number within it.
+    pub fn canonical_episode_at(&self, url: &str) -> Result<Option<(i64, i64)>> {
+        let found: Option<(i64, i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT s.id, s.anilist_id, e.number FROM episodes e JOIN series s ON s.id = e.series_id
+                 WHERE e.url = ?1 AND s.anilist_id IS NOT NULL ORDER BY e.id LIMIT 1",
+                [url],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((series_id, anilist_id, number)) = found else { return Ok(None) };
+        let align = self.row_align(series_id, chrono::Utc::now().timestamp())?;
+        let number = parse_ep_number(&number).and_then(|n| align.to_canonical(n));
+        // A half episode has no number of its own on the other side.
+        Ok(number.filter(|n| *n >= 1.0 && n.fract() == 0.0).map(|n| (anilist_id, n as i64)))
+    }
+
     /// For each address of an unseen episode, that episode and the same one on the other sites.
     /// Stops after `limit` addresses that have one. Grouping the library is the slow part: once.
     pub fn episode_ids_at(&self, urls: &[String], limit: usize) -> Result<Vec<Vec<i64>>> {

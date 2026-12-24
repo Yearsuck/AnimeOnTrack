@@ -135,6 +135,16 @@ impl Db {
         self.set_setting("player_clean", if clean { "true" } else { "false" })
     }
 
+    /// What to do with the opening and the credits in the viewer windows. A button by default.
+    pub fn get_player_skip(&self) -> Result<crate::skip_times::SkipMode> {
+        let stored = self.get_setting("player_skip")?;
+        Ok(stored.as_deref().and_then(crate::skip_times::SkipMode::parse).unwrap_or(crate::skip_times::SkipMode::Button))
+    }
+
+    pub fn set_player_skip(&self, mode: crate::skip_times::SkipMode) -> Result<()> {
+        self.set_setting("player_skip", mode.as_str())
+    }
+
     /// User preference: enable advanced ad blocking via open filter lists.
     /// Defaults to `true` when never set.
     pub fn get_player_adblock(&self) -> Result<bool> {
@@ -502,6 +512,17 @@ mod tests {
         assert!(!db.get_player_clean().unwrap());
         db.set_player_clean(true).unwrap();
         assert!(db.get_player_clean().unwrap());
+    }
+
+    #[test]
+    fn player_skip_defaults_to_the_button_and_round_trips() {
+        use crate::skip_times::SkipMode;
+        let db = Db::open(":memory:").unwrap();
+        assert_eq!(db.get_player_skip().unwrap(), SkipMode::Button);
+        db.set_player_skip(SkipMode::Auto).unwrap();
+        assert_eq!(db.get_player_skip().unwrap(), SkipMode::Auto);
+        db.set_setting("player_skip", "broken").unwrap();
+        assert_eq!(db.get_player_skip().unwrap(), SkipMode::Button);
     }
 
     #[test]

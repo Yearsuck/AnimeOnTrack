@@ -19,7 +19,11 @@ pub async fn open_episode(
     monitor: Option<String>,
     fullscreen: Option<bool>,
     replaces: Option<String>,
+    skip_labels: Option<crate::skip_times::SkipLabels>,
 ) -> Result<(), String> {
+    if let Some(labels) = skip_labels {
+        crate::skip_times::set_labels(labels);
+    }
     let (eff_monitor, eff_fullscreen, eff_clean) = {
         state.with_db(|db| {
             let mon = monitor.or_else(|| db.get_player_monitor().ok().flatten());
@@ -129,7 +133,7 @@ pub async fn get_player_settings(state: State<'_, AppState>) -> Result<crate::mo
         let clean = db.get_player_clean()?;
         let adblock = db.get_player_adblock()?;
         let ads_blocked = db.get_ads_blocked()?.saturating_add(crate::ad_block::blocked_count());
-        Ok(crate::models::PlayerSettings { monitor, fullscreen, clean, adblock, ads_blocked })
+        Ok(crate::models::PlayerSettings { monitor, fullscreen, clean, adblock, skip: db.get_player_skip()?, ads_blocked })
     })?)
 }
 
@@ -141,6 +145,7 @@ pub async fn set_player_settings(
     fullscreen: bool,
     clean: bool,
     adblock: Option<bool>,
+    skip: Option<crate::skip_times::SkipMode>,
 ) -> Result<(), String> {
     Ok(state.with_db(|db| {
         db.set_player_monitor(monitor.as_deref())?;
@@ -149,6 +154,9 @@ pub async fn set_player_settings(
         if let Some(adblock) = adblock {
             db.set_player_adblock(adblock)?;
             crate::ad_block::set_engine_enabled(adblock);
+        }
+        if let Some(skip) = skip {
+            db.set_player_skip(skip)?;
         }
         Ok(())
     })?)

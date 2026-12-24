@@ -541,6 +541,7 @@ mod tests {
             fullscreen: true,
             clean: false,
             adblock: true,
+            skip: crate::skip_times::SkipMode::Button,
             ads_blocked: 0,
         };
         let j = serde_json::to_string(&p).unwrap();
@@ -598,6 +599,9 @@ pub struct PlayerSettings {
     /// Advanced ad blocking via filter lists.
     #[serde(default = "default_true")]
     pub adblock: bool,
+    /// Opening and credits: `off`, a `button`, or `auto`.
+    #[serde(default)]
+    pub skip: crate::skip_times::SkipMode,
     /// Ad and tracker requests refused so far.
     #[serde(default)]
     pub ads_blocked: u64,

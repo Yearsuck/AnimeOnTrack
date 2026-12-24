@@ -11,13 +11,17 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
+use crate::skip_times::{Segment, SkipMode};
+
 const READ_EVERY: Duration = Duration::from_secs(8);
+/// Until the video shows up: the opening is often in its first seconds.
+const FIRST_READS_EVERY: Duration = Duration::from_secs(3);
 const MAX_ENTRIES: usize = 300;
 /// Shares of the video: less than the first is not started, from the second on only credits are left.
 const STARTED_SECONDS: f64 = 60.0;
@@ -33,8 +37,9 @@ pub struct Position {
 }
 
 impl Position {
-    fn is_finished(&self) -> bool {
-        self.t >= self.d * FINISHED
+    /// `credits`: where the closing credits start, when known.
+    fn is_finished(&self, credits: Option<f64>) -> bool {
+        self.t >= credits.unwrap_or(self.d * FINISHED)
     }
 }
 
@@ -79,8 +84,8 @@ fn same_page(a: &str, b: &str) -> bool {
 }
 
 /// Notes a position: a finished episode starts from the beginning next time.
-fn note(positions: &mut HashMap<String, Position>, url: &str, position: Position) {
-    if position.is_finished() {
+fn note(positions: &mut HashMap<String, Position>, url: &str, position: Position, finished: bool) {
+    if finished {
         positions.remove(url);
     } else if position.t >= STARTED_SECONDS {
         positions.insert(url.to_string(), position);
@@ -144,6 +149,48 @@ pub struct FinishedEpisode {
     pub window: String,
 }
 
+/// Without an answer by then the lookup failed.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+
+type Found = Option<(Vec<Segment>, SkipMode)>;
+
+/// The times of the episode a window shows, looked up apart: the position does not wait for them.
+#[derive(Default)]
+struct Skips {
+    url: String,
+    /// When to ask again after a failure, and how many are left.
+    retry: Option<(std::time::Instant, u32)>,
+    found: Arc<Mutex<Found>>,
+}
+
+impl Skips {
+    fn look_up(&mut self, app: &tauri::AppHandle, url: &str) {
+        let now = std::time::Instant::now();
+        let left = match self.retry {
+            _ if self.url != url => 3,
+            Some((at, left)) if left > 0 && now >= at && self.found().is_none() => left - 1,
+            _ => return,
+        };
+        // A new cell: an answer on its way is for the episode before.
+        *self = Self { url: url.to_string(), retry: Some((now + RETRY_AFTER, left)), found: Arc::default() };
+        let (app, url, found) = (app.clone(), url.to_string(), self.found.clone());
+        tauri::async_runtime::spawn(async move {
+            match crate::commands::skip_segments(&app, &url).await {
+                Ok(answer) => *found.lock().unwrap_or_else(|e| e.into_inner()) = Some(answer),
+                Err(e) => crate::file_log::info(&format!("[skip times] {e}")),
+            }
+        });
+    }
+
+    fn found(&self) -> Found {
+        self.found.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn get(&self) -> Found {
+        self.found().filter(|(segments, _)| !segments.is_empty())
+    }
+}
+
 /// Reads the position of `win` until it closes.
 pub fn follow(win: tauri::WebviewWindow, opened: String) {
     tauri::async_runtime::spawn(async move {
@@ -151,8 +198,10 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
         let Ok(data_dir) = app.path().app_data_dir() else { return };
         let mut last: Option<(String, Position)> = None;
         let mut asked: Option<String> = None;
+        let mut skips = Skips::default();
+        skips.look_up(&app, key_of(&opened));
         loop {
-            tokio::time::sleep(READ_EVERY).await;
+            tokio::time::sleep(if last.is_some() { READ_EVERY } else { FIRST_READS_EVERY }).await;
             let Ok(answer) = crate::scraper_engine::eval(&win, READ_SCRIPT, 5).await else {
                 // A page too busy to answer is asked again; a closed window is not.
                 if app.get_webview_window(win.label()).is_none() {
@@ -162,18 +211,28 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
             };
             let Some((shown, position)) = parse_answer(&answer, chrono::Utc::now().timestamp()) else { continue };
             // A mirror that moved the window to another domain still shows the episode opened.
-            let url = if same_page(&shown, &opened) { key_of(&opened).to_string() } else { shown };
+            let url = if same_page(&shown, &opened) { key_of(&opened).to_string() } else { shown.clone() };
+            skips.look_up(&app, &url);
+            let segments = skips.get();
+            // Every time: the page forgets them when it loads again.
+            if let Some(script) =
+                segments.as_ref().and_then(|(s, mode)| crate::skip_times::script_for(&shown, s, *mode))
+            {
+                let _ = crate::scraper_engine::eval(&win, &script, 5).await;
+            }
+            let credits = segments.as_ref().and_then(|(s, _)| crate::skip_times::credits_start(s, position.d));
+            let finished = position.is_finished(credits);
             if last.as_ref().is_some_and(|(u, p)| *u == url && p.t == position.t) {
                 continue; // paused
             }
             let stored = with_positions(&data_dir, |positions| {
-                note(positions, &url, position.clone());
+                note(positions, &url, position.clone(), finished);
                 write(&data_dir, positions)
             });
             if let Err(e) = stored {
                 eprintln!("[watch_progress] {e}");
             }
-            if position.is_finished() && asked.as_deref() != Some(url.as_str()) {
+            if finished && asked.as_deref() != Some(url.as_str()) {
                 asked = Some(url.clone());
                 let state = app.state::<crate::commands::AppState>();
                 let found = state.with_db(|db| Ok(db.finished_episode(&url)?)).ok().flatten();
@@ -198,11 +257,13 @@ mod tests {
     #[test]
     fn a_position_is_kept_between_the_start_and_the_credits() {
         let mut p = HashMap::new();
-        note(&mut p, "u", at(20.0, 1));
+        note(&mut p, "u", at(20.0, 1), false);
         assert!(p.is_empty(), "barely started");
-        note(&mut p, "u", at(700.0, 2));
+        note(&mut p, "u", at(700.0, 2), false);
         assert_eq!(p["u"].t, 700.0);
-        note(&mut p, "u", at(1310.0, 3));
+        assert!(!at(1280.0, 3).is_finished(None) && at(1290.0, 3).is_finished(None));
+        assert!(at(1280.0, 3).is_finished(Some(1270.0)) && !at(1320.0, 3).is_finished(Some(1330.0)));
+        note(&mut p, "u", at(1310.0, 3), true);
         assert!(p.is_empty(), "finished: the next time starts over");
     }
 
@@ -210,7 +271,7 @@ mod tests {
     fn only_the_newest_positions_are_kept() {
         let mut p = HashMap::new();
         for i in 0..MAX_ENTRIES as i64 + 5 {
-            note(&mut p, &format!("u{i}"), at(700.0, i));
+            note(&mut p, &format!("u{i}"), at(700.0, i), false);
         }
         assert_eq!(p.len(), MAX_ENTRIES);
         assert!(!p.contains_key("u4") && p.contains_key("u5"));
@@ -248,8 +309,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aot-watch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut saved = HashMap::new();
-        note(&mut saved, "https://a.example/ep/1", at(700.0, 1));
-        note(&mut saved, "https://a.example/ep/2", at(300.0, 2));
+        note(&mut saved, "https://a.example/ep/1", at(700.0, 1), false);
+        note(&mut saved, "https://a.example/ep/2", at(300.0, 2), false);
         write(&dir, &saved).unwrap();
         *POSITIONS.lock().unwrap() = None;
         assert_eq!(recent(&dir, 1)[0].0, "https://a.example/ep/2");

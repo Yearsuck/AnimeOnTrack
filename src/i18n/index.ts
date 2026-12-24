@@ -74,6 +74,11 @@ export function interpolate(template: string, params?: Record<string, string | n
   );
 }
 
+/** For code outside the components, in the stored language. */
+export function translate(key: MessageKey): string {
+  return CATALOGS[getInitialLang()][key] ?? CATALOGS.es[key];
+}
+
 interface I18nContextValue {
   lang: Lang;
   setLang: (lang: Lang) => void;
