@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { BackLevel, useBackLayer } from "./lib/backStack";
+import { UndoToast, type ToastContent } from "./components/UndoToast";
 import { Onboarding } from "./views/Onboarding";
 import { AiringGrid } from "./views/AiringGrid";
 import { Pending } from "./views/Pending";
@@ -35,6 +36,7 @@ import { pop } from "./lib/motion";
 import { shortcutFor, shouldNavigateToCatalogOnSearch } from "./lib/shortcuts";
 import {
   hasSource,
+  prepareCatalog,
   refresh,
   rescanAiring,
   mangaPendingCount,
@@ -54,7 +56,8 @@ import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
 import { runCatalogMaintenance, type MaintenanceSteps } from "./lib/catalogMaintenance";
 import { useIdlePreload } from "./lib/useIdlePreload";
-import type { Manga } from "./api";
+import type { LibraryImportReport, Manga } from "./api";
+import { addedMessage } from "./lib/starter";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
 import { MangaPendingList } from "./views/manga/MangaPending";
@@ -70,6 +73,8 @@ const NovelReader = lazy(() => import("./views/NovelReader").then((m) => ({ defa
 const Library = lazy(() => loadLibrary().then((m) => ({ default: m.Library })));
 
 const QuickSearch = lazy(() => import("./views/QuickSearch").then((m) => ({ default: m.QuickSearchHost })));
+
+const StarterOverlay = lazy(() => import("./views/StarterOverlay").then((m) => ({ default: m.StarterOverlay })));
 
 const loadDescubrir = () => import("./views/Descubrir");
 const Descubrir = lazy(() => loadDescubrir().then((m) => ({ default: m.Descubrir })));
@@ -220,6 +225,10 @@ export default function App() {
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [starterOpen, setStarterOpen] = useState(false);
+  const openStarter = useCallback(() => setStarterOpen(true), []);
+  const closeStarter = useCallback(() => setStarterOpen(false), []);
+  const [toast, setToast] = useState<ToastContent | null>(null);
   // Its chunk loads with the first use and stays: it also holds the sheet it opens.
   const quickUsed = useRef(false);
   quickUsed.current ||= quickOpen;
@@ -713,6 +722,8 @@ export default function App() {
   // Frameless window: every screen needs *some* draggable strip with the
   // window controls, or the loading/onboarding views (which don't render the
   // main topbar) would leave the user unable to move or close the window.
+  const toastAdded = (report: LibraryImportReport) => setToast({ id: Date.now(), message: addedMessage(report, t) });
+
   const MiniTitleBar = () => isMobile ? null : (
     <div className="titlebar-min" data-tauri-drag-region>
       <WindowControls />
@@ -732,16 +743,25 @@ export default function App() {
       <>
         <MiniTitleBar />
         <Onboarding
-          onDone={async () => {
+          onDone={async ({ watching, report }) => {
+            if (report) toastAdded(report);
             await refreshBadge();
-            setView("airing");
+            // What they are watching fills Pendientes as it is found on the site.
+            setView(watching ? "pending" : "airing");
             // A brand-new install never reaches the startup call (hasSource is false first), so
             // without this the catalog would not sync until the next launch.
             // The airing grid is the screen being shown: it needs the covers too.
-            void runCatalogMaintenance(MAINTENANCE_STEPS, async () => {
+            const onLinked = async () => {
               setAiringRefreshSignal((n) => n + 1);
               await onPendingDataChanged();
-            });
+            };
+            // The catalogue must be in first: a sync that finds another at it counts as done for 12 h.
+            // Then link at once: the maintenance only does it after minutes of paced AniList requests.
+            void prepareCatalog()
+              .then(linkSeriesToCatalog)
+              .then(onLinked)
+              .catch((e) => console.error("first link failed", e))
+              .then(() => runCatalogMaintenance(MAINTENANCE_STEPS, onLinked));
             // Same once-only rule as the startup path; replayable from Ajustes.
             if (shouldAutoShowTutorial({ seen: readTutorialSeen("anime") })) {
               startTutorial();
@@ -820,6 +840,7 @@ export default function App() {
     { id: "library", label: t("nav.library"), keys: "3", run: () => navigate("library") },
     { id: "catalog", label: t("nav.catalog"), keys: "4", run: () => goCatalogSection("explore") },
     { id: "discover", label: t("nav.discover"), run: () => goCatalogSection("swipe") },
+    { id: "starter", label: t("starter.open"), run: openStarter },
     { id: "stats", label: t("nav.stats"), keys: "5", run: () => navigate("stats") },
     { id: "settings", label: t("nav.settings"), keys: "6", run: () => navigate("settings") },
     { id: "refresh", label: refreshWord, keys: "R", run: () => void (refreshing || doRefresh()) },
@@ -942,6 +963,7 @@ export default function App() {
               onChanged={onPendingDataChanged}
               refreshSignal={pendingRefreshSignal}
               onGoDiscover={() => goCatalogSection("swipe")}
+              onAddSeen={openStarter}
             />
             )}
             </ErrorBoundary>
@@ -977,6 +999,7 @@ export default function App() {
                   onOpenSeries={openSeries}
                   onGoToListas={() => goCatalogSection("listas")}
                   onGoAiring={() => navigate("airing")}
+                  onAddSeen={openStarter}
                 />
               </Suspense>
             )}
@@ -1044,7 +1067,7 @@ export default function App() {
           <div className="view-panel view-enter" ref={panelRef}>
             <ErrorBoundary name="settings">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
-              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={startTutorial} />
+              <Settings onSiteChanged={onSiteChanged} onReplayTutorial={startTutorial} onAddSeen={openStarter} />
             </Suspense>
             </ErrorBoundary>
           </div>
@@ -1101,6 +1124,18 @@ export default function App() {
           />
         </Suspense>
       )}
+      {starterOpen && (
+        <Suspense fallback={null}>
+          <StarterOverlay
+            onClose={closeStarter}
+            onAdded={(report) => {
+              toastAdded(report);
+              void onQuickChanged();
+            }}
+          />
+        </Suspense>
+      )}
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
       <FinishedPrompt onChanged={onQuickChanged} />
