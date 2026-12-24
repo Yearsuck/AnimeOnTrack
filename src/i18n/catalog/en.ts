@@ -1171,6 +1171,7 @@ export const en: Messages = {
   "quick.title": "Quick search",
   "quick.placeholder": "Search for a show, a manga or a screen",
   "quick.continue": "Continue watching",
+  "quick.continueReading": "Continue reading",
   "quick.library": "Your library",
   "quick.manga": "Your manga",
   "quick.catalog": "Catalog",

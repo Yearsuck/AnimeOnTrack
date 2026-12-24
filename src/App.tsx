@@ -1131,6 +1131,7 @@ export default function App() {
         <Suspense fallback={null}>
           <QuickSearch
             open={quickOpen}
+            kind={kind}
             actions={quickActions}
             onClose={closeQuick}
             onOpenSeries={openQuickSeries}

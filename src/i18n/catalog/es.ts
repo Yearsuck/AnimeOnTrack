@@ -1189,6 +1189,7 @@ export const es = {
   "quick.title": "Búsqueda rápida",
   "quick.placeholder": "Busca una serie, un manga o una pantalla",
   "quick.continue": "Seguir viendo",
+  "quick.continueReading": "Seguir leyendo",
   "quick.library": "Tu biblioteca",
   "quick.manga": "Tu manga",
   "quick.catalog": "Catálogo",

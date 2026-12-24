@@ -10,6 +10,7 @@ import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallbac
 import { bestMatches, moveActive } from "../lib/quickSearch";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { useAnimeSheet } from "./AnimeSheet";
+import type { MediaKind } from "./manga/MediaKindSwitch";
 import type { CatalogAnime, LibraryItem, Series } from "../types";
 import "../styles/quick-search.css";
 
@@ -32,6 +33,8 @@ interface Row {
 }
 
 interface QuickSearchProps {
+  /** What the app is showing: its titles come first. */
+  kind: MediaKind;
   actions: QuickAction[];
   onClose: () => void;
   onOpenSeries: (series: Series) => void;
@@ -66,6 +69,7 @@ function Cover({ title, url }: { title: string; url: string | null }) {
  * animation on purpose, it is a keyboard tool.
  */
 function QuickSearch({
+  kind,
   actions,
   onClose,
   onOpenSeries,
@@ -126,29 +130,36 @@ function QuickSearch({
       meta: i.next_episode ? t("common.episodeNumber", { number: i.next_episode.number }) : undefined,
       run: () => onOpenSeries(i.series),
     });
+    const mangaRow = (i: MangaLibraryItem): Row => ({
+      id: `m${i.manga.id}`,
+      label: i.manga.title,
+      cover: i.manga.cover_url,
+      meta: i.next_number ? t("reader.chapter", { number: i.next_number }) : undefined,
+      run: () => onOpenManga(i.manga.anilist_id),
+    });
     const actionRow = (a: QuickAction): Row => ({ id: `a${a.id}`, label: a.label, keys: a.keys, run: a.run });
     const out: { title: string; rows: Row[] }[] = [];
     const add = (title: string, rows: Row[]) => rows.length > 0 && out.push({ title, rows });
     if (!text) {
-      const recent = library
-        .filter((i) => i.next_episode && i.last_watched_at)
-        .sort((a, b) => (b.last_watched_at ?? "").localeCompare(a.last_watched_at ?? ""));
-      add(t("quick.continue"), recent.slice(0, RECENT_ROWS).map(seriesRow));
+      if (kind === "manga") {
+        const recent = manga
+          .filter((i) => i.next_number && i.last_read_at)
+          .sort((a, b) => (b.last_read_at ?? "").localeCompare(a.last_read_at ?? ""));
+        add(t("quick.continueReading"), recent.slice(0, RECENT_ROWS).map(mangaRow));
+      } else {
+        const recent = library
+          .filter((i) => i.next_episode && i.last_watched_at)
+          .sort((a, b) => (b.last_watched_at ?? "").localeCompare(a.last_watched_at ?? ""));
+        add(t("quick.continue"), recent.slice(0, RECENT_ROWS).map(seriesRow));
+      }
       add(t("quick.goTo"), actions.map(actionRow));
       return out;
     }
     const mine = bestMatches(library, (i) => i.series.title, text, LIBRARY_ROWS);
+    const mangaRows = bestMatches(manga, (i) => i.manga.title, text, MANGA_ROWS).map(mangaRow);
+    if (kind === "manga") add(t("quick.manga"), mangaRows);
     add(t("quick.library"), mine.map(seriesRow));
-    add(
-      t("quick.manga"),
-      bestMatches(manga, (i) => i.manga.title, text, MANGA_ROWS).map((i) => ({
-        id: `m${i.manga.id}`,
-        label: i.manga.title,
-        cover: i.manga.cover_url,
-        meta: i.next_number ? t("reader.chapter", { number: i.next_number }) : undefined,
-        run: () => onOpenManga(i.manga.anilist_id),
-      }))
-    );
+    if (kind !== "manga") add(t("quick.manga"), mangaRows);
     const shown = new Set(mine.map((i) => i.series.title));
     // Kept on screen while the next letters are looked up, so the list does not blink, but only
     // what still fits them: Enter must never open a title of the previous search.
@@ -171,7 +182,7 @@ function QuickSearch({
     );
     add(t("quick.goTo"), bestMatches(actions, (a) => a.label, text, actions.length).map(actionRow));
     return out;
-  }, [text, library, manga, catalog, actions, t, onOpenSeries, onOpenManga, onOpenCatalog]);
+  }, [kind, text, library, manga, catalog, actions, t, onOpenSeries, onOpenManga, onOpenCatalog]);
 
   const rows = sections.flatMap((s) => s.rows);
   const index = Math.max(0, rows.findIndex((r) => r.id === picked));

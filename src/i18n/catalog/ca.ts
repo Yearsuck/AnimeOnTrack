@@ -1187,6 +1187,7 @@ export const ca: Messages = {
   "quick.title": "Cerca ràpida",
   "quick.placeholder": "Busca una sèrie, un manga o una pantalla",
   "quick.continue": "Continua mirant",
+  "quick.continueReading": "Continua llegint",
   "quick.library": "La teva biblioteca",
   "quick.manga": "El teu manga",
   "quick.catalog": "Catàleg",
