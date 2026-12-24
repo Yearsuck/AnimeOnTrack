@@ -12,6 +12,28 @@ pub struct SearchTarget {
     pub series_ids: Vec<i64>,
 }
 
+/// Whether the entry with these titles is positively not the later season (2 or up) this row
+/// claims to be. An entry with a different subtitle is unknown, not another season ("Kaguya-sama
+/// Temporada 3" -> "...: Ultra Romantic", which carries no number). Evidence = the entry is the
+/// plain-titled show (same franchise key, so it is season 1) or it explicitly names another season.
+fn names_another_season(title: &str, slug: &str, entry_titles: &[&str]) -> bool {
+    use crate::matching::{extract_season_number_from_title, franchise_dedup_key, season_consistent_with_slug};
+    if season_consistent_with_slug(title, slug, entry_titles) {
+        return false;
+    }
+    let key = franchise_dedup_key(title);
+    let base_key = franchise_dedup_key(&crate::db::stats::franchise_base_title(title));
+    let all_plain = entry_titles
+        .iter()
+        .all(|t| extract_season_number_from_title(t).is_none_or(|n| n <= 1));
+    entry_titles.iter().any(|t| {
+        let entry_key = franchise_dedup_key(t);
+        entry_key == key
+            || (all_plain && entry_key == base_key)
+            || extract_season_number_from_title(t).is_some_and(|n| n >= 2)
+    })
+}
+
 impl Db {
     /// Every catalog row's title variants, for building a
     /// `matching::CatalogIndex`. All three stored spellings are returned
@@ -157,14 +179,34 @@ impl Db {
     }
 
     /// Store the AniList entry found by a search (so the series has a catalog
-    /// row to read metadata from) and link every row of the target to it.
-    pub fn link_search_result(&self, series_ids: &[i64], anime: &crate::anilist::CatalogAnime) -> Result<()> {
+    /// row to read metadata from) and link the rows of the target to it. The search only saw the
+    /// title: a row whose address says it is another season stays unlinked, as the repair of the
+    /// next start would clear it again. Returns how many rows were linked.
+    pub fn link_search_result(&self, series_ids: &[i64], anime: &crate::anilist::CatalogAnime) -> Result<usize> {
+        // The titles the repair judges by, or the two would go on undoing each other: no synonyms.
+        let mut titles: Vec<&str> = vec![&anime.title];
+        titles.extend(anime.title_romaji.as_deref());
+        titles.extend(anime.title_english.as_deref());
+        let mut fitting = Vec::new();
+        for &id in series_ids {
+            let row: Option<(String, String)> = self
+                .conn
+                .query_row("SELECT title, slug FROM series WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            // Removed while the search was on its way.
+            let Some((title, slug)) = row else { continue };
+            let later = crate::matching::effective_season(&title, &slug).is_some_and(|n| n >= 2);
+            if !(later && names_another_season(&title, &slug, &titles)) {
+                fitting.push(id);
+            }
+        }
+        // Kept even when no row fits: the local linking can then use it for the right season.
         let sort_order = self.catalog_sort_order(anime.id)?;
         self.upsert_catalog_anime(anime, sort_order)?;
-        for &id in series_ids {
+        for &id in &fitting {
             self.set_anilist_id(id, anime.id)?;
         }
-        Ok(())
+        Ok(fitting.len())
     }
 
     /// Linked series grouped by (franchise key, season), built once per run so
@@ -367,6 +409,11 @@ impl Db {
             let (id, title, slug, anilist_id) = row?;
             linked_series.push((id, title.clone(), slug.clone(), anilist_id));
 
+            // A row made from a catalog entry carries its id: the link is not a guess.
+            if slug.strip_prefix("anilist-").and_then(|n| n.parse().ok()) == Some(anilist_id) {
+                continue;
+            }
+
             // A live-action adaptation linked to the anime is a different work:
             // clear it (never re-resolve, fuzzy matching would pick the anime again).
             if crate::matching::is_live_action(&title) {
@@ -404,29 +451,9 @@ impl Db {
                 }
             }
             if s.unwrap_or(0) >= 2 {
-                // Clear only on positive evidence. An absent catalog row is
-                // unknown, and so is an entry with a different subtitle ("Kaguya-sama
-                // Temporada 3" -> "...: Ultra Romantic", which carries no number).
-                // Evidence = the entry is the plain-titled show (same franchise key,
-                // so it is season 1) or it explicitly names another season.
                 let contradicts = catalog_titles.get(&anilist_id).is_some_and(|titles| {
                     let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
-                    if crate::matching::season_consistent_with_slug(&title, &slug, &refs) {
-                        return false;
-                    }
-                    let key = crate::matching::franchise_dedup_key(&title);
-                    let base_key = crate::matching::franchise_dedup_key(
-                        &crate::db::stats::franchise_base_title(&title),
-                    );
-                    let all_catalog_titles_plain = refs.iter().all(|t| {
-                        crate::matching::extract_season_number_from_title(t).is_none_or(|n| n <= 1)
-                    });
-                    refs.iter().any(|t| {
-                        let catalog_key = crate::matching::franchise_dedup_key(t);
-                        catalog_key == key
-                            || (all_catalog_titles_plain && catalog_key == base_key)
-                            || crate::matching::extract_season_number_from_title(t).is_some_and(|n| n >= 2)
-                    })
+                    names_another_season(&title, &slug, &refs)
                 });
                 if contradicts {
                     to_repair.push((id, title, slug));

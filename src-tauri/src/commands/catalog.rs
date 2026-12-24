@@ -817,9 +817,13 @@ pub async fn link_unlinked_via_anilist(state: State<'_, AppState>) -> Result<i64
         state.with_db(|db| {
             match &picked {
                 Some(anime) => match db.link_search_result(&target.series_ids, anime) {
-                    Ok(()) => {
+                    Ok(0) => {
+                        // The show is there, but not the season these rows are.
+                        let _ = db.record_search_miss(&target.norm_title, now);
+                    }
+                    Ok(linked) => {
                         eprintln!("[anilist-search] '{}' -> {} ({})", target.title, anime.id, anime.title);
-                        linked_count += target.series_ids.len() as i64;
+                        linked_count += linked as i64;
                     }
                     Err(e) => eprintln!("[anilist-search] linking '{}' failed: {e}", target.title),
                 },
