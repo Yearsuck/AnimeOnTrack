@@ -1,6 +1,7 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.0.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.0.0; `develop` no lleva nada sin publicar; la rama local
+`feature/post-1.0-improvements` sí, sin subir). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
@@ -9,6 +10,18 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   tema claro, escalas, idiomas y uso largo. Android, sin probar nada de esto.
 - Fallos menores y webs caídas: en la descripción de la #311. Entre ellos, MangaTaro y Atsumaru numeran distinto e inflan los
   pendientes.
+
+## En la rama `feature/post-1.0-improvements` (local, sin PR)
+- **Resumen del año**: 13 páginas que pasan solas, años anteriores y dos imágenes para guardar. No cuenta lo marcado de golpe.
+- **Fechas entre ordenadores**: el JSON y la sincronización llevan el día de cada episodio (y el JSON, el de cada capítulo). Un
+  archivo de antes no los trae: hay que exportar otra vez desde el ordenador viejo con esta versión.
+- **Descargas**: prueba todos los servidores y las demás webs, no se queda a 0 y el fallo es solo un icono.
+- **Reproductor**: tiempos de AniSkip según la duración del vídeo, y al acabar «Visto, y ver el N» encima del vídeo.
+- **Tráileres**: YouTube daba el error 153 en la app instalada en Linux; ahora se ven.
+- **Textos** revisados en los tres idiomas, con los géneros traducidos.
+- Probado en Linux con una copia de la base. Sin verificar: Windows, Android, que el siguiente episodio se abra sin preguntar en
+  una web real y el botón de guardar la imagen nueva.
+- Pendiente de que el autor decida: ver los episodios descargados en una ventana de la app, para tener ahí el botón de saltar.
 
 ## Publicado
 - Última versión: **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
