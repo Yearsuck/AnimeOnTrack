@@ -97,6 +97,16 @@ The target sites sit behind Cloudflare, which at times answers plain HTTP with a
 
 `src-tauri/src/download_safety.rs`: a finished `.part` goes through `inspect` (sniff the container, `check_structure` end to end, `contains_executable_stub`, then Defender) before it is renamed. HLS segments go through `segment_payload` while streaming: MPEG-TS is trimmed to start at the first sync byte (resync window 1 KiB) and end on a packet boundary (keeps later segments aligned), at least 80% of packets must carry `0x47`; fragmented-MP4 pieces (init / `.m4s`) pass as they are (only TS is downloadable today, fMP4 init maps are refused earlier). Validation is strict on structure but tolerant of what real hosts leave behind: MP4 must start with `ftyp` (or `moov`/`mdat`/`free`/`wide`/`skip`/`styp`, as old QuickTime files do) and hold `moov`/`moof` + `mdat`, and may end in zero padding, `free`/`skip`/`uuid` boxes or a last box cut off with under 64 KiB left; a TS file may have stray leading bytes, an incomplete last packet and up to 20% damaged packets. Test fixtures for downloader tests must be structurally valid (`mp4_body`, `ts_segment`). No third-party scanner is bundled; YARA/ClamAV/hash-feed options from the T6 plan are not implemented.
 
+### Weight on a small computer
+
+Measure the whole process tree, not `aot-scaffold.exe`: most of the memory is WebView2's GPU process. Things that bite:
+
+- An endless CSS animation costs CPU and GPU all the time even at `opacity: 0` (the hidden spinner of `BusyLabel` took 6-9 % of
+  a core on every screen). Animate only while it shows. `document.getAnimations()` on a quiet screen must be empty.
+- No `backdrop-filter` on something that is always there or repeated in a grid.
+- `idle_memory.rs` (Windows) asks WebView2 for `MEMORY_USAGE_TARGET_LEVEL_LOW` after 30 s behind another window, or 3 s after
+  being minimised, and back to normal with the focus. The guided tour polls 8 times a second: close it before measuring.
+
 ### UI-hang watchdog
 
 `src-tauri/src/ui_watchdog.rs` pings the main thread every 2 s. After 25 s without an answer it appends a line to `hang.log` (next to `panic.log`, with the last 8 scraper-window events from `scraper_engine::describe_window_activity`); if the main thread is still silent after 60 s it relaunches the app. Relaunches are bounded by `hang-relaunch.marker` (one unix timestamp per line): >= 120 s apart and at most 2 in 10 minutes, after which stalls are only logged, so a stall at every start cannot loop. This exists because `WebviewWindowBuilder::build()` runs on the main thread and has been seen to hang forever right after a batch of scraper windows closes; a Windows *application hang* (event 1002) writes no `panic.log`. Synchronous `#[tauri::command]`s also run on the main thread, so keep them well under 25 s (or make them `async`). The loop forgives wall-clock jumps from suspend/resume. Set `AOT_NO_WATCHDOG=1` when attaching a debugger. Window builds are also spaced >= 250 ms apart.
@@ -260,7 +270,8 @@ quality term are untouched. Writes bump `total_changes()`, so `read_memo.rs` dro
 ### Read memo
 
 `read_memo.rs` keeps the last JSON of the heavy reads (Pending and its count, the library, airing, both statistics pages, the
-catalogue's filter lists, the taste behind the deck) until `Db::changes()` moves, the minute changes or the scope differs. It
+catalogue's filter lists, the taste behind the deck) until `Db::changes()` moves, the minute changes (a quarter
+of an hour for all but Pending, the library and airing, `HeavyRead::now`) or the scope differs. It
 relies on the app writing through the single `state.db` connection: a second writing connection would serve stale answers.
 
 `commands/heavy_reads.rs` lists those reads (`reads!`, the first screens first) and, on desktop, works out again in a thread

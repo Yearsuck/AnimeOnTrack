@@ -17,6 +17,18 @@ pub struct HeavyRead {
     run: fn(&AppState, &Db, i64) -> Result<String, AppError>,
 }
 
+/// What has aired changes with the minute. The statistics only change with the day, which starts
+/// on a quarter of an hour everywhere, and they are most of the work.
+const BY_THE_MINUTE: [&str; 6] = ["pending_count", "pending_asc", "pending_desc", "airing_season", "library", "airing"];
+
+impl HeavyRead {
+    /// The moment its answer stands for.
+    fn now(&self) -> i64 {
+        let now = chrono::Utc::now().timestamp();
+        if BY_THE_MINUTE.contains(&self.name) { now } else { now - now.rem_euclid(15 * 60) }
+    }
+}
+
 fn json<T: Serialize>(answer: T) -> Result<String, AppError> {
     serde_json::to_string(&answer).map_err(|e| AppError::Internal(e.to_string()))
 }
@@ -65,8 +77,7 @@ pub fn answer(state: &AppState, read: &'static HeavyRead, scope: i64) -> Result<
 /// The same for a command that has the lock already.
 pub fn text(state: &AppState, db: &Db, read: &'static HeavyRead, scope: i64) -> Result<String, AppError> {
     state.read_memo.ask(read.name, scope);
-    let now = chrono::Utc::now().timestamp();
-    state.read_memo.text(read.name, db, scope, now, || (read.run)(state, db, scope))
+    state.read_memo.text(read.name, db, scope, read.now(), || (read.run)(state, db, scope))
 }
 
 /// Rings when the database may have changed.
@@ -137,7 +148,7 @@ fn refresh(state: &AppState, reader: &Db, budget: &mut Budget) -> Result<Duratio
     for read in ALL {
         let Some(scope) = state.read_memo.asked(read.name, WANTED) else { continue };
         wanted = true;
-        let look = || with_lock(&state.db, |db| key(db, scope, chrono::Utc::now().timestamp()));
+        let look = || with_lock(&state.db, |db| key(db, scope, read.now()));
         let before = look()?;
         if state.read_memo.is_fresh(read.name, before) {
             continue;
@@ -193,6 +204,7 @@ fn wait_for_data(state: &AppState, reader: &Db) {
             // The lock is poisoned: the screens say so themselves.
             Err(_) => return,
         };
+        reader.let_go_of_pages();
         state.bell.wait(again.max(SETTLE));
         std::thread::sleep(SETTLE);
     }
@@ -217,7 +229,7 @@ mod tests {
     }
 
     fn kept(state: &AppState, read: &HeavyRead, scope: i64) -> bool {
-        state.read_memo.is_fresh(read.name, state.with_db(|db| key(db, scope, chrono::Utc::now().timestamp())).unwrap())
+        state.read_memo.is_fresh(read.name, state.with_db(|db| key(db, scope, read.now())).unwrap())
     }
 
     /// Again if the clock went on to the next minute in between.

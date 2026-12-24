@@ -20,6 +20,8 @@ mod file_log;
 mod genres;
 mod hls;
 mod html_cache;
+#[cfg(windows)]
+mod idle_memory;
 mod manga;
 mod novel;
 mod library_export;
@@ -256,6 +258,8 @@ pub fn run() {
             // the Windows taskbar or off-screen on the current display.
             if let Some(main_win) = app.get_webview_window("main") {
                 window_fit::fit_window_to_work_area(&main_win);
+                #[cfg(windows)]
+                idle_memory::watch(&main_win);
             }
 
             // Start the main-thread liveness watchdog. It posts a tiny

@@ -272,8 +272,8 @@ a {
   align-items: center;
   gap: var(--sp-4);
   padding: var(--sp-2) var(--sp-5);
+  /* No blur: nothing scrolls behind the bar, and the GPU would redo it with every frame. */
   background: var(--overlay-bg);
-  backdrop-filter: blur(14px) saturate(140%);
   border-bottom: 1px solid var(--border-soft);
 }
 .brand {
@@ -886,7 +886,6 @@ textarea.input {
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   color: var(--accent);
-  backdrop-filter: blur(4px);
   /* Two chips share the top edge: the left one (Siguiendo) gets 55% so it fits
      a 150px card whole, the countdown gets the rest; 8px stays between them. */
   max-width: calc(55% - 12px);
@@ -1235,7 +1234,6 @@ html:not([data-platform="mobile"]) .topbar .tab {
   border: 1px solid var(--border);
   background: var(--overlay-strong);
   color: var(--text);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1919,6 +1917,10 @@ body:has(.update-banner) .scan-widget {
 .busy-label[data-busy] .busy-label-idle {
   opacity: 0;
   pointer-events: none;
+}
+.busy-label:not([data-busy]) .spinner {
+  /* Out of sight it would still have the window drawn again 60 times a second. */
+  animation: none;
 }
 .busy-label[data-busy] .busy-label-busy {
   opacity: 1;
@@ -3595,7 +3597,6 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   border-radius: 6px;
   background: var(--overlay-strong);
   color: var(--text);
-  backdrop-filter: blur(4px);
 }
 .spotlight-badge.badge-score {
   color: var(--accent);
@@ -3646,7 +3647,6 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   justify-content: center;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
     transform var(--dur-xfast) var(--ease-spring);
-  backdrop-filter: blur(4px);
 }
 @media (hover: hover) and (pointer: fine) {
   .spotlight-nav:hover {

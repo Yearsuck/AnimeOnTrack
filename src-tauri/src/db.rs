@@ -49,6 +49,11 @@ impl Db {
         Ok(Db { conn, quiet: Default::default() })
     }
 
+    /// Hands back the memory of the pages it keeps: they are read again in no time.
+    pub fn let_go_of_pages(&self) {
+        let _ = self.conn.execute_batch("PRAGMA shrink_memory;");
+    }
+
     /// Grows with every write but the quiet ones: what was read since is still good.
     pub fn changes(&self) -> Result<i64> {
         Ok(self.total_changes()? - self.quiet.get())
@@ -60,7 +65,7 @@ impl Db {
 
     /// For the background jobs that fill in AniList's data a few rows at a time, for minutes:
     /// their writes do not make `read_memo.rs` forget its answers, which change with the
-    /// minute anyway. End the job with [`Db::count_quiet_writes`].
+    /// clock anyway. End the job with [`Db::count_quiet_writes`].
     pub fn quietly<T>(&self, write: impl FnOnce(&Db) -> Result<T>) -> Result<T> {
         let before = self.total_changes()?;
         let out = write(self);
@@ -95,9 +100,10 @@ impl Db {
                 Ok(mode) => eprintln!("[db] journal_mode stayed {mode}"),
                 Err(e) => eprintln!("[db] could not enable WAL: {e}"),
             }
+            // 16 MB: with 8 the reads over the whole library take twice as long, with 32 the same.
             if let Err(e) = conn.execute_batch(
                 "PRAGMA synchronous = NORMAL;
-                 PRAGMA cache_size = -32000;
+                 PRAGMA cache_size = -16000;
                  PRAGMA temp_store = MEMORY;",
             ) {
                 eprintln!("[db] pragma tuning failed: {e}");
