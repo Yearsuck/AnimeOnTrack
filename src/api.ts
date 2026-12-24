@@ -46,6 +46,7 @@ import type {
   MonitorOption,
   PlayerSettings,
   SkipMode,
+  EndLabels,
   ListEntryMeta,
   NextAir,
   DownloadBatch,
@@ -96,7 +97,7 @@ export const openEpisode = (
     fullscreen?: boolean | null;
     replaces?: string | null;
     /** Words of the skip button, which the page of the viewer window draws. */
-    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string };
+    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string; end: EndLabels };
   }
 ) =>
   invoke<void>("open_episode", {
@@ -127,8 +128,9 @@ export const setPlayerSettings = (
   fullscreen: boolean,
   clean: boolean,
   adblock?: boolean,
-  skip?: SkipMode
-) => invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null, skip: skip ?? null });
+  skip?: SkipMode,
+  next?: SkipMode
+) => invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null, skip: skip ?? null, next: next ?? null });
 
 export const getAllowMeteredData = () => invoke<boolean>("get_allow_metered_data");
 

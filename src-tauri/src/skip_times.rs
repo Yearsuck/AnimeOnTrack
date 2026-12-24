@@ -61,6 +61,30 @@ pub struct SkipLabels {
     /// Jumping ahead in an episode nobody has timed.
     #[serde(default)]
     pub jump: String,
+    /// The question at the end; `{number}` is the next episode, `{seconds}` what is left.
+    #[serde(default)]
+    pub end: EndLabels,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EndLabels {
+    pub title: String,
+    pub next: String,
+    pub next_in: String,
+    pub seen: String,
+    pub seen_in: String,
+    pub no: String,
+}
+
+/// Hands the question at the end of the episode to the window's page. `from`: second from which it
+/// shows; `auto_from`: second from which it answers itself after a countdown.
+pub fn end_script(shown: &str, number: &str, next: Option<&str>, from: f64, auto_from: Option<f64>) -> Option<String> {
+    let labels = LABELS.lock().unwrap_or_else(|e| e.into_inner()).clone()?.end;
+    let end = serde_json::json!({
+        "number": number, "next": next, "from": from, "autoFrom": auto_from, "labels": labels,
+    });
+    let shown = serde_json::to_string(shown).ok()?;
+    Some(format!("(function(){{var p=window.__aotProgress;if(p&&p.end)p.end({shown},{end})}})()"))
 }
 
 /// The button's words, as the app last opened an episode with them: a language of its own for each
@@ -87,6 +111,16 @@ pub fn credits_start(segments: &[Segment], duration: f64) -> Option<f64> {
         .iter()
         .find(|s| s.kind == "ed" && !s.mixed && s.start > duration * 0.6 && s.end > duration - 60.0 && fits(s, duration))
         .map(|s| s.start)
+}
+
+/// From when the next episode can start by itself: with the credits when nothing comes after them,
+/// else in the last seconds.
+pub fn auto_next_from(segments: &[Segment], duration: f64) -> f64 {
+    let nothing_after = |s: &&Segment| s.kind == "ed" && s.end > duration - 10.0;
+    match credits_start(segments, duration) {
+        Some(at) if segments.iter().any(|s| nothing_after(&s)) => at,
+        _ => duration - 12.0,
+    }
 }
 
 /// Times taken on another cut of the episode would skip part of the story.
@@ -229,6 +263,9 @@ mod tests {
         let ed = [segment("ed", 1330.0, 1420.0, 1420.0)];
         assert_eq!(credits_start(&ed, 1430.0), Some(1330.0));
         assert_eq!(credits_start(&ed, 1500.0), None, "another cut");
+        assert_eq!(auto_next_from(&ed, 1420.0), 1330.0);
+        assert_eq!(auto_next_from(&[segment("ed", 1300.0, 1380.0, 1420.0)], 1420.0), 1408.0, "a scene after them");
+        assert_eq!(auto_next_from(&[], 1420.0), 1408.0);
         // Real case: credits in the middle, with a long scene after them.
         assert_eq!(credits_start(&[segment("ed", 1055.0, 1134.0, 1421.0)], 1421.0), None);
         assert_eq!(credits_start(&[segment("op", 1330.0, 1420.0, 1420.0)], 1420.0), None);
@@ -236,7 +273,7 @@ mod tests {
 
     #[test]
     fn the_page_gets_the_times_and_the_words() {
-        let labels = SkipLabels { op: "A \"b\"</script>".into(), recap: "r".into(), ed: "e".into(), back: "b".into(), jump: "j".into() };
+        let labels = SkipLabels { op: "A \"b\"</script>".into(), recap: "r".into(), ed: "e".into(), back: "b".into(), jump: "j".into(), end: Default::default() };
         set_labels(labels);
         let script = script_for("https://a.example/'\"x", &[segment("op", 1.0, 90.0, 1420.0)], SkipMode::Auto, true).unwrap();
         let call = script.split_once("p.skip(").unwrap().1.rsplit_once(")})()").unwrap().0;

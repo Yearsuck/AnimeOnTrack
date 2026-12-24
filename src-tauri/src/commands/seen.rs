@@ -24,6 +24,14 @@ pub async fn open_episode(
     if let Some(labels) = skip_labels {
         crate::skip_times::set_labels(labels);
     }
+    // The next episode opens as the one before was being watched.
+    #[cfg(desktop)]
+    let (monitor, fullscreen) = {
+        let old = replaces.as_deref().filter(|l| l.starts_with("viewer-")).and_then(|l| app.get_webview_window(l));
+        let full = old.as_ref().and_then(|w| w.is_fullscreen().ok()).filter(|f| *f);
+        let screen = old.and_then(|w| w.current_monitor().ok().flatten()).and_then(|m| m.name().cloned());
+        (monitor.or(screen), fullscreen.or(full))
+    };
     let (eff_monitor, eff_fullscreen, eff_clean) = {
         state.with_db(|db| {
             let mon = monitor.or_else(|| db.get_player_monitor().ok().flatten());
@@ -53,7 +61,7 @@ pub async fn open_episode(
     #[cfg(desktop)]
     let player = AppWindowPlayer;
     player
-        .open_with_options(&app, &ep, eff_monitor.as_deref(), eff_fullscreen, eff_clean)
+        .open_with_options(&app, &ep, eff_monitor.as_deref(), eff_fullscreen, eff_clean, replaces.is_some())
         .map_err(|e| e.to_string())?;
     // On a phone the episode went to the system browser: there is no window to close.
     #[cfg(mobile)]
@@ -139,7 +147,7 @@ pub async fn get_player_settings(state: State<'_, AppState>) -> Result<crate::mo
         let clean = db.get_player_clean()?;
         let adblock = db.get_player_adblock()?;
         let ads_blocked = db.get_ads_blocked()?.saturating_add(crate::ad_block::blocked_count());
-        Ok(crate::models::PlayerSettings { monitor, fullscreen, clean, adblock, skip: db.get_player_skip()?, ads_blocked })
+        Ok(crate::models::PlayerSettings { monitor, fullscreen, clean, adblock, skip: db.get_player_skip()?, next: db.get_player_next()?, ads_blocked })
     })?)
 }
 
@@ -152,6 +160,7 @@ pub async fn set_player_settings(
     clean: bool,
     adblock: Option<bool>,
     skip: Option<crate::skip_times::SkipMode>,
+    next: Option<crate::skip_times::SkipMode>,
 ) -> Result<(), String> {
     Ok(state.with_db(|db| {
         db.set_player_monitor(monitor.as_deref())?;
@@ -163,6 +172,9 @@ pub async fn set_player_settings(
         }
         if let Some(skip) = skip {
             db.set_player_skip(skip)?;
+        }
+        if let Some(next) = next {
+            db.set_player_next(next)?;
         }
         Ok(())
     })?)

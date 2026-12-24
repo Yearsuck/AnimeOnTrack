@@ -1,6 +1,6 @@
 // Runs in every frame of the viewer windows. The video is usually in an iframe of another site, so
 // each frame finds its own and tells the page of the window, where the app reads it.
-(function (saved) {
+(function (saved, play) {
   if (window.__aotProgress) return;
   // Challenge pages look for anything unusual; nothing to watch there anyway.
   if (/(^|\.)(challenges\.cloudflare\.com|hcaptcha\.com|recaptcha\.net|google\.com)$/.test(location.hostname)) return;
@@ -23,6 +23,8 @@
     var before = null, askedAt = 0;
     // Opening and credits of this page's episode, from the app, and the frame that has the video.
     var skip = null, player = null;
+    // The question at the end of the episode, and what was answered.
+    var end = null, choice = null;
 
     // What this window has seen of each page, over a reload or another episode in between: newer
     // than what the app knew when it opened the window.
@@ -39,6 +41,8 @@
     }
     var first = saved;
     saved = savedFor(state.page);
+    // The next episode, opened from the one before: it starts by itself. Not after a reload.
+    var start = play && !kept().last, openedAt = Date.now();
     // The page this window was on already: loaded again, not come back to after another episode.
     var again = arrive(state.page);
 
@@ -59,13 +63,19 @@
       state = { page: now, t: 0, d: 0 };
       saved = savedFor(now);
       again = arrive(now);
-      skip = null;
+      skip = end = choice = null;
     }
 
     window.__aotProgress = {
       read: function () {
         follow();
-        return state.d ? { url: location.href, t: state.t, d: state.d } : null;
+        return state.d ? { url: location.href, t: state.t, d: state.d, choice: choice } : null;
+      },
+      end: function (shown, question) {
+        follow();
+        if (page(shown) !== state.page || choice) return;
+        end = question;
+        if (player) player.postMessage({ aot: "end", end: end }, "*");
       },
       skip: function (shown, times) {
         follow();
@@ -82,11 +92,18 @@
 
     window.addEventListener("message", function (e) {
       var m = e.data;
+      if (m && m.aot === "choice" && end && e.source === player && /^(next|seen|no)$/.test(m.choice)) {
+        choice = m.choice;
+        end = null;
+        return;
+      }
+      if (m && m.aot === "waiting" && start && e.source && Date.now() - openedAt < 60000) e.source.postMessage({ aot: "play" }, "*");
       if (!m || m.aot !== "video" || !number(m.t) || !number(m.d)) return;
       follow();
       if (e.source) player = e.source;
       // Each time, for a player that was changed or loaded again.
       if (skip && e.source) e.source.postMessage({ aot: "skip", times: skip }, "*");
+      if (end && e.source) e.source.postMessage({ aot: "end", end: end }, "*");
       // The first sight of a video: tell its frame where it was left, in this window or before.
       if (m.ask) {
         askedAt = Date.now();
@@ -100,6 +117,7 @@
       }
       if (before && Math.abs(m.d - before.d) < 0.5 && m.t >= before.t - 30) return;
       before = null;
+      start = false;
       state.t = m.t;
       state.d = m.d;
       // Barely started: a reload that did not resume must not lose the minute it had.
@@ -117,6 +135,8 @@
     if (e.source !== window.top || !m) return;
     if (m.aot === "skip" && m.times && Array.isArray(m.times.segments) && m.times.labels) offer(m.times);
     if (m.aot === "press") press();
+    if (m.aot === "play") begin();
+    if (m.aot === "end" && m.end && m.end.labels && number(m.end.from)) ask(m.end);
     if (m.aot !== "resume" || !number(m.t) || !number(m.d)) return;
     resume = m;
   });
@@ -126,6 +146,27 @@
     for (var i = 0; i < all.length; i++)
       if (isFinite(all[i].duration) && all[i].duration >= MIN_SECONDS && (!best || all[i].duration > best.duration)) best = all[i];
     return best;
+  }
+
+  // Asks once a second whether to start, until it plays or the viewer takes over.
+  var over = !play, presses = 0;
+  if (play) {
+    window.addEventListener("pointerdown", function () { over = true; }, true);
+    setInterval(function () { if (!over) window.top.postMessage({ aot: "waiting" }, "*"); }, 1000);
+  }
+
+  function begin() {
+    if (over) return;
+    var video = longest();
+    if (video && !video.paused) { over = true; return; }
+    if (video) {
+      var started = video.play();
+      if (started && started.catch) started.catch(function () {});
+      return;
+    }
+    // Players that load the video when their button is pressed.
+    var big = document.querySelector(".jw-display-icon-container .jw-icon-display, .vjs-big-play-button, .plyr__control--overlaid");
+    if (big && presses++ < 3) big.click();
   }
 
   function sourceOf(video) { return video.currentSrc || video.src; }
@@ -145,6 +186,8 @@
       resume = null;
       skipped = {};
       undo = null;
+      question = null;
+      closeCard();
       if (button) hide();
       times = null;
       tell(video, true);
@@ -224,7 +267,8 @@
     var video = asked;
     // Taken off the page, or changed to another episode that the times are not for.
     if (!times || !video || !video.isConnected || sourceOf(video) !== askedFor) return hide();
-    var s = video.seeking ? null : action(video);
+    // The question at the end takes its place.
+    var s = video.seeking || card ? null : action(video);
     // The credits or the opening over a scene are left to the viewer.
     if (s && times.auto && !s.mixed && (s.kind === "op" || s.kind === "ed" || s.kind === "recap") && !skipped[s.kind]) {
       // Going on from the saved minute comes first.
@@ -257,6 +301,105 @@
     asked.currentTime = s.to;
     hide();
     return true;
+  }
+
+  // The question at the end: seen and the next one, seen, or not yet. By itself after a countdown
+  // when the viewer wants that; anything they do with the video stops it.
+  var COUNTDOWN = 10;
+  var question = null, answered = "", card = null, primary = null, startedAt = 0, stopped = false, asking = false;
+
+  function ask(q) {
+    question = q;
+    if (asking) return;
+    asking = true;
+    setInterval(showEnd, 500);
+  }
+
+  function showEnd() {
+    var video = asked;
+    if (!question || !video || !video.isConnected || sourceOf(video) !== askedFor || answered === askedFor) return closeCard();
+    // Gone back to see something again.
+    if (video.currentTime < question.from && !video.ended) { stopped = false; startedAt = 0; return closeCard(); }
+    if (!card) openCard();
+    var l = question.labels, next = question.next;
+    var counting = number(question.autoFrom) && !stopped && (video.ended || (!video.paused && video.currentTime >= question.autoFrom));
+    if (!counting) {
+      if (startedAt && video.paused && !video.ended) stopped = true;
+      startedAt = 0;
+      primary.textContent = fill(next ? l.next : l.seen, "");
+      return;
+    }
+    if (!startedAt) startedAt = Date.now();
+    var left = Math.ceil(COUNTDOWN - (Date.now() - startedAt) / 1000);
+    if (left <= 0) return choose(next ? "next" : "seen");
+    primary.textContent = fill(next ? l.next_in : l.seen_in, left);
+  }
+
+  function fill(text, seconds) {
+    return String(text || "").replace("{number}", question.next || question.number).replace("{seconds}", seconds);
+  }
+
+  function choose(what) {
+    answered = askedFor;
+    closeCard();
+    // Where it is right now: the app only listens at the end of the episode.
+    if (asked) tell(asked);
+    window.top.postMessage({ aot: "choice", choice: what }, "*");
+    // The next one opens in a moment: this one should not go on sounding behind it.
+    if (what === "next" && asked && asked.pause) asked.pause();
+  }
+
+  function piece(tag, look) {
+    var el = document.createElement(tag);
+    for (var k in look) el.style.setProperty(k, look[k], "important");
+    return el;
+  }
+
+  function openCard() {
+    var l = question.labels, FONT = "600 15px/1.3 system-ui, sans-serif";
+    hide();
+    card = piece("div", {
+      all: "initial", position: "fixed", inset: "auto 4% 14% auto", margin: "0", "z-index": "2147483647",
+      display: "grid", gap: "12px", padding: "16px 18px", "border-radius": "12px", border: "1px solid rgba(255,255,255,.22)",
+      background: "rgba(18,18,20,.92)", color: "#fff", font: FONT, "box-shadow": "0 8px 30px rgba(0,0,0,.5)"
+    });
+    if (card.showPopover) card.setAttribute("popover", "manual");
+    var title = piece("div", { all: "initial", font: FONT, color: "#fff" });
+    title.textContent = String(l.title || "").replace("{number}", question.number);
+    var row = piece("div", { all: "initial", display: "flex", gap: "8px", "flex-wrap": "wrap" });
+    function add(text, what, strong) {
+      var b = piece("button", {
+        all: "initial", padding: "10px 16px", "border-radius": "8px", cursor: "pointer", font: FONT, color: "#fff",
+        background: strong ? "#d92f2f" : "rgba(255,255,255,.14)"
+      });
+      b.type = "button";
+      b.textContent = text;
+      b.__aotChoice = what;
+      row.appendChild(b);
+      return b;
+    }
+    primary = add("", question.next ? "next" : "seen", true);
+    if (question.next) add(l.seen, "seen", false);
+    add(l.no, "no", false);
+    card.appendChild(title);
+    card.appendChild(row);
+    raiseCard();
+  }
+
+  function raiseCard() {
+    if (!card) return;
+    try {
+      if (card.showPopover) {
+        if (!card.isConnected) document.documentElement.appendChild(card);
+        else card.hidePopover();
+        card.showPopover();
+      } else (document.fullscreenElement || document.documentElement).appendChild(card);
+    } catch (e) {}
+  }
+
+  function closeCard() {
+    if (card) card.remove();
+    card = primary = null;
   }
 
   function set(name, value) { button.style.setProperty(name, value, "important"); }
@@ -292,6 +435,7 @@
     } catch (e) {}
   }
   document.addEventListener("fullscreenchange", raise);
+  document.addEventListener("fullscreenchange", raiseCard);
 
   function hide() {
     shown = null;
@@ -300,11 +444,17 @@
 
   ["pointerdown", "mousedown", "pointerup", "mouseup", "touchstart", "touchend", "click", "dblclick"].forEach(function (type) {
     window.addEventListener(type, function (e) {
-      if (!button || !shown || e.composedPath()[0] !== button) return;
+      var path = e.composedPath();
+      if (card && path.indexOf(card) >= 0) {
+        e.stopImmediatePropagation();
+        if (type === "click" && path[0].__aotChoice) choose(path[0].__aotChoice);
+        return;
+      }
+      if (!button || !shown || path[0] !== button) return;
       e.stopImmediatePropagation();
       if (type !== "click") return;
       press();
       hide();
     }, true);
   });
-})(__SAVED__);
+})(__SAVED__, __PLAY__);

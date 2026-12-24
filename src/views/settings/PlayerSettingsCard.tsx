@@ -7,12 +7,18 @@ import { useSettingSave } from "../../lib/useSettingSave";
 import type { MonitorOption, SkipMode } from "../../types";
 import type { MessageKey } from "../../i18n";
 
-type PlayerPrefs = { monitor: string; fullscreen: boolean; clean: boolean; adblock: boolean; skip: SkipMode };
+type PlayerPrefs = { monitor: string; fullscreen: boolean; clean: boolean; adblock: boolean; skip: SkipMode; next: SkipMode };
 
 const SKIP_MODES: { mode: SkipMode; label: MessageKey }[] = [
   { mode: "button", label: "settings.playerSkipButton" },
   { mode: "auto", label: "settings.playerSkipAuto" },
   { mode: "off", label: "settings.playerSkipOff" },
+];
+
+const NEXT_MODES: { mode: SkipMode; label: MessageKey }[] = [
+  { mode: "button", label: "settings.playerNextButton" },
+  { mode: "auto", label: "settings.playerNextAuto" },
+  { mode: "off", label: "settings.playerNextOff" },
 ];
 
 /// Player preferences card: select target screen and windowed vs full-screen mode.
@@ -25,6 +31,7 @@ export function PlayerSettingsCard() {
     clean: true,
     adblock: true,
     skip: "button",
+    next: "button",
   });
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -41,6 +48,7 @@ export function PlayerSettingsCard() {
           clean: settings.clean,
           adblock: settings.adblock,
           skip: settings.skip,
+          next: settings.next,
         });
       })
       .catch((err) => {
@@ -52,7 +60,7 @@ export function PlayerSettingsCard() {
 
   const update = (patch: Partial<PlayerPrefs>) =>
     save(patch, (n) =>
-      setPlayerSettings(n.monitor.trim() === "" ? null : n.monitor, n.fullscreen, n.clean, n.adblock, n.skip),
+      setPlayerSettings(n.monitor.trim() === "" ? null : n.monitor, n.fullscreen, n.clean, n.adblock, n.skip, n.next),
     );
 
   const targetMonitor = prefs.monitor;
@@ -142,6 +150,23 @@ export function PlayerSettingsCard() {
               active={prefs.skip === mode}
               aria-pressed={prefs.skip === mode}
               onClick={() => update({ skip: mode })}
+            >
+              {t(label)}
+            </Chip>
+          ))}
+        </div>
+      </SettingsRow>
+
+      <SettingsRow label={t("settings.playerNext")} labelId="sf-settings-playerNext" group>
+        <p className="settings-section-desc">{t("settings.playerNextHelp")}</p>
+        <div className="row">
+          {NEXT_MODES.map(({ mode, label }) => (
+            <Chip
+              key={mode}
+              disabled={disabled}
+              active={prefs.next === mode}
+              aria-pressed={prefs.next === mode}
+              onClick={() => update({ next: mode })}
             >
               {t(label)}
             </Chip>

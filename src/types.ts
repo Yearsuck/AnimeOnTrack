@@ -433,6 +433,8 @@ export interface PlayerSettings {
   clean: boolean;
   adblock: boolean;
   skip: SkipMode;
+  /** At the end of an episode. */
+  next: SkipMode;
   ads_blocked: number;
 }
 
@@ -476,6 +478,22 @@ export interface FinishedEpisode {
   next_number: string | null;
   next_url: string | null;
   window: string;
+}
+
+/** Payload of `episode-answered`: the question at the end, answered over the video. */
+export interface EndAnswer {
+  episode: FinishedEpisode;
+  choice: "next" | "seen" | "no";
+}
+
+/** Words of that question, which the page of the viewer window draws. */
+export interface EndLabels {
+  title: string;
+  next: string;
+  next_in: string;
+  seen: string;
+  seen_in: string;
+  no: string;
 }
 
 export interface RecapShow {

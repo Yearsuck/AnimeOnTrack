@@ -145,6 +145,16 @@ impl Db {
         self.set_setting("player_skip", mode.as_str())
     }
 
+    /// What to do over the video at the end of an episode. Buttons by default.
+    pub fn get_player_next(&self) -> Result<crate::skip_times::SkipMode> {
+        let stored = self.get_setting("player_next")?;
+        Ok(stored.as_deref().and_then(crate::skip_times::SkipMode::parse).unwrap_or_default())
+    }
+
+    pub fn set_player_next(&self, mode: crate::skip_times::SkipMode) -> Result<()> {
+        self.set_setting("player_next", mode.as_str())
+    }
+
     /// User preference: enable advanced ad blocking via open filter lists.
     /// Defaults to `true` when never set.
     pub fn get_player_adblock(&self) -> Result<bool> {

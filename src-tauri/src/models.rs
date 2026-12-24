@@ -542,6 +542,7 @@ mod tests {
             clean: false,
             adblock: true,
             skip: crate::skip_times::SkipMode::Button,
+            next: Default::default(),
             ads_blocked: 0,
         };
         let j = serde_json::to_string(&p).unwrap();
@@ -602,6 +603,9 @@ pub struct PlayerSettings {
     /// Opening and credits: `off`, a `button`, or `auto`.
     #[serde(default)]
     pub skip: crate::skip_times::SkipMode,
+    /// At the end of an episode: `off`, a `button` over the video, or `auto`matically the next one.
+    #[serde(default)]
+    pub next: crate::skip_times::SkipMode,
     /// Ad and tracker requests refused so far.
     #[serde(default)]
     pub ads_blocked: u64,

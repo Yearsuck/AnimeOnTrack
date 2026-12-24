@@ -5,10 +5,12 @@ import { useT } from "../i18n";
 import { launchEpisode } from "../lib/launchEpisode";
 import { resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { usePresence } from "../lib/usePresence";
-import type { FinishedEpisode } from "../types";
+import type { EndAnswer, FinishedEpisode } from "../types";
 import "../styles/watched.css";
 
 const EXIT_MS = 200;
+
+const sameEpisode = (a: FinishedEpisode, b: FinishedEpisode) => a.series_id === b.series_id && a.number === b.number;
 
 /** Asks what to do with the episode that has just ended in a viewer window. It waits for an answer
  *  because nobody is looking at this window while the credits roll. */
@@ -25,8 +27,7 @@ export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<
 
   useEffect(() => {
     const unlisten = listen<FinishedEpisode>("episode-finished", (e) => {
-      const same = (q: FinishedEpisode) => q.series_id === e.payload.series_id && q.number === e.payload.number;
-      setQueue((all) => (all.some(same) ? all : [...all, e.payload]));
+      setQueue((all) => (all.some((q) => sameEpisode(q, e.payload)) ? all : [...all, e.payload]));
     });
     return () => {
       unlisten.then((f) => f());
@@ -39,12 +40,30 @@ export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<
 
   function answered(done: FinishedEpisode) {
     setFailed(false);
-    setQueue((all) => all.filter((q) => q !== done));
+    setQueue((all) => all.filter((q) => !sameEpisode(q, done)));
   }
+
+  // The same question over the video, answered there. If marking it fails, it stays asked here.
+  const onAnswer = useRef<(a: EndAnswer) => void>(() => {});
+  onAnswer.current = ({ episode: done, choice }) => {
+    if (choice === "no") return answered(done);
+    setQueue((all) => (all.some((q) => sameEpisode(q, done)) ? all : [...all, done]));
+    void finish(done, choice === "next", null);
+  };
+  useEffect(() => {
+    const unlisten = listen<EndAnswer>("episode-answered", (e) => onAnswer.current(e.payload));
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
 
   async function markSeen(origin: Element | null) {
     // Nothing to answer while it is leaving.
-    if (busy.current || !episode) return;
+    if (episode) await finish(episode, origin !== null, origin);
+  }
+
+  async function finish(episode: FinishedEpisode, next: boolean, origin: Element | null) {
+    if (busy.current) return;
     busy.current = true;
     try {
       await setSeenCascade(episode.series_id, episode.number, true, true);
@@ -56,13 +75,13 @@ export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<
       busy.current = false;
     }
     answered(episode);
-    if (origin && episode.next_url) {
+    if (next && episode.next_url) {
       void launchEpisode({
         url: episode.next_url,
         origin,
         title: episode.title,
         episode: episode.next_number,
-        cover,
+        cover: resolveCoverUrl(episode.cover_url),
         replaces: episode.window,
       });
     }
