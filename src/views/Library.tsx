@@ -8,6 +8,7 @@ import { Menu } from "../components/Menu";
 import { parseWatchStatus, watchStatusKey, WATCH_STATUSES, type WatchStatus } from "../lib/watchStatus";
 import { PosterCard } from "../components/PosterCard";
 import { BatchBar } from "../components/BatchBar";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { GradualGrid } from "../components/GradualGrid";
 import { GenreFilter } from "../components/library/GenreFilter";
 import { LibraryFilterBar, SegRow } from "../components/library/LibraryFilterBar";
@@ -435,7 +436,6 @@ export function Library({
 
   async function bulkRemove() {
     if (selected.size === 0) return;
-    if (!window.confirm(t("library.bulkRemoveConfirm", { count: selected.size }))) return;
     setBatching(true);
     try {
       const ids = [...selected];
@@ -693,14 +693,13 @@ export function Library({
                   >
                     {t("library.moveToWant")}
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={bulkRemove}
-                    disabled={batching}
-                  >
-                    {t("library.bulkRemove")}
-                  </button>
+                  <ConfirmButton
+                    label={t("library.bulkRemove")}
+                    question={t("library.bulkRemoveConfirm", { count: selected.size })}
+                    className="btn btn-ghost"
+                    disabled={batching || selected.size === 0}
+                    onConfirm={() => void bulkRemove()}
+                  />
                   <button
                     type="button"
                     className="btn btn-ghost"

@@ -11,12 +11,16 @@ export function useLinkQueue() {
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const [statuses, setStatuses] = useState<LinkStatus[]>([]);
 
+  const forgotten = useRef(new Set<string>());
+
   const upsert = useCallback((next: LinkStatus) => {
+    if (forgotten.current.has(next.title)) return;
     setStatuses((prev) => [next, ...prev.filter((s) => s.id !== next.id)].slice(0, 2));
   }, []);
 
   const enqueue = useCallback(
     (seriesId: number, title: string) => {
+      forgotten.current.delete(title);
       upsert({ id: seriesId, title, state: "searching" });
       chainRef.current = chainRef.current
         .then(() => linkCatalogSeries(seriesId))
@@ -37,5 +41,11 @@ export function useLinkQueue() {
     [upsert]
   );
 
-  return { statuses, enqueue };
+  /** The decision was taken back: what became of its search says nothing any more. */
+  const forget = useCallback((title: string) => {
+    forgotten.current.add(title);
+    setStatuses((prev) => prev.filter((s) => s.title !== title));
+  }, []);
+
+  return { statuses, enqueue, forget };
 }

@@ -622,6 +622,8 @@ pub struct ListEntryMeta {
     pub popularity: Option<i64>,
     pub genres: Vec<String>,
     pub cover_url: Option<String>,
+    /// It continues a story of which nothing has been watched.
+    pub after_unwatched: bool,
 }
 
 #[cfg(test)]
@@ -740,6 +742,7 @@ mod tests {
             popularity: Some(50000),
             genres: vec!["Action".into(), "Fantasy".into()],
             cover_url: Some("https://example.com/cover.jpg".into()),
+            after_unwatched: true,
         };
         let j = serde_json::to_string(&m).unwrap();
         let back: ListEntryMeta = serde_json::from_str(&j).unwrap();

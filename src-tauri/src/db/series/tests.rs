@@ -2554,3 +2554,27 @@ fn an_unlinked_finished_show_is_not_airing_because_another_site_lists_it() {
     let items = db.list_library().unwrap();
     assert_eq!((items.len(), items[0].series.is_airing), (1, false));
 }
+
+#[test]
+fn a_later_season_waits_until_the_one_before_it_has_been_begun() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a", "animeytx").unwrap();
+    for (id, title) in [(1, "Show"), (2, "Show 2")] {
+        db.upsert_catalog_anime(&catalog_anime_full(id, title, &["Drama"], "TV", Some(12), None), id).unwrap();
+    }
+    db.conn.execute("INSERT INTO anilist_catalog_relations VALUES (1, 2, 'SEQUEL')", []).unwrap();
+    let first = series_in(&db, src, "show", "Show", None);
+    let second = series_in(&db, src, "show-2", "Show 2", None);
+    db.set_anilist_id(first, 1).unwrap();
+    db.set_anilist_id(second, 2).unwrap();
+    let later = |db: &Db| db.list_entry_meta(&[first, second]).unwrap().iter().map(|m| m.after_unwatched).collect::<Vec<_>>();
+    assert_eq!(later(&db), [false, true]);
+    db.set_watched_externally(first, true).unwrap();
+    assert_eq!(later(&db), [false, false]);
+
+    // Another part before it, not watched, does not matter; nor does a film before the first season.
+    db.upsert_catalog_anime(&catalog_anime_full(3, "Show 1.5", &["Drama"], "TV", Some(12), None), 3).unwrap();
+    db.upsert_catalog_anime(&catalog_anime_full(4, "Show: the film", &["Drama"], "MOVIE", Some(1), None), 4).unwrap();
+    db.conn.execute("INSERT INTO anilist_catalog_relations VALUES (2, 3, 'PREQUEL'), (1, 4, 'PREQUEL')", []).unwrap();
+    assert_eq!(later(&db), [false, false]);
+}

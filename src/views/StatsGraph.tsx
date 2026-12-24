@@ -71,6 +71,12 @@ const DIM_LABEL = 0.45;
 const MIN_HEIGHT = 500;
 const BOTTOM_MARGIN = 24;
 const AUTO_ROTATE_SPEED = 0.35;
+/** The map turns for a while when it is opened, slows down and stays still: drawing it without end keeps
+    two or three processor cores busy. */
+const ORBIT_MS = 14_000;
+const ORBIT_SLOWS_MS = 3000;
+/** How long it is still drawn after something changed or the pointer moved: a camera flight takes 1 s. */
+const SETTLE_MS = 3000;
 const DISC_PX = 96;
 
 type GNode = {
@@ -153,7 +159,7 @@ function setObjectOpacity(obj: THREE.Object3D, opacity: number): void {
 }
 
 /** Round disc in the genre colour, with the cover drawn inside once it loads. */
-function makeDisc(color: string, coverSrc: string | null, isAlive: () => boolean): THREE.SpriteMaterial {
+function makeDisc(color: string, coverSrc: string | null, isAlive: () => boolean, onCover: () => void): THREE.SpriteMaterial {
   const canvas = document.createElement("canvas");
   canvas.width = DISC_PX;
   canvas.height = DISC_PX;
@@ -183,6 +189,7 @@ function makeDisc(color: string, coverSrc: string | null, isAlive: () => boolean
       ctx.drawImage(img, c - w / 2, c - h / 2, w, h);
       ctx.restore();
       texture.needsUpdate = true;
+      onCover();
     };
     img.src = coverSrc;
   }
@@ -270,6 +277,15 @@ export function StatsGraph({
   const { theme } = useTheme();
   const graphRef = useRef<ForceGraphMethods<NodeObject<GNode>, GLink> | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Nothing is drawn while it is asleep; the canvas keeps its last picture.
+  const [awake, setAwake] = useState(true);
+  const awakeUntilRef = useRef(0);
+  const orbitEndRef = useRef(0);
+  const layoutRunningRef = useRef(true);
+  const wake = useCallback((ms: number) => {
+    awakeUntilRef.current = Math.max(awakeUntilRef.current, performance.now() + ms);
+    setAwake(true);
+  }, []);
 
   const [height, setHeight] = useState(MIN_HEIGHT);
   const [width, setWidth] = useState(0);
@@ -453,9 +469,37 @@ export function StatsGraph({
   useEffect(() => {
     const fg = graphRef.current;
     if (!fg) return;
-    if (active) fg.resumeAnimation();
+    if (active && awake) fg.resumeAnimation();
     else fg.pauseAnimation();
-  }, [active, hasGraph]);
+  }, [active, awake, hasGraph]);
+
+  useEffect(() => {
+    if (!active || !hasGraph) return;
+    orbitEndRef.current = performance.now() + ORBIT_MS;
+    wake(ORBIT_MS);
+  }, [active, hasGraph, wake]);
+  useEffect(() => {
+    layoutRunningRef.current = true;
+    wake(SETTLE_MS);
+  }, [graphData, wake]);
+  useEffect(() => wake(SETTLE_MS), [selection, kindFilter, tokens, width, height, t, wake]);
+  useEffect(() => {
+    if (!active || !awake) return;
+    const timer = window.setInterval(() => {
+      if (!layoutRunningRef.current && performance.now() > awakeUntilRef.current) setAwake(false);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [active, awake]);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const touched = () => wake(SETTLE_MS);
+    const events = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
+    for (const e of events) el.addEventListener(e, touched, { passive: true, capture: true });
+    return () => {
+      for (const e of events) el.removeEventListener(e, touched, { capture: true });
+    };
+  }, [wake]);
 
   // ---- labels: constant on-screen size, redrawn on theme / filter / language ----
   const fov = useCallback(() => {
@@ -513,7 +557,7 @@ export function StatsGraph({
         const show = showById.get(node.showId!);
         const cover = show?.coverUrl && /^(data|file):/.test(show.coverUrl) ? resolveCoverUrl(show.coverUrl) : null;
         const sprite: THREE.Sprite = new THREE.Sprite(
-          makeDisc(node.color, cover, (): boolean => nodeObjectsRef.current.get(id) === sprite)
+          makeDisc(node.color, cover, (): boolean => nodeObjectsRef.current.get(id) === sprite, () => wake(500))
         );
         sprite.scale.set(node.size, node.size, 1);
         obj = sprite;
@@ -523,7 +567,7 @@ export function StatsGraph({
       nodeObjectsRef.current.set(id, obj);
       return obj;
     },
-    [showById]
+    [showById, wake]
   );
 
   // Drop objects of nodes that left the graph.
@@ -617,11 +661,17 @@ export function StatsGraph({
   // not make labels jump. The lift is applied through sprite.center (in
   // units of the pill's own height, since the label keeps a fixed px size).
   useEffect(() => {
-    if (!active || !hasGraph) return;
+    if (!active || !awake || !hasGraph) return;
     let raf = 0;
     const v = new THREE.Vector3();
     const step = () => {
       raf = requestAnimationFrame(step);
+      const controls = graphRef.current?.controls() as { autoRotate?: boolean; autoRotateSpeed?: number } | undefined;
+      if (controls?.autoRotate) {
+        const left = orbitEndRef.current - performance.now();
+        controls.autoRotateSpeed = AUTO_ROTATE_SPEED * Math.min(1, Math.max(0, left / ORBIT_SLOWS_MS));
+        if (left <= 0) controls.autoRotate = false;
+      }
       const cam = graphRef.current?.camera();
       if (!cam || !width || !height) return;
       const items: ScreenLabel[] = [];
@@ -649,7 +699,7 @@ export function StatsGraph({
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [active, hasGraph, width, height, reducedMotion]);
+  }, [active, awake, hasGraph, width, height, reducedMotion]);
 
   // ---- forces ----
   useEffect(() => {
@@ -741,6 +791,8 @@ export function StatsGraph({
   );
 
   const handleEngineStop = useCallback(() => {
+    layoutRunningRef.current = false;
+    wake(SETTLE_MS);
     for (const n of graphData.nodes) {
       if (n.type === "show" && n.x !== undefined && n.y !== undefined && n.z !== undefined) {
         positionsRef.current.set(n.id as string, { x: n.x, y: n.y, z: n.z });
@@ -752,9 +804,9 @@ export function StatsGraph({
       didFitRef.current = true;
       fitVisible(600);
     }
-  }, [graphData, structuralKey, fitVisible]);
+  }, [graphData, structuralKey, fitVisible, wake]);
 
-  // ---- gentle idle orbit (never with reduced motion, stops for good once the user moves the camera) ----
+  // ---- gentle orbit on opening (never with reduced motion, stops for good once the user moves the camera) ----
   useEffect(() => {
     const controls = graphRef.current?.controls() as
       | {
@@ -771,7 +823,8 @@ export function StatsGraph({
     };
     controls.addEventListener?.("start", onStart);
     controls.autoRotateSpeed = AUTO_ROTATE_SPEED;
-    controls.autoRotate = active && !reducedMotion && !userMovedRef.current && selection === null;
+    controls.autoRotate =
+      active && !reducedMotion && !userMovedRef.current && selection === null && performance.now() < orbitEndRef.current;
     return () => controls.removeEventListener?.("start", onStart);
   }, [active, reducedMotion, selection, hasGraph]);
 

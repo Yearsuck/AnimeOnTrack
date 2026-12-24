@@ -368,6 +368,7 @@ pub fn run() {
             commands::set_player_settings,
             commands::set_seen,
             commands::set_seen_cascade,
+            commands::undo_seen,
 
             commands::list_episodes,
             commands::rescan_airing,
@@ -438,6 +439,7 @@ pub fn run() {
             commands::download_all_pending,
             commands::delete_series_downloads,
             commands::cancel_download,
+            commands::cancel_all_downloads,
             commands::active_downloads,
             commands::delete_download,
             commands::get_downloads_size,

@@ -358,8 +358,8 @@ pub async fn set_seen_cascade(
     number: String,
     seen: bool,
     from_pending: Option<bool>,
-) -> Result<(), String> {
-    let (affected_ids, auto_delete, downloads_dir, finished, sids) = state.with_db(|db| {
+) -> Result<Marked, String> {
+    let (affected_ids, auto_delete, downloads_dir, finished, sids, marked) = state.with_db(|db| {
         let mut sids = db
             .canonical_series_ids(series_id)
             .unwrap_or_else(|_| vec![series_id]);
@@ -391,6 +391,7 @@ pub async fn set_seen_cascade(
             vec![]
         };
         let was_finished = db.finished_total(&sids).ok().flatten().is_some();
+        let before = db.seen_marks(&sids)?;
         if seen && from_pending == Some(true) {
             db.set_seen_cascade_from_pending(series_id, &sids, &number)?;
         } else {
@@ -402,9 +403,11 @@ pub async fn set_seen_cascade(
             (true, false) => Some(None),
             _ => None,
         };
+        let changed = db.seen_marks(&sids)?.changed_since(&before);
+        let marked = Marked { changed, undo: keep_for_undo(before) };
         let auto_delete = db.get_auto_delete_seen_downloads().unwrap_or(true);
         let downloads_dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
-        Ok((affected_ids, auto_delete, downloads_dir, finished, sids))
+        Ok((affected_ids, auto_delete, downloads_dir, finished, sids, marked))
     })?;
     if let Some(card) = finished {
         let _ = app.emit("show-finished", serde_json::json!({ "series_ids": sids, "card": card }));
@@ -418,6 +421,56 @@ pub async fn set_seen_cascade(
             Ok(())
         })?;
     }
+    Ok(marked)
+}
+
+/// What `set_seen_cascade` did.
+#[derive(serde::Serialize)]
+pub struct Marked {
+    /// How many episodes changed.
+    changed: usize,
+    /// For `undo_seen`.
+    undo: u64,
+}
+
+/// The marks of each show as they were before the last clicks, dates included: an un-marking leaves
+/// those nowhere else. Until the app closes.
+static BEFORE_MARKS: std::sync::Mutex<Vec<(u64, crate::db::SeenMarks)>> = std::sync::Mutex::new(Vec::new());
+const UNDOS_KEPT: usize = 5;
+
+fn keep_for_undo(marks: crate::db::SeenMarks) -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut kept = BEFORE_MARKS.lock_or_recover();
+    kept.push((id, marks));
+    if kept.len() > UNDOS_KEPT {
+        kept.remove(0);
+    }
+    id
+}
+
+/// The marks to go back to, unless the show was marked again since (in the player, for instance):
+/// that would be undone with it.
+fn take_undo(id: u64) -> Option<crate::db::SeenMarks> {
+    let mut kept = BEFORE_MARKS.lock_or_recover();
+    let at = kept.iter().position(|(kept_id, _)| *kept_id == id)?;
+    let touched_since = kept[at + 1..].iter().any(|(_, later)| later.sids.iter().any(|sid| kept[at].1.sids.contains(sid)));
+    (!touched_since).then(|| kept.remove(at).1)
+}
+
+/// Undoes one `set_seen_cascade`, by the number it answered.
+#[tauri::command]
+pub async fn undo_seen(app: AppHandle, state: State<'_, AppState>, undo: u64) -> Result<(), String> {
+    let Some(marks) = take_undo(undo) else {
+        return Err("nothing to undo".into());
+    };
+    state.with_db(|db| {
+        db.restore_seen_marks(&marks)?;
+        if db.finished_total(&marks.sids)?.is_none() {
+            let _ = app.emit("show-finished", serde_json::json!({ "series_ids": &marks.sids, "card": null }));
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 

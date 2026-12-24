@@ -1,7 +1,7 @@
 import type { Episode } from "../types";
 
 type Target = Pick<Episode, "series_id" | "number">;
-type SetSeen = (seriesId: number, number: string, seen: boolean, fromPending?: boolean) => Promise<void>;
+type SetSeen = (seriesId: number, number: string, seen: boolean, fromPending?: boolean) => Promise<unknown>;
 
 /**
  * "Ponerme al día": mark every pending episode of a series seen (`eps` ascending).

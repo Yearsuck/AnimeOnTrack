@@ -6,6 +6,7 @@ import {
   setBacklogStatus,
   startWatching,
 } from "../../../api";
+import { ConfirmButton } from "../../../components/ConfirmButton";
 import { useT } from "../../../i18n";
 import type { ListTab, ListasEntry } from "./types";
 
@@ -41,14 +42,7 @@ export function BulkActionBar({
     visibleEntries.length > 0 &&
     visibleEntries.every((e) => selectedIds.has(e.series.id));
 
-  const runBatch = async (
-    action: (id: number) => Promise<unknown>,
-    confirmPrompt?: string
-  ) => {
-    if (confirmPrompt && !window.confirm(confirmPrompt)) {
-      return;
-    }
-
+  const runBatch = async (action: (id: number) => Promise<unknown>) => {
     setProcessing(true);
     setFailureMsg(null);
     // Only entries that are still visible; hidden ids are never touched.
@@ -135,19 +129,13 @@ export function BulkActionBar({
             >
               {t("discover.listas.bulkMoveToWatched")}
             </button>
-            <button
-              type="button"
+            <ConfirmButton
+              label={t("discover.listas.bulkRemove")}
+              question={t("discover.listas.bulkRemoveConfirm", { count })}
               className="btn btn-ghost"
               disabled={processing || count === 0}
-              onClick={() =>
-                runBatch(
-                  (id) => reclassifySeries(id, "None"),
-                  t("discover.listas.bulkRemoveConfirm", { count })
-                )
-              }
-            >
-              {t("discover.listas.bulkRemove")}
-            </button>
+              onConfirm={() => void runBatch((id) => reclassifySeries(id, "None"))}
+            />
           </>
         )}
 
@@ -161,19 +149,13 @@ export function BulkActionBar({
             >
               {t("discover.listas.bulkMoveToWant")}
             </button>
-            <button
-              type="button"
+            <ConfirmButton
+              label={t("discover.listas.bulkDelete")}
+              question={t("discover.listas.bulkDeleteConfirm", { count })}
               className="btn btn-danger"
               disabled={processing || count === 0}
-              onClick={() =>
-                runBatch(
-                  (id) => deleteSeries(id),
-                  t("discover.listas.bulkDeleteConfirm", { count })
-                )
-              }
-            >
-              {t("discover.listas.bulkDelete")}
-            </button>
+              onConfirm={() => void runBatch((id) => deleteSeries(id))}
+            />
           </>
         )}
 

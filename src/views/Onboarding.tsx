@@ -31,6 +31,7 @@ export function Onboarding({ onDone }: { onDone: (result: OnboardingResult) => v
   const [error, setError] = useState<string | null>(null);
   // The site opens behind the next question: resolves to whether one did.
   const opening = useRef<Promise<boolean>>(Promise.resolve(false));
+  const lastTry = useRef<(() => Promise<boolean>) | null>(null);
   // "language" with the starter still mounted, hidden: what was marked in it is kept.
   const [step, setStep] = useState<"language" | "starter">("language");
   const [started, setStarted] = useState(false);
@@ -61,6 +62,7 @@ export function Onboarding({ onDone }: { onDone: (result: OnboardingResult) => v
     setFailed(null);
     setStarted(true);
     setStep("starter");
+    lastTry.current = run;
     opening.current = run().finally(() => setTrying(null));
     void opening.current.then((ok) => !ok && setFailed(t("starter.scanFailed")));
   }
@@ -91,6 +93,8 @@ export function Onboarding({ onDone }: { onDone: (result: OnboardingResult) => v
   }
 
   async function finish(titles: ListTitle[]) {
+    // Nothing can be saved without a site. When the first try failed, the press is another try.
+    if (failed && lastTry.current && !(await opening.current)) open(lastTry.current);
     if (!(await opening.current)) return;
     try {
       const report = titles.length > 0 ? await addTitles(titles) : null;

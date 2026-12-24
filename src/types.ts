@@ -464,6 +464,8 @@ export interface ListEntryMeta {
   popularity: number | null;
   genres: string[];
   cover_url: string | null;
+  /** It continues a story of which nothing has been watched. */
+  after_unwatched: boolean;
 }
 
 export interface NextAir {

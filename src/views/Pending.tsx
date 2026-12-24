@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade } from "../api";
+import { cancelAllDownloads, cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade, undoSeen } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { playLocal, playLocalError } from "../lib/playLocal";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
-import { useDownloadsLeft } from "../lib/episodeDownloads";
+import { useDownloadsActive, useDownloadsLeft } from "../lib/episodeDownloads";
 import { episodeTarget } from "../lib/episodeTarget";
 import { DownloadIcon, EpisodeDownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
@@ -78,6 +78,17 @@ export function Pending({
   const [queueing, setQueueing] = useState(false);
   const [queueMsg, setQueueMsg] = useState<string | null>(null);
 
+  async function stopDownloads() {
+    try {
+      await cancelAllDownloads();
+      setQueueMsg(null);
+      await load();
+    } catch (e) {
+      console.error("cancelAllDownloads failed", e);
+      setQueueMsg(t("errors.generic", { detail: String(e) }));
+    }
+  }
+
   async function downloadAll() {
     setQueueing(true);
     setQueueMsg(null);
@@ -95,6 +106,8 @@ export function Pending({
   const catchingUp = useRef(new Set<number>());
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
+  // The show the Undo on screen is about.
+  const toastFor = useRef<number | null>(null);
   const [failedSources, setFailedSources] = useState<Set<number>>(new Set());
   // Episodes whose show is being looked up on the other sites.
   const [searching, setSearching] = useState<Set<number>>(new Set());
@@ -192,16 +205,22 @@ export function Pending({
   // reported by the backend, not by anything done on this screen.
   useEffect(() => {
     let cancelled = false;
-    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
-      if (cancelled || !isDownloadOver(payload)) return;
-      load()
+    // Stopping everything ends a hundred downloads at once: one reading is enough for them.
+    let timer: number | undefined;
+    const reload = () =>
+      void load()
         .then((fresh) => {
           if (!cancelled && !isDownloading(fresh)) setQueueMsg(null);
         })
         .catch((e) => console.error("listPending failed after a download:", e));
+    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
+      if (cancelled || !isDownloadOver(payload)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reload, 150);
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       void unlisten.then((off) => off()).catch(() => {});
     };
   }, [load]);
@@ -242,12 +261,34 @@ export function Pending({
     try {
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
-      await Promise.all([
+      const [{ changed, undo }] = await Promise.all([
         setSeenCascade(episode.series_id, episode.number, true, true),
         new Promise((resolve) => setTimeout(resolve, REMOVE_MS)),
       ]);
       await load();
       onChanged();
+      if (changed <= 1) {
+        // An Undo of this same show would fail now; one of another show still holds.
+        if (toastFor.current === episode.series_id) setToast(null);
+      } else {
+        toastFor.current = episode.series_id;
+        setToast({
+          id: ++toastId.current,
+          message: t("common.markedMany", { count: changed }),
+          actionLabel: t("pending.undo"),
+          onAction: () => {
+            undoSeen(undo)
+              .catch((e) => {
+                console.error("undoSeen failed:", e);
+                setToast({ id: ++toastId.current, message: t("watch.markFailed") });
+              })
+              .finally(() => {
+                void load();
+                onChanged();
+              });
+          },
+        });
+      }
       // A refresh may have added an episode meanwhile: the block then stays and
       // must be unfolded, after React has committed the new list.
       if (fold) requestAnimationFrame(() => requestAnimationFrame(() => fold.cancel()));
@@ -274,6 +315,7 @@ export function Pending({
       await catchUp(eps, setSeenCascade);
       await load();
       onChanged();
+      toastFor.current = series.id;
       setToast({
         id: ++toastId.current,
         message: t("pending.caughtUp", { title: series.title, count: eps.length }),
@@ -403,6 +445,7 @@ export function Pending({
   }
 
   const toDownload = useDownloadsLeft(groups);
+  const downloading = useDownloadsActive();
   const episodeCount = groups.reduce((n, g) => n + g.episodes.length, 0);
 
   return (
@@ -422,6 +465,11 @@ export function Pending({
             }}
           >
             {t(planning ? "plan.close" : "plan.open")}
+          </button>
+        )}
+        {downloading > 1 && (
+          <button type="button" className="btn" onClick={() => void stopDownloads()}>
+            {t("download.stopAll", { count: downloading })}
           </button>
         )}
         {toDownload > 0 && (
@@ -516,7 +564,7 @@ export function Pending({
         </PendingList>
         </>
       )}
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
+      <UndoToast toast={toast} duration={10_000} onClose={() => setToast(null)} />
     </div>
   );
 }

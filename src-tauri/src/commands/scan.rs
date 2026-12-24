@@ -1116,6 +1116,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     let mut total_new = 0i64;
     let mut new_season_titles: Vec<String> = Vec::new();
     let mut series_fetched = 0usize;
+    let mut series_tried = 0usize;
     for chunk in to_fetch.chunks(REFRESH_CONCURRENCY) {
         for s in chunk {
             emit_refresh_progress(&app, idx, total_series, &s.title, false);
@@ -1247,6 +1248,11 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
             // only for series that don't already have series_genres rows.
             // A failure here is silent and never blocks episode updates.
             backfill_series_genre_if_missing(&app, &state.db, &mirrors, s, a.as_ref()).await;
+        }
+
+        series_tried += chunk.len();
+        if crate::refresh_plan::give_up(listing_slugs.is_some(), series_tried, series_fetched) {
+            break;
         }
 
         // The per-host spacing lives in `page_fetch`; this only leaves the database free between chunks.

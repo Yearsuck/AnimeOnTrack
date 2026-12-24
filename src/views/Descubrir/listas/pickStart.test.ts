@@ -5,7 +5,7 @@ import type { ListasEntry } from "./types";
 
 function entry(
   id: number,
-  meta: { score?: number | null; status?: string | null; episodes?: number | null },
+  meta: { score?: number | null; status?: string | null; episodes?: number | null; after?: boolean },
   airing = false
 ): ListasEntry {
   return {
@@ -22,11 +22,17 @@ function entry(
       popularity: null,
       genres: [],
       cover_url: null,
+      after_unwatched: meta.after ?? false,
     },
   };
 }
 
 describe("pickStartToday", () => {
+  it("never offers the second season of something not begun", () => {
+    const picks = pickStartToday([entry(1, { score: 95, episodes: 12, after: true }), entry(2, { score: 60, episodes: 12 })]);
+    expect(picks.map((p) => p.entry.series.id)).toEqual([2]);
+  });
+
   it("leads with the best airing title, then short ones, then the best rated", () => {
     const picks = pickStartToday([
       entry(1, { score: 70, status: "RELEASING" }),
