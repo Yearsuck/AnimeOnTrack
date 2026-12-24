@@ -95,7 +95,9 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
 
   useEffect(() => {
     if (isHovering || featuredItems.length === 0) return;
-    const id = setInterval(() => goNext(), 6000);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Sliding the big pictures costs power, and behind another window nobody is looking.
+    const id = setInterval(() => document.hasFocus() && goNext(), 6000);
     return () => clearInterval(id);
   }, [isHovering, goNext, featuredItems.length]);
 
