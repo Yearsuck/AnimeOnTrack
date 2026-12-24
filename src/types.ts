@@ -326,6 +326,8 @@ export interface RelatedAnime {
   cover_url: string | null;
   format: string | null;
   year: number | null;
+  /** Known to be out: AniList says so, or its date has passed. */
+  released: boolean;
   url: string;
   /** The user's own row for this title, to open it here; null if none. */
   series: Series | null;
@@ -337,6 +339,8 @@ export interface AnimeExtras {
   /** Raw AniList markup — always go through parseDescription. */
   description: string | null;
   relations: RelatedAnime[];
+  /** The title with its prequels and sequels, as they came out; empty under three. */
+  saga: RelatedAnime[];
   /** Validated by the backend; only youtube / dailymotion. */
   trailer: Trailer | null;
   /** AniList could not be asked: offer a retry instead of "no synopsis". */

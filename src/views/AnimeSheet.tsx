@@ -13,7 +13,7 @@ import { isMobile } from "../lib/platform";
 import type { AnimeExtras, CatalogAnime, RelatedAnime, Series } from "../types";
 import { TrailerBox } from "../components/TrailerBox";
 import { RelatedRow } from "../components/detail/RelatedRow";
-import { relatedAnimeItems, SeriesAbout } from "./SeriesInfo";
+import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
 import "../styles/animesheet.css";
 import "../styles/related-nav.css";
 
@@ -265,7 +265,7 @@ function AnimeSheet({
       })
       .catch((err) => {
         console.error("getAnimeExtras failed for", anime.id, err);
-        if (!cancelled) setExtras({ description: null, relations: [], trailer: null, unavailable: true });
+        if (!cancelled) setExtras({ description: null, relations: [], saga: [], trailer: null, unavailable: true });
       });
     return () => {
       cancelled = true;
@@ -469,6 +469,7 @@ function AnimeSheet({
 
             {extras?.trailer && <TrailerBox trailer={extras.trailer} title={anime.title} />}
 
+            <SagaRow saga={extras?.saga ?? []} currentId={anime.id} onOpenRelated={openRelated} />
             <RelatedRow items={relatedAnimeItems(t, extras?.relations ?? [], openRelated)} />
           </div>
         </div>

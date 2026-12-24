@@ -2856,6 +2856,18 @@ body:has(.update-banner) .scan-widget {
   flex: 0 0 112px;
   scroll-snap-align: start;
 }
+.related-card.current .related-cover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.related-card.current .related-card-btn {
+  cursor: default;
+}
+.related-note {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-normal);
+}
 .related-card-btn {
   display: flex;
   flex-direction: column;

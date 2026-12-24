@@ -5,11 +5,14 @@
 
 use super::*;
 use crate::anilist::{MediaExtras, RelatedMedia};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Longest site synopsis kept. Real ones are a paragraph or two; this only
 /// guards against a selector that matched a whole page of text.
 const MAX_SYNOPSIS_CHARS: usize = 4000;
+
+/// More than the longest saga there is; the nearest ones are kept.
+const MAX_SAGA: usize = 60;
 
 /// One related title for the detail view.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -22,12 +25,14 @@ pub struct RelatedAnime {
     pub cover_url: Option<String>,
     pub format: Option<String>,
     pub year: Option<i64>,
+    /// Known to be out: AniList says so, or its date has passed.
+    pub released: bool,
     pub url: String,
     /// The user's own row for this title (any site), to open it in the
     /// detail view. `None` when the title has never been seen in the app.
     pub series: Option<crate::models::Series>,
     pub followed: bool,
-    /// Marked "Ya lo vi", or every scraped episode seen.
+    /// Marked "Ya lo vi" or Completed, or every scraped episode seen.
     pub watched: bool,
 }
 
@@ -153,33 +158,30 @@ impl Db {
         Ok(())
     }
 
-    /// Related titles of `anilist_id`: the fetched relation list (every type)
-    /// merged with the PREQUEL/SEQUEL edges the catalog sync stored, so the
+    /// Related titles of `anilist_id`, and its saga. The related ones: the fetched relation list
+    /// (every type) merged with the PREQUEL/SEQUEL edges the catalog sync stored, so the
     /// row still works offline or before the first fetch. Local catalog data
     /// (larger cover, canonical title) wins over the fetched node's, and each
     /// entry is joined to the user's own series rows. Ordered prequel →
-    /// sequel → the rest, then by year.
-    pub fn related_anime(&self, anilist_id: i64, fetched: &[RelatedMedia]) -> Result<Vec<RelatedAnime>> {
+    /// sequel → the rest, then by year. What is in the saga is not repeated here.
+    pub fn related_titles(
+        &self,
+        anilist_id: i64,
+        fetched: &[RelatedMedia],
+    ) -> Result<(Vec<RelatedAnime>, Vec<RelatedAnime>)> {
+        let links = self.story_links()?;
         let mut edges: Vec<RelatedMedia> = fetched.to_vec();
-        {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT related_id, relation_type FROM anilist_catalog_relations WHERE anilist_id=?1")?;
-            let local = stmt
-                .query_map([anilist_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            for (id, rel) in local {
-                if !edges.iter().any(|e| e.id == id) {
-                    edges.push(RelatedMedia { id, relation_type: rel, title: String::new(), cover_url: None, format: None, year: None });
-                }
+        for (id, rel) in links.get(&anilist_id).into_iter().flatten() {
+            if !edges.iter().any(|e| e.id == *id) {
+                edges.push(unfetched(*id, rel));
             }
         }
         // One entry per title, keeping its most specific relation.
         edges.sort_by_key(|e| relation_rank(&e.relation_type));
-        let mut seen_ids = std::collections::HashSet::new();
+        let mut seen_ids = HashSet::new();
         edges.retain(|e| e.id != anilist_id && seen_ids.insert(e.id));
         if edges.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
 
         // al:{id} -> member series ids, from the library's identity bridge.
@@ -190,65 +192,11 @@ impl Db {
             }
         }
 
+        let saga = self.saga(anilist_id, &edges, &links, &members)?;
+        edges.retain(|e| !saga.iter().any(|s| s.anilist_id == e.id));
         let mut out = Vec::with_capacity(edges.len());
         for e in edges {
-            type LocalRow = (String, Option<String>, Option<String>, Option<i64>, String);
-            let local: Option<LocalRow> = self
-                .conn
-                .query_row(
-                    "SELECT title, cover_url, format, start_date, url FROM anilist_catalog WHERE id=?1",
-                    [e.id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-                )
-                .optional()?;
-            let (title, cover_url, format, year, url) = match local {
-                Some((t, c, f, sd, u)) => (t, c.or(e.cover_url), f.or(e.format), year_of(sd).or(e.year), u),
-                None => (e.title, e.cover_url, e.format, e.year, format!("https://anilist.co/anime/{}", e.id)),
-            };
-            if title.trim().is_empty() {
-                continue; // a stored edge to a title neither synced nor fetched
-            }
-
-            let mut followed = false;
-            let mut watched = false;
-            // (followed, seen episodes, -id) picks the row to open.
-            let mut best: Option<((bool, i64, i64), i64)> = None;
-            for &sid in members.get(&e.id).map(|v| v.as_slice()).unwrap_or(&[]) {
-                let (f, w, total, seen): (bool, bool, i64, i64) = self.conn.query_row(
-                    "SELECT s.followed, COALESCE(s.watched_externally, 0),
-                            (SELECT COUNT(*) FROM episodes WHERE series_id=s.id),
-                            (SELECT COUNT(*) FROM episodes WHERE series_id=s.id AND seen=1)
-                     FROM series s WHERE s.id=?1",
-                    [sid],
-                    |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, i64>(1)? != 0, r.get(2)?, r.get(3)?)),
-                )?;
-                followed |= f;
-                watched |= w || (total > 0 && seen == total);
-                let score = (f, seen, -sid);
-                if best.is_none_or(|(b, _)| score > b) {
-                    best = Some((score, sid));
-                }
-            }
-            let series = match best {
-                Some((_, sid)) => Some(self.conn.query_row(
-                    "SELECT * FROM series WHERE id=?1",
-                    [sid],
-                    Self::row_to_series,
-                )?),
-                None => None,
-            };
-            out.push(RelatedAnime {
-                anilist_id: e.id,
-                relation_type: e.relation_type,
-                title,
-                cover_url,
-                format,
-                year,
-                url,
-                series,
-                followed,
-                watched,
-            });
+            out.extend(self.related_card(e, &members)?.map(|(card, _)| card));
         }
         out.sort_by(|a, b| {
             relation_rank(&a.relation_type)
@@ -256,8 +204,135 @@ impl Db {
                 .then(a.year.unwrap_or(i64::MAX).cmp(&b.year.unwrap_or(i64::MAX)))
                 .then(a.anilist_id.cmp(&b.anilist_id))
         });
-        Ok(out)
+        Ok((out, saga))
     }
+
+    /// PREQUEL and SEQUEL edges of the catalog, read from both ends: only one of the two titles may
+    /// have been synced with its relations.
+    fn story_links(&self) -> Result<HashMap<i64, Vec<(i64, &'static str)>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT anilist_id, related_id, relation_type FROM anilist_catalog_relations
+             WHERE relation_type IN ('PREQUEL', 'SEQUEL')",
+        )?;
+        let mut links: HashMap<i64, Vec<(i64, &'static str)>> = HashMap::new();
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let (from, to): (i64, i64) = (r.get(0)?, r.get(1)?);
+            let (there, back) =
+                if r.get_ref(2)?.as_str()? == "PREQUEL" { ("PREQUEL", "SEQUEL") } else { ("SEQUEL", "PREQUEL") };
+            links.entry(from).or_default().push((to, there));
+            links.entry(to).or_default().push((from, back));
+        }
+        Ok(links)
+    }
+
+    /// Everything reachable by going to the prequel or the sequel, the title itself included, in the
+    /// order it came out. Empty when it would say no more than the related titles do.
+    fn saga(
+        &self,
+        anilist_id: i64,
+        edges: &[RelatedMedia],
+        links: &HashMap<i64, Vec<(i64, &'static str)>>,
+        members: &HashMap<i64, Vec<i64>>,
+    ) -> Result<Vec<RelatedAnime>> {
+        let is_story = |e: &&RelatedMedia| matches!(e.relation_type.as_str(), "PREQUEL" | "SEQUEL");
+        let mut found = vec![unfetched(anilist_id, "SELF")];
+        found.extend(edges.iter().filter(is_story).cloned());
+        let mut ids: HashSet<i64> = found.iter().map(|e| e.id).collect();
+        let mut next = 0;
+        while next < found.len() && found.len() < MAX_SAGA {
+            for (id, rel) in links.get(&found[next].id).into_iter().flatten() {
+                if ids.insert(*id) {
+                    found.push(unfetched(*id, rel));
+                }
+            }
+            next += 1;
+        }
+        let mut cards = Vec::with_capacity(found.len());
+        for e in found.into_iter().take(MAX_SAGA) {
+            cards.extend(self.related_card(e, members)?);
+        }
+        if cards.len() < 3 || !cards.iter().any(|(c, _)| c.anilist_id == anilist_id) {
+            return Ok(Vec::new());
+        }
+        // Without a full date: after the rest, and what is only announced after what is out.
+        cards.sort_by_key(|(c, start)| (start.unwrap_or(i64::MAX), !c.released, c.anilist_id));
+        Ok(cards.into_iter().map(|(card, _)| card).collect())
+    }
+
+    /// A related title joined to the catalog and to the user's own rows, with the day it came out.
+    /// `None` for a stored edge to a title neither synced nor fetched.
+    fn related_card(
+        &self,
+        e: RelatedMedia,
+        members: &HashMap<i64, Vec<i64>>,
+    ) -> Result<Option<(RelatedAnime, Option<i64>)>> {
+        type LocalRow = (String, Option<String>, Option<String>, Option<i64>, String, Option<String>);
+        let local: Option<LocalRow> = self
+            .conn
+            .prepare_cached("SELECT title, cover_url, format, start_date, url, status FROM anilist_catalog WHERE id=?1")?
+            .query_row([e.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .optional()?;
+        let (title, cover_url, format, start, url, status) = match local {
+            Some((t, c, f, sd, u, st)) => (t, c.or(e.cover_url), f.or(e.format), sd, u, st),
+            None => (e.title, e.cover_url, e.format, None, format!("https://anilist.co/anime/{}", e.id), None),
+        };
+        let released = match status.as_deref() {
+            Some("FINISHED" | "RELEASING" | "HIATUS") => true,
+            Some(_) => false,
+            None => start.is_some_and(|s| s <= chrono::Utc::now().timestamp()),
+        };
+        if title.trim().is_empty() {
+            return Ok(None);
+        }
+
+        let mut followed = false;
+        let mut watched = false;
+        // (followed, seen episodes, -id) picks the row to open.
+        let mut best: Option<((bool, i64, i64), i64)> = None;
+        for &sid in members.get(&e.id).map(|v| v.as_slice()).unwrap_or(&[]) {
+            let (f, w, total, seen): (bool, bool, i64, i64) = self
+                .conn
+                .prepare_cached(
+                    "SELECT s.followed, COALESCE(s.watched_externally, 0) OR COALESCE(s.watch_status, '')='completed',
+                            (SELECT COUNT(*) FROM episodes WHERE series_id=s.id),
+                            (SELECT COUNT(*) FROM episodes WHERE series_id=s.id AND seen=1)
+                     FROM series s WHERE s.id=?1",
+                )?
+                .query_row([sid], |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, i64>(1)? != 0, r.get(2)?, r.get(3)?)))?;
+            followed |= f;
+            watched |= w || (total > 0 && seen == total);
+            let score = (f, seen, -sid);
+            if best.is_none_or(|(b, _)| score > b) {
+                best = Some((score, sid));
+            }
+        }
+        let series = match best {
+            Some((_, sid)) => {
+                Some(self.conn.query_row("SELECT * FROM series WHERE id=?1", [sid], Self::row_to_series)?)
+            }
+            None => None,
+        };
+        let card = RelatedAnime {
+            anilist_id: e.id,
+            relation_type: e.relation_type,
+            title,
+            cover_url,
+            format,
+            year: year_of(start).or(e.year),
+            released,
+            url,
+            series,
+            followed,
+            watched,
+        };
+        Ok(Some((card, start)))
+    }
+}
+
+/// An edge of the catalog, whose title and cover are read from there.
+fn unfetched(id: i64, relation: &str) -> RelatedMedia {
+    RelatedMedia { id, relation_type: relation.into(), title: String::new(), cover_url: None, format: None, year: None }
 }
 
 #[cfg(test)]
@@ -373,20 +448,59 @@ mod tests {
             RelatedMedia { cover_url: Some("https://remote/9".into()), ..rel(9, "PREQUEL", "Remote Title") },
             rel(10, "OTHER", "Self loop"),
         ];
-        let out = db.related_anime(10, &fetched).unwrap();
+        let (out, saga) = db.related_titles(10, &fetched).unwrap();
+        assert_eq!(saga.iter().map(|r| r.anilist_id).collect::<Vec<_>>(), vec![9, 10, 11]);
         let ids: Vec<i64> = out.iter().map(|r| r.anilist_id).collect();
-        assert_eq!(ids, vec![9, 11, 12]);
+        assert_eq!(ids, vec![12]);
 
-        let pre = &out[0];
+        let pre = &saga[0];
         assert_eq!(pre.relation_type, "PREQUEL");
         assert_eq!(pre.title, "Base Prequel", "local catalog title wins");
         assert_eq!(pre.cover_url.as_deref(), Some("https://local/9"));
         assert!(pre.followed && pre.watched);
+        // Announced for this year is not out, whatever its date says; Completed is watched.
+        db.conn.execute("UPDATE anilist_catalog SET status='NOT_YET_RELEASED', start_date=1 WHERE id=9", []).unwrap();
+        db.conn.execute("UPDATE episodes SET seen=0", []).unwrap();
+        let card = |db: &Db| db.related_titles(10, &fetched).unwrap().1.into_iter().find(|c| c.anilist_id == 9).unwrap();
+        assert_eq!((card(&db).released, card(&db).watched), (false, false));
+        db.conn.execute("UPDATE series SET watch_status='completed'", []).unwrap();
+        assert!(card(&db).watched);
         assert_eq!(pre.series.as_ref().map(|s| s.id), Some(p));
 
-        let seq = &out[1];
+        let seq = &saga[2];
         assert_eq!(seq.title, "Base 2");
         assert_eq!(seq.url, "https://anilist.co/anime/11");
         assert!(!seq.followed && !seq.watched && seq.series.is_none());
+    }
+
+    #[test]
+    fn a_saga_is_the_whole_chain_in_the_order_it_came_out() {
+        let db = Db::open(":memory:").unwrap();
+        // 1 -> 2 -> 3 -> 4, and only some of the edges stored; 4 has no date yet.
+        let year = |y: i32| chrono::NaiveDate::from_ymd_opt(y, 6, 1).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        for (id, start, sequel) in [(1, Some(year(2010)), Some(2)), (2, Some(year(2015)), Some(3)), (3, Some(year(2012)), None), (4, None, None)] {
+            let mut a = catalog_anime(id, &format!("Part {id}"), &[]);
+            a.start_date = start;
+            a.relations = sequel
+                .map(|related_id| crate::anilist::CatalogRelation { related_id, relation_type: "SEQUEL".into() })
+                .into_iter()
+                .collect();
+            if id == 4 {
+                a.relations = vec![crate::anilist::CatalogRelation { related_id: 3, relation_type: "PREQUEL".into() }];
+            }
+            db.upsert_catalog_anime(&a, id).unwrap();
+        }
+        assert_eq!(db.related_titles(1, &[]).unwrap().1.iter().map(|r| r.released).collect::<Vec<_>>(), [true, true, true, false]);
+        for id in 1..=4 {
+            let (related, saga) = db.related_titles(id, &[rel(50, "SPIN_OFF", "Spin")]).unwrap();
+            // 3 came out before 2, which tells what comes before it.
+            assert_eq!(saga.iter().map(|r| r.anilist_id).collect::<Vec<_>>(), vec![1, 3, 2, 4]);
+            assert_eq!(related.iter().map(|r| r.anilist_id).collect::<Vec<_>>(), vec![50], "not twice");
+        }
+        // Two titles are what the related ones already show.
+        db.conn.execute("DELETE FROM anilist_catalog_relations WHERE anilist_id IN (2, 4)", []).unwrap();
+        let (related, saga) = db.related_titles(1, &[]).unwrap();
+        assert!(saga.is_empty());
+        assert_eq!(related.iter().map(|r| r.anilist_id).collect::<Vec<_>>(), vec![2]);
     }
 }

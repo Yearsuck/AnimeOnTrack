@@ -47,7 +47,7 @@ import { CoverGlow, DetailFacts, DetailGenres } from "../components/detail/Detai
 import { RelatedRow } from "../components/detail/RelatedRow";
 import { ProgressTrack } from "../components/ProgressTrack";
 import { TrailerBox } from "../components/TrailerBox";
-import { relatedAnimeItems, SeriesAbout } from "./SeriesInfo";
+import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
 import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
@@ -88,6 +88,7 @@ export function SeriesDetail({
   const [followed, setFollowedHere] = useState(series.followed);
   useEffect(() => setFollowedHere(series.followed), [series.id, series.followed]);
   const [stateVersion, setStateVersion] = useState(0);
+  const [sagaVersion, setSagaVersion] = useState(0);
   // Anime metadata (genres/studio/format/episodes/score/cover/AniList url)
   // comes from AniList, not the scraped site — the site only still supplies
   // episode links and the "is it airing" signal (see `listEpisodes` below).
@@ -229,12 +230,31 @@ export function SeriesDetail({
       })
       .catch((err) => {
         console.error("getAnimeExtras failed", err);
-        if (!cancelled) setExtras({ description: null, relations: [], trailer: null, unavailable: true });
+        if (!cancelled) setExtras({ description: null, relations: [], saga: [], trailer: null, unavailable: true });
       });
     return () => {
       cancelled = true;
     };
   }, [catalogInfo?.id, extrasRetry]);
+
+  // The saga says what has been watched, this title included.
+  const seenHere = episodes.filter((e) => e.seen).length;
+  const hasSaga = (extras?.saga.length ?? 0) > 0;
+  useEffect(() => {
+    if (!hasSaga || !catalogInfo?.id) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      getAnimeExtras(catalogInfo.id)
+        .then(({ saga }) => {
+          if (!cancelled) setExtras((prev) => prev && { ...prev, saga });
+        })
+        .catch((err) => console.error("getAnimeExtras failed", err));
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [hasSaga, catalogInfo?.id, seenHere, stateVersion, sagaVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -583,6 +603,7 @@ export function SeriesDetail({
               onChanged={(status) => {
                 // Any state but Planned follows the show.
                 if (status !== "planned") setFollowedHere(true);
+                setSagaVersion((v) => v + 1);
                 onChanged();
               }}
             />
@@ -687,6 +708,12 @@ export function SeriesDetail({
 
       {extras?.trailer && <TrailerBox trailer={extras.trailer} title={series.title} />}
 
+      <SagaRow
+        saga={extras?.saga ?? []}
+        currentId={catalogInfo?.id}
+        onOpenRelated={(item) => void relatedToSheet(item).then((a) => relatedSheet.open(a))}
+        onOpenSeries={onOpenSeries}
+      />
       <RelatedRow
         items={relatedAnimeItems(
           t,
