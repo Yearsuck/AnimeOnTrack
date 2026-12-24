@@ -393,6 +393,14 @@ try{
     +'.aot-player{position:fixed!important;top:'+BAR+'px!important;left:0!important;right:0!important;bottom:var(--aot-sw,0px)!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;float:none!important;aspect-ratio:auto!important;display:block!important;overflow:hidden!important;background:#000!important;z-index:2147483000!important;transform:none!important}'
     +'.aot-wrap{position:static!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important}'
     +'.aot-sw,.aot-sw *{pointer-events:auto!important}'
+    // TioAnime writes "OPCION 1" and keeps the name of the server in a title.
+    +'.aot-sw a[data-original-title]:not([data-original-title=""])>span{display:none!important}'
+    +'.aot-sw a[data-original-title]::after{content:attr(data-original-title)}'
+    // AnimeFLV, "OPCION 1" too, with the name in a box that shows on hover.
+    +'.aot-sw .button-container{position:relative!important}'
+    +'.aot-sw .tooltip-text:not(:empty)+button{font-size:0!important}'
+    +'.aot-sw .button-container>.tooltip-text{all:unset!important;position:absolute!important;inset:0!important;display:flex!important;align-items:center!important;justify-content:center!important;color:#fff!important;font:700 13px system-ui,Segoe UI,sans-serif!important;pointer-events:none!important;z-index:1!important}'
+    +'.aot-sw:has(>button.srv){padding:4px 14px!important}'
     +'.aot-main:not(.aot-player){position:absolute!important;top:0!important;left:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border:0!important;display:block!important}'
     +'#aot-bar{position:fixed;top:0;left:0;right:0;height:'+BAR+'px;box-sizing:border-box;padding:0 14px;background:#0d0d10;color:#e8e8ee;font:600 13px/'+BAR+'px system-ui,Segoe UI,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2147483647;border-bottom:1px solid #26262c;pointer-events:none}';
   }
