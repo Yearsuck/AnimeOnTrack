@@ -64,6 +64,7 @@ export interface PendingGroup {
 }
 
 export interface NextEpisode {
+  id: number;
   number: string;
   title: string | null;
   url: string;

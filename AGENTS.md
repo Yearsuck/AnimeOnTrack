@@ -197,7 +197,24 @@ No countdown once every episode is out: `Db::next_air` (detail page) returns not
 
 ### Site adapters (pluggable, 10 implementations)
 
-**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. Each site has its **own library** — switching the active site in Settings shows that site's followed series/progress without touching the others (`sources.site_id`). animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
+**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. The **library is one, shared by all sites** (rows of a show are grouped by AniList id, else title); see "The main site" below. animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
+
+### The main site
+
+The site picked in Settings (`state.active_site_id`, "main site" in the UI) only says where to look first: the listing that is
+scanned, the first site searched, and where an episode opens (`episode_sources` puts it first, `lib/episodeTarget.ts` asks it).
+**No screen may change with it.** Rules that keep it so:
+
+- The reads behind the screens (`list_library`, `list_airing`, `list_pending`, `list_backlog`...) do not take a site. The row that
+  stands for a show is chosen by `row_rank` (`db/series.rs`: most episodes, a real row before an `anilist-N` placeholder,
+  followed, cover, oldest) and dates, counts and kind come from the whole group (`SiteFacts`).
+- A scan links its new rows to AniList before anything else (`link_scanned_rows`, only those rows), or every show is there twice
+  until the background pass. A follow is carried to a new row only for the same AniList id: by title, season 1 took the follow
+  of a season 3 that a site calls the same.
+- A command that reads the page of a stored row uses that row's site (`site_of_series`), not the main one.
+- Switching to a site never scanned creates its source at once, so a failed first scan does not send the app back to onboarding.
+
+Check a change here in the sandbox: read those commands, `set_active_site` and `scan_airing` on a site never used, read again.
 
 ### Trailers
 

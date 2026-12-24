@@ -76,7 +76,7 @@ fn shows_needing_episode_source_selection_and_expiry() {
     db.set_anilist_id(c8, 80).unwrap();
     db.set_followed(c8, true).unwrap();
 
-    let candidates = db.shows_needing_episode_source(src_a, now).unwrap();
+    let candidates = db.shows_needing_episode_source(now).unwrap();
     let titles: Vec<&str> = candidates.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(titles, vec!["Candidate Eight", "Candidate Five", "Candidate One"]);
 }
@@ -113,7 +113,7 @@ fn shows_needing_episode_source_releasing_behind_ani_list_is_candidate() {
         }).unwrap();
     }
 
-    let candidates = db.shows_needing_episode_source(src_a, now).unwrap();
+    let candidates = db.shows_needing_episode_source(now).unwrap();
     assert_eq!(candidates.len(), 1);
     let c = &candidates[0];
     assert_eq!(c.canon_key, "al:100");
@@ -152,7 +152,7 @@ fn shows_needing_episode_source_caught_up_is_not_candidate() {
         }).unwrap();
     }
 
-    let candidates = db.shows_needing_episode_source(src_a, now).unwrap();
+    let candidates = db.shows_needing_episode_source(now).unwrap();
     assert!(candidates.is_empty(), "caught-up show (ep 5 == expected 5) must not be candidate");
 }
 
@@ -195,7 +195,7 @@ fn shows_needing_episode_source_finished_or_null_next_with_episodes_not_candidat
         url: "u/2".into(), released_at: None, seen: false, download_path: None, download_status: None,
     }).unwrap();
 
-    let candidates = db.shows_needing_episode_source(src_a, now).unwrap();
+    let candidates = db.shows_needing_episode_source(now).unwrap();
     assert!(candidates.is_empty(), "FINISHED with eps and NULL next_episode with eps must not be candidates");
 }
 
@@ -225,7 +225,7 @@ fn shows_needing_episode_source_fresh_group_miss_marker_skips_candidate() {
 
     db.record_episode_fallback_miss("al:300", now - 3600).unwrap();
 
-    let candidates = db.shows_needing_episode_source(src_a, now).unwrap();
+    let candidates = db.shows_needing_episode_source(now).unwrap();
     assert!(candidates.is_empty(), "show with fresh miss marker must not be candidate");
 }
 
@@ -249,7 +249,7 @@ fn shows_needing_episode_source_zero_episodes_old_behaviour_intact() {
     db.set_anilist_id(s, 400).unwrap();
     db.set_followed(s, true).unwrap();
 
-    let candidates = db.shows_needing_episode_source(src_a, now).unwrap();
+    let candidates = db.shows_needing_episode_source(now).unwrap();
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].canon_key, "al:400");
     assert!(candidates[0].known_rows.is_empty(), "old behaviour: empty known_rows");
@@ -294,7 +294,7 @@ fn shows_needing_episode_source_unfollowed_or_watched_externally_never_candidate
         url: "u/2".into(), released_at: None, seen: false, download_path: None, download_status: None,
     }).unwrap();
 
-    let candidates = db.shows_needing_episode_source(src_a, now).unwrap();
+    let candidates = db.shows_needing_episode_source(now).unwrap();
     assert!(candidates.is_empty(), "unfollowed or watched_externally must never be a candidate");
 }
 
@@ -308,7 +308,7 @@ fn list_airing_orders_newest_first_nulls_last_title_tiebreak() {
     db.upsert_series(src, &mk_airing("nodate", "NoDate", None)).unwrap();
     db.upsert_series(src, &mk_airing("tie-b", "Tie B", Some(base))).unwrap();
 
-    let titles: Vec<String> = db.list_airing(src).unwrap().into_iter().map(|s| s.title).collect();
+    let titles: Vec<String> = db.list_airing().unwrap().into_iter().map(|s| s.title).collect();
     assert_eq!(titles, vec!["Newer", "Older", "Tie B", "NoDate"]);
 }
 
@@ -371,9 +371,9 @@ fn pending_count_and_list_pending_fallback_to_other_sites() {
     // Two Others: 2 (episode 1 from B, the lowest id on a priority tie; episode 2 only exists on C)
     // Active Zero: 1 (B, because A has none)
     // Total pending count = 1 + 1 + 2 + 1 = 5.
-    assert_eq!(db.pending_count(src_a, &[]).unwrap(), 5);
+    assert_eq!(db.pending_count(&[]).unwrap(), 5);
 
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &[]).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &[]).unwrap();
     assert_eq!(pending.len(), 5);
     // The episode keeps its own row; the series is the group's representative.
     let owners: Vec<i64> = pending.iter().map(|(_, e)| e.series_id).collect();
@@ -417,11 +417,11 @@ fn list_pending_orders_groups_by_remaining_count() {
     }
 
     // Ascending: the 1-episode series' rows come before the 3-episode one.
-    let asc = db.list_pending(src, PendingSort::RemainingAsc, &[]).unwrap();
+    let asc = db.list_pending(PendingSort::RemainingAsc, &[]).unwrap();
     assert_eq!(asc.first().unwrap().0.id, few);
     assert_eq!(asc.last().unwrap().0.id, many);
     // Descending: reversed.
-    let desc = db.list_pending(src, PendingSort::RemainingDesc, &[]).unwrap();
+    let desc = db.list_pending(PendingSort::RemainingDesc, &[]).unwrap();
     assert_eq!(desc.first().unwrap().0.id, many);
     assert_eq!(desc.last().unwrap().0.id, few);
     // Each series' episodes stay contiguous (no interleaving).
@@ -449,7 +449,7 @@ fn list_pending_orders_episodes_numerically_within_a_series_not_by_insertion_ord
         }).unwrap();
     }
 
-    let pending = db.list_pending(src, PendingSort::RemainingAsc, &[]).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &[]).unwrap();
     let numbers: Vec<&str> = pending.iter().map(|(_, e)| e.number.as_str()).collect();
     assert_eq!(numbers, vec!["1", "2", "10"], "numeric order, not insertion order or string order");
 }
@@ -474,28 +474,21 @@ fn list_airing_is_a_canonical_union_deduped_across_sites() {
     let solo = db.upsert_series(a, &mk("solo", "AnimeYT Only")).unwrap();
     db.set_anilist_id(solo, 99).unwrap();
 
-    // Identical set regardless of the active site: One Piece (once) + solo.
-    let from_a = db.list_airing(a).unwrap();
-    let from_b = db.list_airing(b).unwrap();
-    assert_eq!(from_a.len(), 2, "deduped: One Piece appears once, not twice");
-    let titles_a: Vec<&str> = from_a.iter().map(|s| s.title.as_str()).collect();
-    let titles_b: Vec<&str> = from_b.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(titles_a, titles_b, "same airing set on either active site");
-    // Representative prefers the active site (so its episodes open there).
-    let op_from_b = from_b.iter().find(|s| s.title.eq_ignore_ascii_case("one piece")).unwrap();
-    assert_eq!(op_from_b.id, one_b, "active-site member is the representative");
+    let one_piece = || {
+        let listed = db.list_airing().unwrap();
+        assert_eq!(listed.len(), 2, "One Piece (once) and the show only one site has");
+        listed.into_iter().find(|s| s.title.eq_ignore_ascii_case("one piece")).unwrap().id
+    };
+    assert_eq!(one_piece(), one_a, "nothing tells them apart: the oldest row");
+    crate::db::test_support::insert_eps_seen_up_to(&db, one_b, 3, 0);
+    assert_eq!(one_piece(), one_b, "the row with episodes stands for the show");
 }
 
 #[test]
 fn list_airing_borrows_a_displayable_cover_from_a_sibling_site_when_the_representative_has_none() {
-    // The reported bug: covers are only ever fetched for the currently
-    // active site's own rows (refresh() is inherently one-active-site-
-    // at-a-time), but list_airing is cross-site — a show airing on
-    // several sites can pick a representative from whichever site is
-    // active even when THAT site's own copy has never had its cover
-    // fetched, while a sibling site's copy already has a real one. The
-    // card showed the fallback tile forever even after the active
-    // site's own backlog had long since converged.
+    // Covers are fetched for the main site's rows first, so the row that stands
+    // for a show can be one whose cover never was, while a sibling site's copy
+    // already has a real one: the card showed the fallback tile forever.
     let db = Db::open(":memory:").unwrap();
     let a = db.upsert_source("AnimeYT", "https://a", "animeytx").unwrap();
     let b = db.upsert_source("TioAnime", "https://b", "tioanime").unwrap();
@@ -508,18 +501,20 @@ fn list_airing_borrows_a_displayable_cover_from_a_sibling_site_when_the_represen
     let on_a = db.upsert_series(a, &mk("shared-a", "data:image/png;base64,AAAA")).unwrap();
     let on_b = db.upsert_series(b, &mk("shared-b", "https://tioanime.com/portadas/1.jpg")).unwrap();
 
-    // B is active, so B's own row (blocked cover) is the representative
-    // for url/id purposes — but the displayed cover must come from A.
-    let out = db.list_airing(b).unwrap();
+    // B has the episodes, so its row (blocked cover) stands for the show,
+    // but the displayed cover must come from A.
+    crate::db::test_support::insert_eps_seen_up_to(&db, on_b, 2, 0);
+    let out = db.list_airing().unwrap();
     assert_eq!(out.len(), 1, "deduped to one canonical entry");
-    assert_eq!(out[0].id, on_b, "active-site row is still the representative for opening episodes");
+    assert_eq!(out[0].id, on_b);
     assert_eq!(out[0].cover_url.as_deref(), Some("data:image/png;base64,AAAA"), "cover borrowed from sibling site A");
 
     // If the representative's OWN cover is already displayable, nothing
     // is borrowed — its own value wins unchanged.
-    let out_from_a = db.list_airing(a).unwrap();
-    assert_eq!(out_from_a[0].id, on_a);
-    assert_eq!(out_from_a[0].cover_url.as_deref(), Some("data:image/png;base64,AAAA"));
+    crate::db::test_support::insert_eps_seen_up_to(&db, on_a, 3, 0);
+    let out = db.list_airing().unwrap();
+    assert_eq!(out[0].id, on_a);
+    assert_eq!(out[0].cover_url.as_deref(), Some("data:image/png;base64,AAAA"));
 }
 
 #[test]
@@ -542,7 +537,7 @@ fn list_airing_uses_the_freshest_next_episode_at_across_merged_members() {
     let one_b = db.upsert_series(b, &mk("op-b", "One Piece", Some(1_800_000_000))).unwrap();
     db.set_anilist_id(one_b, 21).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing.len(), 1);
     let entry = &airing[0];
     assert_eq!(entry.id, one_a, "active-site member is still the representative for id/url");
@@ -566,7 +561,7 @@ fn list_airing_dedups_unlinked_season_variants_across_sites() {
     // marker's language — must still collapse to one airing entry.
     db.upsert_series(a, &mk("hm-a", "Hell Mode: Yarikomizuki no Gamer Temporada 2")).unwrap();
     db.upsert_series(b, &mk("hm-b", "Hell Mode: Yarikomizuki no Gamer 2nd Season")).unwrap();
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing.len(), 1, "unlinked season variants dedup to one entry");
 }
 
@@ -587,7 +582,7 @@ fn list_airing_marks_followed_when_any_site_follows_it() {
     db.set_followed(one_a, true).unwrap();
 
     // From TioAnime's perspective the canonical entry is still "followed".
-    let op = db.list_airing(b).unwrap().into_iter().find(|s| s.title.eq_ignore_ascii_case("one piece")).unwrap();
+    let op = db.list_airing().unwrap().into_iter().find(|s| s.title.eq_ignore_ascii_case("one piece")).unwrap();
     assert!(op.followed, "followed on any site => followed in the canonical list");
 }
 
@@ -652,7 +647,7 @@ fn list_airing_uses_catalog_next_airing_at_when_linked_and_future() {
 
     db.upsert_series(a, &mk_airing("other", "Other", Some(now + 50000))).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing.len(), 2);
     assert_eq!(airing[0].title, "One Piece");
     assert_eq!(airing[0].next_episode_at, Some(now + 86400));
@@ -673,7 +668,7 @@ fn list_airing_keeps_scraped_value_when_catalog_value_is_null_or_unlinked() {
 
     db.upsert_series(a, &mk_airing("other", "Other", Some(now + 200))).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     let op = airing.iter().find(|s| s.title == "One Piece").unwrap();
     assert_eq!(op.next_episode_at, Some(now + 100));
 
@@ -697,7 +692,7 @@ fn list_airing_merges_two_sites_with_catalog_value() {
     let id_b = db.upsert_series(b, &mk_airing("op-b", "One Piece", Some(now + 200))).unwrap();
     db.set_anilist_id(id_b, 21).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing.len(), 1);
     assert_eq!(airing[0].next_episode_at, Some(now + 86400));
 }
@@ -714,7 +709,7 @@ fn list_airing_falls_back_to_scraped_when_catalog_value_is_stale() {
     let id1 = db.upsert_series(a, &mk_airing("op", "One Piece", Some(now + 100))).unwrap();
     db.set_anilist_id(id1, 21).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing[0].next_episode_at, Some(now + 100));
 }
 
@@ -736,7 +731,7 @@ fn list_airing_ordering_with_mixed_entries() {
     db.upsert_series(a, &mk_airing("s3", "Unlinked Future", Some(now + 20000))).unwrap();
     db.upsert_series(a, &mk_airing("s4", "Unlinked Null", None)).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     let titles: Vec<&str> = airing.iter().map(|s| s.title.as_str()).collect();
     assert_eq!(titles, vec!["Unlinked Future", "Linked Future", "Linked Null", "Unlinked Null"]);
 }
@@ -753,7 +748,7 @@ fn list_airing_ignores_a_catalog_time_for_a_different_season() {
     let id = db.upsert_series(a, &mk_airing("show-2", "Show Temporada 2", Some(now + 100))).unwrap();
     db.set_anilist_id(id, 7).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing[0].next_episode_at, Some(now + 100), "a wrong-season link must not lend its countdown");
 }
 
@@ -769,7 +764,7 @@ fn list_airing_prefers_a_newer_scraped_time_over_a_catalog_time_already_passed()
     let id = db.upsert_series(a, &mk_airing("op", "One Piece", Some(now + 6 * 86400))).unwrap();
     db.set_anilist_id(id, 21).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing[0].next_episode_at, Some(now + 6 * 86400));
 }
 
@@ -783,7 +778,7 @@ fn list_airing_keeps_the_scraped_time_of_an_unlinked_row_even_if_a_catalog_row_s
     db.conn.execute("UPDATE anilist_catalog SET next_airing_at = ?1 WHERE id = 21", [now + 86400]).unwrap();
     db.upsert_series(a, &mk_airing("op", "One Piece", Some(now + 100))).unwrap(); // not linked
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing[0].next_episode_at, Some(now + 100));
 }
 
@@ -796,7 +791,7 @@ fn list_airing_hides_an_unfollowed_live_action_without_a_catalog_entry() {
     let followed_live = db.upsert_series(a, &mk_airing("fl", "Another: Live Action", None)).unwrap();
     db.set_followed(followed_live, true).unwrap();
 
-    let titles: Vec<String> = db.list_airing(a).unwrap().into_iter().map(|s| s.title).collect();
+    let titles: Vec<String> = db.list_airing().unwrap().into_iter().map(|s| s.title).collect();
     assert!(titles.contains(&"Some Anime".to_string()));
     assert!(titles.contains(&"Another: Live Action".to_string()), "a followed one stays");
     assert!(!titles.iter().any(|t| t.contains("One Piece: Live Action")));
@@ -807,8 +802,8 @@ fn set_catalog_format(db: &Db, id: i64, format: &str) {
     db.conn.execute("UPDATE anilist_catalog SET format = ?1 WHERE id = ?2", (format, id)).unwrap();
 }
 
-fn airing_titles(db: &Db, source: i64) -> Vec<String> {
-    db.list_airing(source).unwrap().into_iter().map(|s| s.title).collect()
+fn airing_titles(db: &Db) -> Vec<String> {
+    db.list_airing().unwrap().into_iter().map(|s| s.title).collect()
 }
 
 #[test]
@@ -819,10 +814,10 @@ fn list_airing_hides_unfollowed_ova_without_an_upcoming_episode() {
     set_catalog_format(&db, 1, "OVA");
     let sid = db.upsert_series(a, &mk_airing("nr", "Noble Rose", None)).unwrap();
     db.set_anilist_id(sid, 1).unwrap();
-    assert!(airing_titles(&db, a).is_empty(), "OVA with no future catalog airing is hidden");
+    assert!(airing_titles(&db).is_empty(), "OVA with no future catalog airing is hidden");
 
     db.set_followed(sid, true).unwrap();
-    assert_eq!(airing_titles(&db, a), vec!["Noble Rose".to_string()], "followed stays");
+    assert_eq!(airing_titles(&db), vec!["Noble Rose".to_string()], "followed stays");
 }
 
 #[test]
@@ -835,7 +830,7 @@ fn list_airing_keeps_an_ova_that_has_a_future_catalog_airing() {
     db.conn.execute("UPDATE anilist_catalog SET next_airing_at = ?1 WHERE id = 1", [now + 86400]).unwrap();
     let sid = db.upsert_series(a, &mk_airing("nr", "Noble Rose", None)).unwrap();
     db.set_anilist_id(sid, 1).unwrap();
-    assert_eq!(airing_titles(&db, a).len(), 1);
+    assert_eq!(airing_titles(&db).len(), 1);
 }
 
 #[test]
@@ -851,7 +846,7 @@ fn list_airing_hides_unlinked_specials_and_stale_unfollowed_rows() {
     let followed = db.upsert_series(a, &mk_airing("fstale", "Followed Stale", Some(now - 60 * day))).unwrap();
     db.set_followed(followed, true).unwrap();
 
-    let mut titles = airing_titles(&db, a);
+    let mut titles = airing_titles(&db);
     titles.sort();
     assert_eq!(titles, vec!["Followed Stale", "Fresh Show", "Undated Show"]);
 }
@@ -871,7 +866,7 @@ fn list_airing_keeps_a_finished_entry_when_the_site_lists_episodes_past_its_tota
     row.site_episode_count = Some(14);
     let sid = db.upsert_series(a, &row).unwrap();
     db.set_anilist_id(sid, 5).unwrap();
-    assert_eq!(airing_titles(&db, a).len(), 1, "episodes past the AniList total keep it");
+    assert_eq!(airing_titles(&db).len(), 1, "episodes past the AniList total keep it");
 }
 
 #[test]
@@ -885,9 +880,9 @@ fn list_airing_hides_unfollowed_row_the_catalog_says_finished() {
     // The site lists it with a future date, so the staleness rule alone keeps it.
     let sid = db.upsert_series(a, &mk_airing("done", "Done Show", Some(now + 3 * 86400))).unwrap();
     db.set_anilist_id(sid, 4).unwrap();
-    assert!(airing_titles(&db, a).is_empty());
+    assert!(airing_titles(&db).is_empty());
     db.set_followed(sid, true).unwrap();
-    let listed = db.list_airing(a).unwrap();
+    let listed = db.list_airing().unwrap();
     assert_eq!(listed.len(), 1, "followed stays");
     assert_eq!(listed[0].next_episode_at, None, "with no episode to wait for");
 }
@@ -902,7 +897,7 @@ fn list_airing_keeps_a_stale_scraped_row_when_the_catalog_says_releasing() {
     db.upsert_catalog_anime(&anime, 0).unwrap();
     let sid = db.upsert_series(a, &mk_airing("bw", "Biweekly Show", Some(now - 40 * 86400))).unwrap();
     db.set_anilist_id(sid, 3).unwrap();
-    assert_eq!(airing_titles(&db, a).len(), 1);
+    assert_eq!(airing_titles(&db).len(), 1);
 }
 
 #[test]
@@ -914,7 +909,7 @@ fn list_airing_keeps_a_stale_scraped_row_when_the_catalog_has_a_future_airing() 
     db.conn.execute("UPDATE anilist_catalog SET next_airing_at = ?1 WHERE id = 2", [now + 3 * 86400]).unwrap();
     let sid = db.upsert_series(a, &mk_airing("slow", "Slow Show", Some(now - 40 * 86400))).unwrap();
     db.set_anilist_id(sid, 2).unwrap();
-    assert_eq!(airing_titles(&db, a).len(), 1);
+    assert_eq!(airing_titles(&db).len(), 1);
 }
 
 #[test]
@@ -932,7 +927,7 @@ fn list_airing_prefers_row_with_episodes_over_active_site_with_none() {
         download_path: None, download_status: None,
     }).unwrap();
 
-    let airing = db.list_airing(a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing.len(), 1);
     assert_eq!(airing[0].url, "https://site/tv/op-b/", "representative should be the one with episodes");
 }
@@ -966,7 +961,7 @@ fn active_row_with_all_seen_stays_authoritative_over_other_site_with_unseen() {
 
     // Active site has episodes, so it stays authoritative. Since its eps are seen, pending_count is 0.
     let priority = vec!["animeytx".to_string(), "tioanime".to_string()];
-    assert_eq!(db.pending_count(src_a, &priority).unwrap(), 0);
+    assert_eq!(db.pending_count(&priority).unwrap(), 0);
 }
 
 #[test]
@@ -985,7 +980,7 @@ fn watched_externally_is_excluded_from_pending() {
     }).unwrap();
 
     let priority = vec!["animeytx".to_string()];
-    assert_eq!(db.pending_count(src_a, &priority).unwrap(), 0, "watched_externally should yield 0 pending");
+    assert_eq!(db.pending_count(&priority).unwrap(), 0, "watched_externally should yield 0 pending");
 }
 
 #[test]
@@ -1013,8 +1008,8 @@ fn group_where_only_non_winner_row_is_followed() {
 
     let priority = vec!["animeytx".to_string(), "tioanime".to_string()];
     // Since the canonical group is followed, and A has no episodes, it falls back to B.
-    assert_eq!(db.pending_count(src_a, &priority).unwrap(), 1);
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    assert_eq!(db.pending_count(&priority).unwrap(), 1);
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].0.id, row_b);
 }
@@ -1038,12 +1033,12 @@ fn unlinked_catalog_rows_never_contribute_pending_episodes() {
     db.set_followed(synthetic, true).unwrap();
     db.insert_episode(&mk_ep(synthetic, "7")).unwrap();
     db.insert_episode(&mk_ep(synthetic, "8")).unwrap();
-    assert_eq!(db.pending_count(src, &[]).unwrap(), 0);
+    assert_eq!(db.pending_count(&[]).unwrap(), 0);
 
     let real = db.upsert_series(src, &mk_airing("some-show", "Some Show", None)).unwrap();
     db.set_anilist_id(real, 77).unwrap();
     db.insert_episode(&mk_ep(real, "1")).unwrap();
-    assert_eq!(db.pending_count(src, &[]).unwrap(), 1, "only the real row's episode");
+    assert_eq!(db.pending_count(&[]).unwrap(), 1, "only the real row's episode");
 }
 
 #[test]
@@ -1065,8 +1060,8 @@ fn pending_count_equals_list_pending_length() {
     }).unwrap();
 
     let priority = vec!["animeytx".to_string()];
-    let count = db.pending_count(src_a, &priority).unwrap();
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    let count = db.pending_count(&priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(count as usize, pending.len());
 }
 
@@ -1134,8 +1129,8 @@ fn pending_count_matches_list_pending_on_a_scaled_library() {
     tx.commit().unwrap();
 
     let priority = vec!["animeytx".to_string(), "tioanime".to_string()];
-    let count = db.pending_count(src_a, &priority).unwrap();
-    let list = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    let count = db.pending_count(&priority).unwrap();
+    let list = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(count as usize, list.len());
     assert_eq!(list.len(), followed_n * 20);
 }
@@ -1174,7 +1169,7 @@ fn list_pending_prefers_catalog_title_and_cover_for_linked_series() {
     }).unwrap();
 
     let priority = vec!["animeytx".to_string()];
-    let pending = db.list_pending(src, PendingSort::RemainingAsc, &priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 1);
     let (series, _) = &pending[0];
     assert_eq!(series.title, "As a Reincarnated Aristocrat");
@@ -1212,7 +1207,7 @@ fn list_pending_keeps_site_title_and_cover_for_unlinked_series() {
     }).unwrap();
 
     let priority = vec!["animeytx".to_string()];
-    let pending = db.list_pending(src, PendingSort::RemainingAsc, &priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 1);
     let (series, _) = &pending[0];
     assert_eq!(series.title, "Unlinked Site Title");
@@ -1255,7 +1250,7 @@ fn list_pending_linked_series_with_null_catalog_cover_falls_back_to_site_cover()
     }).unwrap();
 
     let priority = vec!["animeytx".to_string()];
-    let pending = db.list_pending(src, PendingSort::RemainingAsc, &priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 1);
     let (series, _) = &pending[0];
     assert_eq!(series.title, "Catalog Title");
@@ -1295,7 +1290,7 @@ fn merged_pending_priority_and_link_selection() {
 
     // Priority [A, B]: pending = A1, A2, A3, B4 under representative A
     let p_ab = vec!["animeytx".to_string(), "tioanime".to_string()];
-    let pending_ab = db.list_pending(src_a, PendingSort::RemainingAsc, &p_ab).unwrap();
+    let pending_ab = db.list_pending(PendingSort::RemainingAsc, &p_ab).unwrap();
     assert_eq!(pending_ab.len(), 4);
     assert_eq!(pending_ab[0].0.id, row_a); // representative is A
     assert_eq!(pending_ab[1].0.id, row_a);
@@ -1309,7 +1304,7 @@ fn merged_pending_priority_and_link_selection() {
 
     // Priority [B, A]: pending = B1, B2, B3, B4 under representative B
     let p_ba = vec!["tioanime".to_string(), "animeytx".to_string()];
-    let pending_ba = db.list_pending(src_a, PendingSort::RemainingAsc, &p_ba).unwrap();
+    let pending_ba = db.list_pending(PendingSort::RemainingAsc, &p_ba).unwrap();
     assert_eq!(pending_ba.len(), 4);
     assert_eq!(pending_ba[0].0.id, row_b); // representative is B
     assert_eq!(pending_ba[0].1.url, "https://b/1");
@@ -1353,7 +1348,7 @@ fn merged_pending_with_seen_watermark() {
     // Pending must be 3 (from A) and 4 (from B).
     // Neither 1 nor 2 should reappear even though unseen on B!
     let priority = vec!["animeytx".to_string(), "tioanime".to_string()];
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 2);
     assert_eq!(pending[0].1.number, "3");
     assert_eq!(pending[0].1.url, "https://a/3");
@@ -1384,7 +1379,7 @@ fn merged_pending_only_other_site_has_episodes() {
     }).unwrap();
 
     let priority = vec!["animeytx".to_string(), "tioanime".to_string()];
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].0.id, row_b);
     assert_eq!(pending[0].1.url, "https://b/1");
@@ -1419,7 +1414,7 @@ fn missing_site_in_priority_ranks_last() {
 
     // Priority only contains animeytx. unknown_site is missing, so ranks last.
     let priority = vec!["animeytx".to_string()];
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].1.url, "https://a/1");
 }
@@ -1452,7 +1447,7 @@ fn no_duplicate_episode_numbers() {
     }).unwrap();
 
     let priority = vec!["animeytx".to_string(), "tioanime".to_string()];
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert_eq!(pending.len(), 1, "Must never have the same episode number twice");
 }
 
@@ -1485,8 +1480,8 @@ fn unfollowed_and_watched_externally_shows_never_appear() {
     }).unwrap();
 
     let priority = vec!["animeytx".to_string()];
-    assert_eq!(db.pending_count(src_a, &priority).unwrap(), 0);
-    let pending = db.list_pending(src_a, PendingSort::RemainingAsc, &priority).unwrap();
+    assert_eq!(db.pending_count(&priority).unwrap(), 0);
+    let pending = db.list_pending(PendingSort::RemainingAsc, &priority).unwrap();
     assert!(pending.is_empty());
 }
 
@@ -1590,7 +1585,7 @@ fn linked_and_unlinked_same_title_rows_collapse_into_one_airing_card() {
     // row_b is unlinked (None) but shares the exact same title
     let _row_b = db.upsert_series(src_b, &mk("frieren-b", "Sousou no Frieren")).unwrap();
 
-    let airing = db.list_airing(src_a).unwrap();
+    let airing = db.list_airing().unwrap();
     assert_eq!(airing.len(), 1, "linked and unlinked same-title rows collapse into one airing card");
     assert_eq!(airing[0].title, "Sousou no Frieren");
 }
@@ -1612,13 +1607,13 @@ fn list_airing_rollover_when_no_scraped_upcoming_date() {
     let s1 = db.upsert_series(src, &mk_airing("rolled", "Rolled Show", None)).unwrap();
     db.set_anilist_id(s1, 101).unwrap();
 
-    let airing1 = db.list_airing(src).unwrap();
+    let airing1 = db.list_airing().unwrap();
     assert_eq!(airing1.len(), 1);
     assert_eq!(airing1[0].next_episode_at, Some(now - 2 * day + 7 * day));
 
     // 2. now - 9 days (>= 7 days ago) -> no rolled date (None)
     db.conn.execute("UPDATE anilist_catalog SET next_airing_at = ?1 WHERE id = 101", [now - 9 * day]).unwrap();
-    let airing2 = db.list_airing(src).unwrap();
+    let airing2 = db.list_airing().unwrap();
     assert_eq!(airing2.len(), 1);
     assert_eq!(airing2[0].next_episode_at, None);
 
@@ -1629,7 +1624,7 @@ fn list_airing_rollover_when_no_scraped_upcoming_date() {
         "UPDATE anilist_catalog SET status = 'FINISHED', next_airing_at = ?1 WHERE id = 101",
         [now - 2 * day],
     ).unwrap();
-    let airing3 = db.list_airing(src).unwrap();
+    let airing3 = db.list_airing().unwrap();
     assert_eq!(airing3.len(), 1);
     assert_eq!(airing3[0].next_episode_at, None);
 
@@ -1638,14 +1633,14 @@ fn list_airing_rollover_when_no_scraped_upcoming_date() {
         "UPDATE anilist_catalog SET status = 'RELEASING', next_airing_at = ?1 WHERE id = 101",
         [now + 2 * day],
     ).unwrap();
-    let airing4 = db.list_airing(src).unwrap();
+    let airing4 = db.list_airing().unwrap();
     assert_eq!(airing4.len(), 1);
     assert_eq!(airing4[0].next_episode_at, Some(now + 2 * day));
 
     // 5. Must NOT happen: a scraped upcoming date is overridden by the roll-over
     db.conn.execute("UPDATE anilist_catalog SET next_airing_at = ?1 WHERE id = 101", [now - 2 * day]).unwrap();
     db.conn.execute("UPDATE series SET next_episode_at = ?1 WHERE id = ?2", [now + 3 * day, s1]).unwrap();
-    let airing5 = db.list_airing(src).unwrap();
+    let airing5 = db.list_airing().unwrap();
     assert_eq!(airing5.len(), 1);
     assert_eq!(airing5[0].next_episode_at, Some(now + 3 * day));
 
@@ -1655,12 +1650,12 @@ fn list_airing_rollover_when_no_scraped_upcoming_date() {
         "UPDATE anilist_catalog SET format = 'OVA', next_airing_at = ?1 WHERE id = 101",
         [now - 2 * day],
     ).unwrap();
-    let airing_ova_rolled = db.list_airing(src).unwrap();
+    let airing_ova_rolled = db.list_airing().unwrap();
     assert!(airing_ova_rolled.is_empty(), "unfollowed OVA with rolled date must stay hidden (catalog_upcoming false)");
 
     // But with real future catalog date (catalog_upcoming true), unfollowed OVA is shown
     db.conn.execute("UPDATE anilist_catalog SET next_airing_at = ?1 WHERE id = 101", [now + 2 * day]).unwrap();
-    let airing_ova_future = db.list_airing(src).unwrap();
+    let airing_ova_future = db.list_airing().unwrap();
     assert_eq!(airing_ova_future.len(), 1, "unfollowed OVA with future date must show (catalog_upcoming true)");
 }
 
@@ -1684,7 +1679,7 @@ fn a_rolled_date_confirmed_by_a_scraped_one_is_not_estimated() {
         .unwrap();
     db.set_anilist_id(sb, 101).unwrap();
 
-    let (series, rolled) = db.list_airing_with_rolled(a).unwrap();
+    let (series, rolled) = db.list_airing_with_rolled().unwrap();
     assert_eq!(series.len(), 1);
     assert_eq!(series[0].next_episode_at, Some(now + 5 * day));
     assert!(rolled.is_empty(), "a real date confirms the rolled one");
@@ -1706,7 +1701,7 @@ fn test_list_airing_next_episode_estimated() {
     let s1 = db.upsert_series(src, &crate::db::test_support::mk_airing("rolled", "Rolled Show", None)).unwrap();
     db.set_anilist_id(s1, 101).unwrap();
 
-    let (series1, rolled1) = db.list_airing_with_rolled(src).unwrap();
+    let (series1, rolled1) = db.list_airing_with_rolled().unwrap();
     assert_eq!(series1.len(), 1);
     assert!(rolled1.contains(&s1));
 
@@ -1715,7 +1710,7 @@ fn test_list_airing_next_episode_estimated() {
         "UPDATE anilist_catalog SET next_airing_at = ?1 WHERE id = 101",
         [now + 2 * day],
     ).unwrap();
-    let (series2, rolled2) = db.list_airing_with_rolled(src).unwrap();
+    let (series2, rolled2) = db.list_airing_with_rolled().unwrap();
     assert_eq!(series2.len(), 1);
     assert!(!rolled2.contains(&s1));
 }
@@ -1729,7 +1724,7 @@ fn scraped_estimate_stays_flagged_until_anilist_gives_a_real_date() {
     let mut s = crate::db::test_support::mk_airing("est", "Est Show", Some(now + 3 * day));
     s.next_episode_estimated = true;
     let sid = db.upsert_series(src, &s).unwrap();
-    let (series, rolled) = db.list_airing_with_rolled(src).unwrap();
+    let (series, rolled) = db.list_airing_with_rolled().unwrap();
     assert_eq!(series[0].next_episode_at, Some(now + 3 * day));
     assert!(series[0].next_episode_estimated);
     assert!(rolled.contains(&sid), "the UI marks the scraped estimate");
@@ -1740,7 +1735,7 @@ fn scraped_estimate_stays_flagged_until_anilist_gives_a_real_date() {
     c.next_episode = Some(4);
     db.upsert_catalog_anime(&c, 0).unwrap();
     db.set_anilist_id(sid, 777).unwrap();
-    let (series, rolled) = db.list_airing_with_rolled(src).unwrap();
+    let (series, rolled) = db.list_airing_with_rolled().unwrap();
     assert_eq!(series[0].next_episode_at, Some(now + 2 * day), "AniList date wins");
     assert!(!series[0].next_episode_estimated);
     assert!(rolled.is_empty(), "an AniList date clears the flag");
@@ -1798,7 +1793,7 @@ fn pending_skips_finished_show_with_any_watched_externally_seihantai() {
     let priority = vec!["animeytx".to_string(), "tioanime".to_string()];
     let pending = db.merged_pending_episodes_at(&priority, now).unwrap();
     assert!(pending.is_empty(), "FINISHED show marked watched_externally on any row must not appear in pending");
-    assert_eq!(db.pending_count(src_a, &priority).unwrap(), 0);
+    assert_eq!(db.pending_count(&priority).unwrap(), 0);
 }
 
 #[test]
@@ -1859,7 +1854,7 @@ fn pending_releasing_guard_keeps_unseen_episodes_when_another_row_watched_extern
     let ep = db.get_episode(ep_ids[0]).unwrap();
     assert_eq!(ep.number, "13");
     assert_eq!(ep.series_id, s_b);
-    assert_eq!(db.pending_count(src_a, &priority).unwrap(), 1);
+    assert_eq!(db.pending_count(&priority).unwrap(), 1);
 }
 
 #[test]
@@ -2171,7 +2166,7 @@ fn list_airing_shows_no_next_episode_once_the_finale_date_has_passed() {
     let sid = db.upsert_series(a, &mk_airing("finale", "Finale Show", Some(now + 7 * 86400 - 3600))).unwrap();
     db.set_anilist_id(sid, 12).unwrap();
 
-    let listed = db.list_airing(a).unwrap();
+    let listed = db.list_airing().unwrap();
     assert_eq!(listed.len(), 1, "it stays listed");
     assert_eq!(listed[0].next_episode_at, None, "there is no episode 13");
 }
@@ -2195,7 +2190,7 @@ fn listed_on_two_sites(status: &str) -> Option<i64> {
         let sid = db.upsert_series(source, &row).unwrap();
         db.set_anilist_id(sid, 13).unwrap();
     }
-    let listed = db.list_airing(a).unwrap();
+    let listed = db.list_airing().unwrap();
     assert_eq!(listed.len(), 1);
     listed[0].next_episode_at.map(|at| at - now)
 }
@@ -2223,7 +2218,7 @@ fn list_airing_rolls_an_episode_numbered_past_a_stale_total() {
     db.upsert_catalog_anime(&anime, 0).unwrap();
     let sid = db.upsert_series(a, &mk_airing("extended", "Extended Show", None)).unwrap();
     db.set_anilist_id(sid, 14).unwrap();
-    assert_eq!(db.list_airing(a).unwrap()[0].next_episode_at, Some(now - 3600 + 7 * 86400));
+    assert_eq!(db.list_airing().unwrap()[0].next_episode_at, Some(now - 3600 + 7 * 86400));
 }
 
 #[test]
@@ -2243,7 +2238,7 @@ fn list_airing_does_not_read_a_guessed_next_number_as_an_episode_past_the_total(
     row.next_episode_estimated = true;
     let sid = db.upsert_series(a, &row).unwrap();
     db.set_anilist_id(sid, 15).unwrap();
-    assert_eq!(db.list_airing(a).unwrap()[0].next_episode_at, None);
+    assert_eq!(db.list_airing().unwrap()[0].next_episode_at, None);
 }
 
 #[test]
@@ -2263,7 +2258,7 @@ fn list_airing_still_counts_down_to_a_finale_the_site_has_not_published_yet() {
         row.next_episode_estimated = estimated;
         let sid = db.upsert_series(a, &row).unwrap();
         db.set_anilist_id(sid, 16).unwrap();
-        db.list_airing(a).unwrap()[0].next_episode_at.map(|at| at - now)
+        db.list_airing().unwrap()[0].next_episode_at.map(|at| at - now)
     };
     assert_eq!(shown(2 * 3600, false), Some(2 * 3600), "broadcast an hour ago, on the site in two");
     assert_eq!(shown(2 * 3600, true), None, "a guessed date is not a promise");

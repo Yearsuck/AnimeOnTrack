@@ -272,11 +272,10 @@ pub async fn download_all_pending(app: AppHandle, state: State<'_, AppState>) ->
     if !crate::metered_data::should_run_background_heavy_work(&app) {
         return Err("METERED_DATA_DISABLED".into());
     }
-    let src = state.source_id.lock_or_recover().unwrap_or(0);
     let episodes = state.with_db(|db| {
         let known: Vec<&str> = crate::adapter::all_sites().iter().map(|s| s.id).collect();
         let priority = db.get_site_priority(&known)?;
-        let rows = db.list_pending(src, crate::db::PendingSort::RemainingAsc, &priority)?;
+        let rows = db.list_pending(crate::db::PendingSort::RemainingAsc, &priority)?;
         Ok(rows.into_iter().map(|(_, episode)| episode).collect::<Vec<_>>())
     })?;
     enqueue_unseen(&app, episodes)

@@ -95,6 +95,15 @@ pub fn switch_site_core(db: &Db, site_id: &str) -> Result<(SiteSwitchResult, Opt
     }
     let existing_source = db.get_source_id_for_site(site_id).map_err(|e| e.to_string())?;
     let is_first_time = existing_source.is_none();
+    // The library is there whatever the site: a first scan that fails must not leave the app
+    // without a source (it would start over at the first-run screens). A new install has none yet
+    // and its first scan makes it.
+    let existing_source = match existing_source {
+        None if db.has_any_source().map_err(|e| e.to_string())? => {
+            Some(db.upsert_source(info.name, info.default_base_url, site_id).map_err(|e| e.to_string())?)
+        }
+        found => found,
+    };
     db.set_setting(ACTIVE_SITE_KEY, site_id).map_err(|e| e.to_string())?;
 
     Ok((SiteSwitchResult { site: SiteSummary::from(info), is_first_time }, existing_source))
@@ -159,8 +168,8 @@ pub fn list_sites() -> Vec<SiteSummary> {
 /// .default_base_url)`, same first-run seeding path `scan_airing` already
 /// has, so switching to a brand-new site and a fresh install behave
 /// identically. Nothing about a site's existing `series`/`episodes` rows is
-/// touched or deleted by switching away from it — see the design spec's
-/// "library is per-site" scope note.
+/// touched by switching: every screen shows the shows of all sites, and the
+/// main one is only the first to be searched and opened.
 #[tauri::command]
 pub async fn set_active_site(state: State<'_, AppState>, site_id: String) -> Result<SiteSwitchResult, String> {
     state
@@ -250,8 +259,20 @@ mod tests {
         assert_eq!(existing_source, Some(src));
     }
 
+    /// A failed first scan of the new site used to leave the app without a source: the library
+    /// answered with an error and the next start showed the first-run screens again.
+    #[test]
+    fn switching_to_a_site_never_scanned_keeps_a_source() {
+        let db = Db::open(":memory:").unwrap();
+        db.upsert_source("AnimeYT", "https://animeyt.cc", "animeytx").unwrap();
+        let (result, source) = switch_site_core(&db, "tioanime").unwrap();
+        assert!(result.is_first_time);
+        assert!(source.is_some());
+        assert_eq!(source, db.get_source_id_for_site("tioanime").unwrap());
+    }
+
     /// Switching site A -> B -> A must not touch A's series rows at all —
-    /// the core "library is per-site, nothing is deleted" guarantee. This
+    /// the core "nothing is deleted" guarantee. This
     /// only exercises the settings/sources bookkeeping switch_site_core
     /// owns; the `series` table itself is never written by it, which is the
     /// point (see the design spec's scope note).

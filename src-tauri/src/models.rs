@@ -63,6 +63,7 @@ pub struct AiringItem {
 /// what `SeriesDetail` shows as "next".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NextEpisode {
+    pub id: i64,
     pub number: String,
     pub title: Option<String>,
     pub url: String,

@@ -6,6 +6,7 @@ import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
 import { useDownloadsLeft } from "../lib/episodeDownloads";
+import { episodeTarget } from "../lib/episodeTarget";
 import { DownloadIcon, EpisodeDownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
 import { Menu } from "../components/Menu";
@@ -215,17 +216,9 @@ export function Pending({
         setPlayError(t("download.openPlayerFailed", { error: String(e) }));
       }
     }
-    let targetUrl = episode.url;
-    try {
-      const sources = await episodeSources(episode.id);
-      if (sources && sources.length > 0 && sources[0].url) {
-        targetUrl = sources[0].url;
-      }
-    } catch {
-      // on failure or empty list fall back to episode.url
-    }
+    const { url } = await episodeTarget(episode);
     await launchEpisode({
-      url: targetUrl,
+      url,
       origin,
       title: series.title,
       episode: episode.number,

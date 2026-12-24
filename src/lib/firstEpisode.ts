@@ -1,5 +1,6 @@
-import { episodeSources, listPending } from "../api";
+import { listPending } from "../api";
 import type { Episode, PendingGroup, Series } from "../types";
+import { episodeTarget } from "./episodeTarget";
 import { launchEpisode } from "./launchEpisode";
 import { resolveCoverUrl } from "./posterFallback";
 
@@ -26,10 +27,13 @@ export const findNextUp = (seriesId: number, title: string): Promise<NextUp | nu
     });
 
 /** Opens it on the user's preferred site for it. */
-export async function playNextUp({ series, episode }: NextUp, origin?: Element | null): Promise<void> {
-  const sources = await episodeSources(episode.id).catch(() => []);
+export async function playNextUp(
+  { series, episode }: { series: Series; episode: Pick<Episode, "id" | "url" | "number"> },
+  origin?: Element | null,
+): Promise<void> {
+  const { url } = await episodeTarget(episode);
   await launchEpisode({
-    url: sources[0]?.url || episode.url,
+    url,
     origin,
     title: series.title,
     episode: episode.number,

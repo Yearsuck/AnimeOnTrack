@@ -214,11 +214,10 @@ export const es = {
     "Buscaremos las series que se emiten ahora en una web de ese idioma. Podrás cambiarla en Ajustes.",
 
   // Settings.tsx
-  "settings.activeSuffix": " (la que usas)",
+  "settings.activeSuffix": " (principal)",
   "settings.switchSiteConfirm":
-    "Verás la biblioteca de {site}. Tus series de {currentSite} se guardan y las tendrás otra vez si vuelves.",
-  "settings.currentSiteFallback": "la web actual",
-  "settings.activeSiteFallback": "la web que usas",
+    "La app buscará primero en {site} y abrirá allí los episodios que tenga. Tu biblioteca, los pendientes y lo que has visto no cambian.",
+  "settings.activeSiteFallback": "la web principal",
   "settings.switchTo": "Cambiar a {site}",
   "settings.switching": "Cambiando…",
   "settings.addNewSiteLabel": "Añadir una web",
@@ -228,19 +227,19 @@ export const es = {
   "settings.forceRefresh": "Comprobar todas las series",
   "settings.forcing": "Comprobando…",
   "settings.siteChanged":
-    "Ahora usas {site}. {count|Hay|Hay} {count} {count|serie|series} en emisión.",
+    "Ahora la web principal es {site}. {count|Hay|Hay} {count} {count|serie|series} en emisión.",
   "settings.foundSeries": "{count} {count|serie|series} en emisión.",
   "settings.mirrorsSaved": "Direcciones guardadas.",
   "settings.forceRefreshDone":
     "Comprobación terminada: {count} {count|episodio nuevo|episodios nuevos}.",
   "settings.appearanceHeading": "Apariencia",
   "settings.siteHeading": "Web de anime",
-  "settings.importHeading": "Llevar mi biblioteca a esta web",
-  "settings.importButton": "Llevar mi biblioteca",
-  "settings.importing": "Copiando…",
-  "settings.importProgress": "Copiando {title} ({done}/{total})…",
+  "settings.importHeading": "Buscar mis series en la web principal",
+  "settings.importButton": "Buscar mis series",
+  "settings.importing": "Buscando…",
+  "settings.importProgress": "Buscando {title} ({done}/{total})…",
   "settings.importDone":
-    "{linked} de {total} {linked|copiada|copiadas}. {skipped} no {skipped|está|están} en esta web.",
+    "{linked} de {total} {linked|encontrada|encontradas}. {skipped} no {skipped|está|están} en esta web.",
   "settings.maintenanceHeading": "Mantenimiento",
   "settings.mobileDataHeading": "Datos móviles",
   "settings.allowMeteredData": "Usar datos móviles",
@@ -637,7 +636,7 @@ export const es = {
   "catalog.batchStart": "Empezar a ver",
   "catalog.starting": "Buscando {current} de {total}…",
   "catalog.batchStartDone": "{started} en tu biblioteca, {problems} con problemas.",
-  "catalog.startNotFound": "«{title}» no está en la web que usas.",
+  "catalog.startNotFound": "«{title}» no está en ninguna de las webs.",
 
   // ProgressBar.tsx
   "progress.stageOpening": "Abriendo la página…",
@@ -1053,7 +1052,7 @@ export const es = {
   "discover.listas.startReasonAiring": "En emisión: un episodio nuevo cada semana",
   "discover.listas.startReasonShort": "Corta: se termina pronto",
   "discover.listas.startReasonTop": "De lo mejor valorado de tu lista",
-  "discover.listas.startNoMatch": "No está en la web que usas.",
+  "discover.listas.startNoMatch": "No está en ninguna de las webs.",
   "discover.listas.startOpen": "Detalles",
   "discover.listas.bulkPartialFailure":
     "{failed} de {total} no se {failed|ha|han} podido cambiar. {failed|Sigue seleccionada|Siguen seleccionadas}.",
@@ -1135,14 +1134,14 @@ export const es = {
   "settings.playerDesc": "Elige en qué pantalla se abren los episodios y cómo se ven.",
   "settings.sourcesIntro":
     "La información, las portadas y el catálogo vienen de AniList. De las webs solo salen los episodios.",
-  "settings.sourcesActiveLabel": "Web que usas (cada una tiene su propia biblioteca)",
+  "settings.sourcesActiveLabel": "Web principal (donde se busca primero)",
   "settings.sourcesAdvanced": "Avanzado",
   "settings.addNewSiteDesc":
     "Escribe la dirección de una web para buscar en ella las series en emisión.",
   "settings.mirrorsDesc":
     "Otras direcciones de {site}, por si la principal no funciona. Una por línea, la mejor primero:",
   "settings.importDesc":
-    "Copia a la web que usas las series que sigues en otras y los episodios vistos, para no empezar de cero al cambiar.",
+    "Encuentra en la web principal las series que sigues, para que los episodios se abran allí. Lo que has visto no cambia.",
   "settings.backupDesc":
     "Guarda una copia privada de tu biblioteca en tu Google Drive, para no perder nada o llevarla a otro ordenador.",
   "settings.backupAdvancedGoogle": "Datos de Google (avanzado)",
@@ -1151,7 +1150,7 @@ export const es = {
   "settings.uninstallDesc": "Abre el desinstalador de Windows. Tus datos se quedan guardados.",
   "settings.sitePriorityHeading": "Orden de las webs",
   "settings.sitePriorityHint":
-    "Cuando falta un anime o un episodio, la app lo busca en las webs de arriba abajo.",
+    "Si un anime o un episodio no está en la web principal, la app lo busca en las demás, de arriba abajo.",
   "settings.sitePriorityUp": "Subir",
   "settings.sitePriorityDown": "Bajar",
   "settings.sitePriorityMoveUp": "Subir {site}",

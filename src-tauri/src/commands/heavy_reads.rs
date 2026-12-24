@@ -42,12 +42,12 @@ macro_rules! reads {
 }
 
 reads! {
-    PENDING_COUNT = "pending_count", |_s, db, src| super::library::count_pending(db, src)?;
-    PENDING_ASC = "pending_asc", |_s, db, src| super::library::pending_groups(db, src, crate::db::PendingSort::RemainingAsc)?;
-    PENDING_DESC = "pending_desc", |_s, db, src| super::library::pending_groups(db, src, crate::db::PendingSort::RemainingDesc)?;
-    AIRING_SEASON = "airing_season", |state, db, src| super::scan::airing_season(state, db, src)?;
-    LIBRARY = "library", |_s, db, src| db.list_library(src)?;
-    AIRING = "airing", |_s, db, src| db.list_airing(src)?;
+    PENDING_COUNT = "pending_count", |_s, db, _n| super::library::count_pending(db)?;
+    PENDING_ASC = "pending_asc", |_s, db, _n| super::library::pending_groups(db, crate::db::PendingSort::RemainingAsc)?;
+    PENDING_DESC = "pending_desc", |_s, db, _n| super::library::pending_groups(db, crate::db::PendingSort::RemainingDesc)?;
+    AIRING_SEASON = "airing_season", |state, db, _n| super::scan::airing_season(state, db)?;
+    LIBRARY = "library", |_s, db, _n| db.list_library()?;
+    AIRING = "airing", |_s, db, _n| db.list_airing()?;
     MANGA_STATS = "manga_stats", |_s, db, _n| db.manga_stats()?;
     SUMMARY = "summary", |_s, db, _n| db.get_watch_summary()?;
     INSIGHTS = "insights", |_s, db, _n| db.get_watch_insights()?;
@@ -180,12 +180,12 @@ pub fn spawn(app: AppHandle, database: std::path::PathBuf) {
             Ok(db) => db,
             Err(e) => return crate::file_log::warn(&format!("reads are not prepared: {e}")),
         };
-        let site = state.source_id.lock().ok().and_then(|id| *id);
-        let Some(site) = site else { return wait_for_data(&state, &reader) };
+        if !state.source_id.lock().is_ok_and(|id| id.is_some()) {
+            return wait_for_data(&state, &reader);
+        }
         let year = i64::from(chrono::Datelike::year(&chrono::Local::now()));
         for read in ALL {
             let scope = match read.name {
-                "pending_count" | "pending_asc" | "airing_season" | "library" => site,
                 "yearly_activity" => year,
                 "pending_desc" | "airing" | "recap" => continue,
                 _ => 0,

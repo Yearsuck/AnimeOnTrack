@@ -212,8 +212,8 @@ impl Db {
         Ok(rows)
     }
 
-    /// The lowest-numbered episode's `released_at` for every airing series in
-    /// `source_id` that has one — the DB side of the "Esta temporada" filter
+    /// The lowest-numbered episode's `released_at` for every airing series, of any site,
+    /// that has one — the DB side of the "Esta temporada" filter
     /// (see docs/superpowers/specs/2026-07-13-airing-this-season-design.md).
     /// Only 37/118 currently-airing series have any scraped episodes at all
     /// (episodes are fetched on-demand, not for the whole catalog — see
@@ -224,12 +224,12 @@ impl Db {
     /// insertion order, so a re-scraped or out-of-order episode list still
     /// resolves to episode "1". Rows with a NULL/empty `released_at` (~11 of
     /// 2195 site-wide) are excluded rather than reported as an unparseable date.
-    pub fn first_episode_dates(&self, source_id: i64) -> Result<std::collections::HashMap<i64, String>> {
+    pub fn first_episode_dates(&self) -> Result<std::collections::HashMap<i64, String>> {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, e.released_at
              FROM series s
              JOIN episodes e ON e.series_id = s.id
-             WHERE s.source_id = ?1 AND s.is_airing = 1
+             WHERE s.is_airing = 1
                AND e.id = (
                  SELECT id FROM episodes e2
                  WHERE e2.series_id = s.id
@@ -239,7 +239,7 @@ impl Db {
                AND e.released_at IS NOT NULL AND e.released_at != ''",
         )?;
         let rows = stmt
-            .query_map([source_id], |r| {
+            .query_map([], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -883,16 +883,17 @@ impl Db {
     /// `SeriesDetail` shows as "next" for the same series.
     pub fn next_unseen_episode(&self, series_id: i64) -> Result<Option<crate::models::NextEpisode>> {
         let mut stmt = self.conn.prepare(
-            "SELECT number, title, url FROM episodes
+            "SELECT id, number, title, url FROM episodes
              WHERE series_id=?1 AND seen=0
              ORDER BY CAST(number AS INTEGER) ASC, id ASC
              LIMIT 1",
         )?;
         let mut rows = stmt.query_map([series_id], |r| {
             Ok(crate::models::NextEpisode {
-                number: r.get(0)?,
-                title: r.get(1)?,
-                url: r.get(2)?,
+                id: r.get(0)?,
+                number: r.get(1)?,
+                title: r.get(2)?,
+                url: r.get(3)?,
             })
         })?;
         rows.next().transpose().map_err(Into::into)

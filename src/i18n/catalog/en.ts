@@ -204,11 +204,10 @@ export const en: Messages = {
   "onboarding.subtitle":
     "We will look for the shows airing now on a site in that language. You can change it in Settings.",
 
-  "settings.activeSuffix": " (in use)",
+  "settings.activeSuffix": " (main)",
   "settings.switchSiteConfirm":
-    "You will see the library of {site}. Your shows on {currentSite} are kept and will be there when you switch back.",
-  "settings.currentSiteFallback": "the current site",
-  "settings.activeSiteFallback": "the site you use",
+    "The app will look on {site} first and open its episodes there. Your library, Pending and what you watched stay the same.",
+  "settings.activeSiteFallback": "the main site",
   "settings.switchTo": "Switch to {site}",
   "settings.switching": "Switching…",
   "settings.addNewSiteLabel": "Add a site",
@@ -217,17 +216,17 @@ export const en: Messages = {
   "settings.rescan": "Look for airing shows again",
   "settings.forceRefresh": "Check every show",
   "settings.forcing": "Checking…",
-  "settings.siteChanged": "You now use {site}. {count} airing {count|show|shows} found.",
+  "settings.siteChanged": "{site} is now the main site. {count} airing {count|show|shows} found.",
   "settings.foundSeries": "{count} airing {count|show|shows} found.",
   "settings.mirrorsSaved": "Addresses saved.",
   "settings.forceRefreshDone": "Check finished: {count} new {count|episode|episodes}.",
   "settings.appearanceHeading": "Appearance",
   "settings.siteHeading": "Anime site",
-  "settings.importHeading": "Bring my library to this site",
-  "settings.importButton": "Bring my library",
-  "settings.importing": "Copying…",
-  "settings.importProgress": "Copying {title} ({done}/{total})…",
-  "settings.importDone": "{linked} of {total} copied. {skipped} not found on this site.",
+  "settings.importHeading": "Find my shows on the main site",
+  "settings.importButton": "Find my shows",
+  "settings.importing": "Searching…",
+  "settings.importProgress": "Looking for {title} ({done}/{total})…",
+  "settings.importDone": "{linked} of {total} found. {skipped} not on this site.",
   "settings.maintenanceHeading": "Maintenance",
   "settings.mobileDataHeading": "Mobile data",
   "settings.allowMeteredData": "Use mobile data",
@@ -620,7 +619,7 @@ export const en: Messages = {
   "catalog.batchStart": "Start watching",
   "catalog.starting": "Looking for {current} of {total}…",
   "catalog.batchStartDone": "{started} in your library, {problems} with problems.",
-  "catalog.startNotFound": "“{title}” is not on the site you use.",
+  "catalog.startNotFound": "“{title}” is not on any of the sites.",
 
   "progress.stageOpening": "Opening the page…",
   "progress.stageVerifying": "The site is checking the connection…",
@@ -1034,7 +1033,7 @@ export const en: Messages = {
   "discover.listas.startReasonAiring": "Airing: a new episode every week",
   "discover.listas.startReasonShort": "Short: soon finished",
   "discover.listas.startReasonTop": "One of the top rated on your list",
-  "discover.listas.startNoMatch": "Not on the site you use.",
+  "discover.listas.startNoMatch": "Not on any of the sites.",
   "discover.listas.startOpen": "Details",
   "discover.listas.bulkPartialFailure":
     "Couldn't change {failed} of {total}. {failed|It is|They are} still selected.",
@@ -1118,13 +1117,13 @@ export const en: Messages = {
   "settings.playerDesc": "Choose which screen episodes open on and how they look.",
   "settings.sourcesIntro":
     "Information, covers and the catalog come from AniList. Only the episodes come from the sites.",
-  "settings.sourcesActiveLabel": "Site you use (each one has its own library)",
+  "settings.sourcesActiveLabel": "Main site (searched first)",
   "settings.sourcesAdvanced": "Advanced",
   "settings.addNewSiteDesc": "Type the address of a site to look for airing shows on it.",
   "settings.mirrorsDesc":
     "Other addresses of {site}, in case the main one does not work. One per line, the best one first:",
   "settings.importDesc":
-    "Copies the shows you follow on other sites, and the episodes you watched, to the one you use, so you don't start from scratch.",
+    "Finds the shows you follow on the main site, so that their episodes open there. What you watched stays the same.",
   "settings.backupDesc":
     "Keep a private copy of your library in your Google Drive, so you lose nothing or can take it to another computer.",
   "settings.backupAdvancedGoogle": "Google details (advanced)",
@@ -1133,7 +1132,7 @@ export const en: Messages = {
   "settings.uninstallDesc": "Opens the Windows uninstaller. Your data is kept.",
   "settings.sitePriorityHeading": "Order of the sites",
   "settings.sitePriorityHint":
-    "When an anime or an episode is missing, the app looks for it on the sites from top to bottom.",
+    "When an anime or an episode is not on the main site, the app looks for it on the others, from top to bottom.",
   "settings.sitePriorityUp": "Up",
   "settings.sitePriorityDown": "Down",
   "settings.sitePriorityMoveUp": "Move {site} up",
