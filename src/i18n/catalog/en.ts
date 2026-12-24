@@ -840,6 +840,7 @@ export const en: Messages = {
   "download.missed": "Couldn't download it",
   "download.tryAgain": "Couldn't be downloaded. Try again",
   "download.downloaded": "✓ Downloaded",
+  "download.onDisk": "Downloaded: works without internet",
   "download.meteredBlocked":
     "The download is stopped to save mobile data. To go on, turn on “Use mobile data” in Settings.",
   "download.openPlayerFailed": "Couldn't open the video: {error}",

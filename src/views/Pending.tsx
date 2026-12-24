@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { cancelDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
+import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
+import { useDownloadsLeft } from "../lib/episodeDownloads";
 import { DownloadIcon, EpisodeDownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
 import { Menu } from "../components/Menu";
@@ -151,6 +152,15 @@ export function Pending({
     } catch (e) {
       console.error("downloadEpisode failed", e);
       setPlayError(String(e).includes("METERED_DATA_DISABLED") ? t("download.meteredBlocked") : t("download.batchError"));
+    }
+  }
+
+  async function removeDownload(episode: Episode) {
+    try {
+      await deleteDownload(episode.id);
+      await load();
+    } catch (e) {
+      console.error("deleteDownload failed", e);
     }
   }
 
@@ -351,16 +361,23 @@ export function Pending({
                       onSelect: () => void cancelDownload(episode.id).catch((e) => console.error("cancelDownload failed", e)),
                     },
                   ]
-                : episode.download_status !== "downloaded"
+                : episode.download_status === "downloaded"
                 ? [
                     {
                       id: "download",
-                      label: t("pending.download"),
+                      label: t("download.delete"),
+                      icon: <DownloadMark>✕</DownloadMark>,
+                      onSelect: () => void removeDownload(episode),
+                    },
+                  ]
+                : [
+                    {
+                      id: "download",
+                      label: t(episode.download_status === "failed" ? "download.tryAgain" : "pending.download"),
                       icon: <DownloadMark />,
                       onSelect: () => void download(series, episode),
                     },
-                  ]
-                : []),
+                  ]),
               ...(epSources ?? []).map((s) => ({
                 label: s.site_name,
                 hint: s.site_id === activeSiteId ? t("pending.mainSite") : undefined,
@@ -391,6 +408,7 @@ export function Pending({
     );
   }
 
+  const toDownload = useDownloadsLeft(groups);
   const episodeCount = groups.reduce((n, g) => n + g.episodes.length, 0);
 
   return (
@@ -412,9 +430,9 @@ export function Pending({
             {t(planning ? "plan.close" : "plan.open")}
           </button>
         )}
-        {groups.length > 0 && (
+        {toDownload > 0 && (
           <button type="button" className="btn" disabled={queueing} onClick={() => void downloadAll()}>
-            <DownloadIcon /> {t("download.downloadAllPending", { count: episodeCount })}
+            <DownloadIcon /> {t("download.downloadAllPending", { count: toDownload })}
           </button>
         )}
         {groups.length > 0 && (

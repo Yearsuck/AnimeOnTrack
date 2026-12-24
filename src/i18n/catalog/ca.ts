@@ -857,6 +857,7 @@ export const ca: Messages = {
   "download.missed": "No s'ha pogut descarregar",
   "download.tryAgain": "No s'ha pogut descarregar. Torna-ho a provar",
   "download.downloaded": "✓ Descarregat",
+  "download.onDisk": "Descarregat: es veu sense internet",
   "download.meteredBlocked":
     "La descàrrega està aturada per no gastar dades mòbils. Per continuar, activa «Fes servir dades mòbils» a Ajustos.",
   "download.openPlayerFailed": "No s'ha pogut obrir el vídeo: {error}",

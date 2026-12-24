@@ -861,6 +861,7 @@ export const es = {
   "download.missed": "No se ha podido descargar",
   "download.tryAgain": "No se ha podido descargar. Vuelve a intentarlo",
   "download.downloaded": "✓ Descargado",
+  "download.onDisk": "Descargado: se ve sin internet",
   "download.meteredBlocked":
     "La descarga está parada para no gastar datos móviles. Para seguir, activa «Usar datos móviles» en Ajustes.",
   "download.openPlayerFailed": "No se ha podido abrir el vídeo: {error}",

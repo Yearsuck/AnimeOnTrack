@@ -112,7 +112,9 @@ search on every other downloadable site, then a second round after 90 s if some 
 - Cancelling frees the episode at once; the old task sees its own flag and writes to its own `.part`, so the two never mix.
 - Mega is AES-CTR with the key in the link; nothing is sent to it but the file id. Fragmented MP4 over HLS writes the init map first.
 - `AOT_URLS="<page> <page>" cargo test --lib live_servers -- --ignored --nocapture` says what each server of a page gives today.
-- A failure is shown by the icon only (`DownloadIcon` with a dot); the store is `lib/episodeDownloads.ts`.
+- A tile of Pending shows its download on itself, without words (`DownloadTag`): it fills while the file arrives, a line on the
+  edge says it is on disk, a dashed one that it waits, a dot that it failed; the words are in the tooltip. Do not add text there.
+  The store is `lib/episodeDownloads.ts`; "Download all" counts `useDownloadsLeft`.
 
 ### Weight on a small computer
 

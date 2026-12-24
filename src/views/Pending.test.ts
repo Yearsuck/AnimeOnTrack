@@ -12,6 +12,7 @@ vi.mock("react", async (importOriginal) => ({
     return [i in hooks.state ? hooks.state[i] : initial, () => {}];
   },
   useRef: (initial: unknown) => ({ current: initial }),
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   useCallback: (fn: unknown, deps: unknown[]) => {
     const i = hooks.cbIndex++;
     const prev = hooks.callbacks[i];
