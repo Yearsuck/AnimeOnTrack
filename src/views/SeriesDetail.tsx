@@ -94,6 +94,9 @@ export function SeriesDetail({
   const [followed, setFollowedHere] = useState(series.followed);
   useEffect(() => setFollowedHere(series.followed), [series.id, series.followed]);
   const [stateVersion, setStateVersion] = useState(0);
+  // The card at the end of a show also takes the score: this one is read again.
+  const [scoredElsewhere, setScoredElsewhere] = useState(0);
+  useEffect(() => onUserAction((a) => a.kind === "score" && setScoredElsewhere((n) => n + 1)), []);
   const [sagaVersion, setSagaVersion] = useState(0);
   // Anime metadata (genres/studio/format/episodes/score/cover/AniList url)
   // comes from AniList, not the scraped site — the site only still supplies
@@ -589,7 +592,7 @@ export function SeriesDetail({
               />
             </div>
             <ScoreNote
-              key={series.id}
+              key={`${series.id}:${scoredElsewhere}`}
               load={() => getSeriesReview(series.id)}
               saveScore={(score) => setSeriesScore(series.id, score)}
               saveNote={(note) => setSeriesNote(series.id, note)}

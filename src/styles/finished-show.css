@@ -1,0 +1,325 @@
+/* The end of a show (components/FinishedShowCard.tsx). It comes up now and then, so it may take its
+   time: the card rises, the cover settles, the tick is drawn and light crosses the cover once. */
+.fshow {
+  position: fixed;
+  right: var(--sp-4);
+  bottom: var(--sp-4);
+  /* With the question of an episode, which has just been answered in the same corner. */
+  z-index: 121;
+  display: flex;
+  gap: var(--sp-4);
+  width: min(420px, calc(100vw - 2 * var(--sp-4)));
+  box-sizing: border-box;
+  padding: var(--sp-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out),
+    translate var(--dur) var(--ease-out);
+}
+@starting-style {
+  .fshow {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+.fshow.leaving {
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition-duration: var(--dur);
+}
+/* The question of another episode is still waiting under it. */
+body:has(.finished:not(.leaving)) .fshow {
+  translate: 0 -168px;
+}
+html[data-platform="mobile"] .fshow {
+  bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--sp-4));
+}
+/* "Undo" of a catch-up sits at the bottom of a narrow window. */
+@media (max-width: 1360px) {
+  body:has(.toast) .fshow {
+    translate: 0 -64px;
+  }
+}
+
+.fshow-cover {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  animation: fshow-settle 520ms var(--ease-out) backwards;
+}
+.fshow-art {
+  position: relative;
+  width: 92px;
+  height: 134px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+.fshow-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fshow-art span {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--muted);
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+}
+.fshow-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, var(--fshow-light) 50%, transparent 65%);
+  opacity: 0;
+  transform: translateX(-100%);
+  animation: fshow-light 800ms var(--ease) 420ms;
+  pointer-events: none;
+}
+.fshow-tick {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  width: 32px;
+  height: 32px;
+  animation: fshow-tick 320ms var(--ease-spring) 260ms backwards;
+}
+.fshow-tick circle {
+  fill: var(--success);
+  stroke: var(--surface-2);
+  stroke-width: 2;
+}
+.fshow-tick path {
+  fill: none;
+  stroke: var(--on-success);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: fshow-draw 260ms var(--ease-out) 420ms backwards;
+}
+
+.fshow-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.fshow-main > * {
+  animation: fshow-rise var(--dur-slow) var(--ease-out) backwards;
+  animation-delay: 120ms;
+}
+.fshow-main > :nth-child(2) {
+  animation-delay: 165ms;
+}
+.fshow-main > :nth-child(3) {
+  animation-delay: 210ms;
+}
+.fshow-main > :nth-child(4) {
+  animation-delay: 255ms;
+}
+.fshow-main > :nth-child(5) {
+  animation-delay: 300ms;
+}
+.fshow-main p {
+  margin: 0;
+}
+.fshow-kicker {
+  padding-right: var(--sp-6);
+  color: var(--success);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.fshow-main .fshow-name {
+  display: -webkit-box;
+  margin: 2px 0;
+  overflow: hidden;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.fshow-facts {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fshow-score {
+  width: 100%;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  border: 0;
+}
+.fshow-score legend {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.fshow-score legend strong {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.fshow-steps {
+  display: flex;
+  margin: 0 -2px;
+}
+.fshow-steps label {
+  flex: 1;
+  /* The bars are thin; what is pressed is not. */
+  padding: var(--sp-2) 2px;
+  cursor: pointer;
+}
+.fshow-steps input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.fshow-steps span {
+  display: block;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--surface-4);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
+}
+.fshow-steps label.on span {
+  background: var(--accent-solid);
+  box-shadow: none;
+}
+.fshow-steps label:active span {
+  transform: scaleY(0.8);
+}
+.fshow-steps input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.fshow-error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.fshow-next {
+  max-width: 100%;
+  margin-top: var(--sp-2);
+  border-color: var(--border-strong);
+}
+.fshow-next span {
+  line-height: var(--lh-base);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fshow-close {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.fshow-close:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fshow-close:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  /* What a click would leave: up to the pointer and nothing after it. */
+  .fshow-steps:hover label span {
+    background: var(--surface-4);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .fshow-steps label:hover span,
+  .fshow-steps label:has(~ label:hover) span {
+    background: var(--accent);
+    box-shadow: none;
+  }
+}
+@media (pointer: coarse) {
+  .fshow-steps label {
+    padding-block: 17px;
+  }
+  .fshow-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@keyframes fshow-settle {
+  from {
+    opacity: 0;
+    transform: translateY(14px) rotate(-4deg) scale(0.94);
+  }
+}
+@keyframes fshow-light {
+  from {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(100%);
+  }
+}
+@keyframes fshow-tick {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+@keyframes fshow-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes fshow-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes fshow-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fshow {
+    transform: none;
+    transition: opacity var(--dur) var(--ease);
+  }
+  .fshow-cover,
+  .fshow-tick,
+  .fshow-main > * {
+    animation-name: fshow-fade;
+  }
+  .fshow-art::after,
+  .fshow-tick path {
+    animation: none;
+  }
+}

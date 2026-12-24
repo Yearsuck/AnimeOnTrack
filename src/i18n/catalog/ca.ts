@@ -113,6 +113,10 @@ export const ca: Messages = {
   "watch.finishedNext": "Has acabat l'episodi {number}. En passar al següent, es marca com a vist.",
   "watch.notYet": "Encara no",
   "watch.markFailed": "No s'ha pogut marcar. Torna-ho a provar.",
+  "finished.title": "Sèrie acabada",
+  "finished.episodes": "{count} {count|episodi|episodis}",
+  "finished.days": "en {count} {count|dia|dies}",
+  "finished.sequel": "Continua amb {title}",
   // the evening planned on Pending
   "plan.open": "Què miro avui?",
   "plan.close": "Tanca el pla",

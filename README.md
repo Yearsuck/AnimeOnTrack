@@ -177,6 +177,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 ### 🏷️ Watch States for Anime
 * **Five states**: every followed show is Watching, Planned, Completed, On hold or Dropped, chosen with chips on the series page or from the card menu in the Library, which has a tab per state. The state applies to the show on every site.
 * **Only Watching shows count**: On hold, Dropped, Planned and Completed shows leave Pending and send no notifications; On hold, Dropped and Planned shows are not checked for new episodes either, but keep their library row and progress. Unfollowing clears the state.
+* **The end of a show**: when you mark its last episode a small card sums it up, takes your score while it is fresh and offers the next season. It leaves by itself.
 * **Completed shows keep watching for a new season**: if a Completed show you had started gets an episode past the last one you saw, it goes back to Watching with a "New season of ..." notification. When AniList lists an airing sequel you do not follow, the Library card and the series page show a "New season airing" chip that opens it, and you are told once per sequel.
 
 ### ⚡ Intelligent Airing Detection

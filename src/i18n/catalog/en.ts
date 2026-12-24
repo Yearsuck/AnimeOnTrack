@@ -107,6 +107,10 @@ export const en: Messages = {
   "watch.finishedNext": "You finished episode {number}. Going to the next one marks it as watched.",
   "watch.notYet": "Not yet",
   "watch.markFailed": "Couldn't mark it. Try again.",
+  "finished.title": "Show finished",
+  "finished.episodes": "{count} {count|episode|episodes}",
+  "finished.days": "in {count} {count|day|days}",
+  "finished.sequel": "Next: {title}",
   // the evening planned on Pending
   "plan.open": "What do I watch today?",
   "plan.close": "Close the plan",
