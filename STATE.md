@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 18 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 19 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
@@ -100,6 +100,11 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
+- **Equipos modestos (#335, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-small-computers.md`.
+  - Una ruedecita oculta redibujaba la ventana sin parar: dibujar en reposo baja del 6-9 % de un núcleo al 0-1 %.
+  - En Windows la app suelta memoria cuando no está delante: con un episodio abierto, de unos 680 a 310-340 MB a los 30 s.
+  - El proceso de la app pasa de unos 90 a unos 50 MB. El motor gráfico de WebView2 sigue siendo casi todo (200-350 MB).
+  - Sin verificar: un equipo lento o de 4 GB de verdad, gráficas antiguas, Linux y Android a mano.
 - **Velocidad (#333, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-speed-pass.md`.
   - Pendientes, Biblioteca, En emisión, Estadísticas, los filtros del Catálogo y el gusto de Descubrir se calculan en segundo
     plano tras cada cambio: de 25-190 ms a menos de 0,05 ms cuando ya están listos. CPU en reposo tras arrancar: del 1 % al
