@@ -1,7 +1,11 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.3.1; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.3.1; `develop` aún no lleva nada sin publicar, pero ver el aviso). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+> **No publicar `develop`**: desde el 2026-12-24 recibe una tanda que el autor no ha revisado
+> (`docs/superpowers/plans/2026-12-24-experience-pass.md`). Falta su visto bueno y las pruebas en Linux. Un arreglo urgente va
+> como `hotfix/` desde `main`.
 
 ## Lo que trae la v1.3.1 (2026-12-24)
 - **Mega**: con «Pasar al siguiente», el episodio nuevo se abría pero se quedaba parado (desde la 1.1.0). El guion del visor no
