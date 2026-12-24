@@ -354,7 +354,7 @@ pub async fn set_seen_cascade(
     seen: bool,
     from_pending: Option<bool>,
 ) -> Result<(), String> {
-    let (affected_ids, auto_delete, downloads_dir) = state.with_db(|db| {
+    let (affected_ids, auto_delete, downloads_dir, finished, sids) = state.with_db(|db| {
         let mut sids = db
             .canonical_series_ids(series_id)
             .unwrap_or_else(|_| vec![series_id]);
@@ -385,15 +385,25 @@ pub async fn set_seen_cascade(
         } else {
             vec![]
         };
+        let was_finished = db.finished_total(&sids).ok().flatten().is_some();
         if seen && from_pending == Some(true) {
             db.set_seen_cascade_from_pending(series_id, &sids, &number)?;
         } else {
             db.set_seen_cascade_in(series_id, &sids, &number, seen)?;
         }
+        // Only the mark that ends the show tells it; taking that mark back withdraws its card.
+        let finished = match (was_finished, seen) {
+            (false, true) => db.finished_show(series_id, &sids).ok().flatten().map(Some),
+            (true, false) => Some(None),
+            _ => None,
+        };
         let auto_delete = db.get_auto_delete_seen_downloads().unwrap_or(true);
         let downloads_dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
-        Ok((affected_ids, auto_delete, downloads_dir))
+        Ok((affected_ids, auto_delete, downloads_dir, finished, sids))
     })?;
+    if let Some(card) = finished {
+        let _ = app.emit("show-finished", serde_json::json!({ "series_ids": sids, "card": card }));
+    }
 
     // The one on screen in the player goes when it is left.
     let affected_ids = if seen && auto_delete { local_player::hold(affected_ids) } else { affected_ids };

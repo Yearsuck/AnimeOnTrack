@@ -226,6 +226,14 @@ and so are credits with nothing after them. An automatic skip can be undone for 
 automatic, and an episode without an opening on AniSkip gets a jump of 1:25 that only shows while the pointer moves. The words
 come from the app with `open_episode` (`skip_labels`).
 
+### The end of a show
+
+The mark that takes the last episode of a show (`set_seen_cascade` only, never an import or a sync) emits `show-finished`
+`{series_ids, card}`; taking it back emits it with `card: null`. `db/finished_show.rs` decides: AniList's total reached on any
+row of the group, "releasing" included (the catalogue is a day late), and nothing at all when a site has episodes past that
+total. `components/FinishedShow.tsx` waits for somebody to look at the window and `FinishedShowCard.tsx` is what is seen: the
+score (saved 400 ms after the last pick) and the next season. It shares its corner with `FinishedPrompt` and the undo message.
+
 ### Watch states (anime)
 
 `series.watch_status` (`watching|planned|completed|paused|dropped`, NULL = derived) is the user's state of a show; `db/watch_state.rs` holds every rule. Effective state: the explicit value, else (same AniList id twin first) followed -> watching, `watched_externally` -> completed, backlog `want` -> planned (`EFFECTIVE_STATUS_SQL` / `effective_status`). It is always written to the whole canonical group (`set_watch_status_canonical`; never `WHERE source_id = active`), and any state but Planned follows the show; `set_followed_canonical(false)` clears it. Rules: `refresh` scrapes `list_refreshable` (effective watching or completed; paused/dropped/planned skipped); `merged_pending_episodes_at` only lists groups that are effectively watching (so Pending, its count and the per-series lists agree); the refresh return value (the notification count) only adds shows that are watching after `after_new_episodes`. A completed show with a seen episode that receives an episode above both its highest seen one and its previous highest becomes watching again and emits the `new-season` event; `completed_new_seasons` (via `releasing_sequel_id`, indexed lookups only) finds an unfollowed RELEASING/HIATUS sequel of a completed show, exposed as `new_season_anilist_id` on `LibraryItem` and `get_watch_state`, and `take_new_season_announcements` emits it once per sequel (`new_season_notified:<id>` in `settings`). `LibraryItem.watch_status` is the explicit value only: the Library keeps classifying from progress when it is null (`statusOf` in `Library.tsx`).

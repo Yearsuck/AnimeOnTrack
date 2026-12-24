@@ -931,6 +931,7 @@ pub(crate) mod novel_reading;
 pub(crate) mod reading_downloads;
 mod catalog;
 pub(crate) mod extras;
+pub(crate) mod finished_show;
 pub(crate) mod stats;
 mod airing;
 mod series;

@@ -117,6 +117,10 @@ export const es = {
   "watch.finishedNext": "Has terminado el episodio {number}. Al pasar al siguiente, se marca como visto.",
   "watch.notYet": "Todavía no",
   "watch.markFailed": "No se ha podido marcar. Vuelve a intentarlo.",
+  "finished.title": "Serie terminada",
+  "finished.episodes": "{count} {count|episodio|episodios}",
+  "finished.days": "en {count} {count|día|días}",
+  "finished.sequel": "Sigue con {title}",
   // the evening planned on Pending
   "plan.open": "¿Qué veo hoy?",
   "plan.close": "Cerrar el plan",

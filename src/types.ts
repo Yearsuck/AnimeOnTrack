@@ -336,6 +336,19 @@ export interface RelatedAnime {
   watched: boolean;
 }
 
+/** A show seen to its end (event `show-finished`; null takes it back). */
+export interface FinishedShow {
+  series_id: number;
+  title: string;
+  cover_url: string | null;
+  episodes: number;
+  /** Since the first episode marked; null when it was all on one day. */
+  days: number | null;
+  user_score: number | null;
+  /** Out and not watched yet. */
+  sequel: RelatedAnime | null;
+}
+
 export interface AnimeExtras {
   /** Raw AniList markup — always go through parseDescription. */
   description: string | null;
