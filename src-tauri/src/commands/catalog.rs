@@ -81,6 +81,8 @@ pub struct AnimeExtras {
     /// Raw AniList description markup; the frontend renders it as plain text.
     pub description: Option<String>,
     pub relations: Vec<crate::db::extras::RelatedAnime>,
+    /// The title with its prequels and sequels, as they came out; empty under three.
+    pub saga: Vec<crate::db::extras::RelatedAnime>,
     pub trailer: Option<crate::anilist::Trailer>,
     /// AniList could not be asked and nothing is cached: "no data" is not known.
     pub unavailable: bool,
@@ -103,7 +105,7 @@ pub async fn get_anime_extras(
     retry: Option<bool>,
 ) -> Result<AnimeExtras, String> {
     if anilist_id <= 0 {
-        return Ok(AnimeExtras { description: None, relations: Vec::new(), trailer: None, unavailable: false });
+        return Ok(AnimeExtras { description: None, relations: Vec::new(), saga: Vec::new(), trailer: None, unavailable: false });
     }
     let now = chrono::Utc::now().timestamp();
     if retry == Some(true) {
@@ -152,8 +154,8 @@ pub async fn get_anime_extras(
         Some(e) => (e.description, e.relations, e.trailer),
         None => (None, Vec::new(), None),
     };
-    let relations = state.with_db(|db| Ok(db.related_anime(anilist_id, &fetched_relations)?))?;
-    Ok(AnimeExtras { description, relations, trailer, unavailable })
+    let (relations, saga) = state.with_db(|db| Ok(db.related_titles(anilist_id, &fetched_relations)?))?;
+    Ok(AnimeExtras { description, relations, saga, trailer, unavailable })
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

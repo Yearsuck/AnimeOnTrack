@@ -216,6 +216,10 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from ten sites
 
 `import_library(content)` (`db/import.rs`) merges a JSON export, usually from another computer. It only adds: no unfollow, no unmark, local scores/notes/states win. The file has no episodes, so a show without a row becomes an `anilist-N` placeholder on the active site and its progress waits in `series.carried_seen_number` (`apply_carried_seen` applies it once episodes exist; linking and merging must keep it); the command then starts the background library import, which links the followed ones. `sync_library_from_series` counts `carried_seen_number` in the watermark, so linking to another site keeps it. Titles with no AniList id go through `CatalogIndex` (exact only); the rest are returned by name. A new export field needs `#[serde(default)]` and its merge rule here. Watch dates do not travel.
 
+### Related titles and saga
+
+`Db::related_titles` (`db/extras.rs`) gives a title page both rows at once: the saga (everything reachable through the PREQUEL/SEQUEL edges of `anilist_catalog_relations`, read from both ends, by start date, the title itself included, empty under three) and the other relations, without what the saga already shows. It is local except for the relations AniList adds on demand.
+
 ### Own score and note
 
 `series.user_score REAL` (0-10 in half steps, NULL = none) and `user_note TEXT` (<= 2000 characters, counted as chars,
