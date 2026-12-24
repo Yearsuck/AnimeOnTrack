@@ -8,9 +8,12 @@
   // Challenge pages look for changed built-ins and would refuse the visitor.
   if (/(^|\.)(challenges\.cloudflare\.com|hcaptcha\.com|recaptcha\.net|google\.com)$/.test(location.hostname)) return;
 
-  // Ad boxes that are part of the player's own page: with their ad refused they stay as an empty
-  // card over the video.
-  var boxes = [[/(^|\.)mp4upload\.com$/, "#m4ov,#overlayads,#lay"]];
+  // Ads that are part of the player's own page: with their ad refused the boxes stay as an empty
+  // card over the video. YourUpload adds buttons to its player that sell a VPN and other sites.
+  var boxes = [
+    [/(^|\.)mp4upload\.com$/, "#m4ov,#overlayads,#lay"],
+    [/(^|\.)yourupload\.com$/, ".gigenet-button,.animegg-button,.burstcloud-button,.kado-button,.roms-get-button"]
+  ];
   for (var i = 0; i < boxes.length; i++) if (boxes[i][0].test(location.hostname)) hide(boxes[i][1]);
   function hide(selector) {
     var style = document.createElement("style");
