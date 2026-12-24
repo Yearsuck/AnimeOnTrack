@@ -239,7 +239,12 @@ pub fn is_safe_external_url(raw: &str) -> bool {
         return false;
     }
     match u.host() {
-        Some(url::Host::Domain(d)) => !d.eq_ignore_ascii_case("localhost"),
+        // `*.localhost` is this computer too, and on Windows `tauri.localhost` and
+        // `asset.localhost` are the app's own origin: no remote page may lead there.
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            d != "localhost" && !d.ends_with(".localhost")
+        }
         Some(url::Host::Ipv4(ip)) => is_safe_ipv4(&ip),
         Some(url::Host::Ipv6(ip)) => is_safe_ipv6(&ip),
         None => false,
@@ -249,7 +254,6 @@ pub fn is_safe_external_url(raw: &str) -> bool {
 /// Helper for WebView navigation guard: allows safe external HTTP/HTTPS URLs,
 /// as well as standard browser pseudo-schemes (about:blank, data:, blob:)
 /// needed for internal operations like Cloudflare handling or canvas reading.
-#[cfg(not(target_os = "android"))]
 pub fn navigation_allowed(raw: &str) -> bool {
     let Ok(u) = url::Url::parse(raw) else { return false };
     match u.scheme() {
@@ -355,7 +359,7 @@ async fn fetch_html_with_script_inner(
     let build_result = crate::window_build::build_window(
         app,
         move || {
-            WebviewWindowBuilder::new(&app_for_build, &label_for_build, WebviewUrl::External(parsed_url))
+            let window = WebviewWindowBuilder::new(&app_for_build, &label_for_build, WebviewUrl::External(parsed_url))
                 .title("AnimeOnTrack scraper")
                 .inner_size(1000.0, 800.0)
                 // Hidden: a visible popup stealing focus/screen space on every
@@ -369,6 +373,12 @@ async fn fetch_html_with_script_inner(
                 // ready" error instead of a stuck window waiting on you.
                 .visible(false)
                 .on_navigation(|url| navigation_allowed(url.as_str()))
+                // Nobody watches this window: whatever it wants to open or save is not wanted.
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
+            // On Linux the handler stays in the context all windows share: one more for every page read.
+            #[cfg(windows)]
+            let window = window.on_download(|_webview, _event| false);
+            window
                 .build()
                 .map_err(Into::into)
         },
@@ -607,11 +617,17 @@ async fn fetch_cover_image_inner(app: &AppHandle, label: &str, image_url: &str) 
     let build_result = crate::window_build::build_window(
         app,
         move || {
-            WebviewWindowBuilder::new(&app_for_build, &label_for_build, WebviewUrl::External(parsed_url))
+            let window = WebviewWindowBuilder::new(&app_for_build, &label_for_build, WebviewUrl::External(parsed_url))
                 .title("AnimeOnTrack cover")
                 .inner_size(300.0, 450.0)
                 .visible(false)
                 .on_navigation(|url| navigation_allowed(url.as_str()))
+                // Nobody watches this window: whatever it wants to open or save is not wanted.
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
+            // On Linux the handler stays in the context all windows share: one more for every page read.
+            #[cfg(windows)]
+            let window = window.on_download(|_webview, _event| false);
+            window
                 .build()
                 .map_err(Into::into)
         },
@@ -813,6 +829,10 @@ mod tests {
     fn rejects_localhost_and_loopback() {
         assert!(!is_safe_external_url("http://localhost/"));
         assert!(!is_safe_external_url("http://LOCALHOST:8080/"));
+        for local in ["http://localhost./", "http://tauri.localhost/", "https://asset.localhost/x", "http://a.b.LocalHost.:81/"] {
+            assert!(!is_safe_external_url(local), "{local}");
+        }
+        assert!(is_safe_external_url("http://localhost.example.com/"));
         assert!(!is_safe_external_url("http://127.0.0.1/"));
         assert!(!is_safe_external_url("http://[::1]/"));
     }

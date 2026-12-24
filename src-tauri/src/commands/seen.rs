@@ -21,6 +21,11 @@ pub async fn open_episode(
     replaces: Option<String>,
     skip_labels: Option<crate::skip_times::SkipLabels>,
 ) -> Result<(), String> {
+    // The address was scraped from a site: on a phone it goes to the system, which would follow
+    // `intent:` or `file:` as well.
+    if !crate::scraper_engine::is_safe_external_url(&url) {
+        return Err("not a public web address".into());
+    }
     if let Some(labels) = skip_labels {
         crate::skip_times::set_labels(labels);
     }
