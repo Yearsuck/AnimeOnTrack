@@ -418,11 +418,15 @@ export interface MonitorOption {
   height: number;
 }
 
+/** Opening and credits in the viewer windows. */
+export type SkipMode = "off" | "button" | "auto";
+
 export interface PlayerSettings {
   monitor: string | null;
   fullscreen: boolean;
   clean: boolean;
   adblock: boolean;
+  skip: SkipMode;
   ads_blocked: number;
 }
 

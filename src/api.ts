@@ -43,6 +43,7 @@ import type {
   GenreCard,
   MonitorOption,
   PlayerSettings,
+  SkipMode,
   ListEntryMeta,
   NextAir,
   DownloadBatch,
@@ -88,13 +89,20 @@ export const pendingCount = () => invoke<number>("pending_count");
 
 export const openEpisode = (
   url: string,
-  options?: { monitor?: string | null; fullscreen?: boolean | null; replaces?: string | null }
+  options?: {
+    monitor?: string | null;
+    fullscreen?: boolean | null;
+    replaces?: string | null;
+    /** Words of the skip button, which the page of the viewer window draws. */
+    skipLabels?: { op: string; recap: string; ed: string };
+  }
 ) =>
   invoke<void>("open_episode", {
     url,
     monitor: options?.monitor ?? null,
     fullscreen: options?.fullscreen ?? null,
     replaces: options?.replaces ?? null,
+    skipLabels: options?.skipLabels ?? null,
   });
 export const watchPositions = () => invoke<WatchPosition[]>("watch_positions");
 
@@ -109,8 +117,13 @@ export const listMonitors = () => invoke<MonitorOption[]>("list_monitors");
 
 export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settings");
 
-export const setPlayerSettings = (monitor: string | null, fullscreen: boolean, clean: boolean, adblock?: boolean) =>
-  invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null });
+export const setPlayerSettings = (
+  monitor: string | null,
+  fullscreen: boolean,
+  clean: boolean,
+  adblock?: boolean,
+  skip?: SkipMode
+) => invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null, skip: skip ?? null });
 
 export const getAllowMeteredData = () => invoke<boolean>("get_allow_metered_data");
 

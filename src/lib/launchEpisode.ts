@@ -11,6 +11,7 @@ import {
   type LaunchState,
 } from "./launchState";
 import type { Box } from "./flip";
+import { translate } from "../i18n";
 
 let state: LaunchState = INITIAL_LAUNCH_STATE;
 const listeners = new Set<() => void>();
@@ -71,7 +72,16 @@ export async function launchEpisode(opts: LaunchOptions): Promise<void> {
   const seq = state.seq;
   const startedAt = Date.now();
   try {
-    await openEpisode(opts.url, { monitor: opts.monitor, fullscreen: opts.fullscreen, replaces: opts.replaces });
+    await openEpisode(opts.url, {
+      monitor: opts.monitor,
+      fullscreen: opts.fullscreen,
+      replaces: opts.replaces,
+      skipLabels: {
+        op: translate("player.skipOpening"),
+        recap: translate("player.skipRecap"),
+        ed: translate("player.skipCredits"),
+      },
+    });
     await new Promise((r) => setTimeout(r, holdRemaining(Date.now() - startedAt)));
     dispatchLaunch({ type: "resolved", seq });
   } catch (err) {
