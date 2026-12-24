@@ -473,3 +473,29 @@ export interface FinishedEpisode {
   next_url: string | null;
   window: string;
 }
+
+export interface RecapShow {
+  title: string;
+  cover_url: string | null;
+  /** Episodes or chapters. */
+  count: number;
+  minutes: number;
+}
+
+/** The year in review (`Db::year_recap`). */
+export interface YearRecap {
+  year: number;
+  episodes: number;
+  minutes: number;
+  shows: number;
+  /** Episodes marked many at a time: from before, left out of everything else. */
+  noted: number;
+  active_days: number;
+  longest_streak: number;
+  months: number[];
+  busiest_day: { day: string; episodes: number; shows: number } | null;
+  top: RecapShow[];
+  genres: { genre: string; episodes: number }[];
+  chapters: number;
+  top_manga: RecapShow[];
+}

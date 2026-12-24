@@ -38,8 +38,9 @@ export function useFocusTrap(
   useEffect(() => {
     if (!active) return;
     const opener = document.activeElement as HTMLElement | null;
+    // A button can be taken out of the Tab order too.
     const items = () =>
-      [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [])];
+      [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [])].filter((el) => el.tabIndex >= 0);
     const target = optsRef.current.initialFocus?.() ?? items()[0];
     target?.focus();
 
