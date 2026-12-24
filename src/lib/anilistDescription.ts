@@ -10,7 +10,9 @@ export interface DescSegment {
 }
 export type DescParagraph = DescSegment[];
 
+// No prototype: "&constructor;" is not an entity.
 const NAMED_ENTITIES: Record<string, string> = {
+  __proto__: null as never,
   amp: "&",
   lt: "<",
   gt: ">",
@@ -24,6 +26,24 @@ const NAMED_ENTITIES: Record<string, string> = {
   lsquo: "‘",
   rdquo: "”",
   ldquo: "“",
+  iquest: "¿",
+  iexcl: "¡",
+  laquo: "«",
+  raquo: "»",
+  middot: "·",
+  ordf: "ª",
+  ordm: "º",
+};
+
+// `&iacute;`, `&Ntilde;`...: some Spanish sites encode their synopsis twice. A letter and its mark.
+const ACCENTS: Record<string, string> = {
+  __proto__: null as never,
+  acute: "\u0301",
+  grave: "\u0300",
+  uml: "\u0308",
+  circ: "\u0302",
+  tilde: "\u0303",
+  cedil: "\u0327",
 };
 
 function decodeEntities(s: string): string {
@@ -32,6 +52,8 @@ function decodeEntities(s: string): string {
       const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
+    const accent = ACCENTS[body.slice(1).toLowerCase()];
+    if (accent) return (body[0] + accent).normalize("NFC");
     return NAMED_ENTITIES[body.toLowerCase()] ?? whole;
   });
 }
