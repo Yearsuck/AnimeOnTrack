@@ -186,6 +186,12 @@ No countdown once every episode is out: `Db::next_air` (detail page) returns not
 
 **`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. Each site has its **own library** — switching the active site in Settings shows that site's followed series/progress without touching the others (`sources.site_id`). animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
 
+### Trailers
+
+YouTube answers error 153 to a frame whose page sends no `Referer`, which is what `tauri://localhost` (the packaged app on
+Linux and macOS) does; `npm run tauri dev` is on `http://localhost` and works, so test it on a build. There `TrailerBox` frames a page that
+`trailer_page.rs` serves on `127.0.0.1` (trailers only, hence `http://127.0.0.1:*` in `frame-src`).
+
 ### Mirror fallback
 
 Sites are periodically cloned/mirrored under different domains with the same content. `src-tauri/src/commands.rs`'s `scrape_via_mirrors()` tries each configured mirror URL in order for a given path, and — critically — falls through to the next mirror on **either** a fetch failure **or** a successful-but-empty parse (a mirror can return HTTP 200 and render fine while being a totally different, incompatible site — this must not be treated as success). `set_mirrors` refuses to let a Settings edit drop the currently-active working site (`sources.base_url`) from the list entirely, since that silently strands every future scan.

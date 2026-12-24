@@ -39,6 +39,7 @@ mod safe_dns;
 mod scraper_engine;
 mod swipe;
 mod sync;
+mod trailer_page;
 mod cover_cache;
 #[cfg(desktop)]
 mod ui_watchdog;
@@ -338,6 +339,7 @@ pub fn run() {
             commands::pending_count,
             commands::open_episode,
             commands::watch_positions,
+            commands::trailer_page,
             commands::episode_sources,
             commands::list_monitors,
             commands::get_player_settings,

@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
-import { openEpisode } from "../api";
+import { useEffect, useId, useState } from "react";
+import { openEpisode, trailerPage } from "../api";
 import { useT } from "../i18n";
 import type { Trailer } from "../types";
 import "../styles/trailer.css";
@@ -10,6 +10,29 @@ function trailerEmbedUrl(tr: Trailer): string {
   return tr.site === "dailymotion"
     ? `https://www.dailymotion.com/embed/video/${tr.id}?autoplay=1`
     : `https://www.youtube-nocookie.com/embed/${tr.id}?autoplay=1&rel=0`;
+}
+
+/** What goes in the frame. YouTube only plays inside a page that says who it is (error 153), and
+ *  `tauri://` (the installed app on Linux and macOS) does not: there, a page of this computer. */
+function useTrailerFrame(trailer: Trailer, playing: boolean): string | null {
+  const [page, setPage] = useState<string | null>(null);
+  const { site, id } = trailer;
+  useEffect(() => {
+    if (!playing) return;
+    let gone = false;
+    const direct = trailerEmbedUrl({ site, id });
+    const wanted = window.location.protocol.startsWith("http") ? Promise.resolve(direct) : trailerPage(site, id);
+    wanted
+      .catch((e) => {
+        console.error("trailerPage failed", e);
+        return direct;
+      })
+      .then((url) => !gone && setPage(url));
+    return () => {
+      gone = true;
+    };
+  }, [site, id, playing]);
+  return page;
 }
 
 function trailerWatchUrl(tr: Trailer): string {
@@ -25,6 +48,7 @@ export function TrailerBox({ trailer, title }: { trailer: Trailer; title: string
   const [thumbFailed, setThumbFailed] = useState(false);
   const youtube = trailer.site === "youtube";
   const watchUrl = trailerWatchUrl(trailer);
+  const frame = useTrailerFrame(trailer, playing);
 
   return (
     <section className="sheet-trailer" aria-labelledby={titleId}>
@@ -41,9 +65,9 @@ export function TrailerBox({ trailer, title }: { trailer: Trailer; title: string
         </button>
       </div>
       <div className="sheet-trailer-frame">
-        {playing ? (
+        {playing && frame ? (
           <iframe
-            src={trailerEmbedUrl(trailer)}
+            src={frame}
             title={t("animeSheet.trailerFrame", { title })}
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen

@@ -68,6 +68,12 @@ pub async fn open_episode(
     Ok(())
 }
 
+/// Address of a page of this computer with the trailer in it (`crate::trailer_page`).
+#[tauri::command]
+pub async fn trailer_page(site: String, id: String) -> Result<String, String> {
+    crate::trailer_page::address(site, id).await
+}
+
 /// How far an unseen episode was watched in a viewer window.
 #[derive(serde::Serialize)]
 pub struct WatchPosition {

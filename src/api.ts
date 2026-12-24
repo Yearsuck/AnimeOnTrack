@@ -119,6 +119,9 @@ export const listMonitors = () => invoke<MonitorOption[]>("list_monitors");
 
 export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settings");
 
+/** Address of a page of this computer with the trailer in it. */
+export const trailerPage = (site: string, id: string) => invoke<string>("trailer_page", { site, id });
+
 export const setPlayerSettings = (
   monitor: string | null,
   fullscreen: boolean,
