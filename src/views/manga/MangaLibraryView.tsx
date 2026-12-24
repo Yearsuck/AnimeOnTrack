@@ -358,14 +358,17 @@ export function MangaLibraryView({
             <>
               {selected.size > 0 && (
                 <BatchBar label={t("library.selectedCount", { count: selected.size })}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={batching}
-                    onClick={() => void forSelected((id) => mangaSetStatus(id, "planned"))}
-                  >
-                    {t("watch.moveTo", { status: t("manga.status.planned") })}
-                  </button>
+                  {!batching && (
+                    <Menu
+                      label={t("library.batchMove")}
+                      className="btn btn-ghost"
+                      trigger={t("library.batchMove")}
+                      items={MANGA_STATUSES.map((s) => ({
+                        label: t(`manga.status.${s}`),
+                        onSelect: () => void forSelected((id) => mangaSetStatus(id, s)),
+                      }))}
+                    />
+                  )}
                   <ConfirmButton
                     label={t("library.bulkRemove")}
                     question={t("mlib.bulkRemoveConfirm", { count: selected.size })}

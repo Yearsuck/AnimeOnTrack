@@ -402,27 +402,20 @@ export function Library({
     setSelected((prev) => (prev.size === 0 ? prev : new Set()));
   }, [query, statusFilter, airingFilter, typeFilter, genres, studioFilter]);
 
-  // "watching"/"completed" are derived from real seen-episode progress
-  // (see statusOf() above) — there is no single backend command that sets
-  // them directly, only reclassify_series ("None"/"Want"/etc). "plan" is
-  // the one Status value with a real 1:1 command: the existing per-item
-  // "move to want to watch" action already calls reclassifySeries(id,
-  // "Want") (see moveToWant above), so that's the only bulk status action
-  // this can honestly offer without a new bulk-marking-episodes-seen
-  // feature that's out of scope here.
   // Both bulk actions reconcile the UI in `finally`, never only on success:
   // the loop is one backend call per id, so a rejection on item 3 of 5 still
   // leaves items 1-2 reclassified in the DB. Reloading (and dropping the
   // selection) only in the happy path left those two rendering their
   // pre-action state, with the select-mode bar still up as if nothing had
   // happened.
-  async function bulkMoveToPlan() {
+  async function bulkMove(status: WatchStatus) {
     if (selected.size === 0) return;
     setBatching(true);
     try {
       const ids = [...selected];
       for (const id of ids) {
-        await reclassifySeries(id, "Want");
+        // "Want" also puts it in the backlog list, as the card's own menu does.
+        await (status === "planned" ? reclassifySeries(id, "Want") : setWatchStatus(id, status));
       }
     } catch (e) {
       console.error("Bulk status change failed:", e);
@@ -685,14 +678,17 @@ export function Library({
             <>
               {selected.size > 0 && (
                 <BatchBar label={t("library.selectedCount", { count: selected.size })}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={bulkMoveToPlan}
-                    disabled={batching}
-                  >
-                    {t("library.moveToWant")}
-                  </button>
+                  {!batching && (
+                    <Menu
+                      label={t("library.batchMove")}
+                      className="btn btn-ghost"
+                      trigger={t("library.batchMove")}
+                      items={WATCH_STATUSES.map((s) => ({
+                        label: t(watchStatusKey(s)),
+                        onSelect: () => void bulkMove(s),
+                      }))}
+                    />
+                  )}
                   <ConfirmButton
                     label={t("library.bulkRemove")}
                     question={t("library.bulkRemoveConfirm", { count: selected.size })}

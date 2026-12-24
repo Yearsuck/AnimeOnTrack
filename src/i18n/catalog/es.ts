@@ -381,6 +381,7 @@ export const es = {
   "library.cardMenuAria": "Más opciones",
   "library.unfollow": "Dejar de seguir",
   "library.moveToWant": "Mover a «Quiero ver»",
+  "library.batchMove": "Mover a…",
   "library.watchedExternally": "✓ Ya lo vi",
   "library.markNotWatched": "Marcar como no visto",
   "library.filterStatus": "Estado",

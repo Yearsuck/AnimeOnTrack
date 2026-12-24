@@ -377,6 +377,7 @@ export const ca: Messages = {
   "library.cardMenuAria": "Més opcions",
   "library.unfollow": "Deixa de seguir",
   "library.moveToWant": "Mou a «Vull veure»",
+  "library.batchMove": "Mou a…",
   "library.watchedExternally": "✓ Ja l'he vist",
   "library.markNotWatched": "Marca com a no vist",
   "library.filterStatus": "Estat",
