@@ -119,9 +119,15 @@ Ad scripts listen on `window` in the capture phase and swallow every click to op
 Between the player root and the video, every wrapper gets `.aot-wrap` (static, so the video is sized by the player and not by them): a 16:9 box in there (Gogoanime)
 made the video taller than the window, and the server bar covered its subtitles and controls.
 
+`server_memory.js` (top page only, injected before the guard so that it sees the clicks) opens the server the user last chose
+on that site, by name, once `watch_progress.js` has reported 20 s of playing video on it. The name is in the site's own
+`localStorage`. Only on the sites in `SERVER_BUTTONS` (TioAnime, AnimeFLV, JKAnime, MonosChinos), whose selector must match servers
+and nothing else in the bar ("next", "autoplay"). A server that is only a number ("Option 2") is not kept: `nameOf` reads the name
+from the title or tooltip.
+
 ### Watch progress of the viewer windows
 
-`watch_progress.js` runs in every frame of a viewer (before the page's scripts), finds the longest video over 5 minutes and posts its position to the top page with `postMessage`; the top page keeps the last one per page (also over a reload, in `sessionStorage`) and `watch_progress.rs` reads that with `eval` every 8 s. There is no other channel: the app's IPC is never exposed to a scraped page, so treat the answer (an address and two numbers) as untrusted (`parse_answer`) and never write to the database from it. A frame that sees a new video, or a new source in the same element, asks the top page for the saved position, so a server change resumes too; it seeks once, only if the video is still under 20 s and lasts the same (3 %).
+`watch_progress.js` runs in every frame of a viewer (before the page's scripts), finds the longest video over 5 minutes and posts its position to the top page with `postMessage`; the top page keeps the last one per page (also over a reload, in `sessionStorage`) and `watch_progress.rs` reads that with `eval` every 8 s. There is no other channel: the app's IPC is never exposed to a scraped page, so treat the answer (an address and two numbers) as untrusted (`parse_answer`) and never write to the database from it. A frame that sees a new video, or a new source in the same element, asks the top page for the saved position, so a server change resumes too; it seeks once, only if the video is still under 20 s and lasts the same (3 %), and not before it plays: JW Player goes back to 0 when its play button is pressed.
 
 Positions are in `<app data>/watch_progress.json` by page address (300, not backed up nor synced), dropped at 92 %, or where the closing credits start when that is known. Crossing it emits `episode-finished` (once per window and page, only for a followed unseen episode), which `components/FinishedPrompt.tsx` turns into a question. `watch_positions` maps the 12 latest to episode ids on every site; `lib/watchPositions.ts` reads them again when the main window gets the focus.
 

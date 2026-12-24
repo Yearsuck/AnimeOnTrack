@@ -148,6 +148,10 @@ impl EpisodePlayer for AppWindowPlayer {
             url.clone()
         };
         let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(first));
+        // Before the guard, which keeps the clicks on the servers from listeners like this one.
+        if let Some(script) = crate::clean_player::server_memory_script(&episode.url) {
+            builder = builder.initialization_script(script);
+        }
         if clean {
             builder = builder.initialization_script(crate::clean_player::GUARD_SCRIPT);
         }
