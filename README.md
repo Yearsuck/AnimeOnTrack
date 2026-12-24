@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.3.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.3.1) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v130">What's New in v1.3.0</a></li>
+    <li><a href="#whats-new-in-v131">What's New in v1.3.1</a></li>
+    <li><a href="#previous-release-v130">Previous release: v1.3.0</a></li>
     <li><a href="#previous-release-v120">Previous release: v1.2.0</a></li>
     <li><a href="#previous-release-v110">Previous release: v1.1.0</a></li>
     <li><a href="#previous-release-v100">Previous release: v1.0.0</a></li>
@@ -441,7 +442,17 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.3.0
+## What's New in v1.3.1
+
+* **The next episode starts by itself on Mega too**: with "go on to the next one" turned on, the next episode opened but stayed paused when its server was Mega.
+* **Checked on Linux**: the button at the end of an episode, the new step of the tour and the sound of the app's own player.
+* **Known limits**: this fix has been tried by hand on Linux only. There is no Android package yet. On Windows, downloads saved as `.ts` open in your computer's own player.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.3.0
 
 * **One button at the end of an episode**: "Next episode", which also marks the one you have just watched, and a ✕ to leave it as it is.
 * **On to the next one by itself**: with that turned on, the app waits 5 seconds while the outline of the button fills. Pause the video and it stays where it is.
