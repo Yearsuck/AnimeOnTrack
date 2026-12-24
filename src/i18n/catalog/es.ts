@@ -231,7 +231,8 @@ export const es = {
   "settings.playerAdblock": "Bloqueador de anuncios avanzado",
   "settings.saveError": "No se pudo guardar. Inténtalo de nuevo.",
   "settings.loadError": "No se pudieron cargar los ajustes.",
-  "settings.playerAdblockHelp": "Bloquea anuncios, ventanas emergentes y rastreadores con listas abiertas (EasyList). Desactívalo si una web deja de cargar el vídeo.",
+  "settings.playerAdblockHelp": "Bloquea anuncios, ventanas emergentes y rastreadores, también dentro de los reproductores, con listas abiertas (EasyList, uBlock) que se actualizan solas. Desactívalo si una web deja de cargar el vídeo.",
+  "settings.playerAdsBlocked": "{count} {count|anuncio bloqueado|anuncios bloqueados} hasta ahora",
   "settings.playerHelp": "Configura en qué monitor se abren los episodios y si deben abrirse en una ventana normal o maximizada a pantalla completa. El pantalla completa real lo activas tú al empezar el episodio.",
 
 

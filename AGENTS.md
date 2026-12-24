@@ -103,6 +103,15 @@ The target sites sit behind Cloudflare, which at times answers plain HTTP with a
 
 **Confirmed cause of the 0.5.20 refresh freeze (2026-10-02, found with `cdb` on a hung sandbox):** `Db::stale_status_ids` correlated on `series.anilist_id` once per catalog row with no index (22k x 6k, twice = ~220 s) while holding the `state.db` mutex, and the UI's synchronous commands wait on that mutex on the main thread. `idx_series_anilist_id` fixes it and a test pins the plan and the time at real size. Rule: nothing may hold `state.db` for more than a moment, so index every column a per-row subquery touches and test heavy queries at real data size; probe with a DB-backed sync command (`pending_count`), not one that skips the mutex.
 
+### Ad blocker (viewer windows)
+
+`ad_block.rs`: a request is refused when its host is in `BLOCKED_HOSTS`, or when the `adblock` engine says so and the host is not in `ALLOWED_HOSTS`. The lists never decide on the video itself (`is_playback`: media context, `.m3u8`/`.ts`/`.mp4`...). Things that bite on Windows:
+
+- The players are iframes of another site, and `AddWebResourceRequestedFilter` does not report those: it needs `ICoreWebView2_22` with all source kinds, registered **before** the navigation. So the window is created on `about:blank` and `ad_block::install` sends it to the page. A request is judged against its `Referer` (the iframe), not the page.
+- `popup_guard.js` runs in every frame: with pop-ups denied `window.open` answered null, and ad scripts kept their click trap until one opened. It returns a dummy window instead, and hides ad boxes that stay empty.
+- `ad_block/lists.rs` downloads the public lists every 4 days (`!#include` and `!#if` are followed: most uBlock rules live in yearly included files) into `<app data>/filters`; `filters/lists.txt.gz` is the fallback and what Linux compiles. The app's own rules are in `filters/aot.txt`; keep video and images out of them. See `filters/README.md`.
+- `AOT_ADBLOCK_LOG=<file>` writes every request with its verdict: start there when an ad gets through or a player stops.
+
 ### Clean player and click hijacking
 
 Ad scripts listen on `window` in the capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go, so the docked server buttons did nothing (seen on Linux with TioAnime). `clean_player::GUARD_SCRIPT` is injected before any page script and keeps such listeners away from events on `.aot-sw`. Test a change with real clicks (`xdotool` on the sandbox display), `element.click()` alone proves less.

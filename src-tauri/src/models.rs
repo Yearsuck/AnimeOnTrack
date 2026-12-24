@@ -541,6 +541,7 @@ mod tests {
             fullscreen: true,
             clean: false,
             adblock: true,
+            ads_blocked: 0,
         };
         let j = serde_json::to_string(&p).unwrap();
         let back: PlayerSettings = serde_json::from_str(&j).unwrap();
@@ -597,6 +598,9 @@ pub struct PlayerSettings {
     /// Advanced ad blocking via filter lists.
     #[serde(default = "default_true")]
     pub adblock: bool,
+    /// Ad and tracker requests refused so far.
+    #[serde(default)]
+    pub ads_blocked: u64,
 }
 
 /// One sync cycle's outcome, returned by [`sync_now`] and stored in

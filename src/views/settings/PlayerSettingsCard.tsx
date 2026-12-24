@@ -20,11 +20,13 @@ export function PlayerSettingsCard() {
   });
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [adsBlocked, setAdsBlocked] = useState(0);
 
   useEffect(() => {
     Promise.all([listMonitors(), getPlayerSettings()])
       .then(([mons, settings]) => {
         setMonitors(mons);
+        setAdsBlocked(settings.ads_blocked);
         replace({
           monitor: settings.monitor ?? "",
           fullscreen: settings.fullscreen,
@@ -133,6 +135,9 @@ export function PlayerSettingsCard() {
             {adblock ? "✓ " : ""}
             {t("settings.playerAdblock")}
           </Chip>
+          {adsBlocked > 0 && (
+            <span className="muted text-sm">{t("settings.playerAdsBlocked", { count: adsBlocked })}</span>
+          )}
         </div>
       </SettingsRow>
     </div>

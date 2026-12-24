@@ -220,7 +220,8 @@ export const en: Messages = {
   "settings.playerAdblock": "Advanced ad blocking",
   "settings.saveError": "Couldn't save. Try again.",
   "settings.loadError": "Couldn't load the settings.",
-  "settings.playerAdblockHelp": "Blocks ads, pop-ups and trackers using open filter lists (EasyList). Turn it off if a site stops loading the video.",
+  "settings.playerAdblockHelp": "Blocks ads, pop-ups and trackers, inside the players too, using open filter lists (EasyList, uBlock) that update on their own. Turn it off if a site stops loading the video.",
+  "settings.playerAdsBlocked": "{count} {count|ad blocked|ads blocked} so far",
   "settings.playerHelp": "Configure which monitor episodes open on and whether they open in a normal window or a maximised one. Real full screen is up to you once the episode starts.",
 
 

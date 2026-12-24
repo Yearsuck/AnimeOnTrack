@@ -84,6 +84,22 @@ pub fn resolve_target_monitor(
     monitors.first().cloned()
 }
 
+/// Adds what this window refused to the stored total once it closes: writing on each request
+/// would keep the UI thread waiting for the database.
+fn store_blocked_count_on_close(win: &tauri::WebviewWindow) {
+    let app = win.app_handle().clone();
+    win.on_window_event(move |event| {
+        if !matches!(event, tauri::WindowEvent::Destroyed) {
+            return;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = app.state::<crate::commands::AppState>();
+            let _ = state.with_db(|db| Ok(crate::ad_block::store_blocked_count(|n| db.add_ads_blocked(n))?));
+        });
+    });
+}
+
 /// Opens the URL in a **visible, app-owned** WebView2 window — separate from
 /// the user's browser (app WebView2 windows use the app's own user-data
 /// folder, so a distinct cookie/login store). This is the user-viewing path,
@@ -118,7 +134,7 @@ impl EpisodePlayer for AppWindowPlayer {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let label = format!("viewer-{nanos}");
-        let url = episode
+        let url: tauri::Url = episode
             .url
             .parse()
             .map_err(|_| anyhow!("bad url: {}", episode.url))?;
@@ -126,10 +142,21 @@ impl EpisodePlayer for AppWindowPlayer {
         let monitors = app.available_monitors().unwrap_or_default();
         let selected_monitor = resolve_target_monitor(app, &monitors, target_monitor);
 
-        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url));
+        let first = if crate::ad_block::NAVIGATES_ON_INSTALL {
+            "about:blank".parse().map_err(|_| anyhow!("bad blank url"))?
+        } else {
+            url.clone()
+        };
+        let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(first));
         if clean {
             builder = builder.initialization_script(crate::clean_player::GUARD_SCRIPT);
         }
+        // Off with the ad blocker: it is what the user turns off when a player misbehaves.
+        if crate::ad_block::engine_enabled() && !crate::clean_player::is_exempt(&episode.url) {
+            builder = builder.initialization_script_for_all_frames(crate::ad_block::POPUP_GUARD_SCRIPT);
+        }
+        let page = episode.url.clone();
+        let left_blank = std::sync::atomic::AtomicBool::new(false);
         let win = builder
             .title("AnimeOnTrack")
             .inner_size(1280.0, 800.0)
@@ -140,9 +167,18 @@ impl EpisodePlayer for AppWindowPlayer {
             .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
             // A navigation to a known ad host is cancelled instead of replacing
             // the video page (e.g. ad scripts attempting `location.href = ...`).
-            .on_navigation(|url| !crate::ad_block::is_blocked_url(url.as_str()))
+            .on_navigation(move |to| {
+                use std::sync::atomic::Ordering;
+                if crate::ad_block::NAVIGATES_ON_INSTALL && to.as_str() == "about:blank" {
+                    // The page the window starts on is in its history: going back must not reach it.
+                    return !left_blank.load(Ordering::Relaxed);
+                }
+                left_blank.store(true, Ordering::Relaxed);
+                !crate::ad_block::is_blocked_navigation(to, Some(&page))
+            })
             .build()?;
-        crate::ad_block::install(&win);
+        crate::ad_block::install(&win, &url);
+        store_blocked_count_on_close(&win);
 
         if let Some(m) = selected_monitor {
             let pos = *m.position();

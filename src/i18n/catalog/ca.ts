@@ -227,7 +227,8 @@ export const ca: Messages = {
   "settings.playerAdblock": "Bloquejador d'anuncis avançat",
   "settings.saveError": "No s'ha pogut desar. Torna-ho a provar.",
   "settings.loadError": "No s'han pogut carregar els ajustos.",
-  "settings.playerAdblockHelp": "Bloqueja anuncis, finestres emergents i rastrejadors amb llistes obertes (EasyList). Desactiva'l si una web deixa de carregar el vídeo.",
+  "settings.playerAdblockHelp": "Bloqueja anuncis, finestres emergents i rastrejadors, també dins dels reproductors, amb llistes obertes (EasyList, uBlock) que s'actualitzen soles. Desactiva'l si una web deixa de carregar el vídeo.",
+  "settings.playerAdsBlocked": "{count} {count|anunci bloquejat|anuncis bloquejats} fins ara",
   "settings.playerHelp": "Configura a quin monitor s'obren els episodis i si s'obren en una finestra normal o maximitzada a pantalla completa. La pantalla completa real l'actives tu en començar l'episodi.",
 
 
