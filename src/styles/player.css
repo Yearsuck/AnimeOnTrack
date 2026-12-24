@@ -8,6 +8,9 @@
   --pl-mark: rgba(255, 255, 255, 0.5);
   --pl-hover: rgba(255, 255, 255, 0.14);
   --pl-panel: rgba(18, 18, 20, 0.92);
+  /* Over the picture without hiding it; solid under the pointer. */
+  --pl-glass: rgba(18, 18, 20, 0.6);
+  --pl-glyph: 0 1px 3px rgba(0, 0, 0, 0.8);
   --pl-edge: rgba(255, 255, 255, 0.22);
   --pl-shade: rgba(0, 0, 0, 0.78);
 }
@@ -276,13 +279,19 @@
   position: absolute;
   right: var(--sp-6);
   bottom: 112px;
-  border: 1px solid var(--pl-edge);
-  background: var(--pl-panel);
+  background: var(--pl-glass);
   color: var(--pl-white);
-  box-shadow: var(--shadow-lg);
+  text-shadow: var(--pl-glyph);
+}
+.pl-skip:hover,
+.pl-skip:focus-visible,
+.pl-end:hover,
+.pl-end:focus-within {
+  background: var(--pl-panel);
 }
 .pl-skip {
   padding: var(--sp-3) var(--sp-5);
+  border: 1px solid var(--pl-edge);
   border-radius: var(--radius-sm);
   font: inherit;
   font-size: var(--fs-lg);
@@ -304,25 +313,61 @@
   font-size: var(--fs-sm);
 }
 .pl-end {
-  display: grid;
-  gap: var(--sp-3);
-  max-width: calc(100% - 2 * var(--sp-6));
-  padding: var(--sp-4) var(--sp-5);
-  border-radius: var(--radius);
+  display: flex;
+  border-radius: 10px;
 }
-.pl-end p {
-  margin: 0;
-  font-size: var(--fs-lg);
+.pl-end button {
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
   font-weight: var(--fw-semibold);
+  text-shadow: inherit;
+  cursor: pointer;
 }
-.pl-end-actions,
+.pl-end .pl-end-go {
+  padding-right: var(--sp-2);
+  padding-left: var(--sp-5);
+  font-size: var(--fs-lg);
+}
+.pl-ring {
+  position: absolute;
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  overflow: visible;
+  pointer-events: none;
+}
+.pl-ring rect {
+  fill: none;
+  stroke: var(--pl-line);
+  stroke-width: 2px;
+}
+.pl-ring rect + rect {
+  stroke: var(--pl-white);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+/* Not a decoration: it says how long is left, so it also runs with reduced motion. */
+.pl-end.counting .pl-ring rect + rect {
+  animation: pl-ring 5s linear forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-end.counting .pl-ring rect + rect {
+    animation-duration: 5s !important;
+  }
+}
+@keyframes pl-ring {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
 .pl-broken-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
-}
-.pl-end .btn {
-  font-variant-numeric: tabular-nums;
 }
 
 .pl-broken {

@@ -526,9 +526,7 @@ export interface EndAnswer {
 export interface EndLabels {
   title: string;
   next: string;
-  next_in: string;
   seen: string;
-  seen_in: string;
   no: string;
 }
 

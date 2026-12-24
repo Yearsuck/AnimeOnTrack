@@ -59,7 +59,7 @@ const player = () => app.js('player', `(() => {
   const v = document.querySelector('.pl-video'), text = (s) => document.querySelector(s)?.innerText.trim() ?? null;
   return { t: v?.currentTime, d: v?.duration, paused: v?.paused, rate: v?.playbackRate, volume: v?.volume, muted: v?.muted,
     id: Number(new URLSearchParams(location.search).get('id')), title: text('.pl-title'), number: text('.pl-number'),
-    skip: text('.pl-skip'), end: text('.pl-end'), marks: document.querySelectorAll('.pl-mark').length, broken: text('.pl-broken') };
+    skip: text('.pl-skip'), end: text('.pl-end'), counting: !!document.querySelector('.pl-end.counting'), marks: document.querySelectorAll('.pl-mark').length, broken: text('.pl-broken') };
 })()`);
 const playing = (id) => until(`episode ${id} playing`, async () => { const p = await player(); return p.id === id && p.t > 0.3 && !p.paused && p; }, 25_000);
 const at = (t) => app.js('player', `document.querySelector('.pl-video').currentTime = ${t}`);
@@ -242,7 +242,7 @@ try {
   });
   await test('closed at the end without an answer, asks in the main window', async () => {
     await at(CREDITS + 3);
-    await until('the question over the video', async () => /End of episode 1/.test((await player()).end ?? ''));
+    await until('the question over the video', async () => /Next episode/.test((await player()).end ?? ''));
     assert.equal(await question(), null, 'not twice at once');
     await closePlayer();
     assert.match(await until('the question', question), /episode 1/);
@@ -274,12 +274,12 @@ try {
     await sleep(500);
     assert.equal(file(1, ALPHA[0]), true, 'deleted though it is not seen');
   });
-  await test('"Watched, play 2" marks it, deletes its file and goes on in the same window', async () => {
+  await test('"Next episode" marks it, deletes its file and goes on in the same window', async () => {
     await open(ALPHA[0]);
     await until('the marks', async () => (await player()).marks === 2);
     await at(CREDITS + 3);
     await until('the question', async () => (await player()).end);
-    await app.click('player', '.pl-end .btn-primary');
+    await app.click('player', '.pl-end-go');
     const p = await playing(ALPHA[1]);
     assert.match(p.number, /2/);
     assert.equal(seen(ALPHA[0]), true);
@@ -300,14 +300,14 @@ try {
     await settings({ next: 'auto' });
     await closePlayer();
     await open(ALPHA[1]);
-    await at(LENGTH - 11);
-    await until('the count', async () => /\(\d+\)/.test((await player()).end ?? ''));
+    await at(LENGTH - 6.5);
+    await until('the count', async () => (await player()).counting);
     await app.key('k');
-    await until('no count', async () => { const p = await player(); return p.paused && p.end && !/\(\d+\)/.test(p.end); });
+    await until('no count', async () => { const p = await player(); return p.paused && p.end && !p.counting; });
     await closePlayer();
     await app.js('main', "[...document.querySelectorAll('.finished button')].at(-1)?.click()");
     await open(ALPHA[1]);
-    await at(LENGTH - 11);
+    await at(LENGTH - 6.5);
     await until('episode 3', async () => (await player()).id === ALPHA[2], 20_000);
     await playing(ALPHA[2]);
     assert.equal(seen(ALPHA[1]), true);

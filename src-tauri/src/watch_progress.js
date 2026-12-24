@@ -303,16 +303,16 @@
     return true;
   }
 
-  // The question at the end: seen and the next one, seen, or not yet. By itself after a countdown
-  // when the viewer wants that; anything they do with the video stops it.
-  var COUNTDOWN = 10;
-  var question = null, answered = "", card = null, primary = null, startedAt = 0, stopped = false, asking = false;
+  // What to do at the end: the next one (which marks this one as seen), or leave it as it is. By
+  // itself after a countdown when the viewer wants that; a pause stops it.
+  var COUNTDOWN = 5000;
+  var question = null, answered = "", card = null, ring = null, startedAt = 0, stopped = false, asking = false;
 
   function ask(q) {
     question = q;
     if (asking) return;
     asking = true;
-    setInterval(showEnd, 500);
+    setInterval(showEnd, 250);
   }
 
   function showEnd() {
@@ -321,22 +321,27 @@
     // Gone back to see something again.
     if (video.currentTime < question.from && !video.ended) { stopped = false; startedAt = 0; return closeCard(); }
     if (!card) openCard();
-    var l = question.labels, next = question.next;
     var counting = number(question.autoFrom) && !stopped && (video.ended || (!video.paused && video.currentTime >= question.autoFrom));
     if (!counting) {
       if (startedAt && video.paused && !video.ended) stopped = true;
       startedAt = 0;
-      primary.textContent = fill(next ? l.next : l.seen, "");
+      fillRing(false);
       return;
     }
-    if (!startedAt) startedAt = Date.now();
-    var left = Math.ceil(COUNTDOWN - (Date.now() - startedAt) / 1000);
-    if (left <= 0) return choose(next ? "next" : "seen");
-    primary.textContent = fill(next ? l.next_in : l.seen_in, left);
+    if (!startedAt) {
+      startedAt = Date.now();
+      fillRing(true);
+    }
+    if (Date.now() - startedAt >= COUNTDOWN) choose(question.next ? "next" : "seen");
   }
 
-  function fill(text, seconds) {
-    return String(text || "").replace("{number}", question.next || question.number).replace("{seconds}", seconds);
+  // The outline of the box fills while it counts.
+  var filling = null;
+  function fillRing(on) {
+    if (filling) filling.cancel();
+    filling = on && ring && ring.animate
+      ? ring.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: COUNTDOWN, fill: "forwards" })
+      : null;
   }
 
   function choose(what) {
@@ -349,40 +354,61 @@
     if (what === "next" && asked && asked.pause) asked.pause();
   }
 
-  function piece(tag, look) {
-    var el = document.createElement(tag);
-    for (var k in look) el.style.setProperty(k, look[k], "important");
+  function look(el, how) {
+    for (var k in how) el.style.setProperty(k, how[k], "important");
     return el;
   }
 
+  // The picture shows through them; solid under the pointer.
+  var GLASS = "rgba(18,18,20,.6)", SOLID = "rgba(18,18,20,.92)";
+  function glass(el) {
+    el.addEventListener("pointerenter", function () { look(el, { background: SOLID }); });
+    el.addEventListener("pointerleave", function () { look(el, { background: GLASS }); });
+  }
+
   function openCard() {
-    var l = question.labels, FONT = "600 15px/1.3 system-ui, sans-serif";
+    var l = question.labels, FONT = "600 15px/1.3 system-ui, sans-serif", SVG = "http://www.w3.org/2000/svg";
     hide();
-    card = piece("div", {
+    card = look(document.createElement("div"), {
       all: "initial", position: "fixed", inset: "auto 4% 14% auto", margin: "0", "z-index": "2147483647",
-      display: "grid", gap: "12px", padding: "16px 18px", "border-radius": "12px", border: "1px solid rgba(255,255,255,.22)",
-      background: "rgba(18,18,20,.92)", color: "#fff", font: FONT, "box-shadow": "0 8px 30px rgba(0,0,0,.5)"
+      display: "flex", overflow: "visible", "border-radius": "10px", background: GLASS, color: "#fff", font: FONT,
+      "text-shadow": "0 1px 3px rgba(0,0,0,.8)"
     });
+    glass(card);
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", String(l.title || "").replace("{number}", question.number));
     if (card.showPopover) card.setAttribute("popover", "manual");
-    var title = piece("div", { all: "initial", font: FONT, color: "#fff" });
-    title.textContent = String(l.title || "").replace("{number}", question.number);
-    var row = piece("div", { all: "initial", display: "flex", gap: "8px", "flex-wrap": "wrap" });
-    function add(text, what, strong) {
-      var b = piece("button", {
-        all: "initial", padding: "10px 16px", "border-radius": "8px", cursor: "pointer", font: FONT, color: "#fff",
-        background: strong ? "#d92f2f" : "rgba(255,255,255,.14)"
+    function add(text, what, padding) {
+      var b = look(document.createElement("button"), {
+        all: "initial", padding: padding, "border-radius": "10px", cursor: "pointer", font: FONT, color: "#fff",
+        "text-shadow": "inherit"
       });
       b.type = "button";
       b.textContent = text;
       b.__aotChoice = what;
-      row.appendChild(b);
+      card.appendChild(b);
       return b;
     }
-    primary = add("", question.next ? "next" : "seen", true);
-    if (question.next) add(l.seen, "seen", false);
-    add(l.no, "no", false);
-    card.appendChild(title);
-    card.appendChild(row);
+    if (question.next) add(l.next, "next", "13px 6px 13px 20px");
+    else add(l.seen, "seen", "13px 6px 13px 20px");
+    add("\u2715", "no", "13px 16px 13px 12px").setAttribute("aria-label", l.no);
+    var svg = look(document.createElementNS(SVG, "svg"), {
+      all: "initial", position: "absolute", inset: "1px", width: "calc(100% - 2px)", height: "calc(100% - 2px)",
+      overflow: "visible", "pointer-events": "none"
+    });
+    function outline(color) {
+      var r = document.createElementNS(SVG, "rect");
+      var at = { width: "100%", height: "100%", rx: "9", pathLength: "100" };
+      for (var k in at) r.setAttribute(k, at[k]);
+      svg.appendChild(r);
+      return look(r, { fill: "none", stroke: color, "stroke-width": "2px" });
+    }
+    outline("rgba(255,255,255,.3)");
+    // Not important: the animation has to win over it.
+    ring = outline("#fff");
+    ring.style.setProperty("stroke-dasharray", "100");
+    ring.style.setProperty("stroke-dashoffset", "100");
+    card.appendChild(svg);
     raiseCard();
   }
 
@@ -399,7 +425,9 @@
 
   function closeCard() {
     if (card) card.remove();
-    card = primary = null;
+    fillRing(false);
+    startedAt = 0;
+    card = ring = null;
   }
 
   function set(name, value) { button.style.setProperty(name, value, "important"); }
@@ -410,15 +438,17 @@
       button.type = "button";
       // The browser's top layer: over the player, its ads and a video in full screen.
       if (button.showPopover) button.setAttribute("popover", "manual");
-      var look = {
+      look(button, {
         all: "initial", position: "fixed", inset: "auto 4% 16% auto", margin: "0", "z-index": "2147483647",
         padding: "11px 20px", border: "1px solid rgba(255,255,255,.55)", "border-radius": "8px",
-        background: "rgba(18,18,20,.86)", color: "#fff", cursor: "pointer", display: "block",
-        font: "600 15px/1.2 system-ui, sans-serif", "box-shadow": "0 4px 18px rgba(0,0,0,.45)",
+        background: GLASS, color: "#fff", cursor: "pointer", display: "block", "text-shadow": "0 1px 3px rgba(0,0,0,.8)",
+        font: "600 15px/1.2 system-ui, sans-serif",
         opacity: "0", transition: "opacity 180ms cubic-bezier(.23,1,.32,1)"
-      };
-      for (var k in look) set(k, look[k]);
+      });
+      glass(button);
     }
+    // It may have left from under the pointer.
+    set("background", GLASS);
     button.textContent = label;
     raise();
   }

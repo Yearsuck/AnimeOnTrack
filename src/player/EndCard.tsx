@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import type { PlayerEpisode } from "../types";
 
-const COUNTDOWN = 10;
+/** The outline of the box fills in as long: `pl-ring` in player.css. */
+const COUNTDOWN_MS = 5000;
 
 interface Props {
   info: PlayerEpisode;
@@ -13,53 +14,46 @@ interface Props {
   onAnswer: (choice: "next" | "seen" | "no") => void;
 }
 
-/** The question at the end: seen and the next one, seen, or not yet. */
+/** At the end: the next one, which marks this one as seen, or leave it as it is. */
 export function EndCard({ info, counts, playing, onAnswer }: Props) {
   const t = useT();
   const main = info.next_url ? "next" : "seen";
-  const [left, setLeft] = useState<number | null>(null);
+  const [started, setStarted] = useState(false);
   const [stopped, setStopped] = useState(false);
   const answer = useRef(onAnswer);
   answer.current = onAnswer;
 
-  if (left !== null && !playing && !stopped) setStopped(true);
   const counting = counts && playing && !stopped;
+  if (counting && !started) setStarted(true);
+  if (started && !playing && !stopped) setStopped(true);
   useEffect(() => {
     if (!counting) return;
-    const until = Date.now() + COUNTDOWN * 1000;
-    const tick = () => {
-      const seconds = Math.ceil((until - Date.now()) / 1000);
-      if (seconds > 0) return setLeft(seconds);
-      clearInterval(timer);
-      answer.current(main);
-    };
-    const timer = setInterval(tick, 250);
-    tick();
-    return () => {
-      clearInterval(timer);
-      setLeft(null);
-    };
+    const timer = setTimeout(() => answer.current(main), COUNTDOWN_MS);
+    return () => clearTimeout(timer);
   }, [counting, main]);
 
-  const number = info.next_number ?? "";
   return (
-    <section className="pl-end" aria-label={t("player.endTitle", { number: info.number })}>
-      <p>{t("player.endTitle", { number: info.number })}</p>
-      <div className="pl-end-actions" onMouseDown={(e) => e.preventDefault()}>
-        <button type="button" className="btn btn-primary" onClick={() => onAnswer(main)}>
-          {left === null
-            ? t(main === "next" ? "player.endNext" : "player.endSeen", { number })
-            : t(main === "next" ? "player.endNextIn" : "player.endSeenIn", { number, seconds: left })}
-        </button>
-        {main === "next" && (
-          <button type="button" className="btn" onClick={() => onAnswer("seen")}>
-            {t("player.endSeen")}
-          </button>
-        )}
-        <button type="button" className="btn" onClick={() => onAnswer("no")}>
-          {t("watch.notYet")}
-        </button>
-      </div>
+    <section
+      className={`pl-end${counting ? " counting" : ""}`}
+      aria-label={t("player.endTitle", { number: info.number })}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <button type="button" className="pl-end-go" onClick={() => onAnswer(main)}>
+        {t(main === "next" ? "player.endNext" : "player.endSeen")}
+      </button>
+      <button
+        type="button"
+        className="pl-end-no"
+        aria-label={t("watch.notYet")}
+        title={t("watch.notYet")}
+        onClick={() => onAnswer("no")}
+      >
+        ✕
+      </button>
+      <svg className="pl-ring" aria-hidden="true">
+        <rect width="100%" height="100%" rx="9" pathLength={100} />
+        <rect width="100%" height="100%" rx="9" pathLength={100} />
+      </svg>
     </section>
   );
 }

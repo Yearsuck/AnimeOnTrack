@@ -13,6 +13,10 @@ interface Fake {
   look: Record<string, string>;
   children: Fake[];
   style: { setProperty: (k: string, v: string) => void };
+  setAttribute: (k: string, v: string) => void;
+  addEventListener: () => void;
+  animate: () => { cancel: () => void };
+  filling: boolean;
   appendChild: (child: Fake) => void;
   remove: () => void;
 }
@@ -33,6 +37,10 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
       look: {},
       children: [],
       style: { setProperty: (k, v) => void (el.look[k] = v) },
+      setAttribute: () => {},
+      addEventListener: () => {},
+      filling: false,
+      animate: () => ((el.filling = true), { cancel: () => void (el.filling = false) }),
       appendChild: (child) => void el.children.push(child),
       remove: () => void (el.isConnected = false),
     };
@@ -54,6 +62,7 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
       made.push(el);
       return el;
     },
+    createElementNS: (_: string, tag: string) => element(tag),
     documentElement: { appendChild: (el: Fake) => void (el.isConnected = true) },
   };
   const sessionStorage = {
@@ -82,7 +91,11 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
       return made.find((el) => el.tag === "div" && el.isConnected);
     },
     get answers() {
-      return this.card!.children[1].children;
+      return this.card!.children.filter((el) => el.tag === "button");
+    },
+    /** Whether the outline of the card is on its way. */
+    get counting() {
+      return this.card!.children.find((el) => el.tag === "svg")!.children[1].filling;
     },
     ending: (autoFrom: number | null, next: string | null = "10") =>
       progress.end(location.href, {
@@ -90,7 +103,7 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
         next,
         from: 1300,
         autoFrom,
-        labels: { title: "End of {number}", next: "Watch {number}", next_in: "Watch {number} ({seconds})", seen: "Seen", seen_in: "Seen ({seconds})", no: "Not yet" },
+        labels: { title: "End of {number}", next: "Next episode", seen: "Seen", no: "Not yet" },
       }),
     location,
     stored,
@@ -288,10 +301,9 @@ describe("the script of the viewer windows", () => {
     expect(page.card, "not the end yet").toBeUndefined();
     page.video.currentTime = 1305;
     page.run(2);
-    expect(page.card!.children[0].textContent).toBe("End of 9");
-    expect(page.answers.map((b) => b.textContent)).toEqual(["Watch 10", "Seen", "Not yet"]);
+    expect(page.answers.map((b) => b.textContent)).toEqual(["Next episode", "✕"]);
     page.run(30);
-    expect(page.answers[0].textContent, "never by itself").toBe("Watch 10");
+    expect([page.counting, page.progress.read()?.choice], "never by itself").toEqual([false, null]);
     page.click(page.answers[0]);
     expect(page.progress.read()).toMatchObject({ choice: "next" });
     expect(page.video.paused).toBe(true);
@@ -306,10 +318,11 @@ describe("the script of the viewer windows", () => {
     page.ending(1330, null);
     page.video.currentTime = 1325;
     page.run(4);
-    expect(page.answers.map((b) => b.textContent)).toEqual(["Seen", "Not yet"]);
+    expect(page.answers.map((b) => b.textContent)).toEqual(["Seen", "✕"]);
+    expect(page.counting).toBe(false);
     page.run(4);
-    expect(page.answers[0].textContent).toMatch(/^Seen \(\d+\)$/);
-    page.run(10);
+    expect([page.counting, page.progress.read()?.choice]).toEqual([true, null]);
+    page.run(4);
     expect(page.progress.read()?.choice).toBe("seen");
 
     const paused = openPage(null);
@@ -322,8 +335,8 @@ describe("the script of the viewer windows", () => {
     paused.video.paused = false;
     paused.run(20);
     expect(paused.progress.read()?.choice).toBeNull();
-    expect(paused.answers[0].textContent).toBe("Watch 10");
-    paused.click(paused.answers[2]);
+    expect(paused.counting).toBe(false);
+    paused.click(paused.answers[1]);
     expect(paused.progress.read()?.choice).toBe("no");
   });
 
