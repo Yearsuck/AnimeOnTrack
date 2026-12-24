@@ -729,7 +729,8 @@ fn list_airing_ordering_with_mixed_entries() {
     db.set_anilist_id(id2, 2).unwrap();
 
     db.upsert_series(a, &mk_airing("s3", "Unlinked Future", Some(now + 20000))).unwrap();
-    db.upsert_series(a, &mk_airing("s4", "Unlinked Null", None)).unwrap();
+    let id4 = db.upsert_series(a, &mk_airing("s4", "Unlinked Null", None)).unwrap();
+    db.set_followed(id4, true).unwrap();
 
     let airing = db.list_airing().unwrap();
     let titles: Vec<&str> = airing.iter().map(|s| s.title.as_str()).collect();
@@ -2263,4 +2264,27 @@ fn list_airing_still_counts_down_to_a_finale_the_site_has_not_published_yet() {
     assert_eq!(shown(2 * 3600, false), Some(2 * 3600), "broadcast an hour ago, on the site in two");
     assert_eq!(shown(2 * 3600, true), None, "a guessed date is not a promise");
     assert_eq!(shown(7 * 86400 - 3600, false), None, "a week later there is no episode 13");
+}
+
+#[test]
+fn an_unlinked_show_without_a_date_is_not_airing_once_the_catalogue_is_known() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("MonosChinos", "m", "monoschinos").unwrap();
+    let old = db.upsert_series(src, &mk_airing("old", "Some Old Show", None)).unwrap();
+    let dated = chrono::Utc::now().timestamp() + 86_400;
+    db.upsert_series(src, &mk_airing("dated", "Nobody Knows It", Some(dated))).unwrap();
+    let titles = |db: &Db| {
+        let (list, _) = db.list_airing_with_rolled().unwrap();
+        let mut t: Vec<String> = list.into_iter().map(|s| s.title).collect();
+        t.sort();
+        t
+    };
+    assert_eq!(titles(&db), ["Nobody Knows It", "Some Old Show"], "nothing is linked yet: it proves nothing");
+
+    let linked = db.upsert_series(src, &mk_airing("linked", "Known Show", None)).unwrap();
+    db.set_anilist_id(linked, 77).unwrap();
+    assert_eq!(titles(&db), ["Known Show", "Nobody Knows It"]);
+
+    db.set_followed(old, true).unwrap();
+    assert_eq!(titles(&db), ["Known Show", "Nobody Knows It", "Some Old Show"], "followed shows always stay");
 }
