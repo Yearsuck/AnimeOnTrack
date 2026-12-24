@@ -143,6 +143,26 @@ pub(crate) fn minutes_per_episode(format: Option<&str>) -> i64 {
     }
 }
 
+impl crate::db::Db {
+    /// Minutes of one episode of each series: AniList's figure, else an estimate from the format.
+    pub fn episode_minutes(&self, series_ids: &[i64]) -> rusqlite::Result<std::collections::HashMap<i64, i64>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT c.duration, c.format, s.kind FROM series s
+             LEFT JOIN anilist_catalog c ON c.id = s.anilist_id WHERE s.id = ?1",
+        )?;
+        let mut out = std::collections::HashMap::with_capacity(series_ids.len());
+        for &id in series_ids {
+            let minutes = stmt.query_row([id], |r| {
+                let (format, kind): (Option<String>, Option<String>) = (r.get(1)?, r.get(2)?);
+                Ok(known_duration(r.get(0)?)
+                    .unwrap_or_else(|| minutes_per_episode(format.as_deref().or(kind.as_deref()))))
+            })?;
+            out.insert(id, minutes);
+        }
+        Ok(out)
+    }
+}
+
 /// The type label of a series: the AniList catalog format when linked, else the
 /// site's free-text kind. Both are put in the vocabulary the Library filter
 /// already uses (`Library.tsx` `normalizeKind`: TV, MOVIE, OVA, ONA, SPECIAL
