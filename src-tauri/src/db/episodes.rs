@@ -1109,8 +1109,15 @@ impl Db {
             }
         }
         let mut inserted = 0i64;
+        // A list that was read in part comes whole later: what goes before the first one stored is
+        // no news, and is seen when a later one is.
+        let first_known = known.iter().filter_map(|n| parse_ep_number(n)).min_by(f64::total_cmp);
+        let highest_seen = self.highest_seen_number(series_id)?;
         for mut e in crate::diff::new_episodes(eps, &known) {
             e.series_id = series_id;
+            let number = parse_ep_number(&e.number);
+            let earlier = number.zip(first_known).is_some_and(|(n, first)| n < first);
+            e.seen = e.seen || earlier && number < highest_seen;
             match self.insert_episode(&e) {
                 // Only a row the INSERT actually wrote is a new episode.
                 // `new_episodes()` keys on episode *number*, the UNIQUE
@@ -1121,7 +1128,7 @@ impl Db {
                 // episode is offered as new on every single refresh, the
                 // INSERT does nothing each time, and counting it regardless
                 // reported a phantom "1 nuevo episodio" forever.
-                Ok((_, true)) => inserted += 1,
+                Ok((_, true)) => inserted += !earlier as i64,
                 Ok((_, false)) => {
                     eprintln!("[refresh] series {series_id} episode {}: not new after all, its url already belongs to a stored episode", e.number);
                 }
@@ -1180,6 +1187,12 @@ impl Db {
             )?;
         }
         Ok(())
+    }
+
+    fn highest_seen_number(&self, series_id: i64) -> Result<Option<f64>> {
+        let mut stmt = self.conn.prepare("SELECT number FROM episodes WHERE series_id=?1 AND seen=1")?;
+        let numbers = stmt.query_map([series_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(numbers.iter().filter_map(|n| parse_ep_number(n)).max_by(f64::total_cmp))
     }
 
     /// What is stored as downloaded: episode, file, and the minutes AniList gives the episode.

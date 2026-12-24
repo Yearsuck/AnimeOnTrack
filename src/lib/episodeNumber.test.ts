@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { epNum } from "./episodeNumber";
+import { epNum, startsLate } from "./episodeNumber";
 
 describe("epNum", () => {
   it("parses '1x13' as season 1 episode 13 (100013)", () => {
@@ -69,5 +69,17 @@ describe("epNum", () => {
     expect(ep1x01).not.toBeNull();
     expect(ep12).not.toBeNull();
     expect(ep1x01!).toBeGreaterThan(ep12!);
+  });
+});
+
+describe("startsLate", () => {
+  const list = (...numbers: string[]) => numbers.map((number) => ({ number }));
+  it("notices a list without its first episodes", () => {
+    expect(startsLate(list("151", "152"))).toBe(true);
+    expect(startsLate(list("0", "1"))).toBe(false);
+    expect(startsLate(list("1"))).toBe(false);
+    expect(startsLate(list("2x01"))).toBe(false);
+    expect(startsLate(list("OVA"))).toBe(false);
+    expect(startsLate([])).toBe(false);
   });
 });

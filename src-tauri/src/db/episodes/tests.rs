@@ -1847,3 +1847,38 @@ fn a_download_is_forgotten_only_while_it_is_still_that_file() {
     let episode = db.get_episode(id).unwrap();
     assert_eq!((episode.download_path, episode.download_status), (None, None));
 }
+
+#[test]
+fn the_first_episodes_of_a_list_read_in_part_are_no_news() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "https://yt.example", "animeytx").unwrap();
+    let list = |numbers: std::ops::RangeInclusive<i32>| -> Vec<crate::models::Episode> {
+        numbers
+            .map(|n| crate::models::Episode {
+                id: 0, series_id: 0, number: n.to_string(), title: None, url: format!("https://yt.example/{n}"),
+                released_at: None, seen: false, download_path: None, download_status: None,
+            })
+            .collect()
+    };
+    let seen = |sid: i64| db.list_series_episodes(sid).unwrap().iter().filter(|e| e.seen).count();
+
+    let watched = db.upsert_series(src, &mk_airing("a", "A", None)).unwrap();
+    assert_eq!(db.apply_episode_diff(watched, None, &list(151..=170)).unwrap(), 20);
+    db.set_seen_cascade(watched, "160", true).unwrap();
+    assert_eq!(db.apply_episode_diff(watched, None, &list(1..=171)).unwrap(), 1, "only 171 is new");
+    assert_eq!(seen(watched), 160);
+    let dated: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM episodes WHERE series_id=?1 AND seen_at IS NOT NULL", [watched], |r| r.get(0))
+        .unwrap();
+    assert_eq!(dated, 10, "nobody knows which day the others were watched");
+    db.set_seen_cascade(watched, "131", false).unwrap();
+    assert_eq!(seen(watched), 130, "and they can be unmarked");
+
+    let unseen = db.upsert_series(src, &mk_airing("b", "B", None)).unwrap();
+    let mut other = list(1..=60);
+    other.iter_mut().for_each(|e| e.url.push('b'));
+    db.apply_episode_diff(unseen, None, &other[50..]).unwrap();
+    assert_eq!(db.apply_episode_diff(unseen, None, &other).unwrap(), 0);
+    assert_eq!(seen(unseen), 0);
+}
