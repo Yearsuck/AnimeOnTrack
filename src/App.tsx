@@ -340,6 +340,8 @@ export default function App() {
 
   const kindRef = useRef(kind);
   kindRef.current = kind;
+  /** Episodes in the list on screen, as Pending last read it. */
+  const listedCount = useRef<number | null>(null);
   const refreshBadge = useCallback(async () => {
     try {
       const asked = kindRef.current;
@@ -348,6 +350,10 @@ export default function App() {
       popOk.current = countLoaded.current;
       countLoaded.current = true;
       setPending(n);
+      // Something changed since the list was read (a link made in the background).
+      if (asked === "anime" && listedCount.current !== null && listedCount.current !== n) {
+        setPendingRefreshSignal((v) => v + 1);
+      }
     } catch {
       /* no source yet */
     }
@@ -355,6 +361,7 @@ export default function App() {
   // The list may have been read after the count, with more written in between.
   const onPendingCount = useCallback((n: number) => {
     if (kindRef.current === "manga") return;
+    listedCount.current = n;
     popOk.current = countLoaded.current;
     countLoaded.current = true;
     setPending(n);
