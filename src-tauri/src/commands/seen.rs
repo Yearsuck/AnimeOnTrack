@@ -27,9 +27,7 @@ pub async fn open_episode(
     // The next episode opens as the one before was being watched.
     #[cfg(desktop)]
     let (monitor, fullscreen) = {
-        let old = replaces.as_deref().filter(|l| l.starts_with("viewer-")).and_then(|l| app.get_webview_window(l));
-        let full = old.as_ref().and_then(|w| w.is_fullscreen().ok()).filter(|f| *f);
-        let screen = old.and_then(|w| w.current_monitor().ok().flatten()).and_then(|m| m.name().cloned());
+        let (screen, full) = screen_of(episode_window(&app, replaces.as_deref()).as_ref());
         (monitor.or(screen), fullscreen.or(full))
     };
     let (eff_monitor, eff_fullscreen, eff_clean) = {
@@ -68,12 +66,26 @@ pub async fn open_episode(
     let _ = replaces;
     // "Watch the next one": the finished episode would go on sounding behind it.
     #[cfg(desktop)]
-    if let Some(old) = replaces.filter(|label| label.starts_with("viewer-")) {
-        if let Some(win) = app.get_webview_window(&old) {
-            let _ = win.close();
-        }
+    if let Some(win) = episode_window(&app, replaces.as_deref()) {
+        let _ = win.close();
     }
     Ok(())
+}
+
+/// The window an episode is being watched in: never another one of the app.
+#[cfg(desktop)]
+pub(crate) fn episode_window(app: &AppHandle, label: Option<&str>) -> Option<tauri::WebviewWindow> {
+    label
+        .filter(|l| l.starts_with("viewer-") || *l == local_player::WINDOW)
+        .and_then(|l| app.get_webview_window(l))
+}
+
+/// The screen a window is on, and whether it fills it.
+#[cfg(desktop)]
+pub(crate) fn screen_of(win: Option<&tauri::WebviewWindow>) -> (Option<String>, Option<bool>) {
+    let full = win.and_then(|w| w.is_fullscreen().ok()).filter(|f| *f);
+    let screen = win.and_then(|w| w.current_monitor().ok().flatten()).and_then(|m| m.name().cloned());
+    (screen, full)
 }
 
 /// Address of a page of this computer with the trailer in it (`crate::trailer_page`).
@@ -383,6 +395,8 @@ pub async fn set_seen_cascade(
         Ok((affected_ids, auto_delete, downloads_dir))
     })?;
 
+    // The one on screen in the player goes when it is left.
+    let affected_ids = if seen && auto_delete { local_player::hold(affected_ids) } else { affected_ids };
     if seen && auto_delete && !affected_ids.is_empty() {
         state.with_db(|db| {
             cleanup_downloads(db, &affected_ids, downloads_dir.as_deref());

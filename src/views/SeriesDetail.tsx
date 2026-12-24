@@ -16,7 +16,6 @@ import {
   listEpisodes,
   loadSeriesEpisodes,
   openEpisode,
-  playDownload,
   reclassifySeries,
   setFollowed,
   setPlayerSettings,
@@ -42,6 +41,7 @@ import { summarizeDownloads } from "../lib/downloadSummary";
 import { epNum } from "../lib/episodeNumber";
 import { episodeTarget } from "../lib/episodeTarget";
 import { launchEpisode } from "../lib/launchEpisode";
+import { playLocal } from "../lib/playLocal";
 import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
@@ -343,7 +343,7 @@ export function SeriesDetail({
 
   function playOffline(ep: Episode, onError?: () => void) {
     setPanelMsg(null);
-    playDownload(ep.id).catch((err) => {
+    playLocal(ep.id).catch((err) => {
       setPanelMsg(t("download.openPlayerFailed", { error: String(err) }));
       onError?.();
     });

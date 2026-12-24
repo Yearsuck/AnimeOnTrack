@@ -26,8 +26,5 @@ describe("leftHalfway", () => {
   it("leaves out what is no longer pending", () => {
     expect(ids([group(1, 10)], at(99, 10))).toEqual([10]);
     expect(ids([], at(99))).toEqual([]);
-    const downloaded = group(1, 10);
-    downloaded.episodes[0].download_status = "downloaded";
-    expect(ids([downloaded], at(10)), "opens in the player of the computer").toEqual([]);
   });
 });

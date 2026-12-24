@@ -1784,6 +1784,14 @@ fn a_finished_episode_is_asked_about_once_and_knows_the_next_one() {
 
     db.set_seen_cascade(sid, "9", true).unwrap();
     assert!(db.finished_episode("https://a.example/9").unwrap().is_none(), "already seen");
+    // The player of the downloaded ones shows it all the same, with nothing to ask.
+    let ten = db.watched_episode(nine).unwrap().unwrap().episode.next_episode_id.unwrap();
+    db.set_download_status(ten, "downloaded", Some("/x/10.mp4")).unwrap();
+    let watched = db.watched_episode(nine).unwrap().unwrap();
+    assert!(!watched.asks && watched.episode.next_downloaded);
+    assert_eq!((watched.url.as_str(), watched.episode.next_number.as_deref()), ("https://a.example/9", Some("10")));
+    assert!(db.watched_episode(ten).unwrap().unwrap().asks);
+    assert!(db.watched_episode(-1).unwrap().is_none());
     assert_eq!(at(&["https://a.example/9"], 5), [Vec::<i64>::new()]);
 }
 

@@ -72,6 +72,8 @@ pub use storage::*;
 
 mod web_cache;
 mod skip;
+mod local_player;
+pub use local_player::*;
 #[cfg_attr(mobile, allow(unused_imports))]
 pub(crate) use skip::skip_segments;
 mod manga;

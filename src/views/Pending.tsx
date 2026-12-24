@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
+import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
+import { playLocal } from "../lib/playLocal";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
@@ -209,10 +210,10 @@ export function Pending({
     setPlayError(null);
     if (watchTarget(episode) === "download") {
       try {
-        await playDownload(episode.id);
+        await playLocal(episode.id);
         return;
       } catch (e) {
-        console.error("playDownload failed, opening site:", e);
+        console.error("playLocal failed, opening site:", e);
         setPlayError(t("download.openPlayerFailed", { error: String(e) }));
       }
     }

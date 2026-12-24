@@ -2,6 +2,8 @@ import { announce } from "./lib/userActions";
 import type { DownloadEvent } from "./lib/downloadEvents";
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  PlayerEpisode,
+  PlayerTimes,
   WatchPosition,
   AnimeExtras,
   SeriesSiteInfo,
@@ -396,6 +398,21 @@ export const deleteSeriesDownloads = (seriesId: number) =>
 
 export const playDownload = (episodeId: number) =>
   invoke<void>("play_download", { episodeId });
+
+/** The same episode in the player of the app; desktop only. `replaces`: the window to close. */
+export const openPlayer = (episodeId: number, replaces?: string | null) =>
+  invoke<void>("open_player", { episodeId, replaces: replaces ?? null });
+
+export const playerEpisode = (episodeId: number) =>
+  invoke<PlayerEpisode>("player_episode", { episodeId });
+
+export const playerTimes = (episodeId: number, duration: number) =>
+  invoke<PlayerTimes>("player_times", { episodeId, duration });
+
+export const savePlayerPosition = (
+  episodeId: number,
+  position: { seconds: number; duration: number; finished: boolean; ask: boolean },
+) => invoke<void>("save_player_position", { episodeId, ...position });
 
 export const cancelDownload = (episodeId: number) =>
   invoke<void>("cancel_download", { episodeId });

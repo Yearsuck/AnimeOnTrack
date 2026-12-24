@@ -116,6 +116,23 @@ search on every other downloadable site, then a second round after 90 s if some 
   edge says it is on disk, a dashed one that it waits, a dot that it failed; the words are in the tooltip. Do not add text there.
   The store is `lib/episodeDownloads.ts`; "Download all" counts `useDownloadsLeft`.
 
+### The player of the downloaded episodes
+
+`commands/local_player.rs` opens one window, label `player`, with a page of its own: `player.html` -> `src/player/` (`Player` loads
+an episode and changes to the next, `Screen` is the video and its controls, `logic.ts` the rules, tested). Desktop only: Android
+opens the phone's player (`lib/playLocal.ts` decides). Unlike the viewer windows it is a page of the app, so it calls commands
+(`capabilities/player.json`). Things that bite:
+
+- WebKit refuses a video of the `asset:` protocol from `tauri://localhost`, and plays it from the `http://localhost` of
+  `tauri dev`. So on Linux and macOS `video_server.rs` serves the file on `127.0.0.1`, one at a time under a random name. Test
+  playback on a packaged page: `cargo build --features tauri/custom-protocol` after `npm run build`.
+- Marking an episode as watched deletes its file (`auto_delete_seen_downloads`), and the player marks it while it plays:
+  `hold` keeps the file until the episode is left (`leave`), which also asks in the main window what was not answered.
+- The rules for skipping and for the end are those of `watch_progress.js`, and the position is kept in the same file under the
+  address of the episode's page: change both.
+- Full screen is the window's (`setFullscreen`), not the page's.
+- The skip times are looked up when a download ends (`remember_skip_times`) and stay in `web_cache` for when there is no connection.
+
 ### Weight on a small computer
 
 Measure the whole process tree, not `aot-scaffold.exe`: most of the memory is WebView2's GPU process. Things that bite:

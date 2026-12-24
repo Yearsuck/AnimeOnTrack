@@ -153,6 +153,7 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<bool, String> {
                     Ok(true) => {
                         crate::file_log::info(&format!("download finished: episode {episode_id}"));
                         emit(&app, episode_id, "downloaded", Some(100));
+                        remember_skip_times(&app, episode_id).await;
                     }
                     Ok(false) => discard_file(&app, episode_id, &path),
                     Err(e) => {
@@ -347,6 +348,23 @@ pub async fn delete_series_downloads(
     Ok(cleaned)
 }
 
+/// The file of a downloaded episode, only if it is where the app keeps them.
+pub(crate) fn downloaded_file(app: &AppHandle, state: &AppState, episode_id: i64) -> Result<String, String> {
+    let path = state.with_db(|db| {
+        db.downloaded_paths(&[episode_id])?
+            .into_iter()
+            .next()
+            .map(|(_, p)| p)
+            .ok_or_else(|| crate::error::AppError::Other("this episode is not downloaded".to_string()))
+    })?;
+    let downloads = app.path().app_data_dir().map_err(|e| e.to_string())?.join("downloads");
+    let file = std::path::PathBuf::from(&path);
+    if !file.starts_with(&downloads) || !file.is_file() {
+        return Err("the downloaded file is missing".into());
+    }
+    Ok(path)
+}
+
 /// Open a downloaded episode with the system's default video player.
 /// Only files inside the app's own downloads folder are ever opened.
 #[tauri::command]
@@ -355,20 +373,7 @@ pub async fn play_download(
     state: State<'_, AppState>,
     episode_id: i64,
 ) -> Result<(), String> {
-    let path = {
-        state.with_db(|db| {
-            db.downloaded_paths(&[episode_id])?
-                .into_iter()
-                .next()
-                .map(|(_, p)| p)
-                .ok_or_else(|| crate::error::AppError::Other("this episode is not downloaded".to_string()))
-        })?
-    };
-    let downloads = app.path().app_data_dir().map_err(|e| e.to_string())?.join("downloads");
-    let file = std::path::PathBuf::from(&path);
-    if !file.starts_with(&downloads) || !file.is_file() {
-        return Err("the downloaded file is missing".into());
-    }
+    let path = downloaded_file(&app, &state, episode_id)?;
     #[cfg(target_os = "android")]
     {
         let webfetch = app
