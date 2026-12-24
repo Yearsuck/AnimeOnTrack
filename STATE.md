@@ -10,13 +10,20 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   los episodios de la ficha; y el primer escaneo de una web nueva duplicaba series y seguía temporadas que no tocaban.
 - **Reproductor propio** para los descargados (`src/player/`, sección en `AGENTS.md`): saltar la intro, seguir donde se dejó,
   imagen al pasar por la línea, velocidad y siguiente episodio. Probado en Linux con vídeos reales y con la app empaquetada.
-  Sin probar: Windows, la pantalla completa con un gestor de ventanas de verdad (la pantalla de pruebas no lo tiene) y el sonido.
+  Sin probar: la pantalla completa en Linux con un gestor de ventanas de verdad.
 - **Pruebas de punta a punta** (`npm run test:e2e`, Linux, 26 pruebas, fuera del CI): la app empaquetada con una biblioteca
   inventada, vídeos, clics y teclas de verdad. Encontraron que el reproductor montaba un instante el episodio anterior con el
   número del siguiente; corregido. Aparte, con red: una descarga real de 141 MB vista en el reproductor, y otra que pasó sola
   de tres servidores caídos al siguiente (cancelada a medias por lenta).
 
+- **Probado en Windows** (2026-12-24, con una copia de los datos). De ahí salen los arreglos de la rama
+  `fix/windows-1.2.0-findings` (sin fusionar): el cuelgue de toda la app al crear una ventana, el siguiente episodio que no pasaba
+  solo a más de 1×, el vídeo de relleno de YourUpload, los `.ts`, «En emisión» que solo crecía y lo visto en webs que no se siguen.
+
 ## Abierto
+- Las estadísticas se mueven un poco al añadir webs (la franquicia sale del título de cada web). Usar un título único por serie
+  cambiaba de 525 a 552 animes con datos reales: hace falta otra idea.
+- Un vídeo renombrado o movido a mano sigue saliendo como descargado; al abrirlo avisa.
 - Sin probar en Windows ni Android: los capítulos para leer sin conexión. El paso de descarga del recorrido de manga solo tiene test.
 - Sin probar en Windows: que el actualizador baje la versión nueva y compruebe la firma, el MSI, las otras cinco webs de novelas,
   tema claro, escalas, idiomas y uso largo. Android, sin probar nada de esto.
