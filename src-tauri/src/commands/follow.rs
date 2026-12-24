@@ -1524,6 +1524,22 @@ mod tests {
     }
 
     #[test]
+    fn long_vowels_written_with_a_macron_are_linked() {
+        use crate::db::test_support::*;
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let site = db.upsert_source("MonosChinos", "m", "monoschinos").unwrap();
+        for (id, title) in [(1, "Shiotaiou no Satou-san ga Ore ni dake Amai"), (2, "Yuusha no Kuzu"), (3, "Yuusha no Kuzu 2")] {
+            db.upsert_catalog_anime(&catalog_anime(id, title, &[]), 0).unwrap();
+        }
+        let titles = ["Shiotaiō no Satō-san ga Ore ni Dake Amai", "Yūsha no Kuzu Temporada 2", "Kōkō no Kuzu"];
+        let ids: Vec<i64> = titles.iter().map(|t| db.upsert_series(site, &mk_airing(t, t, None)).unwrap()).collect();
+        let rows = db.catalog_titles_for_index().unwrap();
+        let index = crate::matching::CatalogIndex::build(&rows);
+        db.link_scanned_rows(&ids, &index, rows).unwrap();
+        assert_eq!(db.anilist_ids_for_series(&ids).unwrap(), [Some(1), Some(3), None]);
+    }
+
+    #[test]
     fn test_link_fallback_sites_excludes_active_and_orders_by_priority_and_reaches_the_unranked_sites() {
         let all_sites = crate::adapter::all_sites();
         assert!(all_sites.len() >= 8, "test assumes full 8-site registry");
