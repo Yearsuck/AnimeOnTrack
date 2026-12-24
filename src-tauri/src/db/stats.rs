@@ -1854,6 +1854,10 @@ pub(crate) struct DeduplicatedSeenEpisode {
     pub group: String,
     pub series_id: i64,
     pub title: String,
+    /// Canonical number.
+    pub episode: String,
+    /// Says when it was watched: marked from Pending.
+    pub live: bool,
     pub seen_at: String,
     pub local_day: String,
     pub local_hour: i64,
@@ -1878,14 +1882,15 @@ impl Db {
 
         let mut stmt = self.conn.prepare(
             "SELECT e.series_id, s.title, e.number, e.seen_at,
-                    datetime(e.seen_at, 'localtime') AS local, e.id, 0
+                    datetime(e.seen_at, 'localtime') AS local, e.id, 0,
+                    COALESCE(e.pending_seen_at = e.seen_at, 0)
              FROM episodes e
              JOIN series s ON s.id = e.series_id
              WHERE e.seen = 1 AND e.seen_at IS NOT NULL
                AND (?1 = 0 OR e.pending_seen_at = e.seen_at)
              UNION ALL
              SELECT d.series_id, s.title, d.episode, d.seen_at,
-                    datetime(d.seen_at, 'localtime'), 0, 1
+                    datetime(d.seen_at, 'localtime'), 0, 1, d.live
              FROM carried_dates d JOIN series s ON s.id = d.series_id
              WHERE ?1 = 0 OR d.live = 1
              ORDER BY 4 ASC, 6 ASC",
@@ -1901,6 +1906,7 @@ impl Db {
             local_year: i32,
             /// Waiting in `carried_dates`: its number is already the canonical one.
             carried: bool,
+            live: bool,
         }
 
         let raw_rows = stmt
@@ -1918,6 +1924,7 @@ impl Db {
                     local_hour: part(11..13).parse().unwrap_or_default(),
                     local_year: part(0..4).parse().unwrap_or_default(),
                     carried: r.get(6)?,
+                    live: r.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1944,6 +1951,8 @@ impl Db {
                 group: group.clone(),
                 series_id: r.series_id,
                 title: r.title,
+                episode: canon_ep.clone(),
+                live: r.live,
                 seen_at: r.seen_at,
                 local_day: r.local_day,
                 local_hour: r.local_hour,

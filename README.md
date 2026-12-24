@@ -201,7 +201,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Comprehensive Stats**: View total hours watched, completion percentages, activity timelines, and genre distributions.
 * **Franchise Rollups**: Multi-season epics (e.g., *One Piece*, *Boruto*) consolidate into single franchises instead of fragmented arcs.
 * **3D Knowledge Graph**: Explore your entire anime universe with an interactive, GPU-accelerated 3D force-directed graph powered by Three.js: node and link weights follow watched episodes, click to select, right-click for a context menu.
-* **Your year in anime**: a full-screen review of the year (episodes, hours, top shows, months, genres, manga) from Statistics, with a picture to save. Worked out on your computer; episodes you marked many at a time count as history, not as watched.
+* **Your year in anime**: a full-screen review of the year from Statistics, page after page: hours, a calendar of every day, your day and hour, the biggest marathon, top shows, genres, the ones you scored best, the oldest and the least known, manga, and a name for the way you watch. Earlier years can be opened too, and the last page has a picture to save, for a post or a story. Worked out on your computer; episodes you marked many at a time count as history, not as watched.
 * **Yearly Activity Heatmap**: A full-year contribution-style grid with quartile-based intensity levels.
 
 ### ☁️ Encrypted Google Drive Backup
