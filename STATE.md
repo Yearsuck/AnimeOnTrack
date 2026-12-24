@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 17 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 18 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
@@ -100,6 +100,13 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
+- **Velocidad (#333, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-speed-pass.md`.
+  - Pendientes, Biblioteca, En emisión, Estadísticas, los filtros del Catálogo y el gusto de Descubrir se calculan en segundo
+    plano tras cada cambio: de 25-190 ms a menos de 0,05 ms cuando ya están listos. CPU en reposo tras arrancar: del 1 % al
+    3-6 % de un núcleo.
+  - El reproductor limpio tapa antes la página de la web y la insignia de Pendientes siempre dice lo mismo que la lista.
+  - Probado en Windows con el ejecutable de release y una copia de la base. Sin verificar: Linux a mano, cuánto se ve la
+    página antes del reproductor, otras webs que TioAnime y una sincronización completa del catálogo.
 - **La primera vez (#332, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-first-run.md`.
   - Tras el idioma sale «¿Qué has visto ya?»: trae la lista pública de AniList o MyAnimeList por nombre de usuario (o el
     archivo de MyAnimeList), sagas enteras con un clic y pegar una lista. También desde Biblioteca y Pendientes vacías,
