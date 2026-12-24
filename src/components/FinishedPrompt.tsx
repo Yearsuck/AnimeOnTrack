@@ -121,24 +121,27 @@ export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<
       <div className="finished-main">
         <p className="finished-title">{shown.title}</p>
         <p className="finished-text">
-          {failed ? t("watch.markFailed") : t("watch.finished", { number: shown.number })}
+          {failed
+            ? t("watch.markFailed")
+            : t(shown.next_url ? "watch.finishedNext" : "watch.finished", { number: shown.number })}
         </p>
         {/* The second click of a double click would answer the next question, in the same place. */}
         <div className="finished-actions" onClickCapture={(e) => e.detail > 1 && e.stopPropagation()}>
-          {shown.next_url && (
-            <button type="button" className="btn btn-sm btn-primary" onClick={(e) => void markSeen(e.currentTarget)}>
-              {t("watch.seenAndNext", { number: shown.next_number ?? "" })}
-            </button>
-          )}
           <button
             type="button"
-            className={`btn btn-sm${shown.next_url ? "" : " btn-primary"}`}
-            onClick={() => void markSeen(null)}
+            className="btn btn-sm btn-primary"
+            onClick={(e) => void markSeen(shown.next_url ? e.currentTarget : null)}
           >
-            {t("common.markSeen")}
+            {t(shown.next_url ? "player.endNext" : "player.endSeen")}
           </button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => episode && answered(episode)}>
-            {t("watch.notYet")}
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-label={t("watch.notYet")}
+            title={t("watch.notYet")}
+            onClick={() => episode && answered(episode)}
+          >
+            ✕
           </button>
         </div>
       </div>

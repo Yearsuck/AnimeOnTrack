@@ -61,7 +61,7 @@ pub struct SkipLabels {
     /// Jumping ahead in an episode nobody has timed.
     #[serde(default)]
     pub jump: String,
-    /// The question at the end; `{number}` is the next episode, `{seconds}` what is left.
+    /// What to do at the end; `{number}` is the episode.
     #[serde(default)]
     pub end: EndLabels,
 }
@@ -70,9 +70,7 @@ pub struct SkipLabels {
 pub struct EndLabels {
     pub title: String,
     pub next: String,
-    pub next_in: String,
     pub seen: String,
-    pub seen_in: String,
     pub no: String,
 }
 
@@ -114,12 +112,12 @@ pub fn credits_start(segments: &[Segment], duration: f64) -> Option<f64> {
 }
 
 /// From when the next episode can start by itself: with the credits when nothing comes after them,
-/// else in the last seconds.
+/// else as close to the end as the 5 seconds of its count allow.
 pub fn auto_next_from(segments: &[Segment], duration: f64) -> f64 {
     let nothing_after = |s: &&Segment| s.kind == "ed" && s.end > duration - 10.0;
     match credits_start(segments, duration) {
         Some(at) if segments.iter().any(|s| nothing_after(&s)) => at,
-        _ => duration - 12.0,
+        _ => duration - 7.0,
     }
 }
 
@@ -264,8 +262,8 @@ mod tests {
         assert_eq!(credits_start(&ed, 1430.0), Some(1330.0));
         assert_eq!(credits_start(&ed, 1500.0), None, "another cut");
         assert_eq!(auto_next_from(&ed, 1420.0), 1330.0);
-        assert_eq!(auto_next_from(&[segment("ed", 1300.0, 1380.0, 1420.0)], 1420.0), 1408.0, "a scene after them");
-        assert_eq!(auto_next_from(&[], 1420.0), 1408.0);
+        assert_eq!(auto_next_from(&[segment("ed", 1300.0, 1380.0, 1420.0)], 1420.0), 1413.0, "a scene after them");
+        assert_eq!(auto_next_from(&[], 1420.0), 1413.0);
         // Real case: credits in the middle, with a long scene after them.
         assert_eq!(credits_start(&[segment("ed", 1055.0, 1134.0, 1421.0)], 1421.0), None);
         assert_eq!(credits_start(&[segment("op", 1330.0, 1420.0, 1420.0)], 1420.0), None);

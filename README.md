@@ -232,7 +232,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Continue watching**: what you left halfway goes on top of Pending, one click away.
 * **Resume**: close the player halfway and the episode opens at the same minute next time, also when you change server. Pending and the title page show the time you reached.
 * **Your server first**: the player opens on the server you last chose and watched on that site, instead of the site's first one, which is often a deleted video. The server buttons show their real name (Mega, Voe, YourUpload), not "Option 1".
-* **Next episode from the player**: when the closing credits start, the player asks whether you have seen the episode: seen and on to the next one, just seen, or not yet. The next one opens on the same screen, with the server you last chose, and starts by itself. Settings can make it go on after a short countdown, or turn it off. Nothing is marked without your answer, unless you choose the countdown. Desktop only.
+* **Next episode from the player**: when the closing credits start, a **Next episode** button shows over the video: it marks this one as watched and opens the next one on the same screen, with the server you last chose. It can go on by itself after 5 seconds, while the outline of the button fills; a pause stops it, and the ✕ leaves the episode unmarked. The tour asks how you want it, and Settings changes it or turns it off. Nothing is marked without your answer, unless you choose the countdown. Desktop only.
 
 ### 🔄 Signed In-App Updates
 * **One-Click Auto-Updates**: Checks GitHub for newer releases in the background with manual "Check now" controls in Settings (`UpdateBanner.tsx`).

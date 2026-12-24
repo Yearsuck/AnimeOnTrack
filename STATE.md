@@ -1,7 +1,12 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.2.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.2.0; `develop` lleva sin publicar lo de abajo). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## En `develop`, sin publicar
+- **Un solo botón al final**: «Siguiente episodio», que marca el que acaba, y una ✕. Con «Pasar al siguiente» espera 5 segundos
+  mientras se llena el contorno. Los cuadros sobre el vídeo dejan ver la imagen. El recorrido de anime pregunta si saltar la intro
+  y si pasar solo. Plan: `docs/superpowers/plans/2026-12-24-next-episode-button.md`.
 
 ## Lo que trae la v1.2.0 (2026-12-24, #338-#340)
 - **Descargas en Pendientes**: sin texto en las casillas (se llenan mientras baja, una línea verde al borde cuando está), y

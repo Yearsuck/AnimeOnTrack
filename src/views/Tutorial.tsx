@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { mangaPending, mangaSetStatus, mangaSources, setWatchStatus } from "../api";
+import { Chip } from "../components/Chip";
 import { useT, type MessageKey } from "../i18n";
 import { isMobile } from "../lib/platform";
+import { currentPlayback, savePlayback, type Playback } from "../lib/playbackChoice";
 import {
   OPEN_MENU,
-  TOURS,
   missingPlace,
   placeCard,
+  readTutorialSeen,
   stepBefore,
+  stepsOf,
   type Box,
   type TourState,
   type TourView,
@@ -70,7 +73,7 @@ const sameBox = (a: Box | null, b: Box | null) =>
 export function Tutorial(props: TutorialProps) {
   const { tour, view, media, openId, reading, onClose, onShowTab, onOpen, onCloseReader, onOther } = props;
   const t = useT();
-  const steps = TOURS[tour];
+  const steps = useMemo(() => stepsOf(tour, !isMobile), [tour]);
   const [index, setIndex] = useState(props.from ?? 0);
   const [practice, setPractice] = useState<Practice | null>(null);
   const practiceId = practice?.id ?? null;
@@ -81,6 +84,9 @@ export function Tutorial(props: TutorialProps) {
   const [menu, setMenu] = useState<Box | null>(null);
   const menuOpen = menu !== null;
   const [corner, setCorner] = useState({ x: 0, y: 0 });
+  const [playback, setPlayback] = useState<Playback>({ skip: true, next: true });
+  const [saveFailed, setSaveFailed] = useState(false);
+  const saving = useRef(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
 
@@ -94,6 +100,11 @@ export function Tutorial(props: TutorialProps) {
 
   const next = useCallback(() => setIndex((i) => Math.min(i + 1, steps.length - 1)), [steps]);
   const back = useCallback(() => setIndex((i) => stepBefore(steps, i, stateRef.current)), [steps]);
+
+  // Seen again: what was chosen, not the suggestion of the first time.
+  useEffect(() => {
+    if (readTutorialSeen(tour)) currentPlayback().then(setPlayback, (e) => console.error("reading how to play failed", e));
+  }, [tour]);
 
   useEffect(() => {
     if (step.goes && step.view) onShowTab(step.view, step.anyMedia ? undefined : tour);
@@ -217,6 +228,21 @@ export function Tutorial(props: TutorialProps) {
     next();
   }
 
+  async function choosePlayback() {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      await savePlayback(playback);
+    } catch (e) {
+      console.error("saving how to play failed", e);
+      return setSaveFailed(true);
+    } finally {
+      saving.current = false;
+    }
+    setSaveFailed(false);
+    next();
+  }
+
   /** Nothing to open: every step on a detail page would be empty. */
   function pastDetail() {
     setIndex((i) => steps.findIndex((s, at) => at > i && !s.detail));
@@ -249,6 +275,7 @@ export function Tutorial(props: TutorialProps) {
   }
   else if (none) primary = { label: tour === "manga" ? "tutorial.manga.followAnother" : "tutorial.followAnother", onClick: () => setIndex(steps.findIndex((s) => s.id === "follow")) };
   else if (step.id === "unfollow") primary = { label: tour === "manga" ? "tutorial.manga.keep" : "tutorial.keep", onClick: () => void keep() };
+  else if (step.playback) primary = { label: "tutorial.next", onClick: () => void choosePlayback() };
   else if (reads) primary = { label: "tutorial.next", onClick: next };
   else primary = { label: "tutorial.skipStep", onClick: skip, quiet: true };
 
@@ -295,6 +322,30 @@ export function Tutorial(props: TutorialProps) {
           <p id="tutorial-body" className="tutorial-body">
             {body}
           </p>
+          {step.playback && (
+            <>
+              {(["skip", "next"] as const).map((what) => (
+                <div key={what} className="tour-choice" role="group" aria-labelledby={`tour-choice-${what}`}>
+                  <span id={`tour-choice-${what}`}>
+                    {t(what === "skip" ? "tutorial.playback.skip" : "tutorial.playback.next")}
+                  </span>
+                  {[true, false].map((yes) => (
+                    <Chip
+                      key={String(yes)}
+                      active={playback[what] === yes}
+                      aria-pressed={playback[what] === yes}
+                      onClick={() => setPlayback((all) => ({ ...all, [what]: yes }))}
+                    >
+                      {t(yes ? "tutorial.playback.yes" : "tutorial.playback.no")}
+                    </Chip>
+                  ))}
+                </div>
+              ))}
+              <p className="tour-note" role={saveFailed ? "alert" : undefined}>
+                {t(saveFailed ? "settings.saveError" : "tutorial.playback.hint")}
+              </p>
+            </>
+          )}
         </div>
         <div className="tutorial-actions">
           {index > 1 && !last && (
@@ -323,7 +374,7 @@ export function Tutorial(props: TutorialProps) {
               {t(primary.label)}
             </button>
           )}
-          {(none || (missing !== null && !primary.quiet)) && (
+          {(none || (saveFailed && step.playback) || (missing !== null && !primary.quiet)) && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={next}>
               {t("tutorial.skipStep")}
             </button>

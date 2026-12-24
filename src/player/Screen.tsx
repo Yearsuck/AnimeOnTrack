@@ -120,7 +120,8 @@ export function Screen({ id, info, prefs, setPrefs, full, setFull, onNext, onBro
     const at = clamp(to, 0, v.duration);
     v.currentTime = at;
     setTime(at);
-    setEnded(false);
+    // Forward again at the very end is no going back: `ended` does not fire a second time.
+    setEnded((was) => was && at >= v.duration);
   }, []);
   function toggle() {
     const v = video.current;
@@ -316,7 +317,7 @@ export function Screen({ id, info, prefs, setPrefs, full, setFull, onNext, onBro
       {card && (
         <EndCard
           info={info}
-          counts={info.end === "auto" && (ended || time >= (times?.next_from ?? duration - 12))}
+          counts={info.end === "auto" && (ended || time >= (times?.next_from ?? duration - 7))}
           playing={playing || ended}
           onAnswer={(choice) => void answer(choice)}
         />
