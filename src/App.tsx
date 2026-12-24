@@ -352,6 +352,13 @@ export default function App() {
       /* no source yet */
     }
   }, []);
+  // The list may have been read after the count, with more written in between.
+  const onPendingCount = useCallback((n: number) => {
+    if (kindRef.current === "manga") return;
+    popOk.current = countLoaded.current;
+    countLoaded.current = true;
+    setPending(n);
+  }, []);
   // The badge counts what this mode's Pendientes lists. Changing mode is not news: no pop.
   useEffect(() => {
     countLoaded.current = false;
@@ -961,6 +968,7 @@ export default function App() {
             <Pending
               onOpenSeries={openSeries}
               onChanged={onPendingDataChanged}
+              onCount={onPendingCount}
               refreshSignal={pendingRefreshSignal}
               onGoDiscover={() => goCatalogSection("swipe")}
               onAddSeen={openStarter}

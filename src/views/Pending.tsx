@@ -28,12 +28,15 @@ type PendingSort = "remaining_asc" | "remaining_desc";
 export function Pending({
   onOpenSeries,
   onChanged,
+  onCount,
   refreshSignal,
   onGoDiscover,
   onAddSeen,
 }: {
   onOpenSeries: (s: Series) => void;
   onChanged: () => void;
+  /** How many episodes the list just read has: the tab says the same number. */
+  onCount: (episodes: number) => void;
   // Bumped by App.tsx whenever something outside this component changed the
   // pending set — a finished refresh() (including the one on startup, which
   // lands after this view has already mounted and fetched), the topbar
@@ -156,13 +159,17 @@ export function Pending({
   const load = useCallback(async () => {
     try {
       // Together: "continue watching" goes above the list and would push it down later.
-      const [fresh] = await Promise.all([listPending(sort), readWatchPositions()]);
+      const list = listPending(sort).then((groups) => {
+        onCount(groups.reduce((n, g) => n + g.episodes.length, 0));
+        return groups;
+      });
+      const [fresh] = await Promise.all([list, readWatchPositions()]);
       setGroups(fresh);
       return fresh;
     } finally {
       setLoaded(true);
     }
-  }, [sort]);
+  }, [sort, onCount]);
 
   useEffect(() => {
     load();
