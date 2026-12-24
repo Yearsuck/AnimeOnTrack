@@ -140,7 +140,8 @@
       tell(video, true);
       return;
     }
-    if (resume) {
+    // Once it plays: a player that waits for its button goes back to 0 when it is pressed.
+    if (resume && !video.paused && video.currentTime > 0) {
       var at = resume;
       resume = null;
       // Not when the player or the viewer already moved it, nor for another cut of the episode.

@@ -80,6 +80,16 @@ describe("the script of the viewer windows", () => {
     expect(again.video.currentTime).toBeGreaterThan(790);
   });
 
+  it("waits for the play button, which takes some players back to the start", () => {
+    const page = openPage({ url: PAGE, t: 700, d: 1400 });
+    page.video.paused = true;
+    page.run(10);
+    expect(page.video.currentTime).toBe(0);
+    page.video.paused = false;
+    page.run(4);
+    expect(page.video.currentTime).toBeGreaterThan(694);
+  });
+
   it("goes on during the credits after a reload, and starts a finished episode over", () => {
     const credits = openPage(null);
     credits.run(4);
