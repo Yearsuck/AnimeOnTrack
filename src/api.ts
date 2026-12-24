@@ -1,6 +1,7 @@
 import { announce } from "./lib/userActions";
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  WatchPosition,
   AnimeExtras,
   SeriesSiteInfo,
   Series,
@@ -87,13 +88,15 @@ export const pendingCount = () => invoke<number>("pending_count");
 
 export const openEpisode = (
   url: string,
-  options?: { monitor?: string | null; fullscreen?: boolean | null }
+  options?: { monitor?: string | null; fullscreen?: boolean | null; replaces?: string | null }
 ) =>
   invoke<void>("open_episode", {
     url,
     monitor: options?.monitor ?? null,
     fullscreen: options?.fullscreen ?? null,
+    replaces: options?.replaces ?? null,
   });
+export const watchPositions = () => invoke<WatchPosition[]>("watch_positions");
 
 export const episodeSources = (episodeId: number) =>
   invoke<EpisodeSource[]>("episode_sources", { episodeId });

@@ -11,6 +11,7 @@ import { Menu } from "../components/Menu";
 import { PendingBlock, PendingList, PendingSort, pendingPlace } from "../components/PendingBlock";
 import { PendingSkeleton } from "../components/Skeletons";
 import { CheckMark } from "../components/CheckMark";
+import { WatchedUpTo } from "../components/WatchedUpTo";
 import { watchTarget } from "../lib/watchTarget";
 import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downloadEvents";
 import { fadeAway } from "../lib/fadeAway";
@@ -432,7 +433,12 @@ export function Pending({
                 key: episode.id,
                 label: t("common.episodeNumber", { number: episode.number }),
                 removing: removing.has(episode.id),
-                tag: <DownloadTag state={episode.download_status ?? "none"} />,
+                tag: (
+                  <>
+                    <DownloadTag state={episode.download_status ?? "none"} />
+                    <WatchedUpTo episodeId={episode.id} />
+                  </>
+                ),
                 actions: tileActions(series, episode),
               }))}
               catchUp={{

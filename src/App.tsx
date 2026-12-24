@@ -14,6 +14,7 @@ import { useTheme } from "./theme";
 import { ShortcutsOverlay } from "./views/ShortcutsOverlay";
 import { UpdateBanner } from "./views/UpdateBanner";
 import { Tutorial } from "./views/Tutorial";
+import { FinishedPrompt } from "./components/FinishedPrompt";
 import { LaunchHost } from "./components/LaunchOverlay";
 import {
   TUTORIAL_AFTER_SPLASH_MS,
@@ -1102,6 +1103,7 @@ export default function App() {
       )}
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
+      <FinishedPrompt onChanged={onQuickChanged} />
       <LaunchHost />
       {reading && (
         <ErrorBoundary name="manga-reader" fixed onBack={closeReader} backLabel={t("common.close")} resetKey={`${reading.manga.anilist_id}:${reading.number}`}>

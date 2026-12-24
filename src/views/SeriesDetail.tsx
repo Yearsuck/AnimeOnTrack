@@ -24,6 +24,8 @@ import {
   setSeriesNote,
   setSeriesScore,
 } from "../api";
+import { onUserAction } from "../lib/userActions";
+import { WatchedUpTo } from "../components/WatchedUpTo";
 import { ScoreNote } from "../components/ScoreNote";
 import { showDesktopOnlySettings } from "../lib/platform";
 
@@ -170,6 +172,15 @@ export function SeriesDetail({
       setLoading(false);
     }
   }
+  // Marked from the question at the end of an episode, with this screen open.
+  useEffect(
+    () =>
+      onUserAction((action) => {
+        if (action.media === "anime" && action.kind === "seen")
+          listEpisodes(series.id).then(setEpisodes, (e) => console.error("listEpisodes failed", e));
+      }),
+    [series.id],
+  );
   // `catalogLoaded` gates the AniList link: until the lookup answers there is
   // no AniList URL to open, and the series' own (site) URL must never stand in
   // for it under an AniList label.
@@ -741,6 +752,7 @@ export function SeriesDetail({
                   >
                     {t("common.episodeNumber", { number: ep.number })}
                   </button>
+                  <WatchedUpTo episodeId={ep.id} />
                   {(ep.download_status === "failed" || dl[ep.id]?.error) && (
                     <div className="dl-error">
                       {dl[ep.id]?.error ? downloadErrorMessage(dl[ep.id]?.error) : t("download.failed")}

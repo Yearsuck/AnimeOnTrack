@@ -217,7 +217,8 @@ impl Db {
         // that mutex) froze with Windows reporting "not responding". Indexed it
         // is a few milliseconds.
         self.conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_series_anilist_id ON series(anilist_id);",
+            "CREATE INDEX IF NOT EXISTS idx_series_anilist_id ON series(anilist_id);
+             CREATE INDEX IF NOT EXISTS idx_episodes_url ON episodes(url);",
         )?;
         // watched_externally: set by decide_catalog_card's "seen" decision —
         // "I've watched this outside the app, don't show it to me again,

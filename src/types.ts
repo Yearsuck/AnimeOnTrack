@@ -451,3 +451,21 @@ export interface DownloadBatch {
   unsupported: number;
   already: number;
 }
+
+/** How far an unseen episode was watched in a viewer window. */
+export interface WatchPosition {
+  episode_id: number;
+  seconds: number;
+  duration: number;
+}
+
+/** Payload of `episode-finished`: the end of an episode in a viewer window. */
+export interface FinishedEpisode {
+  series_id: number;
+  number: string;
+  title: string;
+  cover_url: string | null;
+  next_number: string | null;
+  next_url: string | null;
+  window: string;
+}

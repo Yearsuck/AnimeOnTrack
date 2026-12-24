@@ -1754,3 +1754,57 @@ fn clear_all_downloads_only_removes_files_inside_downloads_dir() {
     // Clean up
     let _ = std::fs::remove_dir_all(&temp_root);
 }
+
+#[test]
+fn a_finished_episode_is_asked_about_once_and_knows_the_next_one() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("a", "A", None)).unwrap();
+    let add = |number: &str, url: &str| {
+        db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: number.into(), title: None, url: url.into(), released_at: None, seen: false, download_path: None, download_status: None }).unwrap().0
+    };
+    let nine = add("9", "https://a.example/9");
+    add("11", "https://a.example/11");
+    add("10", "https://a.example/10");
+    assert!(db.finished_episode("https://a.example/9").unwrap().is_none(), "not followed");
+
+    db.set_followed(sid, true).unwrap();
+    let found = db.finished_episode("https://a.example/9").unwrap().unwrap();
+    assert_eq!((found.series_id, found.number.as_str()), (sid, "9"));
+    assert_eq!(found.next_number.as_deref(), Some("10"), "by number, not by text");
+    assert_eq!(found.next_url.as_deref(), Some("https://a.example/10"));
+    assert_eq!(db.finished_episode("https://a.example/11").unwrap().unwrap().next_url, None);
+    assert!(db.finished_episode("https://a.example/other").unwrap().is_none());
+    let at = |urls: &[&str], limit| {
+        db.episode_ids_at(&urls.iter().map(|u| u.to_string()).collect::<Vec<_>>(), limit).unwrap()
+    };
+    assert_eq!(at(&["https://a.example/9"], 5), [vec![nine]]);
+    // An address of no episode takes no place of the limit.
+    assert_eq!(at(&["https://a.example/other", "https://a.example/9", "https://a.example/10"], 1), [vec![], vec![nine], vec![]]);
+
+    db.set_seen_cascade(sid, "9", true).unwrap();
+    assert!(db.finished_episode("https://a.example/9").unwrap().is_none(), "already seen");
+    assert_eq!(at(&["https://a.example/9"], 5), [Vec::<i64>::new()]);
+}
+
+#[test]
+fn a_position_reaches_the_same_episode_on_another_site() {
+    let db = Db::open(":memory:").unwrap();
+    let mut ids = Vec::new();
+    for (site, url) in [("animeytx", "https://a.example/1"), ("tioanime", "https://b.example/1")] {
+        let src = db.upsert_source(site, url, site).unwrap();
+        let sid = db.upsert_series(src, &mk_airing("show", "Some Show", None)).unwrap();
+        ids.push(db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: "1".into(), title: None, url: url.into(), released_at: None, seen: false, download_path: None, download_status: None }).unwrap().0);
+    }
+    let mut found = db.episode_ids_at(&["https://a.example/1".into()], 5).unwrap().remove(0);
+    found.sort_unstable();
+    assert_eq!(found, ids);
+    assert_eq!(db.same_episode_elsewhere("https://a.example/1").unwrap(), ["https://b.example/1"]);
+    assert!(db.same_episode_elsewhere("https://c.example/1").unwrap().is_empty());
+
+    let plan: String = db
+        .conn
+        .query_row("EXPLAIN QUERY PLAN SELECT id FROM episodes WHERE url = 'x' AND seen = 0", [], |r| r.get(3))
+        .unwrap();
+    assert!(plan.contains("idx_episodes_url"), "{plan}");
+}
