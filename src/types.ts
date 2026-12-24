@@ -59,6 +59,8 @@ export interface EpisodeSource {
 export interface PendingGroup {
   series: Series;
   episodes: Episode[];
+  /** Length of one episode; an estimate when AniList does not say. */
+  episode_minutes: number;
 }
 
 export interface NextEpisode {

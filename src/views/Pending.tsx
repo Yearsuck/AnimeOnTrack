@@ -12,6 +12,7 @@ import { PendingBlock, PendingList, PendingSort, pendingPlace } from "../compone
 import { PendingSkeleton } from "../components/Skeletons";
 import { CheckMark } from "../components/CheckMark";
 import { ContinueWatching } from "../components/ContinueWatching";
+import { WatchPlan, dropWatchPlan, hasWatchPlan } from "../components/WatchPlan";
 import { WatchedUpTo } from "../components/WatchedUpTo";
 import { readWatchPositions } from "../lib/watchPositions";
 import { watchTarget } from "../lib/watchTarget";
@@ -58,6 +59,13 @@ export function Pending({
       .then((site) => setActiveSiteId(site.id))
       .catch(() => setActiveSiteId(null));
   }, []);
+  const [planning, setPlanning] = useState(hasWatchPlan);
+  // Nothing left to plan, and an old plan must not come back with the next episode.
+  useEffect(() => {
+    if (!loaded || groups.length > 0) return;
+    dropWatchPlan();
+    setPlanning(false);
+  }, [loaded, groups]);
   const [queueing, setQueueing] = useState(false);
   const [queueMsg, setQueueMsg] = useState<string | null>(null);
 
@@ -371,10 +379,23 @@ export function Pending({
 
   return (
     <div className="page">
-      <div className="page-head">
+      <div className="page-head pending-page-head">
         <h2 className="page-title">{t("nav.pending")}</h2>
         <span className="muted pending-head-count">{loaded ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
         <div className="spacer" />
+        {groups.length > 0 && (
+          <button
+            type="button"
+            className="btn"
+            aria-expanded={planning}
+            onClick={() => {
+              if (planning) dropWatchPlan();
+              setPlanning(!planning);
+            }}
+          >
+            {t(planning ? "plan.close" : "plan.open")}
+          </button>
+        )}
         {groups.length > 0 && (
           <button type="button" className="btn" disabled={queueing} onClick={() => void downloadAll()}>
             {t("download.downloadAllPending", { count: episodeCount })}
@@ -423,6 +444,7 @@ export function Pending({
         </div>
       ) : (
         <>
+        {planning && <WatchPlan groups={groups} onWatch={watch} />}
         <ContinueWatching groups={groups} onWatch={watch} />
         {/* Keyed by series id, not by title: two distinct `series` rows can carry the same title. */}
         <PendingList order={groups.map((g) => pendingPlace(g.series.id, g.episodes.length))}>

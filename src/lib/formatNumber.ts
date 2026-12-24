@@ -10,7 +10,7 @@ import { numberFormat } from "./intl";
 // language; the only thing missing was applying it to numbers as well as to
 // strings. Spanish groups with a dot ("1.234"), English with a comma
 // ("1,234"), which is exactly what Intl gives us for free.
-const LOCALE_BY_LANG = { es: "es-ES", en: "en-GB", ca: "ca-ES" } as const;
+export const LOCALE_BY_LANG = { es: "es-ES", en: "en-GB", ca: "ca-ES" } as const;
 
 export function formatDecimal(lang: keyof typeof LOCALE_BY_LANG, value: number, digits = 1): string {
   if (!Number.isFinite(value)) return "—";
