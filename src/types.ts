@@ -458,8 +458,6 @@ export interface NextAir {
 
 export interface DownloadBatch {
   queued: number;
-  unsupported: number;
-  already: number;
 }
 
 /** How far an unseen episode was watched in a viewer window. */

@@ -36,7 +36,8 @@ pub enum Playlist {
         segments: Vec<Segment>,
         ended: bool,
         encrypted: bool,
-        has_init_map: bool,
+        /// Header that goes before the segments of a fragmented-MP4 stream.
+        init_map: Option<String>,
         has_byte_ranges: bool,
     },
 }
@@ -204,7 +205,7 @@ pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
         let mut segments = Vec::new();
         let mut ended = false;
         let mut encrypted = false;
-        let mut has_init_map = false;
+        let mut init_map: Option<String> = None;
         let mut has_byte_ranges = false;
         let mut pending_duration: Option<f64> = None;
 
@@ -215,8 +216,20 @@ pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
             }
             if line.starts_with("#EXT-X-ENDLIST") {
                 ended = true;
-            } else if line.starts_with("#EXT-X-MAP") {
-                has_init_map = true;
+            } else if let Some(map_attrs) = line.strip_prefix("#EXT-X-MAP:") {
+                for attr in split_hls_attributes(map_attrs) {
+                    let Some((k, v)) = attr.split_once('=') else { continue };
+                    if k.trim().eq_ignore_ascii_case("BYTERANGE") {
+                        has_byte_ranges = true;
+                    } else if k.trim().eq_ignore_ascii_case("URI") {
+                        let map = resolve_hls_url(v.trim().trim_matches('"'), base_url);
+                        // A second header is another video stuck to this one: not one file.
+                        if init_map.is_some() && init_map != map {
+                            has_byte_ranges = true;
+                        }
+                        init_map = map;
+                    }
+                }
             } else if line.starts_with("#EXT-X-BYTERANGE") {
                 has_byte_ranges = true;
             } else if let Some(key_attrs) = line.strip_prefix("#EXT-X-KEY:") {
@@ -251,7 +264,7 @@ pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
             segments,
             ended,
             encrypted,
-            has_init_map,
+            init_map,
             has_byte_ranges,
         })
     }
@@ -341,27 +354,21 @@ pub fn select_variant(variants: &[Variant], preferred_height: Option<u32>) -> Op
 /// Checks are performed in strict order:
 /// 1. `encrypted` -> "encrypted stream"
 /// 2. `!ended` -> "live stream"
-/// 3. `has_init_map` -> "fragmented mp4 stream"
-/// 4. `has_byte_ranges` -> "byte-range streams are not supported"
-/// 5. empty `segments` -> "empty playlist"
-/// 6. segments exceeding `MAX_SEGMENTS` -> "playlist too long"
+/// 3. `has_byte_ranges` -> "byte-range streams are not supported"
+/// 4. empty `segments` -> "empty playlist"
+/// 5. segments exceeding `MAX_SEGMENTS` -> "playlist too long"
 #[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub fn check_downloadable(
     segments: &[Segment],
     ended: bool,
     encrypted: bool,
-    has_init_map: bool,
     has_byte_ranges: bool,
-
 ) -> Result<(), HlsError> {
     if encrypted {
         return Err(HlsError::NotPlayable("encrypted stream"));
     }
     if !ended {
         return Err(HlsError::NotPlayable("live stream"));
-    }
-    if has_init_map {
-        return Err(HlsError::NotPlayable("fragmented mp4 stream"));
     }
     if has_byte_ranges {
         return Err(HlsError::NotPlayable("byte-range streams are not supported"));
@@ -560,7 +567,7 @@ mod tests {
             segments,
             ended,
             encrypted,
-            has_init_map,
+            init_map,
             has_byte_ranges,
         } = playlist
         else {
@@ -580,11 +587,11 @@ mod tests {
         assert!((segments[228].duration - 2.002133).abs() < 1e-5);
         assert!(ended);
         assert!(!encrypted);
-        assert!(!has_init_map);
+        assert_eq!(init_map, None);
         assert!(!has_byte_ranges);
 
         assert_eq!(
-            check_downloadable(&segments, ended, encrypted, has_init_map, has_byte_ranges),
+            check_downloadable(&segments, ended, encrypted, has_byte_ranges),
             Ok(())
         );
     }
@@ -718,35 +725,29 @@ https://cdn.example/hi/index.m3u8\n";
 
         // 1. Encrypted stream error
         assert_eq!(
-            check_downloadable(&single_seg, true, true, false, false),
+            check_downloadable(&single_seg, true, true, false),
             Err(HlsError::NotPlayable("encrypted stream"))
         );
 
         // 2. Live stream (not ended)
         assert_eq!(
-            check_downloadable(&single_seg, false, false, false, false),
+            check_downloadable(&single_seg, false, false, false),
             Err(HlsError::NotPlayable("live stream"))
         );
 
-        // 3. Fragmented MP4 stream (has init map)
+        // 3. Byte-range stream (has byte ranges)
         assert_eq!(
-            check_downloadable(&single_seg, true, false, true, false),
-            Err(HlsError::NotPlayable("fragmented mp4 stream"))
-        );
-
-        // 4. Byte-range stream (has byte ranges)
-        assert_eq!(
-            check_downloadable(&single_seg, true, false, false, true),
+            check_downloadable(&single_seg, true, false, true),
             Err(HlsError::NotPlayable("byte-range streams are not supported"))
         );
 
-        // 5. Empty playlist
+        // 4. Empty playlist
         assert_eq!(
-            check_downloadable(&[], true, false, false, false),
+            check_downloadable(&[], true, false, false),
             Err(HlsError::NotPlayable("empty playlist"))
         );
 
-        // 6. Playlist too long (more than MAX_SEGMENTS)
+        // 5. Playlist too long (more than MAX_SEGMENTS)
         let too_many_segments: Vec<Segment> = (0..=MAX_SEGMENTS)
             .map(|i| Segment {
                 url: format!("https://example.com/seg_{i}.ts"),
@@ -754,31 +755,19 @@ https://cdn.example/hi/index.m3u8\n";
             })
             .collect();
         assert_eq!(
-            check_downloadable(&too_many_segments, true, false, false, false),
+            check_downloadable(&too_many_segments, true, false, false),
             Err(HlsError::NotPlayable("playlist too long"))
         );
 
         // Strict priority order: encrypted takes precedence over live stream
         assert_eq!(
-            check_downloadable(&single_seg, false, true, true, false),
+            check_downloadable(&single_seg, false, true, false),
             Err(HlsError::NotPlayable("encrypted stream"))
-        );
-
-        // Live stream takes precedence over init map
-        assert_eq!(
-            check_downloadable(&single_seg, false, false, true, false),
-            Err(HlsError::NotPlayable("live stream"))
-        );
-
-        // Init map takes precedence over byte ranges
-        assert_eq!(
-            check_downloadable(&single_seg, true, false, true, true),
-            Err(HlsError::NotPlayable("fragmented mp4 stream"))
         );
 
         // Byte ranges take precedence over empty playlist
         assert_eq!(
-            check_downloadable(&[], true, false, false, true),
+            check_downloadable(&[], true, false, true),
             Err(HlsError::NotPlayable("byte-range streams are not supported"))
         );
     }
@@ -791,7 +780,7 @@ https://cdn.example/hi/index.m3u8\n";
             segments,
             ended,
             encrypted,
-            has_init_map,
+            init_map,
             has_byte_ranges,
         } = parsed.expect("should parse byte-range playlist")
         else {
@@ -801,10 +790,10 @@ https://cdn.example/hi/index.m3u8\n";
         assert_eq!(segments.len(), 2);
         assert!(ended);
         assert!(!encrypted);
-        assert!(!has_init_map);
+        assert_eq!(init_map, None);
         assert!(has_byte_ranges);
 
-        let err = check_downloadable(&segments, ended, encrypted, has_init_map, has_byte_ranges);
+        let err = check_downloadable(&segments, ended, encrypted, has_byte_ranges);
         assert_eq!(err, Err(HlsError::NotPlayable("byte-range streams are not supported")));
     }
 
@@ -838,9 +827,13 @@ https://cdn.example/hi/index.m3u8\n";
         let map_m3u8 = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4.0,\nseg1.ts\n#EXT-X-ENDLIST\n";
         let parsed_map = parse_playlist(map_m3u8, "https://example.com/index.m3u8");
         match parsed_map {
-            Some(Playlist::Media { has_init_map, .. }) => assert!(has_init_map),
+            Some(Playlist::Media { init_map, .. }) => assert_eq!(init_map.as_deref(), Some("https://example.com/init.mp4")),
             other => panic!("expected media playlist, got {other:?}"),
         }
+
+        // Two headers are two videos in one stream
+        let two = "#EXTM3U\n#EXT-X-MAP:URI=\"a.mp4\"\n#EXTINF:4.0,\n1.m4s\n#EXT-X-MAP:URI=\"b.mp4\"\n#EXTINF:4.0,\n2.m4s\n#EXT-X-ENDLIST\n";
+        assert!(matches!(parse_playlist(two, "https://example.com/i.m3u8"), Some(Playlist::Media { has_byte_ranges: true, .. })));
 
         // CRLF line endings parse identically to LF
         let crlf_m3u8 = "#EXTM3U\r\n#EXT-X-VERSION:3\r\n#EXTINF:5.0,\r\nsegment1.ts\r\n#EXT-X-ENDLIST\r\n";

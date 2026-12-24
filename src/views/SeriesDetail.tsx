@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   cancelDownload,
   deleteDownload,
@@ -34,7 +34,9 @@ import { countdown, formatAired } from "../lib/airCountdown";
 import { aniListTarget, seasonOf, sitePageUrl } from "../lib/anilistLinks";
 import { isUnlinkedCatalogRow } from "../lib/catalogLink";
 import { WatchStateChips } from "../components/WatchStateChips";
-import { DownloadBar, DownloadControl, downloadRowClass } from "../components/downloads/DownloadControl";
+import { DownloadBar, DownloadControl, DownloadIcon, downloadRowClass } from "../components/downloads/DownloadControl";
+import { isDownloadOver, type DownloadEvent } from "../lib/downloadEvents";
+import { useEpisodeDownload } from "../lib/episodeDownloads";
 import { DownloadPanel } from "../components/downloads/DownloadPanel";
 import { summarizeDownloads } from "../lib/downloadSummary";
 import { epNum } from "../lib/episodeNumber";
@@ -103,17 +105,13 @@ export function SeriesDetail({
   const [bannerFailed, setBannerFailed] = useState<string | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const [nextAir, setNextAir] = useState<NextAir | null>(null);
-  // Live state of downloads started or running while this screen is open
-  // (`download-progress` events); the episode row's own `download_status`
-  // covers everything else, e.g. a finished download from an earlier visit.
-  const [dl, setDl] = useState<Record<number, { percent: number | null; error?: string }>>({});
   const [batchRunning, setBatchRunning] = useState(false);
   const [panelMsg, setPanelMsg] = useState<string | null>(null);
 
-  const downloadErrorMessage = (error: unknown) =>
-    String(error).includes("METERED_DATA_DISABLED")
-      ? t("download.meteredBlocked")
-      : String(error);
+  const sayDownloadError = (err: unknown) => {
+    console.error("download failed", err);
+    setPanelMsg(t(String(err).includes("METERED_DATA_DISABLED") ? "download.meteredBlocked" : "download.batchError"));
+  };
 
   useEffect(() => {
     setPanelMsg(null);
@@ -274,70 +272,15 @@ export function SeriesDetail({
     };
   }, [catalogInfo?.id]);
 
-  const lastDlUpdateRef = useRef<Map<number, number>>(new Map());
-  const trailingDlTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
-
+  // Each episode shows how its own download goes; the list is read again when one ends.
   useEffect(() => {
-    const THROTTLE_MS = 250; // ~4 per second per episode
-    // `unlisten` resolves asynchronously: an event delivered after cleanup
-    // must not schedule a timer that nothing would clear.
     let cancelled = false;
-    const unlisten = listen<{
-      episode_id: number;
-      status: "downloading" | "downloaded" | "failed" | "cancelled";
-      percent: number | null;
-      error: string | null;
-    }>("download-progress", (e) => {
-      if (cancelled) return;
-      const p = e.payload;
-      const isTerminal = p.status !== "downloading";
-
-      const existingTimer = trailingDlTimersRef.current.get(p.episode_id);
-      if (existingTimer) {
-        clearTimeout(existingTimer);
-        trailingDlTimersRef.current.delete(p.episode_id);
-      }
-
-      if (isTerminal) {
-        lastDlUpdateRef.current.delete(p.episode_id);
-        setDl((prev) => ({
-          ...prev,
-          [p.episode_id]: { percent: p.percent, error: p.error ?? undefined },
-        }));
-        load().catch(() => {});
-        return;
-      }
-
-      const now = Date.now();
-      const last = lastDlUpdateRef.current.get(p.episode_id) ?? 0;
-      const elapsed = now - last;
-
-      if (elapsed >= THROTTLE_MS) {
-        lastDlUpdateRef.current.set(p.episode_id, now);
-        setDl((prev) => ({
-          ...prev,
-          [p.episode_id]: { percent: p.percent, error: p.error ?? undefined },
-        }));
-      } else {
-        const timer = setTimeout(() => {
-          lastDlUpdateRef.current.set(p.episode_id, Date.now());
-          trailingDlTimersRef.current.delete(p.episode_id);
-          setDl((prev) => ({
-            ...prev,
-            [p.episode_id]: { percent: p.percent, error: p.error ?? undefined },
-          }));
-        }, THROTTLE_MS - elapsed);
-        trailingDlTimersRef.current.set(p.episode_id, timer);
-      }
+    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
+      if (!cancelled && isDownloadOver(payload)) load().catch(() => {});
     });
     return () => {
       cancelled = true;
-      unlisten.then((f) => f()).catch(() => {});
-      for (const timer of trailingDlTimersRef.current.values()) {
-        clearTimeout(timer);
-      }
-      trailingDlTimersRef.current.clear();
-      lastDlUpdateRef.current.clear();
+      unlisten.then((off) => off()).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [series.id]);
@@ -397,12 +340,9 @@ export function SeriesDetail({
   }
 
   function playOffline(ep: Episode, onError?: () => void) {
-    setDl((prev) => ({ ...prev, [ep.id]: { percent: null } }));
+    setPanelMsg(null);
     playDownload(ep.id).catch((err) => {
-      setDl((prev) => ({
-        ...prev,
-        [ep.id]: { percent: null, error: t("download.openPlayerFailed", { error: String(err) }) },
-      }));
+      setPanelMsg(t("download.openPlayerFailed", { error: String(err) }));
       onError?.();
     });
   }
@@ -521,18 +461,9 @@ export function SeriesDetail({
     try {
       const res = await downloadPending(series.id);
       await load();
-      let msg = t("download.batchQueued", { count: res.queued });
-      if (res.unsupported > 0) {
-        msg += ` ${t("download.batchUnsupported", { count: res.unsupported })}`;
-      }
-      setPanelMsg(msg);
+      setPanelMsg(t("download.batchQueued", { count: res.queued }));
     } catch (err) {
-      console.error("downloadPending failed", err);
-      setPanelMsg(
-        String(err).includes("METERED_DATA_DISABLED")
-          ? t("download.meteredBlocked")
-          : t("download.batchError")
-      );
+      sayDownloadError(err);
     } finally {
       setBatchRunning(false);
     }
@@ -724,7 +655,7 @@ export function SeriesDetail({
       />
       {relatedSheet.element}
 
-      {summary.downloadable > 0 && (
+      {episodes.length > 0 && (
         <DownloadPanel
           downloaded={summary.downloaded}
           active={summary.active}
@@ -740,7 +671,7 @@ export function SeriesDetail({
             title={summary.pending === 0 ? t("download.nothingPending") : undefined}
             onClick={handleDownloadPending}
           >
-            {t("download.downloadPending", { count: summary.pending })}
+            <DownloadIcon /> {t("download.downloadPending", { count: summary.pending })}
           </button>
         </DownloadPanel>
       )}
@@ -758,18 +689,14 @@ export function SeriesDetail({
       ) : (
         <div className="series-block">
           {episodes.map((ep) => {
-            const downloadState = ep.download_status ?? "none";
-            const live = dl[ep.id]?.percent;
-            const percent = downloadState === "downloading" && typeof live === "number" ? live : null;
-
             return (
-              <div
+              <EpisodeRow
                 key={ep.id}
-                ref={(el) => {
+                episode={ep}
+                refer={(el) => {
                   if (el) rowRefs.current.set(ep.id, el);
                   else rowRefs.current.delete(ep.id);
                 }}
-                className={`ep-row${ep.seen ? " seen" : ""}${downloadRowClass(downloadState)}`}
               >
                 <span className="ep-num">{ep.number}</span>
                 <div className="ep-main">
@@ -781,11 +708,6 @@ export function SeriesDetail({
                     {t("common.episodeNumber", { number: ep.number })}
                   </button>
                   <WatchedUpTo episodeId={ep.id} />
-                  {(ep.download_status === "failed" || dl[ep.id]?.error) && (
-                    <div className="dl-error">
-                      {dl[ep.id]?.error ? downloadErrorMessage(dl[ep.id]?.error) : t("download.failed")}
-                    </div>
-                  )}
                 </div>
                 <div className="ep-actions">
                   {ep.download_status === "downloaded" && (
@@ -798,23 +720,14 @@ export function SeriesDetail({
                       {t("download.playOffline")}
                     </button>
                   )}
-                  <DownloadControl
-                    state={downloadState}
-                    percent={percent}
-                    error={dl[ep.id]?.error}
-                    deleteHint={t("download.deleteKeepsWatched")}
+                  <EpisodeDownload
+                    episode={ep}
                     onDownload={() => {
-                      setDl((prev) => ({ ...prev, [ep.id]: { percent: 0, error: undefined } }));
+                      setPanelMsg(null);
                       downloadEpisode(ep.id)
                         .then(() => load())
-                        .catch((err) =>
-                          setDl((prev) => ({
-                            ...prev,
-                            [ep.id]: { percent: null, error: downloadErrorMessage(err) },
-                          }))
-                        );
+                        .catch(sayDownloadError);
                     }}
-                    onCancel={() => cancelDownload(ep.id).catch(console.error)}
                     onDelete={() => deleteDownload(ep.id).then(() => load()).catch(console.error)}
                   />
                   <button type="button" className="btn" onClick={(e) => watchEpisode(ep, e.currentTarget)}>
@@ -828,13 +741,45 @@ export function SeriesDetail({
                   >
                     <CheckMark />
                   </button>
-                  {percent !== null && <DownloadBar percent={percent} />}
+                  <EpisodeDownloadBar episode={ep} />
                 </div>
-              </div>
+              </EpisodeRow>
             );
           })}
         </div>
       )}
     </div>
   );
+}
+
+type RowEpisode = Pick<Episode, "id" | "download_status">;
+
+/** A row of the list: only the ones on their way are drawn again as the bytes come. */
+function EpisodeRow({ episode, refer, children }: { episode: Episode; refer: (el: HTMLDivElement | null) => void; children: ReactNode }) {
+  const { state } = useEpisodeDownload(episode);
+  return (
+    <div ref={refer} className={`ep-row${episode.seen ? " seen" : ""}${downloadRowClass(state)}`}>
+      {children}
+    </div>
+  );
+}
+
+function EpisodeDownload({ episode, onDownload, onDelete }: { episode: RowEpisode; onDownload: () => void; onDelete: () => void }) {
+  const t = useT();
+  const { state, percent } = useEpisodeDownload(episode);
+  return (
+    <DownloadControl
+      state={state}
+      percent={percent}
+      deleteHint={t("download.deleteKeepsWatched")}
+      onDownload={onDownload}
+      onCancel={() => void cancelDownload(episode.id).catch((e) => console.error("cancelDownload failed", e))}
+      onDelete={onDelete}
+    />
+  );
+}
+
+function EpisodeDownloadBar({ episode }: { episode: RowEpisode }) {
+  const { percent } = useEpisodeDownload(episode);
+  return percent === null ? null : <DownloadBar percent={percent} />;
 }

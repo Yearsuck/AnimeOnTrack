@@ -194,7 +194,7 @@ pub fn run() {
             let db = db::Db::open(db_path.to_str().unwrap()).expect("open db");
             // Nothing can be downloading at startup: reset rows left "downloading" by a
             // crash or a close mid-transfer, and remove their half-written files.
-            let _ = db.clear_interrupted_downloads();
+            let interrupted = db.clear_interrupted_downloads().unwrap_or_default();
             let _ = downloader::sweep_partial_downloads(&dir.join("downloads"));
             // Restore the active site from settings (installs that predate
             // multi-site support have no such key — default to the one site
@@ -292,6 +292,7 @@ pub fn run() {
 
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
+            commands::resume_downloads(app.handle().clone(), interrupted);
             ad_block::init_engine_in_background(app.handle().clone());
 
             Ok(())
@@ -409,6 +410,7 @@ pub fn run() {
             commands::download_all_pending,
             commands::delete_series_downloads,
             commands::cancel_download,
+            commands::active_downloads,
             commands::delete_download,
             commands::get_downloads_size,
             commands::clear_all_downloads,

@@ -25,6 +25,52 @@ pub struct Media {
     pub url: String,
     pub referer: String,
     pub host: &'static str,
+    /// The file arrives encrypted (Mega).
+    pub cipher: Option<MegaKey>,
+}
+
+/// Key and nonce of a Mega file (AES-128-CTR), both carried by its public link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MegaKey {
+    pub key: [u8; 16],
+    pub nonce: [u8; 8],
+}
+
+/// File id and key of a public Mega link: `/embed/ID#KEY`, `/file/ID#KEY`, and the older
+/// `/embed/!ID!KEY`, `/#!ID!KEY` and `/embed#!ID!KEY`.
+pub fn parse_mega_link(url: &str) -> Option<(String, MegaKey)> {
+    let parsed = Url::parse(url).ok()?;
+    let tail = format!("{}#{}", parsed.path(), parsed.fragment().unwrap_or(""));
+    let mut parts = tail
+        .split(['/', '#', '!'])
+        .filter(|p| !p.is_empty() && !matches!(*p, "embed" | "file"));
+    let (id, key) = (parts.next()?, parts.next()?);
+    if id.len() != 8 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(key.get(..43)?).ok()?;
+    let raw: [u8; 32] = raw.try_into().ok()?;
+    let mut mega = MegaKey { key: [0; 16], nonce: [0; 8] };
+    for i in 0..16 {
+        mega.key[i] = raw[i] ^ raw[i + 16];
+    }
+    mega.nonce.copy_from_slice(&raw[16..24]);
+    Some((id.to_string(), mega))
+}
+
+/// The file address in the answer of Mega's `g` command, or why there is none.
+pub fn parse_mega_answer(json: &str) -> Result<String, String> {
+    let answer: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let first = answer.get(0).unwrap_or(&answer);
+    if let Some(url) = first.get("g").and_then(|g| g.as_str()) {
+        return Ok(url.to_string());
+    }
+    Err(match first.as_i64().or_else(|| first.get("e").and_then(|e| e.as_i64())) {
+        Some(-9 | -6 | -16) => "the file is no longer there".into(),
+        Some(-17 | -18 | -4) => "Mega's limit was reached, try later".into(),
+        Some(code) => format!("Mega answered {code}"),
+        None => "Mega gave no file".into(),
+    })
 }
 
 /// Player tab parsed from a Mytsumi container runtime page.
@@ -402,6 +448,7 @@ fn best_direct_media_unpreferred(tabs: &[MytsumiTab]) -> Option<Media> {
         url: tab.url.clone(),
         referer: "https://mytsumi.com/".to_string(),
         host: "direct",
+        cipher: None,
     })
 }
 
@@ -450,6 +497,7 @@ pub fn mytsumi_direct_media(tabs: &[MytsumiTab], preferred_height: Option<u32>) 
             url: tab.url.clone(),
             referer: "https://mytsumi.com/".to_string(),
             host: "direct",
+            cipher: None,
         });
     }
 
@@ -481,6 +529,7 @@ pub fn mytsumi_direct_media(tabs: &[MytsumiTab], preferred_height: Option<u32>) 
             url: tab.url.clone(),
             referer: "https://mytsumi.com/".to_string(),
             host: "direct",
+            cipher: None,
         });
     }
 
@@ -627,6 +676,7 @@ pub fn resolve_yourupload(embed_html: &str, embed_url: &str) -> Option<Media> {
         url: media_url,
         referer: "https://www.yourupload.com/".to_string(),
         host: "yourupload",
+        cipher: None,
     })
 }
 
@@ -641,6 +691,7 @@ pub fn resolve_mp4upload(embed_html: &str, embed_url: &str) -> Option<Media> {
         url: media_url,
         referer: "https://www.mp4upload.com/".to_string(),
         host: "mp4upload",
+        cipher: None,
     })
 }
 
@@ -674,6 +725,7 @@ pub fn resolve_mediafire(page_html: &str, _page_url: &str) -> Option<Media> {
         url: trimmed.to_string(),
         referer: "https://www.mediafire.com/".to_string(),
         host: "mediafire",
+        cipher: None,
     })
 }
 
@@ -825,6 +877,7 @@ pub fn resolve_streamtape(embed_html: &str) -> Option<Media> {
         url: full,
         referer: "https://streamtape.com/".to_string(),
         host: "streamtape",
+        cipher: None,
     })
 }
 
@@ -1130,6 +1183,7 @@ pub fn resolve_vidhide(embed_html: &str, page_url: &str) -> Option<Media> {
             url: resolved.to_string(),
             referer,
             host: "vidhide",
+            cipher: None,
         });
     }
 
@@ -1214,6 +1268,7 @@ pub fn resolve_mixdrop(embed_html: &str, page_url: &str) -> Option<Media> {
         url: resolved.to_string(),
         referer,
         host: "mixdrop",
+        cipher: None,
     })
 }
 
@@ -1305,6 +1360,7 @@ pub fn resolve_okru(embed_html: &str) -> Option<Media> {
         url: final_url,
         referer: "https://ok.ru/".to_string(),
         host: "okru",
+        cipher: None,
     })
 }
 
@@ -1315,8 +1371,7 @@ pub fn resolve_okru(embed_html: &str) -> Option<Media> {
 /// Also supports `"vidhide"` and `"mixdrop"` when the server name matches (case-insensitive, trimmed)
 /// and the URL is http(s), and `"voe"` by name or `voe.sx` domain.
 /// Domain-based matching takes priority over name-based matching.
-/// Hosts requiring unavailable client-side crypto (e.g. Mega with AES fragment keys,
-/// Netu/hqq with obfuscated token protocols) or unsupported hosts without extractor fixtures
+/// Netu/hqq (obfuscated token protocol) and unsupported hosts without extractor fixtures
 /// (e.g. StreamSB, Streamwish, Filemoon/Byse, Doodstream, 1Fichier) return `None`.
 #[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn supported_host(server: &Server) -> Option<&'static str> {
@@ -1336,6 +1391,10 @@ pub fn supported_host(server: &Server) -> Option<&'static str> {
         Some("streamtape")
     } else if host_lower == "ok.ru" || host_lower.ends_with(".ok.ru") {
         Some("okru")
+    } else if host_lower == "mega.nz" || host_lower.ends_with(".mega.nz") || host_lower == "mega.co.nz" {
+        parse_mega_link(&server.url).map(|_| "mega")
+    } else if host_lower == "vid.animehi.co" {
+        Some("animehi")
     } else {
         let name_lower = server.name.trim().to_ascii_lowercase();
         if name_lower == "vidhide" {
@@ -1351,17 +1410,19 @@ pub fn supported_host(server: &Server) -> Option<&'static str> {
 }
 
 /// Priority rank for supported hosts: mp4upload (0), yourupload (1), mediafire (2),
-/// streamtape (3), okru (4), mixdrop (5), vidhide (6).
+/// streamtape (3), mega (4, it limits how much one address downloads a day), okru (5)...
 fn host_preference(host: &str) -> u8 {
     match host {
         "mp4upload" => 0,
         "yourupload" => 1,
         "mediafire" => 2,
         "streamtape" => 3,
-        "okru" => 4,
-        "mixdrop" => 5,
-        "vidhide" => 6,
-        "voe" => 7,
+        "animehi" => 0,
+        "mega" => 4,
+        "okru" => 5,
+        "mixdrop" => 6,
+        "vidhide" => 7,
+        "voe" => 8,
         _ => 255,
     }
 }
@@ -1398,8 +1459,19 @@ pub fn resolve_from_page(host: &str, page_html: &str, page_url: &str) -> Option<
         "mixdrop" => resolve_mixdrop(page_html, page_url),
         "vidhide" => resolve_vidhide(page_html, page_url),
         "voe" => resolve_voe(page_html, page_url),
+        "animehi" => resolve_video_tag(page_html, page_url),
         _ => None,
     }
+}
+
+/// A page with a plain `<video>`: its first mp4.
+fn resolve_video_tag(page_html: &str, page_url: &str) -> Option<Media> {
+    let selector = Selector::parse("video[src], video source[src]").ok()?;
+    let url = Html::parse_document(page_html)
+        .select(&selector)
+        .filter_map(|el| resolve_http_url(el.value().attr("src")?, page_url))
+        .find(|url| ends_with_mp4(url))?;
+    Some(Media { url, referer: origin_of(page_url)?, host: "animehi", cipher: None })
 }
 
 /// VOE answers `/e/<id>` with a tiny page whose script sends the browser to the
@@ -1487,7 +1559,7 @@ pub fn resolve_voe(page_html: &str, page_url: &str) -> Option<Media> {
                 continue;
             }
             let origin = origin_of(page_url)?;
-            return Some(Media { url: resolved, referer: origin, host: "voe" });
+            return Some(Media { url: resolved, referer: origin, host: "voe", cipher: None });
         }
     }
     None
@@ -1526,6 +1598,56 @@ pub fn parse_animeflv_servers(html: &str) -> Vec<Server> {
     servers
 }
 
+/// Adds `raw` to `servers` when it is a web address not there yet, named after its host.
+fn push_embed(servers: &mut Vec<Server>, raw: &str) {
+    let raw = raw.trim();
+    let full = if raw.starts_with("//") { format!("https:{raw}") } else { raw.to_string() };
+    let Ok(parsed) = Url::parse(&full) else { return };
+    let (true, Some(host)) = (matches!(parsed.scheme(), "http" | "https"), parsed.host_str()) else { return };
+    if servers.iter().all(|s| s.url != full) {
+        servers.push(Server { name: host.trim_start_matches("www.").to_string(), url: full });
+    }
+}
+
+/// The players an episode page embeds as plain iframes (animeyt.cc since December 2026), page
+/// order, without repeats: lazy loading writes each one twice.
+///
+/// Each tag is read on its own: the site closes some with `/>`, which for a browser (and for the
+/// parser) means that everything after it is inside the iframe.
+pub fn parse_iframe_servers(html: &str) -> Vec<Server> {
+    static SELECTOR: OnceLock<Selector> = OnceLock::new();
+    let selector = SELECTOR.get_or_init(|| Selector::parse("iframe").expect("valid iframe selector"));
+    let mut servers = Vec::new();
+    for rest in html.split("<iframe").skip(1) {
+        let Some((attributes, _)) = rest.split_once('>') else { continue };
+        let tag = Html::parse_fragment(&format!("<iframe{attributes}></iframe>"));
+        let Some(el) = tag.select(selector).next() else { continue };
+        for attr in ["src", "data-src", "data-lazy-src"] {
+            if let Some(raw) = el.value().attr(attr) {
+                push_embed(&mut servers, raw);
+            }
+        }
+    }
+    servers
+}
+
+/// AnimeFenix: the player on the page, plus the ones of its server list (`<option>` values
+/// holding a whole iframe in base64).
+pub fn parse_animefenix_servers(html: &str) -> Vec<Server> {
+    static SELECTOR: OnceLock<Selector> = OnceLock::new();
+    let selector = SELECTOR.get_or_init(|| Selector::parse("option[value]").expect("valid option selector"));
+    let mut servers = parse_iframe_servers(html);
+    for el in Html::parse_document(html).select(selector) {
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(el.value().attr("value").unwrap_or("").trim()) else {
+            continue;
+        };
+        for found in parse_iframe_servers(&String::from_utf8_lossy(&bytes)) {
+            push_embed(&mut servers, &found.url);
+        }
+    }
+    servers
+}
+
 /// Parses the server options from a MonosChinos episode page (`/ver/<slug>-episodio-N`).
 ///
 /// Every `button[data-player]` carries one mirror as a base64 URL and its host's name as the
@@ -1557,6 +1679,43 @@ pub fn parse_monoschinos_servers(html: &str) -> Vec<Server> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_every_shape_of_a_mega_link() {
+        let key = "tvIQGRqBXLEN-UA9F5pEa3jGhgiWEqeKFnzn9r-aSkE";
+        let (id, first) = parse_mega_link(&format!("https://mega.nz/embed/!VLMhRaSC!{key}")).unwrap();
+        assert_eq!(id, "VLMhRaSC");
+        for url in ["https://mega.nz/embed/VLMhRaSC#", "https://mega.nz/file/VLMhRaSC#", "https://mega.nz/#!VLMhRaSC!", "https://mega.nz/embed#!VLMhRaSC!"] {
+            assert_eq!(parse_mega_link(&format!("{url}{key}")).unwrap(), (id.clone(), first), "{url}");
+        }
+        for bad in ["https://mega.nz/embed/VLMhRaSC", "https://mega.nz/folder/VLMhRaSC#short", "https://mega.nz/"] {
+            assert!(parse_mega_link(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn mega_answers_with_a_file_or_a_reason() {
+        assert_eq!(parse_mega_answer(r#"[{"s":1,"g":"https://gfs.example/dl/x"}]"#).unwrap(), "https://gfs.example/dl/x");
+        assert!(parse_mega_answer("[-6]").unwrap_err().contains("no longer"));
+        assert!(parse_mega_answer("[-17]").unwrap_err().contains("limit"));
+        assert!(parse_mega_answer("<html>").is_err());
+    }
+
+    #[test]
+    fn animeyt_and_animefenix_pages_name_their_players() {
+        let page = r#"<iframe src="about:blank" data-src="//ok.ru/videoembed/1"></iframe><iframe src="https://ok.ru/videoembed/1"></iframe>
+            <iframe src="https://www.yourupload.com/embed/x" /> <iframe src="https://filemoon.to/e/y"></iframe>"#;
+        let servers = parse_iframe_servers(page);
+        let names: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["ok.ru", "yourupload.com", "filemoon.to"]);
+        assert_eq!(candidates(&servers).len(), 2);
+        let option = base64::engine::general_purpose::STANDARD.encode(r#"<iframe src="https://vid.animehi.co/watch?id=2"></iframe>"#);
+        let fenix = format!(r#"<iframe src="https://vid.animehi.co/watch?id=1"></iframe><select><option value="">-</option><option value="{option}">B</option></select>"#);
+        let servers = parse_animefenix_servers(&fenix);
+        assert_eq!(servers.iter().map(|s| s.url.as_str()).collect::<Vec<_>>(), ["https://vid.animehi.co/watch?id=1", "https://vid.animehi.co/watch?id=2"]);
+        let media = resolve_from_page("animehi", r#"<video><source src="https://my.1anime.site/videos/a.mp4" type="video/mp4"></video>"#, &servers[0].url).unwrap();
+        assert_eq!(media.url, "https://my.1anime.site/videos/a.mp4");
+    }
 
     #[test]
     fn parses_tioanime_servers_from_fixture() {
@@ -1601,8 +1760,9 @@ mod tests {
         let cand = candidates(&servers);
 
         // The TioAnime page also lists two distinct Okru mirrors, a supported host
-        // since the Ok.ru resolver exists, ranked after YourUpload.
-        assert_eq!(cand.len(), 4, "2 YourUpload + 2 Okru mirrors");
+        // since the Ok.ru resolver exists, and two Mega links, all ranked after YourUpload.
+        let hosts: Vec<_> = cand.iter().filter_map(supported_host).collect();
+        assert_eq!(hosts, ["yourupload", "yourupload", "mega", "mega", "okru", "okru"]);
         assert_eq!(
             cand[0],
             Server {
@@ -1649,6 +1809,7 @@ mod tests {
                 url: "https://vidcache.net:8161/a202610141ioUfk54Sd2/video.mp4".to_string(),
                 referer: "https://www.yourupload.com/".to_string(),
                 host: "yourupload",
+                cipher: None,
             }
         );
     }
@@ -1665,6 +1826,7 @@ mod tests {
                 url: "https://www.yourupload.com/media/x.mp4".to_string(),
                 referer: "https://www.yourupload.com/".to_string(),
                 host: "yourupload",
+                cipher: None,
             }
         );
     }
@@ -1839,6 +2001,10 @@ mod tests {
                     name: "Streamtape".to_string(),
                     url: "https://streamtape.com/e/2OaxZZVQpBUZ410/kaaanoojoonootomodaachissss-02.mp4".to_string(),
                 },
+                Server {
+                    name: "Mega".to_string(),
+                    url: "https://mega.nz/embed/cJdniQSY#93SsMMZECa7Rwc1OpSBAEeNrqi9aHkQdHAa-ggzJuYA".to_string(),
+                },
                 // The hosts that rotate domains (identified by name) come last.
                 Server {
                     name: "Mixdrop".to_string(),
@@ -1973,6 +2139,7 @@ mod tests {
                 url: "https://archive.org/download/pajemqxw3f-rd732gj8/rxtqakcvxms4.mp4".to_string(),
                 referer: "https://mytsumi.com/".to_string(),
                 host: "direct",
+                cipher: None,
             }
         );
 
@@ -2133,6 +2300,7 @@ mod tests {
                 url: "https://a3.mp4upload.com:183/d/xsx52qflz3b4quuog2sagnsyc4d6q3lnob2rjecxfgzbumqjcws5bymr47mosfohcxnwyrp5/video.mp4".to_string(),
                 referer: "https://www.mp4upload.com/".to_string(),
                 host: "mp4upload",
+                cipher: None,
             }
         );
 
@@ -2154,6 +2322,7 @@ mod tests {
                 url: "https://download2436.mediafire.com/cdy3pniyizkgzYpa8GvziJnmT3PDLcI6qYcyKImj371-1id6uhdznBMGvZACXxoKeYFksTmrAYd5sGV1JEgZtHVxL7B720tZ_-80lrH06UwVoBUfgNklu0pscTqjou2s0OTanlJ7KV2NSP8x2Mn97iRIDWuAOVy8Rt13GS-H2FsH/az2max9srvdrm0i/kaaanoojoonootomodaachissss-02.mp4".to_string(),
                 referer: "https://www.mediafire.com/".to_string(),
                 host: "mediafire",
+                cipher: None,
             }
         );
 
@@ -2182,6 +2351,7 @@ mod tests {
                 url: "https://streamtape.com/get_video?id=2OaxZZVQpBUZ410&expires=1792049666&ip=DxEsEHcnDS9X&token=44xJNKK8SoyE".to_string(),
                 referer: "https://streamtape.com/".to_string(),
                 host: "streamtape",
+                cipher: None,
             }
         );
 
@@ -2352,6 +2522,7 @@ mod tests {
                 url: "https://callistanise.com/stream/pYXzvRSs8jBowEh4Sed8vQ/hjkrhuihghfvu/1792027821/43559031/master.m3u8".to_string(),
                 referer: "https://callistanise.com/".to_string(),
                 host: "vidhide",
+                cipher: None,
             }
         );
 
@@ -2370,6 +2541,7 @@ mod tests {
                 url: "https://1hyahuwewhyvwmq.acek-cdn.com/hls2/master.m3u8?t=123".to_string(),
                 referer: "https://callistanise.com/".to_string(),
                 host: "vidhide",
+                cipher: None,
             }
         );
     }
@@ -2386,6 +2558,7 @@ mod tests {
                 url: "https://30xplewoo.mxcontent.net/v2/366ovrg9tv9ekm.mp4?s=ThpcRIVQ7mtWr0omYtp1MQ&e=1792006222&_t=1791988082".to_string(),
                 referer: "https://mxdrop.click/".to_string(),
                 host: "mixdrop",
+                cipher: None,
             }
         );
 
@@ -2409,6 +2582,7 @@ mod tests {
                 url: "https://vd423.okcdn.ru/?expires=1792071069485&srcIp=84.79.202.66&pr=10&srcAg=CHROME&ms=178.237.23.39&type=2&sig=GBwHZBbjRbk&ct=0&urls=95.163.35.41&clientType=0&zs=65&id=555566762577".to_string(),
                 referer: "https://ok.ru/".to_string(),
                 host: "okru",
+                cipher: None,
             }
         );
 

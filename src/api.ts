@@ -1,4 +1,5 @@
 import { announce } from "./lib/userActions";
+import type { DownloadEvent } from "./lib/downloadEvents";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   WatchPosition,
@@ -375,6 +376,9 @@ export const setGoogleCredentials = (clientId: string, clientSecret: string) =>
 // Offline downloads
 export const downloadEpisode = (episodeId: number) =>
   announce(invoke<void>("download_episode", { episodeId }), { media: "anime", kind: "download", id: episodeId });
+
+/** How far each download in the queue is. */
+export const activeDownloads = () => invoke<DownloadEvent[]>("active_downloads");
 
 export const downloadPending = (seriesId: number) =>
   invoke<DownloadBatch>("download_pending", { seriesId });

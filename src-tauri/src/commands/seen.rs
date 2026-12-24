@@ -395,7 +395,7 @@ pub async fn delete_series(
     };
     // A running download would otherwise finish into a folder of a series
     // that no longer exists, leaving an orphan behind.
-    crate::commands::download::cancel_active(&running);
+    crate::commands::download::stop(&app, &running);
     let (paths, downloads_dir) = {
         state.with_db(|db| {
             let paths = db.series_downloaded_paths(series_id).unwrap_or_default();

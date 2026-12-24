@@ -1084,7 +1084,7 @@ fn interrupted_downloads_are_reset_but_finished_ones_are_kept() {
     db.set_download_status(a, "downloading", None).unwrap();
     db.set_download_status(b, "downloaded", Some("/x/2.mp4")).unwrap();
     db.set_download_status(c, "failed", None).unwrap();
-    assert_eq!(db.clear_interrupted_downloads().unwrap(), 1);
+    assert_eq!(db.clear_interrupted_downloads().unwrap(), [a]);
     assert_eq!(db.get_episode(a).unwrap().download_status, None);
     assert_eq!(db.get_episode(b).unwrap().download_status.as_deref(), Some("downloaded"));
     assert_eq!(db.get_episode(c).unwrap().download_status.as_deref(), Some("failed"));

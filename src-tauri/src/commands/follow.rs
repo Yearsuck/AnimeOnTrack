@@ -696,7 +696,7 @@ fn franchise_query(q: &str) -> String {
     strip_season(q)
 }
 
-fn dedup_queries(raw: Vec<String>) -> Vec<String> {
+pub(super) fn dedup_queries(raw: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for q in raw {
         if !q.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(&q)) {
@@ -715,7 +715,7 @@ fn dedup_queries(raw: Vec<String>) -> Vec<String> {
 /// substring, so "Haikyuu!! 2nd Season" returns NOTHING on tioanime while
 /// "Haikyuu!!" returns all seven entries; the matcher then picks the right
 /// season out of the cards (`best_match_season_aware` vetoes the wrong ones).
-fn link_search_queries(title: &str, romaji: Option<&str>, english: Option<&str>) -> Vec<String> {
+pub(super) fn link_search_queries(title: &str, romaji: Option<&str>, english: Option<&str>) -> Vec<String> {
     let primary = romaji.unwrap_or(title);
     let mut raw: Vec<String> = vec![primary.to_string(), strip_season(primary), franchise_query(primary)];
     if let Some(eng) = english {
@@ -753,7 +753,7 @@ fn link_fallback_queries(title: &str, romaji: Option<&str>, english: Option<&str
 /// card that clears `best_match_season_aware`, scored against the romaji,
 /// english and display titles together. Stops at the first hit, so a title the
 /// site spells like the first query costs one scrape, not four.
-async fn search_series_for_link(
+pub(super) async fn search_series_for_link(
     app: &AppHandle,
     mirrors: &[String],
     a: &dyn SiteAdapter,

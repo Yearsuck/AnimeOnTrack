@@ -128,6 +128,8 @@ pub struct SiblingToScrape {
 /// Context for searching other sites for an episode that has no local series row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchContext {
+    /// The name on the row the episode belongs to.
+    pub series_title: String,
     pub titles: (String, Option<String>),
     pub canonical_number: f64,
     pub group_site_ids: Vec<String>,
@@ -735,7 +737,8 @@ impl Db {
 
     /// Search context for finding an episode across other sites when local rows failed.
     /// Returns the primary/english search titles, canonical episode number, and all site IDs
-    /// currently present in the episode's canonical series group.
+    /// currently present in the episode's canonical series group (a row made from the catalogue,
+    /// `anilist-N`, is on no site yet: that one has to be searched).
     pub fn download_search_context(&self, episode_id: i64) -> Result<Option<SearchContext>> {
         let clicked: Option<(i64, String, Option<i64>, String)> = self
             .conn
@@ -768,10 +771,10 @@ impl Db {
                     let eng = english.filter(|s| !s.trim().is_empty());
                     (primary, eng)
                 }
-                None => (series_title, None),
+                None => (series_title.clone(), None),
             }
         } else {
-            (series_title, None)
+            (series_title.clone(), None)
         };
 
         let sids = self.canonical_series_ids(series_id)?;
@@ -782,7 +785,7 @@ impl Db {
                 "SELECT DISTINCT COALESCE(so.site_id, '')
                  FROM series s
                  LEFT JOIN sources so ON so.id = s.source_id
-                 WHERE s.id IN ({placeholders})"
+                 WHERE s.id IN ({placeholders}) AND s.slug NOT LIKE 'anilist-%'"
             );
             let mut stmt = self.conn.prepare(&sql)?;
             let params = rusqlite::params_from_iter(sids.iter());
@@ -798,6 +801,7 @@ impl Db {
         }
 
         Ok(Some(SearchContext {
+            series_title,
             titles,
             canonical_number,
             group_site_ids,
@@ -1098,12 +1102,14 @@ impl Db {
 
     /// Downloads that were "downloading" when the app last stopped are not running any
     /// more (the tasks died with the process), so their status is cleared and the row
-    /// goes back to "not downloaded". Returns how many rows were reset.
-    pub fn clear_interrupted_downloads(&self) -> Result<usize> {
-        Ok(self.conn.execute(
-            "UPDATE episodes SET download_status = NULL WHERE download_status = 'downloading'",
-            [],
-        )?)
+    /// goes back to "not downloaded". Returns those episodes, for them to be queued again.
+    pub fn clear_interrupted_downloads(&self) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare(
+            "UPDATE episodes SET download_status = NULL WHERE download_status = 'downloading' RETURNING id",
+        )?;
+        let mut ids = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+        ids.sort_unstable();
+        Ok(ids)
     }
 
     /// Clear the download_path and download_status columns for the given
