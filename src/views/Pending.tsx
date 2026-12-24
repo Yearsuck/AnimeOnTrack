@@ -11,7 +11,9 @@ import { Menu } from "../components/Menu";
 import { PendingBlock, PendingList, PendingSort, pendingPlace } from "../components/PendingBlock";
 import { PendingSkeleton } from "../components/Skeletons";
 import { CheckMark } from "../components/CheckMark";
+import { ContinueWatching } from "../components/ContinueWatching";
 import { WatchedUpTo } from "../components/WatchedUpTo";
+import { readWatchPositions } from "../lib/watchPositions";
 import { watchTarget } from "../lib/watchTarget";
 import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downloadEvents";
 import { fadeAway } from "../lib/fadeAway";
@@ -142,7 +144,8 @@ export function Pending({
 
   const load = useCallback(async () => {
     try {
-      const fresh = await listPending(sort);
+      // Together: "continue watching" goes above the list and would push it down later.
+      const [fresh] = await Promise.all([listPending(sort), readWatchPositions()]);
       setGroups(fresh);
       return fresh;
     } finally {
@@ -419,7 +422,9 @@ export function Pending({
           )}
         </div>
       ) : (
-        // Keyed by series id, not by title: two distinct `series` rows can carry the same title.
+        <>
+        <ContinueWatching groups={groups} onWatch={watch} />
+        {/* Keyed by series id, not by title: two distinct `series` rows can carry the same title. */}
         <PendingList order={groups.map((g) => pendingPlace(g.series.id, g.episodes.length))}>
           {groups.map(({ series, episodes: eps }) => (
             <PendingBlock
@@ -449,6 +454,7 @@ export function Pending({
             />
           ))}
         </PendingList>
+        </>
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>

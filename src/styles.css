@@ -3124,6 +3124,8 @@ select.settings-select {
   }
 }
 .pending-list {
+  /* What sits above it comes and goes: the rows are placed from here (flipList). */
+  position: relative;
   display: grid;
   gap: var(--sp-4);
 }

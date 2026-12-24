@@ -96,6 +96,8 @@ export const en: Messages = {
   "pending.catchUpFailed": "{title}: could not mark as seen.",
   "pending.undo": "Undo",
   "pending.undoUnavailable": "{title}: can no longer be undone, newer episodes were marked seen.",
+  "watch.continue": "Continue watching",
+  "watch.minutesLeft": "{count} min left",
   "watch.leftAt": "You left it at {at} of {total}",
   "watch.finished": "You reached the end of episode {number}. Mark it as seen?",
   "watch.seenAndNext": "Seen, watch {number}",

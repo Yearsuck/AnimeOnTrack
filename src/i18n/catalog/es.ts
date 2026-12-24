@@ -105,6 +105,8 @@ export const es = {
   "pending.catchUpFailed": "{title}: no se pudo marcar como visto.",
   "pending.undo": "Deshacer",
   "pending.undoUnavailable": "{title}: ya no se puede deshacer, hay episodios vistos más recientes.",
+  "watch.continue": "Seguir viendo",
+  "watch.minutesLeft": "{count|queda|quedan} {count} min",
   "watch.leftAt": "Lo dejaste en {at} de {total}",
   "watch.finished": "Has llegado al final del episodio {number}. ¿Lo marco como visto?",
   "watch.seenAndNext": "Visto, y ver el {number}",
