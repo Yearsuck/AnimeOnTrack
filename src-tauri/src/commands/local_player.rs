@@ -60,6 +60,13 @@ fn leave(app: &AppHandle, next: Option<i64>) {
     });
 }
 
+/// WebView2 has no MPEG-TS (what a download in pieces leaves): on Windows it goes straight to the
+/// computer's own player. GStreamer plays it, so on Linux it is like any other.
+#[cfg(desktop)]
+fn plays_here(file: &str) -> bool {
+    !cfg!(windows) || !file.to_ascii_lowercase().ends_with(".ts")
+}
+
 /// Opens a downloaded episode in the player of the app. `replaces`: the window of the episode
 /// before, closed once this one is open.
 #[tauri::command]
@@ -69,15 +76,22 @@ pub async fn open_player(
     episode_id: i64,
     replaces: Option<String>,
 ) -> Result<(), String> {
-    downloaded_file(&app, &state, episode_id)?;
+    let file = downloaded_file(&app, &state, episode_id)?;
     #[cfg(mobile)]
     {
-        let _ = replaces;
+        let _ = (file, replaces);
         Err("there is no player window on a phone".into())
     }
     #[cfg(desktop)]
     {
-        if let Some(win) = app.get_webview_window(WINDOW) {
+        if !plays_here(&file) {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener().open_path(&file, None::<&str>).map_err(|e| e.to_string())?;
+            // The episode before would go on playing behind it.
+            if let Some(win) = app.get_webview_window(WINDOW) {
+                let _ = win.close();
+            }
+        } else if let Some(win) = app.get_webview_window(WINDOW) {
             let mut url = win.url().map_err(|e| e.to_string())?;
             url.set_query(Some(&format!("id={episode_id}")));
             win.navigate(url).map_err(|e| e.to_string())?;
