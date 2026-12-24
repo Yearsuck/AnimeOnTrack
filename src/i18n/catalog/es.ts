@@ -40,6 +40,8 @@ export const es = {
   "launch.error": "No se ha podido abrir el episodio.",
   "common.markSeen": "Marcar como visto",
   "common.markUnseen": "Marcar como no visto",
+  "common.markedMany": "{count} {count|episodio visto|episodios vistos}.",
+  "common.unmarkedMany": "{count} {count|episodio vuelve|episodios vuelven} a estar por ver.",
   "common.back": "← Volver",
   "common.noResults": "No hay resultados.",
   "common.seriesCount": "{count} {count|serie|series}",

@@ -349,6 +349,7 @@ pub fn run() {
             commands::set_player_settings,
             commands::set_seen,
             commands::set_seen_cascade,
+            commands::undo_seen,
 
             commands::list_episodes,
             commands::rescan_airing,

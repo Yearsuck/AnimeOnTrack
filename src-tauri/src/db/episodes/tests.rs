@@ -1882,3 +1882,49 @@ fn the_first_episodes_of_a_list_read_in_part_are_no_news() {
     assert_eq!(db.apply_episode_diff(unseen, None, &other).unwrap(), 0);
     assert_eq!(seen(unseen), 0);
 }
+
+#[test]
+fn a_mark_can_be_undone_with_the_dates_it_took() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("a", "A", None)).unwrap();
+    for n in 1..=4 {
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: n.to_string(), title: None, url: format!("https://a/{n}"),
+            released_at: None, seen: false, download_path: None, download_status: None,
+        })
+        .unwrap();
+    }
+    db.set_seen_cascade(sid, "4", true).unwrap();
+    db.conn.execute("UPDATE episodes SET seen_at='2024-01-0' || number, pending_seen_at='x' WHERE number<>'4'", []).unwrap();
+    db.conn.execute("INSERT INTO carried_dates VALUES (?1, '5', '2024-02-01', 0)", [sid]).unwrap();
+    let all = |db: &Db| -> Vec<(String, i64, Option<String>, Option<String>)> {
+        let mut q = db.conn.prepare("SELECT number, seen, seen_at, pending_seen_at FROM episodes ORDER BY id").unwrap();
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+        rows.collect::<rusqlite::Result<_>>().unwrap()
+    };
+    let before = all(&db);
+    let marks = db.seen_marks(&[sid]).unwrap();
+    db.set_seen_cascade(sid, "2", false).unwrap();
+    let one = db.seen_marks(&[sid]).unwrap();
+    assert_eq!(one.changed_since(&marks), 3);
+    db.restore_seen_marks(&marks).unwrap();
+    assert_eq!(all(&db), before);
+    let waiting: i64 = db.conn.query_row("SELECT COUNT(*) FROM carried_dates", [], |r| r.get(0)).unwrap();
+    assert_eq!(waiting, 1);
+    db.restore_seen_marks(&marks).unwrap();
+    assert_eq!(all(&db), before, "twice changes nothing");
+
+    // An earlier one seen without a date goes back to having none.
+    db.conn.execute("UPDATE episodes SET seen_at=NULL WHERE number='1'", []).unwrap();
+    db.conn.execute("UPDATE episodes SET seen=0, seen_at=NULL WHERE number='4'", []).unwrap();
+    let undated = db.seen_marks(&[sid]).unwrap();
+    db.set_seen_cascade(sid, "4", true).unwrap();
+    db.restore_seen_marks(&undated).unwrap();
+    assert_eq!(all(&db)[0].2, None);
+
+    // The other way round: from four seen back to one.
+    db.restore_seen_marks(&one).unwrap();
+    assert_eq!(db.seen_marks(&[sid]).unwrap().changed_since(&one), 0);
+    assert_eq!(all(&db)[1..].iter().filter(|e| e.1 == 0 && e.2.is_none() && e.3.is_none()).count(), 3);
+}

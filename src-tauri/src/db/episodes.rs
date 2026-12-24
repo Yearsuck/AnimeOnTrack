@@ -1,5 +1,25 @@
 use super::*;
 
+/// The marks of a show at one moment, to go back to them (`Db::seen_marks`).
+#[derive(Debug, Default)]
+pub struct SeenMarks {
+    /// Every row of the show.
+    pub sids: Vec<i64>,
+    /// Series and episode id, when it was watched, and the same if it was marked from Pending.
+    episodes: Vec<(i64, i64, Option<String>, Option<String>)>,
+    /// Rows of `carried_dates`.
+    waiting: Vec<(i64, String, String, i64)>,
+}
+
+impl SeenMarks {
+    /// How many episodes one click changed: those of the site where it changed most, because the
+    /// same episode has a row on each.
+    pub fn changed_since(&self, before: &SeenMarks) -> usize {
+        let count = |marks: &SeenMarks, sid: i64| marks.episodes.iter().filter(|e| e.0 == sid).count();
+        self.sids.iter().map(|&sid| count(self, sid).abs_diff(count(before, sid))).max().unwrap_or(0)
+    }
+}
+
 /// True for a `UNIQUE(series_id, url)` violation on `episodes` specifically —
 /// see `apply_episode_diff`'s doc comment for why this one constraint is
 /// tolerated (skip the offending row) rather than aborting the whole diff.
@@ -437,6 +457,51 @@ impl Db {
         if let Some(tx) = tx {
             tx.commit()?;
         }
+        Ok(())
+    }
+
+    /// The seen episodes of these rows with their dates, and the dates that wait for one not here yet.
+    pub fn seen_marks(&self, sids: &[i64]) -> Result<SeenMarks> {
+        let mut marks = SeenMarks { sids: sids.to_vec(), ..Default::default() };
+        for sid in sids {
+            let mut stmt = self
+                .conn
+                .prepare_cached("SELECT series_id, id, seen_at, pending_seen_at FROM episodes WHERE series_id=?1 AND seen=1")?;
+            for row in stmt.query_map([sid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))? {
+                marks.episodes.push(row?);
+            }
+            let mut stmt =
+                self.conn.prepare_cached("SELECT series_id, episode, seen_at, live FROM carried_dates WHERE series_id=?1")?;
+            for row in stmt.query_map([sid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))? {
+                marks.waiting.push(row?);
+            }
+        }
+        Ok(marks)
+    }
+
+    /// Leaves the marks as `seen_marks` found them, each with the date it had, or none: marking
+    /// dates an earlier episode that was seen without one.
+    pub fn restore_seen_marks(&self, marks: &SeenMarks) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let before: std::collections::HashSet<i64> = marks.episodes.iter().map(|e| e.1).collect();
+        for (_, id, ..) in self.seen_marks(&marks.sids)?.episodes.iter().filter(|e| !before.contains(&e.1)) {
+            tx.execute("UPDATE episodes SET seen=0, seen_at=NULL, pending_seen_at=NULL WHERE id=?1", [id])?;
+        }
+        for (_, id, seen_at, pending_seen_at) in &marks.episodes {
+            tx.execute(
+                "UPDATE episodes SET seen=1, seen_at=?2, pending_seen_at=?3
+                 WHERE id=?1 AND (seen=0 OR seen_at IS NOT ?2 OR pending_seen_at IS NOT ?3)",
+                (id, seen_at, pending_seen_at),
+            )?;
+        }
+        for (series_id, episode, seen_at, live) in &marks.waiting {
+            tx.execute(
+                "INSERT OR IGNORE INTO carried_dates(series_id, episode, seen_at, live)
+                 SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM series WHERE id=?1)",
+                (series_id, episode, seen_at, live),
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

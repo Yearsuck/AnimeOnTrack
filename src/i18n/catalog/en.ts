@@ -33,6 +33,8 @@ export const en: Messages = {
   "launch.error": "Couldn't open the episode.",
   "common.markSeen": "Mark as watched",
   "common.markUnseen": "Mark as unwatched",
+  "common.markedMany": "{count} {count|episode|episodes} watched.",
+  "common.unmarkedMany": "{count} {count|episode is|episodes are} back to not watched.",
   "common.back": "← Back",
   "common.noResults": "No results.",
   "common.seriesCount": "{count} {count|show|shows}",

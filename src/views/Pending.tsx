@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade } from "../api";
+import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade, undoSeen } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { playLocal, playLocalError } from "../lib/playLocal";
 import { useT } from "../i18n";
@@ -95,6 +95,8 @@ export function Pending({
   const catchingUp = useRef(new Set<number>());
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
+  // The show the Undo on screen is about.
+  const toastFor = useRef<number | null>(null);
   const [failedSources, setFailedSources] = useState<Set<number>>(new Set());
   // Episodes whose show is being looked up on the other sites.
   const [searching, setSearching] = useState<Set<number>>(new Set());
@@ -242,12 +244,34 @@ export function Pending({
     try {
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
-      await Promise.all([
+      const [{ changed, undo }] = await Promise.all([
         setSeenCascade(episode.series_id, episode.number, true, true),
         new Promise((resolve) => setTimeout(resolve, REMOVE_MS)),
       ]);
       await load();
       onChanged();
+      if (changed <= 1) {
+        // An Undo of this same show would fail now; one of another show still holds.
+        if (toastFor.current === episode.series_id) setToast(null);
+      } else {
+        toastFor.current = episode.series_id;
+        setToast({
+          id: ++toastId.current,
+          message: t("common.markedMany", { count: changed }),
+          actionLabel: t("pending.undo"),
+          onAction: () => {
+            undoSeen(undo)
+              .catch((e) => {
+                console.error("undoSeen failed:", e);
+                setToast({ id: ++toastId.current, message: t("watch.markFailed") });
+              })
+              .finally(() => {
+                void load();
+                onChanged();
+              });
+          },
+        });
+      }
       // A refresh may have added an episode meanwhile: the block then stays and
       // must be unfolded, after React has committed the new list.
       if (fold) requestAnimationFrame(() => requestAnimationFrame(() => fold.cancel()));
@@ -274,6 +298,7 @@ export function Pending({
       await catchUp(eps, setSeenCascade);
       await load();
       onChanged();
+      toastFor.current = series.id;
       setToast({
         id: ++toastId.current,
         message: t("pending.caughtUp", { title: series.title, count: eps.length }),
@@ -516,7 +541,7 @@ export function Pending({
         </PendingList>
         </>
       )}
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
+      <UndoToast toast={toast} duration={10_000} onClose={() => setToast(null)} />
     </div>
   );
 }

@@ -20,10 +20,12 @@ import {
   setFollowed,
   setPlayerSettings,
   setSeenCascade,
+  undoSeen,
   setSeriesNote,
   setSeriesScore,
 } from "../api";
 import { onUserAction } from "../lib/userActions";
+import { UndoToast, type ToastContent } from "../components/UndoToast";
 import { WatchedUpTo } from "../components/WatchedUpTo";
 import { ScoreNote } from "../components/ScoreNote";
 import { showDesktopOnlySettings } from "../lib/platform";
@@ -114,6 +116,7 @@ export function SeriesDetail({
   const [nextAir, setNextAir] = useState<NextAir | null>(null);
   const [batchRunning, setBatchRunning] = useState(false);
   const [panelMsg, setPanelMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastContent | null>(null);
 
   const sayDownloadError = (err: unknown) => {
     console.error("download failed", err);
@@ -370,6 +373,30 @@ export function SeriesDetail({
     });
   }
 
+  // Another title can open in this same page: the message of the one before goes with it.
+  const shownId = useRef(series.id);
+  shownId.current = series.id;
+  useEffect(() => setToast(null), [series.id]);
+
+  function offerUndo(seen: boolean, count: number, undo: number) {
+    setToast({
+      id: Date.now(),
+      message: t(seen ? "common.markedMany" : "common.unmarkedMany", { count }),
+      actionLabel: t("pending.undo"),
+      onAction: () => {
+        undoSeen(undo)
+          .catch((err) => {
+            console.error("undoSeen failed", err);
+            setToast({ id: Date.now(), message: t("watch.markFailed") });
+          })
+          .finally(() => {
+            void load().catch(() => {});
+            onChanged();
+          });
+      },
+    });
+  }
+
   function toggleSeen(ep: Episode) {
     const n = epNum(ep.number);
     const nextSeen = !ep.seen;
@@ -384,6 +411,12 @@ export function SeriesDetail({
       })
     );
     setSeenCascade(series.id, ep.number, nextSeen)
+      .then(({ changed, undo }) => {
+        if (shownId.current !== series.id) return;
+        // One click takes every earlier episode with it, or the mark and the date of every later one.
+        if (changed > 1) offerUndo(nextSeen, changed, undo);
+        else setToast(null);
+      })
       .catch((err) => {
         console.error("setSeenCascade failed for episode", ep.number, err);
         return load().catch(() => {});
@@ -771,6 +804,7 @@ export function SeriesDetail({
           })}
         </div>
       )}
+      <UndoToast toast={toast} duration={10_000} onClose={() => setToast(null)} />
     </div>
   );
 }

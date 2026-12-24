@@ -143,8 +143,12 @@ export const setAllowMeteredData = (allowed: boolean) =>
 export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });
 
+/** `changed` episodes: marking one takes the earlier ones, un-marking the later ones. `undo` is for `undoSeen`. */
 export const setSeenCascade = (seriesId: number, number: string, seen: boolean, fromPending = false) =>
-  announce(invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending }), { media: "anime", kind: "seen", id: seriesId, seen });
+  announce(invoke<{ changed: number; undo: number }>("set_seen_cascade", { seriesId, number, seen, fromPending }), { media: "anime", kind: "seen", id: seriesId, seen });
+
+/** Undoes one `setSeenCascade`, dates included. Fails if the show was marked again since. */
+export const undoSeen = (undo: number) => invoke<void>("undo_seen", { undo });
 
 export const listEpisodes = (seriesId: number) =>
   invoke<Episode[]>("list_episodes", { seriesId });

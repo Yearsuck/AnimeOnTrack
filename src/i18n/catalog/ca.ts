@@ -36,6 +36,8 @@ export const ca: Messages = {
   "launch.error": "No s'ha pogut obrir l'episodi.",
   "common.markSeen": "Marca com a vist",
   "common.markUnseen": "Marca com a no vist",
+  "common.markedMany": "{count} {count|episodi vist|episodis vistos}.",
+  "common.unmarkedMany": "{count} {count|episodi torna|episodis tornen} a estar per veure.",
   "common.back": "← Torna",
   "common.noResults": "No hi ha resultats.",
   "common.seriesCount": "{count} {count|sèrie|sèries}",
