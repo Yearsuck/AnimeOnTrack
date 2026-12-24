@@ -140,7 +140,7 @@ if (LINUX && args.has('--headless')) {
   Object.assign(env, {
     PULSE_SERVER: 'unix:/nonexistent',
     PIPEWIRE_REMOTE: '/nonexistent',
-    GST_PLUGIN_FEATURE_RANK: 'pulsesink:NONE,pipewiresink:NONE,alsasink:NONE',
+    GST_PLUGIN_FEATURE_RANK: 'pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,openalsink:NONE',
   });
 }
 const child = spawn('npm', tauriArgs, { env, stdio: 'inherit', shell: true });

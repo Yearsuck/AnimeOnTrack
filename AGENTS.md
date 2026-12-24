@@ -37,6 +37,16 @@ node tools/check-css-tokens.mjs   # CI: no colour literals outside :root
 node tools/arch-check.mjs          # CI: the layers of the Rust code
 ```
 
+End to end (Linux; Xvfb, xdotool and ffmpeg):
+```bash
+npm run test:e2e                  # builds the packaged app and uses it: real windows, videos, clicks and keys (~1.5 min)
+npm run test:e2e -- --no-build    # with the binary of the last time
+```
+`tools/e2e/` (`fixture.mjs` the made-up library, `app.mjs` the driver, `run.mjs` the tests). In a temporary home and without
+network, so it neither depends on the sites nor touches anyone's data. Not in CI. Run it after touching the player, Pending,
+the main site or the export. Windows opened in a test have no sound server: keep `openalsink` off with the others, or opening
+its device hangs the page now and then.
+
 Full app (dev, hot-reload):
 ```bash
 npm run tauri dev
