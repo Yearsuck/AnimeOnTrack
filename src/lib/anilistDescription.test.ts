@@ -32,6 +32,11 @@ describe("parseDescription", () => {
     expect(out).toEqual([[{ text: "alert(1)Hi <b>x</b> bold", spoiler: false }]]);
   });
 
+  it("reads the accents of a site that encodes its synopsis twice", () => {
+    const out = parseDescription("&iquest;Qu&eacute; d&iacute;a? &Eacute;l, el ping&uuml;ino de Espa&ntilde;a &foo; &xconstructor; &constructor;");
+    expect(out).toEqual([[{ text: "¿Qué día? Él, el pingüino de España &foo; &xconstructor; &constructor;", spoiler: false }]]);
+  });
+
   it("handles empty input", () => {
     expect(parseDescription(null)).toEqual([]);
     expect(parseDescription("  <br> ")).toEqual([]);
