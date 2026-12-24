@@ -442,6 +442,13 @@ impl Db {
         )?;
         // Same cleanup as `delete_series`, inlined so it runs inside this
         // same transaction rather than opening a second one against `self`.
+        tx.execute(
+            "INSERT INTO carried_dates (series_id, episode, seen_at, live)
+             SELECT ?1, episode, seen_at, live FROM carried_dates WHERE series_id=?2
+             ON CONFLICT(series_id, episode) DO UPDATE SET seen_at=MIN(seen_at, excluded.seen_at)",
+            (existing_id, synthetic_id),
+        )?;
+        tx.execute("DELETE FROM carried_dates WHERE series_id=?1", [synthetic_id])?;
         tx.execute("DELETE FROM episodes WHERE series_id=?1", [synthetic_id])?;
         tx.execute("DELETE FROM series_genres WHERE series_id=?1", [synthetic_id])?;
         tx.execute("DELETE FROM series WHERE id=?1", [synthetic_id])?;
@@ -731,8 +738,9 @@ impl Db {
         )?;
         if has_episodes {
             if let Some(n) = self.take_carried_seen_number(series_id)? {
-                self.set_seen_cascade(series_id, &n.to_string(), true)?;
+                self.set_seen_undated(series_id, &n.to_string())?;
             }
+            self.apply_watch_dates(series_id)?;
         }
         Ok(())
     }
@@ -1515,6 +1523,7 @@ impl Db {
     /// swipe undo (fresh row, nothing else references it yet) and "Eliminar
     /// del todo" on discarded backlog rows (which never have episodes).
     pub fn delete_series(&self, series_id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM carried_dates WHERE series_id=?1", [series_id])?;
         self.conn.execute("DELETE FROM episodes WHERE series_id=?1", [series_id])?;
         self.conn.execute("DELETE FROM series_genres WHERE series_id=?1", [series_id])?;
         self.conn.execute("DELETE FROM series WHERE id=?1", [series_id])?;

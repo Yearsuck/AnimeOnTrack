@@ -11,6 +11,7 @@ import { getInitialDeckPanelOpen, persistDeckPanelOpen } from "./helpers";
 import { countActiveFilters, DECK_DEFAULTS } from "./deckReset";
 import { DateRangeControl, ScoreRangeControl } from "../../components/filters";
 import "../../styles/catalog.css";
+import { genreLabel, genresByLabel } from "../../lib/genreLabel";
 
 // Deck settings panel — lives inside SwipeView (see the design spec at
 // docs/superpowers/specs/2026-07-13-discover-swipe-sidepanel-design.md).
@@ -293,14 +294,14 @@ export function DeckPanel({
             <fieldset className="cat-drawer-group">
               <legend className="cat-drawer-legend">{t("discover.filtersGenresHeading")}</legend>
               <div className="chip-row">
-                {allGenres.map((g) => (
+                {genresByLabel(t, allGenres).map((g) => (
                   <Chip
                     key={g}
                     active={bannedGenres.has(g)}
                     aria-pressed={bannedGenres.has(g)}
                     onClick={() => toggle(bannedGenres, setBannedGenres, g)}
                   >
-                    {g}
+                    {genreLabel(t, g)}
                   </Chip>
                 ))}
               </div>

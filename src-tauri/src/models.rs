@@ -542,6 +542,7 @@ mod tests {
             clean: false,
             adblock: true,
             skip: crate::skip_times::SkipMode::Button,
+            next: Default::default(),
             ads_blocked: 0,
         };
         let j = serde_json::to_string(&p).unwrap();
@@ -602,6 +603,9 @@ pub struct PlayerSettings {
     /// Opening and credits: `off`, a `button`, or `auto`.
     #[serde(default)]
     pub skip: crate::skip_times::SkipMode,
+    /// At the end of an episode: `off`, a `button` over the video, or `auto`matically the next one.
+    #[serde(default)]
+    pub next: crate::skip_times::SkipMode,
     /// Ad and tracker requests refused so far.
     #[serde(default)]
     pub ads_blocked: u64,
@@ -618,13 +622,85 @@ pub struct YearRecap {
     pub noted: i64,
     pub active_days: i64,
     pub longest_streak: i64,
+    /// First day of that run.
+    pub streak_start: Option<String>,
     /// Episodes in each month.
     pub months: [i64; 12],
+    /// Episodes in each day of the year.
+    pub days: Vec<i64>,
+    /// From Monday.
+    pub weekdays: Vec<i64>,
+    /// Only the marks made from Pending, which say when it was watched; empty without enough of them.
+    pub hours: Vec<i64>,
     pub busiest_day: Option<RecapDay>,
+    /// Most episodes of one show in one day.
+    pub marathon: Option<RecapMarathon>,
     pub top: Vec<RecapShow>,
+    pub favourite: Option<RecapFavourite>,
     pub genres: Vec<RecapGenre>,
+    /// Different genres watched, not only the first ones.
+    pub genre_count: i64,
+    pub studio: Option<RecapStudio>,
+    /// Shows whose last episode was watched this year, and those started in it.
+    pub finished: i64,
+    pub started: i64,
+    /// The one that came out longest ago and the least popular one, of the shows watched for real.
+    pub oldest: Option<RecapFind>,
+    pub gem: Option<RecapFind>,
+    /// Best own scores of the shows watched this year.
+    pub best_scored: Vec<RecapScored>,
+    /// The year before, when there is something to compare with.
+    pub previous: Option<RecapBefore>,
+    /// Covers of what was watched and read, most watched first.
+    pub covers: Vec<String>,
     pub chapters: i64,
+    pub manga_titles: i64,
     pub top_manga: Vec<RecapShow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapMarathon {
+    pub title: String,
+    pub cover_url: Option<String>,
+    pub day: String,
+    pub episodes: i64,
+}
+
+/// More about the first show of the list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapFavourite {
+    pub banner_url: Option<String>,
+    pub first_day: String,
+    pub last_day: String,
+    pub days: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapStudio {
+    pub name: String,
+    pub shows: i64,
+    pub episodes: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapFind {
+    pub title: String,
+    pub cover_url: Option<String>,
+    /// Year it came out, or people who have it on AniList.
+    pub value: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapScored {
+    pub title: String,
+    pub cover_url: Option<String>,
+    pub score: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecapBefore {
+    pub episodes: i64,
+    pub minutes: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -10,6 +10,7 @@ import {
 import { useT, type MessageKey } from "../i18n";
 import { formatLabel } from "../lib/formatLabel";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
+import { genreLine } from "../lib/genreLabel";
 
 /**
  * The meta line every Catálogo poster card shows: "25 episodios · 85%", or
@@ -161,7 +162,7 @@ export function PosterCard({
       </div>
       <div className="card-body">
         <div className="card-title">{title}</div>
-        {genres && <div className="muted card-sub">{genres.slice(0, 3).join(", ") || "—"}</div>}
+        {genres && <div className="muted card-sub">{genreLine(t, genres, 3) || "—"}</div>}
         {meta && <div className="muted card-sub">{meta}</div>}
         {footer}
       </div>

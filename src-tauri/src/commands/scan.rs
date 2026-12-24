@@ -861,9 +861,7 @@ fn apply_backfill_writes(
     // and doesn't duplicate them. One transaction for the whole list
     // — see `apply_episode_diff`'s doc comment.
     db.apply_episode_diff(series_id, new_url, eps).map_err(|e| e.to_string())?;
-    if let Some(n) = db.take_carried_seen_number(series_id).map_err(|e| e.to_string())? {
-        db.set_seen_cascade(series_id, &n.to_string(), true).map_err(|e| e.to_string())?;
-    }
+    db.apply_carried_seen(series_id).map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -1202,9 +1200,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
                 // been fetched, then clear the marker so it never re-fires.
                 // Kept outside the transaction above — set_seen_cascade opens
                 // its own (SQLite doesn't nest transactions on one connection).
-                if let Some(n) = db.take_carried_seen_number(s.id)? {
-                    db.set_seen_cascade(s.id, &n.to_string(), true)?;
-                }
+                db.apply_carried_seen(s.id)?;
                 Ok(())
             });
             if let Err(e) = db_result {

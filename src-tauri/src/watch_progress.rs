@@ -21,7 +21,7 @@ use crate::skip_times::{Segment, SkipMode};
 
 const READ_EVERY: Duration = Duration::from_secs(8);
 /// Until the video shows up: the opening is often in its first seconds.
-const FIRST_READS_EVERY: Duration = Duration::from_secs(3);
+const FIRST_READS_EVERY: Duration = Duration::from_millis(1500);
 const MAX_ENTRIES: usize = 300;
 /// Shares of the video: less than the first is not started, from the second on only credits are left.
 const STARTED_SECONDS: f64 = 60.0;
@@ -106,8 +106,8 @@ pub fn recent(data_dir: &Path, limit: usize) -> Vec<(String, Position)> {
 
 /// The script for a window that opens `url`, with where that episode was left. `same_episode` are
 /// its addresses on other sites: the last one watched counts (the script only resumes
-/// a video that lasts the same).
-pub fn script_for(data_dir: &Path, url: &str, same_episode: &[String]) -> String {
+/// a video that lasts the same). `play`: start by itself, the next episode of the one just watched.
+pub fn script_for(data_dir: &Path, url: &str, same_episode: &[String], play: bool) -> String {
     let url = key_of(url);
     let saved = with_positions(data_dir, |p| {
         let elsewhere = same_episode.iter().map(|u| key_of(u));
@@ -115,28 +115,83 @@ pub fn script_for(data_dir: &Path, url: &str, same_episode: &[String]) -> String
     })
     .map(|p| serde_json::json!({ "url": url, "t": p.t, "d": p.d }));
     let saved = saved.unwrap_or(serde_json::Value::Null).to_string();
-    include_str!("watch_progress.js").replace("__SAVED__", &saved)
+    include_str!("watch_progress.js").replace("__PLAY__", &play.to_string()).replace("__SAVED__", &saved)
 }
 
 const READ_SCRIPT: &str =
     "(function(){var p=window.__aotProgress,r=p&&p.read&&p.read();return r?JSON.stringify(r):''})()";
 
 /// What the page answered to `READ_SCRIPT` (the engine wraps the text in JSON once more).
-fn parse_answer(answer: &str, now: i64) -> Option<(String, Position)> {
+fn parse_answer(answer: &str, now: i64) -> Option<(String, Position, Option<Choice>)> {
     #[derive(Deserialize)]
     struct Answer {
         url: String,
         t: f64,
         d: f64,
+        #[serde(default)]
+        choice: Option<String>,
     }
     let text: String = serde_json::from_str(answer).ok()?;
-    let Answer { url, t, d } = serde_json::from_str(&text).ok()?;
+    let Answer { url, t, d, choice } = serde_json::from_str(&text).ok()?;
     let sane = (0.0..=86_400.0).contains(&t) && (300.0..=86_400.0).contains(&d) && t <= d + 1.0;
     let web = url.starts_with("https://") || url.starts_with("http://");
-    (sane && web && url.len() < 2000).then(|| (key_of(&url).to_string(), Position { t, d, at: now }))
+    (sane && web && url.len() < 2000).then(|| {
+        let choice = choice.as_deref().and_then(Choice::parse);
+        (key_of(&url).to_string(), Position { t, d, at: now }, choice)
+    })
 }
 
-/// The end of an episode, for the question the main window asks.
+/// What the viewer answered over the video at the end of the episode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Choice {
+    Next,
+    Seen,
+    No,
+}
+
+impl Choice {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "next" => Some(Self::Next),
+            "seen" => Some(Self::Seen),
+            "no" => Some(Self::No),
+            _ => None,
+        }
+    }
+}
+
+/// The same question is in the main window: it does what was answered here, as if it were there.
+#[derive(Debug, Clone, Serialize)]
+struct EndAnswer {
+    episode: FinishedEpisode,
+    choice: Choice,
+}
+
+/// The question at the end of the episode a window shows.
+#[derive(Default)]
+struct EndCard {
+    url: String,
+    /// Followed and not seen yet; anything else gets no question.
+    episode: Option<FinishedEpisode>,
+    mode: SkipMode,
+    asked: bool,
+    answered: bool,
+}
+
+impl EndCard {
+    fn for_episode(app: &tauri::AppHandle, url: &str, window: &str) -> Self {
+        let state = app.state::<crate::commands::AppState>();
+        let found = state.with_db(|db| Ok((db.finished_episode(url)?, db.get_player_next()?)));
+        let (mut episode, mode) = found.unwrap_or_default();
+        if let Some(episode) = &mut episode {
+            episode.window = window.to_string();
+        }
+        Self { url: url.to_string(), episode, mode, asked: false, answered: false }
+    }
+}
+
+/// The end of an episode, for the question at its end.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FinishedEpisode {
     pub series_id: i64,
@@ -154,28 +209,31 @@ const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 type Found = Option<(Vec<Segment>, SkipMode)>;
 
-/// The times of the episode a window shows, looked up apart: the position does not wait for them.
+/// One question to AniSkip, asked apart: the position does not wait for it.
 #[derive(Default)]
-struct Skips {
-    url: String,
+struct Lookup {
+    /// Address of the episode and length of the video asked for.
+    asked: Option<(String, i64)>,
     /// When to ask again after a failure, and how many are left.
     retry: Option<(std::time::Instant, u32)>,
     found: Arc<Mutex<Found>>,
 }
 
-impl Skips {
-    fn look_up(&mut self, app: &tauri::AppHandle, url: &str) {
+impl Lookup {
+    fn ask(&mut self, app: &tauri::AppHandle, url: &str, length: i64) {
         let now = std::time::Instant::now();
+        let same = self.asked.as_ref().is_some_and(|(u, l)| u == url && *l == length);
         let left = match self.retry {
-            _ if self.url != url => 3,
+            _ if !same => 3,
             Some((at, left)) if left > 0 && now >= at && self.found().is_none() => left - 1,
             _ => return,
         };
         // A new cell: an answer on its way is for the episode before.
-        *self = Self { url: url.to_string(), retry: Some((now + RETRY_AFTER, left)), found: Arc::default() };
+        let asked = Some((url.to_string(), length));
+        *self = Self { asked, retry: Some((now + RETRY_AFTER, left)), found: Arc::default() };
         let (app, url, found) = (app.clone(), url.to_string(), self.found.clone());
         tauri::async_runtime::spawn(async move {
-            match crate::commands::skip_segments(&app, &url).await {
+            match crate::commands::skip_segments(&app, &url, length).await {
                 Ok(answer) => *found.lock().unwrap_or_else(|e| e.into_inner()) = Some(answer),
                 Err(e) => crate::file_log::info(&format!("[skip times] {e}")),
             }
@@ -185,9 +243,52 @@ impl Skips {
     fn found(&self) -> Found {
         self.found.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
+}
 
-    fn get(&self) -> Found {
-        self.found().filter(|(segments, _)| !segments.is_empty())
+/// The times of the episode a window shows. Asked for any video as soon as the window opens, so
+/// that an opening in the first seconds is in time, and again once the length of this one is known.
+#[derive(Default)]
+struct Skips {
+    any: Lookup,
+    like_this: Lookup,
+}
+
+struct Times {
+    segments: Vec<Segment>,
+    mode: SkipMode,
+    /// Nothing better is on its way.
+    checked: bool,
+}
+
+impl Skips {
+    fn look_up(&mut self, app: &tauri::AppHandle, url: &str, duration: Option<f64>) {
+        self.any.ask(app, url, 0);
+        if let Some(d) = duration {
+            self.like_this.ask(app, url, d.round() as i64);
+        }
+    }
+
+    /// `None` until there is an answer, or when the viewer does not want any.
+    fn get(&self, duration: Option<f64>) -> Option<Times> {
+        let any = self.any.found();
+        let exact = duration.and_then(|_| self.like_this.found());
+        let mode = exact.as_ref().or(any.as_ref())?.1;
+        if mode == SkipMode::Off {
+            return None;
+        }
+        let checked = exact.is_some();
+        let (any, exact) = (any.map(|a| a.0).unwrap_or_default(), exact.map(|e| e.0).unwrap_or_default());
+        let segments = match duration {
+            Some(d) => crate::skip_times::best_for(&exact, &any, d),
+            None => any,
+        };
+        Some(Times { segments, mode, checked })
+    }
+}
+
+async fn hand_over(win: &tauri::WebviewWindow, shown: &str, times: &Times) {
+    if let Some(script) = crate::skip_times::script_for(shown, &times.segments, times.mode, times.checked) {
+        let _ = crate::scraper_engine::eval(win, &script, 5).await;
     }
 }
 
@@ -197,11 +298,18 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
         let app = win.app_handle().clone();
         let Ok(data_dir) = app.path().app_data_dir() else { return };
         let mut last: Option<(String, Position)> = None;
-        let mut asked: Option<String> = None;
+        let mut card = EndCard::default();
         let mut skips = Skips::default();
-        skips.look_up(&app, key_of(&opened));
+        skips.look_up(&app, key_of(&opened), None);
+        let mut length: Option<f64> = None;
+        // Reads left at the quick pace once the video is there.
+        let mut quick = 20u32;
         loop {
-            tokio::time::sleep(if last.is_some() { READ_EVERY } else { FIRST_READS_EVERY }).await;
+            // Quick until the times are in the page.
+            // Near the end, too: an answer given over the video should not wait.
+            let ending = last.as_ref().is_some_and(|(_, p)| p.t > p.d * 0.85) && card.episode.is_some() && !card.answered;
+            let every = if last.is_some() && quick == 0 && !ending { READ_EVERY } else { FIRST_READS_EVERY };
+            tokio::time::sleep(every).await;
             let Ok(answer) = crate::scraper_engine::eval(&win, READ_SCRIPT, 5).await else {
                 // A page too busy to answer is asked again; a closed window is not.
                 if app.get_webview_window(win.label()).is_none() {
@@ -209,19 +317,47 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
                 }
                 continue;
             };
-            let Some((shown, position)) = parse_answer(&answer, chrono::Utc::now().timestamp()) else { continue };
+            let Some((shown, position, choice)) = parse_answer(&answer, chrono::Utc::now().timestamp()) else {
+                // No video yet: the page keeps the times for when there is one.
+                if last.is_none() {
+                    if let Some(times) = skips.get(None) {
+                        hand_over(&win, &opened, &times).await;
+                    }
+                }
+                continue;
+            };
             // A mirror that moved the window to another domain still shows the episode opened.
             let url = if same_page(&shown, &opened) { key_of(&opened).to_string() } else { shown.clone() };
-            skips.look_up(&app, &url);
-            let segments = skips.get();
+            // A player that is still loading changes its mind about the length by a few tenths.
+            let d = length.filter(|l| (l - position.d).abs() < 1.5).unwrap_or(position.d);
+            length = Some(d);
+            skips.look_up(&app, &url, length);
+            let times = skips.get(length);
             // Every time: the page forgets them when it loads again.
-            if let Some(script) =
-                segments.as_ref().and_then(|(s, mode)| crate::skip_times::script_for(&shown, s, *mode))
-            {
-                let _ = crate::scraper_engine::eval(&win, &script, 5).await;
+            if let Some(times) = &times {
+                hand_over(&win, &shown, times).await;
             }
-            let credits = segments.as_ref().and_then(|(s, _)| crate::skip_times::credits_start(s, position.d));
+            quick = if times.as_ref().is_some_and(|t| t.checked) { 0 } else { quick.saturating_sub(1) };
+            let credits = times.as_ref().and_then(|t| crate::skip_times::credits_start(&t.segments, position.d));
             let finished = position.is_finished(credits);
+            if card.url != url {
+                card = EndCard::for_episode(&app, &url, win.label());
+            }
+            if let Some(episode) = card.episode.clone().filter(|_| card.mode != SkipMode::Off) {
+                let segments = times.as_ref().map(|t| t.segments.as_slice()).unwrap_or_default();
+                let auto = (card.mode == SkipMode::Auto)
+                    .then(|| crate::skip_times::auto_next_from(segments, position.d));
+                let from = credits.unwrap_or(position.d * FINISHED);
+                let next = episode.next_number.as_deref();
+                if let Some(script) = crate::skip_times::end_script(&shown, &episode.number, next, from, auto) {
+                    let _ = crate::scraper_engine::eval(&win, &script, 5).await;
+                }
+                // Only where the episode really is at its end, once.
+                if let Some(choice) = choice.filter(|_| finished && !card.answered) {
+                    card.answered = true;
+                    let _ = app.emit("episode-answered", EndAnswer { episode, choice });
+                }
+            }
             if last.as_ref().is_some_and(|(u, p)| *u == url && p.t == position.t) {
                 continue; // paused
             }
@@ -232,13 +368,10 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
             if let Err(e) = stored {
                 eprintln!("[watch_progress] {e}");
             }
-            if finished && asked.as_deref() != Some(url.as_str()) {
-                asked = Some(url.clone());
-                let state = app.state::<crate::commands::AppState>();
-                let found = state.with_db(|db| Ok(db.finished_episode(&url)?)).ok().flatten();
-                if let Some(mut episode) = found {
-                    episode.window = win.label().to_string();
-                    let _ = app.emit("episode-finished", episode);
+            if finished && !card.asked && !card.answered {
+                card.asked = true;
+                if let Some(episode) = &card.episode {
+                    let _ = app.emit("episode-finished", episode.clone());
                 }
             }
             last = Some((url, position));
@@ -280,7 +413,10 @@ mod tests {
     #[test]
     fn a_page_can_only_answer_a_sane_pair_of_numbers() {
         let answer = |json: &str| parse_answer(&serde_json::to_string(json).unwrap(), 9);
-        let (url, p) = answer(r#"{"url":"https://a.example/ep/1#x","t":700.5,"d":1400}"#).unwrap();
+        let (url, p, choice) = answer(r#"{"url":"https://a.example/ep/1#x","t":700.5,"d":1400}"#).unwrap();
+        assert_eq!(choice, None);
+        let with = |c: &str| answer(&format!(r#"{{"url":"https://a.example/1","t":1390,"d":1400,"choice":"{c}"}}"#)).unwrap().2;
+        assert_eq!((with("next"), with("seen"), with("delete")), (Some(Choice::Next), Some(Choice::Seen), None));
         assert_eq!((url.as_str(), p.t, p.d, p.at), ("https://a.example/ep/1", 700.5, 1400.0, 9));
         for bad in [
             "",
@@ -314,11 +450,11 @@ mod tests {
         write(&dir, &saved).unwrap();
         *POSITIONS.lock().unwrap() = None;
         assert_eq!(recent(&dir, 1)[0].0, "https://a.example/ep/2");
-        assert!(script_for(&dir, "https://a.example/ep/1#top", &[]).contains(r#""t":700.0"#));
-        assert!(script_for(&dir, "https://a.example/ep/9", &[]).trim_end().ends_with("(null);"));
-        let elsewhere = script_for(&dir, "https://b.example/2", &["https://a.example/ep/2".into()]);
+        assert!(script_for(&dir, "https://a.example/ep/1#top", &[], false).contains(r#""t":700.0"#));
+        assert!(script_for(&dir, "https://a.example/ep/9", &[], true).trim_end().ends_with("(null, true);"));
+        let elsewhere = script_for(&dir, "https://b.example/2", &["https://a.example/ep/2".into()], false);
         assert!(elsewhere.contains(r#""t":300.0"#) && elsewhere.contains(r#""url":"https://b.example/2""#));
-        let older_here = script_for(&dir, "https://a.example/ep/1", &["https://a.example/ep/2".into()]);
+        let older_here = script_for(&dir, "https://a.example/ep/1", &["https://a.example/ep/2".into()], false);
         assert!(older_here.contains(r#""t":300.0"#), "the last one watched, wherever");
         std::fs::remove_dir_all(&dir).unwrap();
     }

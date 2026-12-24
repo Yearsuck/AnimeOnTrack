@@ -6,20 +6,39 @@ const PAGE = "https://a.example/ep/9";
 const OPENING = { kind: "op", start: 0, end: 90, length: 1400 };
 
 type Fn = (e: unknown) => void;
+interface Fake {
+  tag: string;
+  isConnected: boolean;
+  textContent: string;
+  look: Record<string, string>;
+  children: Fake[];
+  style: { setProperty: (k: string, v: string) => void };
+  appendChild: (child: Fake) => void;
+  remove: () => void;
+}
+type Segment = typeof OPENING & { mixed?: boolean };
 
-function openPage(saved: { url: string; t: number; d: number } | null, stored: Record<string, string> = {}) {
+function openPage(saved: { url: string; t: number; d: number } | null, stored: Record<string, string> = {}, play = false) {
   let now = 1e9;
   const timers: { every: number; next: number; run: () => void }[] = [];
   const listeners: Record<string, Fn[]> = {};
-  const video = { currentTime: 0, duration: 1400, paused: false, seeking: false, isConnected: true, currentSrc: "one", src: "" };
+  const video = { currentTime: 0, duration: 1400, paused: false, seeking: false, isConnected: true, currentSrc: "one", src: "", ended: false, pause: () => void (video.paused = true), play: () => void (video.paused = false) };
   const videos = [video];
-  const button = {
-    isConnected: false,
-    textContent: "",
-    look: {} as Record<string, string>,
-    style: { setProperty: (k: string, v: string) => void (button.look[k] = v) },
-    remove: () => void (button.isConnected = false),
-  };
+  const made: Fake[] = [];
+  function element(tag = "button"): Fake {
+    const el: Fake = {
+      tag,
+      isConnected: false,
+      textContent: "",
+      look: {},
+      children: [],
+      style: { setProperty: (k, v) => void (el.look[k] = v) },
+      appendChild: (child) => void el.children.push(child),
+      remove: () => void (el.isConnected = false),
+    };
+    return el;
+  }
+  const nothing = element();
   const location = { href: PAGE, hostname: "a.example" };
   const win = {
     location,
@@ -30,31 +49,60 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
   const document = {
     getElementsByTagName: () => videos,
     addEventListener: () => {},
-    createElement: () => button,
-    documentElement: { appendChild: () => void (button.isConnected = true) },
+    createElement: (tag: string) => {
+      const el = element(tag);
+      made.push(el);
+      return el;
+    },
+    documentElement: { appendChild: (el: Fake) => void (el.isConnected = true) },
   };
   const sessionStorage = {
     getItem: (k: string) => stored[k] ?? null,
     setItem: (k: string, v: string) => void (stored[k] = v),
   };
   const setInterval = (run: () => void, every: number) => void timers.push({ every, next: now + every, run });
-  new Function("window", "document", "location", "sessionStorage", "setInterval", "Date", script.replace("__SAVED__", JSON.stringify(saved)))(
+  new Function("window", "document", "location", "sessionStorage", "setInterval", "Date", script.replace("__SAVED__", JSON.stringify(saved)).replace("__PLAY__", String(play)))(
     win, document, location, sessionStorage, setInterval, { now: () => now },
   );
   const progress = win.__aotProgress as {
-    read: () => { url: string; t: number } | null;
+    read: () => { url: string; t: number; choice: string | null } | null;
+    end: (shown: string, question: unknown) => void;
     skip: (shown: string, times: unknown) => void;
   };
   return {
     video,
     videos,
-    button,
+    /** The skip button: the first one, outside the card. */
+    get button() {
+      const inCard = new Set(made.flatMap((el) => el.children));
+      return made.find((el) => el.tag === "button" && !inCard.has(el)) ?? nothing;
+    },
+    /** The question at the end, while it shows. */
+    get card() {
+      return made.find((el) => el.tag === "div" && el.isConnected);
+    },
+    get answers() {
+      return this.card!.children[1].children;
+    },
+    ending: (autoFrom: number | null, next: string | null = "10") =>
+      progress.end(location.href, {
+        number: "9",
+        next,
+        from: 1300,
+        autoFrom,
+        labels: { title: "End of {number}", next: "Watch {number}", next_in: "Watch {number} ({seconds})", seen: "Seen", seen_in: "Seen ({seconds})", no: "Not yet" },
+      }),
     location,
     stored,
     listeners,
     progress,
-    offer: (auto: boolean, segments = [OPENING]) =>
-      progress.skip(location.href, { auto, segments, labels: { op: "Skip intro", ed: "Skip credits", recap: "" } }),
+    offer: (auto: boolean, segments: Segment[] = [OPENING], checked = true) =>
+      progress.skip(location.href, {
+        auto,
+        segments,
+        checked,
+        labels: { op: "Skip intro", ed: "Skip credits", recap: "", back: "Go back", jump: "Jump" },
+      }),
     run(seconds: number) {
       for (const end = now + seconds * 1000; now < end; ) {
         now += 500;
@@ -62,8 +110,13 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
         for (const t of timers) if (now >= t.next) (t.next += t.every), t.run();
       }
     },
-    click() {
-      const e = { composedPath: () => [button], stopImmediatePropagation: () => {} };
+    key(target: unknown = {}) {
+      const e = { key: "s", target, preventDefault: () => {}, stopImmediatePropagation: () => {} };
+      (listeners.keydown ?? []).forEach((f) => f(e));
+    },
+    click(target?: Fake) {
+      const path = target ? [target, this.card] : [this.button];
+      const e = { composedPath: () => path, stopImmediatePropagation: () => {} };
       for (const type of ["pointerdown", "click"]) listeners[type].forEach((f) => f(e));
     },
   };
@@ -126,7 +179,7 @@ describe("the script of the viewer windows", () => {
     page.run(3);
     page.offer(false);
     page.run(3);
-    expect([page.button.isConnected, page.button.textContent, page.button.look.opacity]).toEqual([true, "Skip intro", "1"]);
+    expect([page.button.isConnected, page.button.textContent, page.button.look.opacity]).toEqual([true, "Skip intro (S)", "1"]);
     page.run(12);
     expect(page.button.look["pointer-events"], "out of the way after a while").toBe("none");
     page.click();
@@ -143,8 +196,13 @@ describe("the script of the viewer windows", () => {
 
     const page = openPage(null);
     page.offer(true);
-    page.run(12);
+    page.run(6);
     expect(page.video.currentTime).toBeGreaterThan(90);
+    expect(page.button.textContent).toBe("Go back (S)");
+    page.click();
+    expect(page.video.currentTime, "undone").toBeLessThan(10);
+    page.run(12);
+    expect(page.video.currentTime, "and not skipped again").toBeLessThan(25);
     page.video.currentTime = 10;
     page.run(4);
     expect(page.video.currentTime, "the viewer went back to see it").toBeLessThan(20);
@@ -168,7 +226,123 @@ describe("the script of the viewer windows", () => {
     const credits = openPage(null);
     credits.offer(false, [{ kind: "ed", start: 0, end: 1400, length: 1400 }]);
     credits.run(6);
-    expect(credits.button.isConnected).toBe(false);
+    expect(credits.button.look.opacity, "at most the jump, hidden").toBe("0");
+  });
+
+  it("waits for the times of a video like this one, and only skips what both agree on", () => {
+    // 20 s longer: the opening is at 100-190 or at 120-210.
+    const longer = [{ kind: "op", start: 100, end: 190, length: 1380 }];
+    const page = openPage(null);
+    page.offer(false, longer, false);
+    page.video.currentTime = 125;
+    page.run(4);
+    expect(page.button.isConnected, "not checked yet").toBe(false);
+    page.offer(false, longer);
+    page.run(1);
+    expect(page.button.isConnected).toBe(true);
+    page.click();
+    expect(page.video.currentTime).toBe(190);
+    page.video.currentTime = 105;
+    page.run(1);
+    expect(page.button.isConnected, "it may still be the story").toBe(false);
+  });
+
+  it("never skips alone an opening with a scene under it", () => {
+    const page = openPage(null);
+    page.offer(true, [{ ...OPENING, mixed: true }]);
+    page.run(10);
+    expect(page.video.currentTime).toBeLessThan(20);
+    expect(page.button.textContent).toBe("Skip intro (S)");
+  });
+
+  it("offers a jump in an episode nobody has timed, only while the pointer moves", () => {
+    const page = openPage(null);
+    page.offer(true, []);
+    page.run(8);
+    expect(page.button.look.opacity).toBe("0");
+    page.listeners.pointermove.forEach((f) => f({}));
+    page.run(1);
+    expect([page.button.textContent, page.button.look.opacity]).toEqual(["Jump (S)", "1"]);
+    const before = page.video.currentTime;
+    page.click();
+    expect(page.video.currentTime).toBe(before + 85);
+    page.run(2);
+    expect(page.button.isConnected, "once").toBe(false);
+  });
+
+  it("has a key, which writing does not trigger", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    page.key({ tagName: "INPUT" });
+    expect(page.video.currentTime).toBeLessThan(20);
+    page.key();
+    expect(page.video.currentTime).toBe(90);
+  });
+
+  it("asks over the video at the end, and the app reads the answer", () => {
+    const page = openPage(null);
+    page.run(4);
+    page.ending(null);
+    page.run(4);
+    expect(page.card, "not the end yet").toBeUndefined();
+    page.video.currentTime = 1305;
+    page.run(2);
+    expect(page.card!.children[0].textContent).toBe("End of 9");
+    expect(page.answers.map((b) => b.textContent)).toEqual(["Watch 10", "Seen", "Not yet"]);
+    page.run(30);
+    expect(page.answers[0].textContent, "never by itself").toBe("Watch 10");
+    page.click(page.answers[0]);
+    expect(page.progress.read()).toMatchObject({ choice: "next" });
+    expect(page.video.paused).toBe(true);
+    page.ending(null);
+    page.run(2);
+    expect(page.card, "answered").toBeUndefined();
+  });
+
+  it("goes to the next one by itself after a countdown, unless the viewer stops it", () => {
+    const page = openPage(null);
+    page.run(4);
+    page.ending(1330, null);
+    page.video.currentTime = 1325;
+    page.run(4);
+    expect(page.answers.map((b) => b.textContent)).toEqual(["Seen", "Not yet"]);
+    page.run(4);
+    expect(page.answers[0].textContent).toMatch(/^Seen \(\d+\)$/);
+    page.run(10);
+    expect(page.progress.read()?.choice).toBe("seen");
+
+    const paused = openPage(null);
+    paused.run(4);
+    paused.ending(1330);
+    paused.video.currentTime = 1331;
+    paused.run(3);
+    paused.video.paused = true;
+    paused.run(3);
+    paused.video.paused = false;
+    paused.run(20);
+    expect(paused.progress.read()?.choice).toBeNull();
+    expect(paused.answers[0].textContent).toBe("Watch 10");
+    paused.click(paused.answers[2]);
+    expect(paused.progress.read()?.choice).toBe("no");
+  });
+
+  it("starts the next episode by itself once, and not after a reload", () => {
+    const open = (stored: Record<string, string>, play = true) => {
+      const page = openPage(null, stored, play);
+      page.video.paused = true;
+      page.run(4);
+      return page;
+    };
+    const stored = {};
+    const page = open(stored);
+    expect(page.video.paused).toBe(false);
+    page.run(5);
+    page.video.paused = true;
+    page.run(10);
+    expect(page.video.paused, "paused by the viewer").toBe(true);
+    expect(open(stored).video.paused, "loaded again").toBe(true);
+    expect(open({}, false).video.paused, "opened by hand").toBe(true);
   });
 
   it("takes the button away with the video, and listens to the pointer once", () => {

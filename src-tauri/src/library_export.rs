@@ -2,6 +2,7 @@
 //!
 //! Pure formatting. The rows come from `db/export.rs` (read-only, cross-site).
 
+use crate::db::watch_dates::WatchDates;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -26,6 +27,17 @@ pub struct AnimeExport {
     pub user_score: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_note: Option<String>,
+    /// When each episode was watched, so that the activity, the streaks and the pace are the same
+    /// on the other computer; absent in files written before 1.1.0.
+    #[serde(default, skip_serializing_if = "WatchDates::is_empty")]
+    pub watched_on: WatchDates,
+}
+
+/// A change of a novel's counter: when, and by how much.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NovelStep {
+    pub at: String,
+    pub delta: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,6 +64,11 @@ pub struct MangaExport {
     pub user_score: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_note: Option<String>,
+    /// When each chapter was read; absent in files written before 1.1.0, as `novel_log`.
+    #[serde(default, skip_serializing_if = "WatchDates::is_empty")]
+    pub read_on: WatchDates,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub novel_log: Vec<NovelStep>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -243,6 +260,7 @@ mod tests {
             watch_status: None,
             user_score: None,
             user_note: None,
+            watched_on: Default::default(),
         }
     }
 
@@ -262,6 +280,8 @@ mod tests {
             novel_chapters: None,
             user_score: None,
             user_note: None,
+            read_on: Default::default(),
+            novel_log: Vec::new(),
         }
     }
 

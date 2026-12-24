@@ -433,6 +433,8 @@ export interface PlayerSettings {
   clean: boolean;
   adblock: boolean;
   skip: SkipMode;
+  /** At the end of an episode. */
+  next: SkipMode;
   ads_blocked: number;
 }
 
@@ -458,8 +460,6 @@ export interface NextAir {
 
 export interface DownloadBatch {
   queued: number;
-  unsupported: number;
-  already: number;
 }
 
 /** How far an unseen episode was watched in a viewer window. */
@@ -480,6 +480,22 @@ export interface FinishedEpisode {
   window: string;
 }
 
+/** Payload of `episode-answered`: the question at the end, answered over the video. */
+export interface EndAnswer {
+  episode: FinishedEpisode;
+  choice: "next" | "seen" | "no";
+}
+
+/** Words of that question, which the page of the viewer window draws. */
+export interface EndLabels {
+  title: string;
+  next: string;
+  next_in: string;
+  seen: string;
+  seen_in: string;
+  no: string;
+}
+
 export interface RecapShow {
   title: string;
   cover_url: string | null;
@@ -498,10 +514,41 @@ export interface YearRecap {
   noted: number;
   active_days: number;
   longest_streak: number;
+  /** First day of that run. */
+  streak_start: string | null;
   months: number[];
+  /** One per day of the year. */
+  days: number[];
+  /** From Monday. */
+  weekdays: number[];
+  /** By hour of the day; empty when too few marks say when it was. */
+  hours: number[];
   busiest_day: { day: string; episodes: number; shows: number } | null;
+  /** Most episodes of one show in a day. */
+  marathon: { title: string; cover_url: string | null; day: string; episodes: number } | null;
   top: RecapShow[];
+  /** More about the first of `top`. */
+  favourite: { banner_url: string | null; first_day: string; last_day: string; days: number } | null;
   genres: { genre: string; episodes: number }[];
+  genre_count: number;
+  studio: { name: string; shows: number; episodes: number } | null;
+  finished: number;
+  started: number;
+  /** `value`: the year it came out. */
+  oldest: RecapFind | null;
+  /** `value`: people who have it on AniList. */
+  gem: RecapFind | null;
+  best_scored: { title: string; cover_url: string | null; score: number }[];
+  previous: { episodes: number; minutes: number } | null;
+  /** What was watched and read, most watched first. */
+  covers: string[];
   chapters: number;
+  manga_titles: number;
   top_manga: RecapShow[];
+}
+
+export interface RecapFind {
+  title: string;
+  cover_url: string | null;
+  value: number;
 }

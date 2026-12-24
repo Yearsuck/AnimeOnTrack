@@ -767,7 +767,9 @@ impl Db {
             if ceiling > row.canon_watermark {
                 let target = row.align.to_row(ceiling);
                 let target_str = super::episode_align::format_ep_number(target);
-                self.set_seen_cascade(row.id, &target_str, true)?;
+                self.set_seen_undated(row.id, &target_str)?;
+                let twins: Vec<i64> = rows.iter().filter(|r| r.key == row.key).map(|r| r.id).collect();
+                self.date_from_twins(row.id, &twins)?;
                 // Re-read what actually got marked, rather than assuming the
                 // cascade reached `ceiling` exactly
                 let mut num_stmt = self.conn.prepare("SELECT number FROM episodes WHERE series_id=?1 AND seen=1")?;

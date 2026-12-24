@@ -9,7 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 pub trait EpisodePlayer {
     #[allow(dead_code)]
     fn open(&self, app: &AppHandle, episode: &Episode) -> Result<()> {
-        self.open_with_options(app, episode, None, false, false)
+        self.open_with_options(app, episode, None, false, false, false)
     }
 
 
@@ -20,6 +20,8 @@ pub trait EpisodePlayer {
         target_monitor: Option<&str>,
         fullscreen: bool,
         clean: bool,
+        // The next episode of the one just watched: it starts by itself.
+        play: bool,
     ) -> Result<()>;
 }
 
@@ -37,6 +39,7 @@ impl EpisodePlayer for BrowserPlayer {
         _target_monitor: Option<&str>,
         _fullscreen: bool,
         _clean: bool,
+        _play: bool,
     ) -> Result<()> {
         app.opener().open_url(&episode.url, None::<&str>)?;
         Ok(())
@@ -126,6 +129,7 @@ impl EpisodePlayer for AppWindowPlayer {
         target_monitor: Option<&str>,
         fullscreen: bool,
         clean: bool,
+        play: bool,
     ) -> Result<()> {
         // Unique label per open → each episode/info link gets its own
         // independent window the user can arrange or close.
@@ -165,7 +169,7 @@ impl EpisodePlayer for AppWindowPlayer {
                 .state::<crate::commands::AppState>()
                 .with_db(|db| Ok(db.same_episode_elsewhere(&episode.url)?))
                 .unwrap_or_default();
-            let script = crate::watch_progress::script_for(&data_dir, &episode.url, &elsewhere);
+            let script = crate::watch_progress::script_for(&data_dir, &episode.url, &elsewhere, play);
             builder = builder.initialization_script_for_all_frames(script);
         }
         let page = episode.url.clone();

@@ -18,13 +18,13 @@ describe("plural forms", () => {
 
   it("reads naturally with a count of one", () => {
     expect(one(es["common.seriesCount"])).toBe("1 serie");
-    expect(one(en["common.seriesCount"])).toBe("1 series");
+    expect(one(en["common.seriesCount"])).toBe("1 show");
     expect(one(ca["common.seriesCount"])).toBe("1 sèrie");
     expect(one(es["notify.body"])).toBe("1 episodio nuevo");
     expect(one(en["pending.episodesToWatch"])).toBe("1 episode to watch");
-    expect(one(ca["manga.home.count"])).toBe("1 sèrie amb capítols nous");
-    expect(one(es["mangaStats.titlesWithoutData"])).toContain("1 título completado sin número de capítulos conocido no suma");
-    expect(one(en["mangaStats.titlesWithoutData"])).toContain("1 completed title with no known chapter count adds");
+    expect(one(ca["discover.linked"])).toBe("✓ Trobat (1 episodi)");
+    expect(one(es["mangaStats.titlesWithoutData"])).toContain("De 1 título terminado no sabemos cuántos capítulos tiene");
+    expect(one(en["mangaStats.titlesWithoutData"])).toContain("how many chapters 1 completed title has");
     expect(one(ca["mangaStats.streakBest"])).toBe("la millor: 1 dia seguit");
     expect(one(es["settings.syncReportSummary"])).toBe("1 cambio enviado, 1 recibido");
   });

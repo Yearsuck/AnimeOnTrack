@@ -1,4 +1,5 @@
 import { announce } from "./lib/userActions";
+import type { DownloadEvent } from "./lib/downloadEvents";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   WatchPosition,
@@ -45,6 +46,7 @@ import type {
   MonitorOption,
   PlayerSettings,
   SkipMode,
+  EndLabels,
   ListEntryMeta,
   NextAir,
   DownloadBatch,
@@ -95,7 +97,7 @@ export const openEpisode = (
     fullscreen?: boolean | null;
     replaces?: string | null;
     /** Words of the skip button, which the page of the viewer window draws. */
-    skipLabels?: { op: string; recap: string; ed: string };
+    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string; end: EndLabels };
   }
 ) =>
   invoke<void>("open_episode", {
@@ -118,13 +120,17 @@ export const listMonitors = () => invoke<MonitorOption[]>("list_monitors");
 
 export const getPlayerSettings = () => invoke<PlayerSettings>("get_player_settings");
 
+/** Address of a page of this computer with the trailer in it. */
+export const trailerPage = (site: string, id: string) => invoke<string>("trailer_page", { site, id });
+
 export const setPlayerSettings = (
   monitor: string | null,
   fullscreen: boolean,
   clean: boolean,
   adblock?: boolean,
-  skip?: SkipMode
-) => invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null, skip: skip ?? null });
+  skip?: SkipMode,
+  next?: SkipMode
+) => invoke<void>("set_player_settings", { monitor, fullscreen, clean, adblock: adblock ?? null, skip: skip ?? null, next: next ?? null });
 
 export const getAllowMeteredData = () => invoke<boolean>("get_allow_metered_data");
 
@@ -375,6 +381,9 @@ export const setGoogleCredentials = (clientId: string, clientSecret: string) =>
 // Offline downloads
 export const downloadEpisode = (episodeId: number) =>
   announce(invoke<void>("download_episode", { episodeId }), { media: "anime", kind: "download", id: episodeId });
+
+/** How far each download in the queue is. */
+export const activeDownloads = () => invoke<DownloadEvent[]>("active_downloads");
 
 export const downloadPending = (seriesId: number) =>
   invoke<DownloadBatch>("download_pending", { seriesId });

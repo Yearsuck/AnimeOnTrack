@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
+import { cancelDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, playDownload, setSeenCascade } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
-import { DownloadTag } from "../components/downloads/DownloadControl";
+import { DownloadIcon, EpisodeDownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
 import { Menu } from "../components/Menu";
 import { PendingBlock, PendingList, PendingSort, pendingPlace } from "../components/PendingBlock";
@@ -80,9 +80,7 @@ export function Pending({
     setQueueMsg(null);
     try {
       const res = await downloadAllPending();
-      let msg = t("download.batchQueued", { count: res.queued });
-      if (res.unsupported > 0) msg += ` ${t("download.batchUnsupported", { count: res.unsupported })}`;
-      setQueueMsg(msg);
+      setQueueMsg(t("download.batchQueued", { count: res.queued }));
       await load();
     } catch (e) {
       console.error("downloadAllPending failed", e);
@@ -186,8 +184,7 @@ export function Pending({
       if (cancelled || !isDownloadOver(payload)) return;
       load()
         .then((fresh) => {
-          if (cancelled || isDownloading(fresh)) return;
-          setQueueMsg(payload.status === "failed" ? t("download.failed") : null);
+          if (!cancelled && !isDownloading(fresh)) setQueueMsg(null);
         })
         .catch((e) => console.error("listPending failed after a download:", e));
     });
@@ -195,7 +192,7 @@ export function Pending({
       cancelled = true;
       void unlisten.then((off) => off()).catch(() => {});
     };
-  }, [load, t]);
+  }, [load]);
 
   async function watch(series: Series, episode: Episode, origin: Element) {
     setPlayError(null);
@@ -345,7 +342,16 @@ export function Pending({
             }
             items={[
               // First: the list of sites grows while it is open.
-              ...(episode.download_status == null
+              ...(episode.download_status === "downloading"
+                ? [
+                    {
+                      id: "download",
+                      label: t("download.cancel"),
+                      icon: <DownloadMark>✕</DownloadMark>,
+                      onSelect: () => void cancelDownload(episode.id).catch((e) => console.error("cancelDownload failed", e)),
+                    },
+                  ]
+                : episode.download_status !== "downloaded"
                 ? [
                     {
                       id: "download",
@@ -408,7 +414,7 @@ export function Pending({
         )}
         {groups.length > 0 && (
           <button type="button" className="btn" disabled={queueing} onClick={() => void downloadAll()}>
-            {t("download.downloadAllPending", { count: episodeCount })}
+            <DownloadIcon /> {t("download.downloadAllPending", { count: episodeCount })}
           </button>
         )}
         {groups.length > 0 && (
@@ -482,7 +488,7 @@ export function Pending({
                 removing: removing.has(episode.id),
                 tag: (
                   <>
-                    <DownloadTag state={episode.download_status ?? "none"} />
+                    <EpisodeDownloadTag episode={episode} />
                     <WatchedUpTo episodeId={episode.id} />
                   </>
                 ),

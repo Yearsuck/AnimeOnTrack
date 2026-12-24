@@ -9,7 +9,7 @@
 use crate::download_sources::Media;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufWriter};
@@ -100,9 +100,12 @@ pub fn episode_file_base(downloads_dir: &Path, series_id: i64, episode_id: i64) 
     downloads_dir.join(series_id.to_string()).join(episode_id.to_string())
 }
 
+/// A name of its own for each transfer: a cancelled one may still be closing its file when the
+/// same episode is asked for again.
 fn part_path(base: &Path) -> PathBuf {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
     let mut name = base.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(".part");
+    name.push(format!(".{}.part", COUNT.fetch_add(1, Ordering::Relaxed)));
     base.with_file_name(name)
 }
 
@@ -151,7 +154,40 @@ pub async fn finalize_staged(staged: StagedPart) -> Result<PathBuf, DlError> {
     finalize(&staged.part, &staged.base, &staged.source_url).await
 }
 
-/// Download `media` to `<base>.part` without running `finalize` yet.
+/// `fut`, unless the user cancels first.
+pub(crate) async fn or_cancelled<F: std::future::Future>(cancel: &AtomicBool, fut: F) -> Result<F::Output, DlError> {
+    tokio::pin!(fut);
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(DlError::Cancelled);
+        }
+        tokio::select! {
+            biased;
+            out = &mut fut => return Ok(out),
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+    }
+}
+
+/// The answer to a request. A host that takes the connection and then says nothing is given up:
+/// it used to hold the queue for ever.
+async fn send(request: reqwest::RequestBuilder, cancel: &AtomicBool) -> Result<reqwest::Response, DlError> {
+    match or_cancelled(cancel, tokio::time::timeout(STALL_TIMEOUT, request.send())).await? {
+        Err(_) => Err(DlError::Stalled),
+        Ok(answer) => answer.map_err(|e| DlError::Net(e.to_string())),
+    }
+}
+
+/// The next piece of a body, `None` at its end.
+async fn next_chunk(resp: &mut reqwest::Response, cancel: &AtomicBool) -> Result<Option<Vec<u8>>, DlError> {
+    match or_cancelled(cancel, tokio::time::timeout(STALL_TIMEOUT, resp.chunk())).await? {
+        Err(_) => Err(DlError::Stalled),
+        Ok(Err(e)) => Err(DlError::Net(e.to_string())),
+        Ok(Ok(chunk)) => Ok(chunk.map(|c| c.to_vec())),
+    }
+}
+
+/// Download `media` to a `.part` file without running `finalize` yet.
 pub async fn fetch_to_part(
     media: &Media,
     base: &Path,
@@ -162,16 +198,38 @@ pub async fn fetch_to_part(
         tokio::fs::create_dir_all(parent).await.map_err(|e| DlError::Io(e.to_string()))?;
     }
     let part = part_path(base);
+    match transfer(media, &part, cancel, &mut on_progress).await {
+        Ok(()) => Ok(StagedPart { part, base: base.to_path_buf(), source_url: media.url.clone() }),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            Err(e)
+        }
+    }
+}
 
-    let mut resp = CLIENT
+/// Times a transfer that is cut half-way goes on from where it was.
+const RESUME_ATTEMPTS: u32 = 3;
+
+async fn request_from(media: &Media, from: u64, cancel: &AtomicBool) -> Result<reqwest::Response, DlError> {
+    let mut request = CLIENT
         .get(&media.url)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
         .header(reqwest::header::REFERER, &media.referer)
-        .header(reqwest::header::ACCEPT, "video/*,*/*;q=0.8")
-        .send()
-        .await
-        .map_err(|e| DlError::Net(e.to_string()))?;
+        .header(reqwest::header::ACCEPT, "video/*,*/*;q=0.8");
+    if from > 0 {
+        request = request.header(reqwest::header::RANGE, format!("bytes={from}-"));
+    }
+    send(request, cancel).await
+}
 
+/// The whole body of `media` into `part`.
+async fn transfer(
+    media: &Media,
+    part: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut impl FnMut(u64, Option<u64>),
+) -> Result<(), DlError> {
+    let mut resp = request_from(media, 0, cancel).await?;
     if !resp.status().is_success() {
         return Err(DlError::Http(resp.status().as_u16()));
     }
@@ -189,30 +247,66 @@ pub async fn fetch_to_part(
         return Err(DlError::TooLarge);
     }
 
-    let result = write_body(&mut resp, &part, expected, cancel, &mut on_progress).await;
-    match result {
-        Ok(written) => {
-            if let Some(exp) = expected {
-                if written != exp {
-                    let _ = tokio::fs::remove_file(&part).await;
-                    return Err(DlError::Incomplete { got: written, expected: exp });
+    let mut cipher = media.cipher.map(|k| {
+        use ctr::cipher::KeyIvInit;
+        let mut iv = [0u8; 16];
+        iv[..8].copy_from_slice(&k.nonce);
+        ctr::Ctr64BE::<aes::Aes128>::new(&k.key.into(), &iv.into())
+    });
+    let mut writer = BufWriter::with_capacity(WRITE_BUFFER_BYTES, create_part_file(part).await?);
+    let mut written = 0u64;
+    let mut resumed = 0;
+    loop {
+        let cut = loop {
+            match next_chunk(&mut resp, cancel).await {
+                Ok(Some(mut chunk)) => {
+                    if would_exceed(written, chunk.len(), MAX_DOWNLOAD_BYTES) {
+                        return Err(DlError::TooLarge);
+                    }
+                    if let Some(cipher) = &mut cipher {
+                        use ctr::cipher::StreamCipher;
+                        cipher.apply_keystream(&mut chunk);
+                    }
+                    written += chunk.len() as u64;
+                    writer.write_all(&chunk).await.map_err(|e| DlError::Io(e.to_string()))?;
+                    on_progress(written, expected);
                 }
+                Ok(None) if written > 0 && expected.is_none_or(|n| n == written) => {
+                    return writer.flush().await.map_err(|e| DlError::Io(e.to_string()));
+                }
+                Ok(None) => break DlError::Incomplete { got: written, expected: expected.unwrap_or(0) },
+                Err(e @ (DlError::Net(_) | DlError::Stalled)) => break e,
+                Err(e) => return Err(e),
             }
-            if written == 0 {
-                let _ = tokio::fs::remove_file(&part).await;
-                return Err(DlError::Incomplete { got: 0, expected: expected.unwrap_or(0) });
+        };
+        // Half a film is worth asking for the rest; without a length there is no telling.
+        if written == 0 || expected.is_none_or(|n| written > n) {
+            return Err(cut);
+        }
+        resp = loop {
+            if resumed == RESUME_ATTEMPTS {
+                return Err(cut);
             }
-            Ok(StagedPart {
-                part,
-                base: base.to_path_buf(),
-                source_url: media.url.clone(),
-            })
-        }
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&part).await;
-            Err(e)
-        }
+            resumed += 1;
+            or_cancelled(cancel, tokio::time::sleep(retry_delay(resumed))).await?;
+            match request_from(media, written, cancel).await {
+                Ok(r) if continues_from(&r, written) => break r,
+                // It starts over, or refuses: this address has nothing more to give.
+                Ok(_) => return Err(cut),
+                Err(DlError::Cancelled) => return Err(DlError::Cancelled),
+                Err(_) => {}
+            }
+        };
     }
+}
+
+fn continues_from(resp: &reqwest::Response, from: u64) -> bool {
+    resp.status().as_u16() == 206
+        && resp
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|range| range.starts_with(&format!("bytes {from}-")))
 }
 
 /// Only public web addresses may be fetched. Unit tests talk to a loopback
@@ -379,13 +473,11 @@ async fn fetch_segment_bytes(
     if !url_allowed(url) {
         return Err(DlError::Net("a segment is not a public web address".into()));
     }
-    let mut resp = CLIENT
+    let request = CLIENT
         .get(url)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
-        .header(reqwest::header::REFERER, referer)
-        .send()
-        .await
-        .map_err(|e| DlError::Net(e.to_string()))?;
+        .header(reqwest::header::REFERER, referer);
+    let mut resp = send(request, cancel).await?;
     if !resp.status().is_success() {
         return Err(DlError::Http(resp.status().as_u16()));
     }
@@ -407,16 +499,7 @@ async fn fetch_segment_bytes(
     // Buffer the whole segment (a few MB): an image-wrapped one has to be
     // unwrapped before it is written.
     let mut body: Vec<u8> = Vec::new();
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(DlError::Cancelled);
-        }
-        let chunk = match tokio::time::timeout(STALL_TIMEOUT, resp.chunk()).await {
-            Err(_) => return Err(DlError::Stalled),
-            Ok(Err(e)) => return Err(DlError::Net(e.to_string())),
-            Ok(Ok(c)) => c,
-        };
-        let Some(chunk) = chunk else { break };
+    while let Some(chunk) = next_chunk(&mut resp, cancel).await? {
         if would_exceed(body.len() as u64, chunk.len(), MAX_SEGMENT_BYTES) {
             return Err(DlError::TooLarge);
         }
@@ -458,9 +541,9 @@ async fn abort_and_drain<T: 'static>(join_set: &mut JoinSet<T>, task_cancel: &At
 
 /// Download an HLS stream (`.m3u8`) by fetching its segments in a bounded
 /// parallel window and writing them strictly in playlist order into one file
-/// (no remux: MPEG-TS segments simply concatenate into a playable `.ts`).
-/// A master playlist picks its best variant first. Encrypted, live,
-/// fragmented-mp4 or oversized streams are refused with a clear reason.
+/// (no remux: MPEG-TS segments simply concatenate into a playable `.ts`, and
+/// fragmented MP4 ones after their header into an `.mp4`).
+/// A master playlist picks its best variant first. Encrypted, live or oversized streams are refused with a clear reason.
 /// Progress is `(segments_done, Some(total_segments))`.
 /// Test-only one-call form of `fetch_hls_to_part` + `finalize_staged`, like `fetch_to_file`.
 #[cfg(test)]
@@ -519,11 +602,15 @@ pub async fn fetch_hls_to_part(
             None => return Err(DlError::Net("the stream playlist is not valid".into())),
         }
     }
-    let Some(Playlist::Media { segments, ended, encrypted, has_init_map, has_byte_ranges }) = parsed else {
+    let Some(Playlist::Media { mut segments, ended, encrypted, init_map, has_byte_ranges }) = parsed else {
         return Err(DlError::Net("the stream playlist is nested too deeply".into()));
     };
-    check_downloadable(&segments, ended, encrypted, has_init_map, has_byte_ranges)
+    check_downloadable(&segments, ended, encrypted, has_byte_ranges)
         .map_err(|crate::hls::HlsError::NotPlayable(why)| DlError::Net(format!("this stream cannot be downloaded: {why}")))?;
+    // The pieces of a fragmented MP4 make one file when its header goes first.
+    if let Some(url) = init_map {
+        segments.insert(0, crate::hls::Segment { url, duration: 0.0 });
+    }
 
     let part = part_path(base);
     let file = create_part_file(&part).await?;
@@ -697,37 +784,6 @@ async fn create_part_file(part: &Path) -> Result<tokio::fs::File, DlError> {
     }
 }
 
-async fn write_body(
-    resp: &mut reqwest::Response,
-    part: &Path,
-    expected: Option<u64>,
-    cancel: &AtomicBool,
-    on_progress: &mut impl FnMut(u64, Option<u64>),
-) -> Result<u64, DlError> {
-    let file = create_part_file(part).await?;
-    let mut writer = BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
-    let mut written = 0u64;
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(DlError::Cancelled);
-        }
-        let chunk = match tokio::time::timeout(STALL_TIMEOUT, resp.chunk()).await {
-            Err(_) => return Err(DlError::Stalled),
-            Ok(Err(e)) => return Err(DlError::Net(e.to_string())),
-            Ok(Ok(c)) => c,
-        };
-        let Some(chunk) = chunk else { break };
-        written += chunk.len() as u64;
-        if written > MAX_DOWNLOAD_BYTES {
-            return Err(DlError::TooLarge);
-        }
-        writer.write_all(&chunk).await.map_err(|e| DlError::Io(e.to_string()))?;
-        on_progress(written, expected);
-    }
-    writer.flush().await.map_err(|e| DlError::Io(e.to_string()))?;
-    Ok(written)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -760,7 +816,7 @@ mod tests {
     }
 
     fn media(url: String) -> Media {
-        Media { url, referer: "https://www.yourupload.com/".into(), host: "yourupload" }
+        Media { url, referer: "https://www.yourupload.com/".into(), host: "yourupload", cipher: None }
     }
 
     /// A body that passes the content check: an MP4 box header plus filler.
@@ -794,15 +850,22 @@ mod tests {
         }
     }
 
+    fn parts_of(base: &Path) -> usize {
+        let Ok(files) = std::fs::read_dir(base.parent().unwrap()) else { return 0 };
+        files.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "part")).count()
+    }
+
     fn no_leftovers(base: &Path) -> bool {
-        !part_path(base).exists() && !final_path(base, "mp4").exists() && !final_path(base, "ts").exists()
+        parts_of(base) == 0 && !final_path(base, "mp4").exists() && !final_path(base, "ts").exists()
     }
 
     #[test]
     fn episode_path_is_series_dir_then_episode_file() {
         let p = episode_file_base(Path::new("/d"), 7, 42);
         assert!(p.ends_with(Path::new("7").join("42")));
-        assert_eq!(part_path(&p).file_name().unwrap().to_str().unwrap(), "42.part");
+        let (one, two) = (part_path(&p), part_path(&p));
+        assert!(one != two, "a cancelled transfer must not share its file with the next");
+        assert!(one.file_name().unwrap().to_str().unwrap().starts_with("42.") && one.extension().unwrap() == "part");
         assert_eq!(final_path(&p, "ts").file_name().unwrap().to_str().unwrap(), "42.ts");
     }
 
@@ -826,7 +889,7 @@ mod tests {
         assert_eq!(path, final_path(&base, "mp4"));
         assert_eq!(last, (100_000, Some(100_000)));
         assert_eq!(std::fs::read(&path).unwrap(), body);
-        assert!(!part_path(&base).exists());
+        assert_eq!(parts_of(&base), 0);
         cleanup(&base);
     }
 
@@ -856,6 +919,83 @@ mod tests {
         let dest = temp_dest("short");
         let err = fetch_to_file(&media(url), &dest, &AtomicBool::new(false), |_, _| {}).await.unwrap_err();
         assert!(matches!(err, DlError::Incomplete { .. } | DlError::Net(_)), "got {err:?}");
+        assert!(no_leftovers(&dest));
+        cleanup(&dest);
+    }
+
+    /// Answers each connection with the next of `answers`; what each request said is returned.
+    async fn serve_each(answers: Vec<Vec<u8>>) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            for answer in answers {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let mut buf = [0u8; 2048];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                log.lock().unwrap().push(String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase());
+                let _ = sock.write_all(&answer).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        (format!("http://{addr}/video.mp4"), asked)
+    }
+
+    fn rest_of(body: &[u8], from: usize) -> Vec<u8> {
+        let mut out = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\nConnection: close\r\n\r\n",
+            body.len() - from, body.len() - 1, body.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(&body[from..]);
+        out
+    }
+
+    #[tokio::test]
+    async fn a_transfer_cut_half_way_goes_on_from_there() {
+        let body = mp4_body(4000);
+        let cut = response("200 OK", "video/mp4", body.len(), &body[..1500]);
+        let (url, asked) = serve_each(vec![cut, rest_of(&body, 1500)]).await;
+        let dest = temp_dest("resume");
+        let done = fetch_to_file(&media(url), &dest, &AtomicBool::new(false), |_, _| {}).await.unwrap();
+        assert_eq!(std::fs::read(&done).unwrap(), body);
+        assert!(asked.lock().unwrap()[1].contains("range: bytes=1500-"));
+        cleanup(&dest);
+    }
+
+    #[tokio::test]
+    async fn an_encrypted_file_is_decrypted_as_it_comes_even_when_it_is_cut() {
+        use ctr::cipher::{KeyIvInit, StreamCipher};
+        let key = crate::download_sources::MegaKey { key: [7; 16], nonce: [3; 8] };
+        let body = mp4_body(5000);
+        let mut sent = body.clone();
+        let iv = [3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0];
+        ctr::Ctr64BE::<aes::Aes128>::new(&[7; 16].into(), &iv.into()).apply_keystream(&mut sent);
+        let cut = response("200 OK", "application/octet-stream", sent.len(), &sent[..1001]);
+        let (url, _) = serve_each(vec![cut, rest_of(&sent, 1001)]).await;
+        let dest = temp_dest("mega");
+        let media = Media { cipher: Some(key), ..media(url) };
+        let done = fetch_to_file(&media, &dest, &AtomicBool::new(false), |_, _| {}).await.unwrap();
+        assert_eq!(std::fs::read(&done).unwrap(), body);
+        cleanup(&dest);
+    }
+
+    #[tokio::test]
+    async fn a_silent_host_can_be_cancelled_at_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/video.mp4", listener.local_addr().unwrap());
+        let dest = temp_dest("silent");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let result = fetch_to_file(&media(url), &dest, &cancel, |_, _| {}).await;
+        assert_eq!(result.unwrap_err(), DlError::Cancelled);
+        assert!(started.elapsed() < Duration::from_secs(3));
         assert!(no_leftovers(&dest));
         cleanup(&dest);
     }
@@ -969,6 +1109,33 @@ mod tests {
         assert_eq!(progress.first(), Some(&(0, Some(3))));
         assert_eq!(progress.last(), Some(&(3, Some(3))));
         cleanup(&base);
+    }
+
+    #[tokio::test]
+    async fn a_fragmented_mp4_stream_becomes_one_file_with_its_header_first() {
+        let boxed = |kind: &[u8; 4], fill: u8| {
+            let mut b = vec![0, 0, 0, 24];
+            b.extend_from_slice(kind);
+            b.extend_from_slice(&[fill; 16]);
+            b
+        };
+        let head = [boxed(b"ftyp", b'a'), boxed(b"moov", 0)].concat();
+        let piece = |n| [boxed(b"moof", n), boxed(b"mdat", n)].concat();
+        let playlist = b"#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\n1.m4s\n#EXTINF:4,\n2.m4s\n#EXT-X-ENDLIST\n".to_vec();
+        let base_url = serve_routes(vec![
+            ("/i.m3u8", "application/vnd.apple.mpegurl", playlist),
+            ("/init.mp4", "video/mp4", head.clone()),
+            ("/1.m4s", "video/iso.segment", piece(1)),
+            ("/2.m4s", "video/iso.segment", piece(2)),
+        ])
+        .await;
+        let dest = temp_dest("fmp4");
+        let done = fetch_hls_to_file(&format!("{base_url}/i.m3u8"), "https://e.example/", &dest, &AtomicBool::new(false), None, |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(done.extension().unwrap(), "mp4");
+        assert_eq!(std::fs::read(&done).unwrap(), [head, piece(1), piece(2)].concat());
+        cleanup(&dest);
     }
 
     #[tokio::test]
@@ -1234,7 +1401,7 @@ mod tests {
         let path = fetch_to_file(&media(url), &base, &cancel, |d, t| last = (d, t)).await.unwrap();
         assert_eq!(last, (600_000, Some(600_000)));
         assert_eq!(std::fs::read(&path).unwrap(), body);
-        assert!(!part_path(&base).exists());
+        assert_eq!(parts_of(&base), 0);
         cleanup(&base);
     }
 

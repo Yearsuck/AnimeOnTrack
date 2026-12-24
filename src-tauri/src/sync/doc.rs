@@ -10,6 +10,11 @@
 //! different from a stamp holding `false`/`0`/`null` (an explicit unfollow,
 //! un-mark or cleared tag). A remote can therefore never "delete" a decision:
 //! deleting is itself a stamped value.
+//!
+//! The dates each episode was watched on (`dates`) carry no stamp: the two lists are joined, the
+//! earliest date wins, and those above the watermark are dropped. An older build drops the whole
+//! list when it writes; the next sync of a newer one puts its own back, so the schema stays 2.
+use crate::db::watch_dates::WatchDates;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -57,6 +62,9 @@ pub struct ShowRecord {
     /// `series.user_note`, `None` inside the stamp = no note. Schema 2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<Stamp<Option<String>>>,
+    /// When each episode was watched, by canonical number.
+    #[serde(default, skip_serializing_if = "WatchDates::is_empty")]
+    pub dates: WatchDates,
 }
 
 impl ShowRecord {
@@ -114,6 +122,9 @@ pub struct ShowState {
     pub score: Option<f64>,
     #[serde(default)]
     pub note: Option<String>,
+    /// Not part of the remembered base: the lists are joined, never compared with the last sync.
+    #[serde(skip)]
+    pub dates: WatchDates,
 }
 
 /// What this device remembers about one key from its last successful sync:
@@ -146,6 +157,8 @@ pub enum FieldChange {
     Status(Option<String>),
     Score(Option<f64>),
     Note(Option<String>),
+    /// Dates this device lacks or has later.
+    Dates(WatchDates),
 }
 
 #[derive(Debug, Clone, PartialEq)]

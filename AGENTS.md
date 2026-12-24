@@ -33,6 +33,8 @@ Frontend:
 ```bash
 npx tsc --noEmit     # type-check only
 npm run build        # tsc + vite build (production bundle to dist/)
+node tools/check-css-tokens.mjs   # CI: no colour literals outside :root
+node tools/arch-check.mjs          # CI: the layers of the Rust code
 ```
 
 Full app (dev, hot-reload):
@@ -97,6 +99,21 @@ The target sites sit behind Cloudflare, which at times answers plain HTTP with a
 
 `src-tauri/src/download_safety.rs`: a finished `.part` goes through `inspect` (sniff the container, `check_structure` end to end, `contains_executable_stub`, then Defender) before it is renamed. HLS segments go through `segment_payload` while streaming: MPEG-TS is trimmed to start at the first sync byte (resync window 1 KiB) and end on a packet boundary (keeps later segments aligned), at least 80% of packets must carry `0x47`; fragmented-MP4 pieces (init / `.m4s`) pass as they are (only TS is downloadable today, fMP4 init maps are refused earlier). Validation is strict on structure but tolerant of what real hosts leave behind: MP4 must start with `ftyp` (or `moov`/`mdat`/`free`/`wide`/`skip`/`styp`, as old QuickTime files do) and hold `moov`/`moof` + `mdat`, and may end in zero padding, `free`/`skip`/`uuid` boxes or a last box cut off with under 64 KiB left; a TS file may have stray leading bytes, an incomplete last packet and up to 20% damaged packets. Test fixtures for downloader tests must be structurally valid (`mp4_body`, `ts_segment`). No third-party scanner is bundled; YARA/ClamAV/hash-feed options from the T6 plan are not implemented.
 
+### Downloading an episode
+
+`commands/download.rs` is the queue (what waits, runs or stops; `download-progress` events carry `queued|searching|downloading|
+downloaded|failed|cancelled`), `commands/download_run.rs` finds the video of one episode, `downloader.rs` moves the bytes and
+`download_sources.rs` holds the pure parsers. The order is: every server of the page the episode is on, one after another (a
+server that fails while transferring hands over to the next), then the same episode on the other sites already linked, then a
+search on every other downloadable site, then a second round after 90 s if some error may pass. Things that bite:
+
+- `transfer` continues with `Range` (3 attempts, only if the answer is a 206 at the right byte) and every wait has a limit: a
+  server that never answered used to block the queue at 0 % for ever.
+- Cancelling frees the episode at once; the old task sees its own flag and writes to its own `.part`, so the two never mix.
+- Mega is AES-CTR with the key in the link; nothing is sent to it but the file id. Fragmented MP4 over HLS writes the init map first.
+- `AOT_URLS="<page> <page>" cargo test --lib live_servers -- --ignored --nocapture` says what each server of a page gives today.
+- A failure is shown by the icon only (`DownloadIcon` with a dot); the store is `lib/episodeDownloads.ts`.
+
 ### Weight on a small computer
 
 Measure the whole process tree, not `aot-scaffold.exe`: most of the memory is WebView2's GPU process. Things that bite:
@@ -141,9 +158,28 @@ from the title or tooltip.
 
 `watch_progress.js` runs in every frame of a viewer (before the page's scripts), finds the longest video over 5 minutes and posts its position to the top page with `postMessage`; the top page keeps the last one per page (also over a reload, in `sessionStorage`) and `watch_progress.rs` reads that with `eval` every 8 s. There is no other channel: the app's IPC is never exposed to a scraped page, so treat the answer (an address and two numbers) as untrusted (`parse_answer`) and never write to the database from it. A frame that sees a new video, or a new source in the same element, asks the top page for the saved position, so a server change resumes too; it seeks once, only if the video is still under 20 s and lasts the same (3 %), and not before it plays: JW Player goes back to 0 when its play button is pressed.
 
+**The question at the end.** `EndCard` (`watch_progress.rs`) hands the page a question for a followed unseen episode: seen and the
+next one, seen, not yet (setting `player_next`: `off|button|auto`). The page draws it as a popover from the start of the closing
+credits (or 92 %), and in `auto` answers it after a 10 s countdown, which starts with the credits only when nothing comes after
+them (`auto_next_from`) and stops on a pause. The answer is one of three words in `read()`; Rust accepts it once, only for
+the episode it asked about and only when that is at its end, and emits `episode-answered`: `FinishedPrompt` in the main window, which holds
+the same question, does the marking and opens the next one on the same screen. So a hostile page can at most answer for the episode
+that is open. A window opened in place of another (`replaces`) gets `__PLAY__`: its frames ask the top page once a second whether
+to start (`waiting`/`play`), until a video plays, the viewer clicks, a minute passes or the page loads again.
+
 Positions are in `<app data>/watch_progress.json` by page address (300, not backed up nor synced), dropped at 92 %, or where the closing credits start when that is known. Crossing it emits `episode-finished` (once per window and page, only for a followed unseen episode), which `components/FinishedPrompt.tsx` turns into a question. `watch_positions` maps the 12 latest to episode ids on every site; `lib/watchPositions.ts` reads them again when the main window gets the focus.
 
-**Skipping the opening.** `follow` looks up the episode by address (`canonical_episode_at`: AniList id and number within the season), its MyAnimeList id at ani.zip and its times at AniSkip (`skip_times.rs`, `commands/skip.rs`, both kept in `web_cache`), and hands them to the top page on every read; the top page passes them to the frame that has the video, which draws the button. The button is a popover, so that the browser's top layer keeps it over the player, its ads and a full-screen video, and its clicks are taken on `window` before any listener of the page. Times taken on a video that lasts 30 s more or less are ignored, and credits with nothing after them get no button. The words come from the app with `open_episode` (`skip_labels`).
+**Skipping the opening.** `follow` looks up the episode by address (`canonical_episode_at`: AniList id and number within the
+season), its MyAnimeList id at ani.zip and its times at AniSkip (`skip_times.rs`, `commands/skip.rs`, both kept in `web_cache`):
+once for any video as soon as the window opens, and again with the length of the video once that is known, because there are
+several cuts of many episodes with the opening somewhere else (`best_for`; until then the page only trusts times taken on the
+same length, `checked`). They go to the top page on every read, which passes them to the frame that has the video, which
+draws the button. The button is a popover, so that the browser's top layer keeps it over the player, its ads and a full-screen
+video, and its clicks are taken on `window` before any listener of the page; the S key does the same from any frame. With a
+video 2 to 30 s longer or shorter only the part that is the opening either way is skipped; beyond 30 s the times are ignored,
+and so are credits with nothing after them. An automatic skip can be undone for 8 s, one over a scene (`mixed`) is never
+automatic, and an episode without an opening on AniSkip gets a jump of 1:25 that only shows while the pointer moves. The words
+come from the app with `open_episode` (`skip_labels`).
 
 ### Watch states (anime)
 
@@ -160,6 +196,12 @@ No countdown once every episode is out: `Db::next_air` (detail page) returns not
 ### Site adapters (pluggable, 10 implementations)
 
 **`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. Each site has its **own library** — switching the active site in Settings shows that site's followed series/progress without touching the others (`sources.site_id`). animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
+
+### Trailers
+
+YouTube answers error 153 to a frame whose page sends no `Referer`, which is what `tauri://localhost` (the packaged app on
+Linux and macOS) does; `npm run tauri dev` is on `http://localhost` and works, so test it on a build. There `TrailerBox` frames a page that
+`trailer_page.rs` serves on `127.0.0.1` (trailers only, hence `http://127.0.0.1:*` in `frame-src`).
 
 ### Mirror fallback
 
@@ -232,7 +274,14 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from ten sites
 
 `commands/library_export.rs` (`export_library(format)`: `json` | `mal` | `csv`) writes to the Downloads dir (fallback `<app_data>/exports`); there is no dialog plugin. `db/export.rs` reads `series` + `manga` **across all sites** (grouped by `canonical_group_keys`, highest seen episode is the raw max, not the aligned watermark) and `library_export.rs` is the pure formatter (XML escaping, CSV quoting + formula guard). No MAL id is stored (no `idMal` column), so every `mal_id` is `None` and the MAL file is empty until one is added; titles without one are counted in `omitted`. Novels add `novel_read`, `novel_unit`, `novel_volumes`, `novel_chapters` to the JSON (only titles that are novels or have progress) and use `novel_read` as the CSV progress. The UI hides the MyAnimeList button until MAL ids are stored (schema change).
 
-`import_library(content)` (`db/import.rs`) merges a JSON export, usually from another computer. It only adds: no unfollow, no unmark, local scores/notes/states win. The file has no episodes, so a show without a row becomes an `anilist-N` placeholder on the active site and its progress waits in `series.carried_seen_number` (`apply_carried_seen` applies it once episodes exist; linking and merging must keep it); the command then starts the background library import, which links the followed ones. `sync_library_from_series` counts `carried_seen_number` in the watermark, so linking to another site keeps it. Titles with no AniList id go through `CatalogIndex` (exact only); the rest are returned by name. A new export field needs `#[serde(default)]` and its merge rule here. Watch dates do not travel.
+`import_library(content)` (`db/import.rs`) merges a JSON export, usually from another computer. It only adds: no unfollow, no unmark, local scores/notes/states win. The file has no episodes, so a show without a row becomes an `anilist-N` placeholder on the active site and its progress waits in `series.carried_seen_number` (`apply_carried_seen` applies it once episodes exist; linking and merging must keep it); the command then starts the background library import, which links the followed ones. `sync_library_from_series` counts `carried_seen_number` in the watermark, so linking to another site keeps it. Titles with no AniList id go through `CatalogIndex` (exact only); the rest are returned by name. A new export field needs `#[serde(default)]` and its merge rule here.
+
+**Watch dates** (`db/watch_dates.rs`). The JSON (`watched_on`, `read_on`, `novel_log`) and the device sync (`ShowRecord.dates`)
+carry when each episode was watched, by canonical number. They wait in table `carried_dates` while the episode is not here (a
+finished show is never looked up on a site), statistics count them from there (`deduplicated_marks`), and `apply_watch_dates`
+moves them to the episode once it exists. Of two dates the earliest wins, which also repairs what an import before 1.1.0
+stamped with its own day. Progress copied from another site or computer goes through `set_seen_undated`: never stamp it with
+now, it would count as a day of watching. Manga does not travel in the device sync, only in the JSON.
 
 ### First run
 
@@ -289,7 +338,7 @@ Both statistics pages are one UI: `views/stats/StatsShell.tsx` (title, sub-tabs,
 
 **Manga statistics** (`db/manga_stats.rs`, `commands/manga_stats.rs`, behind the read memo): chapters of a title are its distinct numbers in the reader's languages plus marked ones, read up to the highest mark; a Completed title is read whole (at least AniList's total). Activity is only `via='user'` marks. Light novels count in volumes or chapters, never added to chapter figures; they join times, cards, title counts, graph and streak (`manga_novel_log`), not the heatmap, 30-day chart, hours or record. Times are estimates (5 min a chapter, 4 for manhwa/manhua, 4 h a volume, 12 min a novel chapter). Tags, authors, start year, popularity and chapter total come from AniList (`anilist/manga_facts.rs`, `db/manga_facts.rs`), asked in batches after the background details fill or with the page's button, and again after 14 days. Graph nodes are keyed by AniList id.
 
-**Year in review** (`db/recap.rs`, `views/stats/YearRecapStory.tsx`, opened from `RecapBanner` on both statistics pages; the past year until the end of February). It counts watched episodes, not written-down ones: more than 4 marks in the same second (an import, "seen up to here") are `noted` and stay out of every figure, which is why its numbers are lower than the heatmap's. Shows are named and grouped by their AniList title. The picture is a canvas; AniList's covers have no CORS header, so `local_cover` puts a copy in the covers cache and the canvas reads that one.
+**Year in review** (`db/recap.rs`, `views/stats/YearRecapStory.tsx`, opened from `RecapBanner` on both statistics pages; the past year until the end of February). It counts watched episodes, not written-down ones: more than 4 marks in the same second (an import, "seen up to here") are `noted` and stay out of every figure, which is why its numbers are lower than the heatmap's. Shows are named and grouped by their AniList title; "seasons" started and finished are canonical groups. The hours use only marks made from Pending (`live`). `recapPages` (`lib/recap.ts`) leaves out the pages with nothing to tell and `recapType` picks the trait that stands out; the pages are in `views/stats/recap/pages.tsx` and `--recap-<page>-a/-b` in `recap.css` give each its colours (`--recap-type-*` the last two and the picture). The page turns when the CSS animation of its line ends (`onAnimationEnd`), so pausing is `animation-play-state`. The picture (`recapImage.ts`, post 4:5 and story 9:16) is a canvas; AniList's covers have no CORS header, so `local_cover` puts a copy in the covers cache and the canvas reads that one.
 
 ### Google Drive backup
 
@@ -317,6 +366,13 @@ Measure frames on a production build: React's dev runtime alone makes a big list
 `src/styles.css` is a single hand-written design system — a full token set (spacing/color/radius/shadow **and** type scale `--fs-*`, weights, motion durations, focus ring), light + dark themes via `data-theme`, on a bundled **Inter variable** font (`@fontsource-variable/inter`, latin + latin-ext only, declared in `styles/fonts.css`, not a CDN). The brand accent is the logo's **red** (`--accent`/`--accent-solid`) in both themes; `--danger` stays a distinct rose. No component library, no Tailwind. Views carry **no static inline styles** — every fixed value is a class/token; only data-driven values (computed widths/colours) are inline.
 
 `src/i18n/` is a dependency-free catalog layer: `catalog/es.ts` is the source of truth for the key set, and `catalog/en.ts` + `catalog/ca.ts` (English, Catalan) are typed against `Messages` so a missing key is a `tsc` error. Counts use `{count|one|other}` in the catalog text (singular only for 1), e.g. `{count} {count|serie|series}`. Adding a language = one `catalog/xx.ts` + one entry each in `LANGS`/`CATALOGS`/`isLang` + a locale in `lib/formatNumber.ts`.
+
+**Wording.** Plain words, the same one for the same thing: a streaming place is a "web" (es, ca) or a "site" (en), never
+sitio, fuente or mirror; anime is "show(s)" in English and what was seen is "watched"; failures read "No se ha podido…",
+"No s'ha pogut…", "Couldn't…"; Catalan buttons are imperatives (Tanca, Desa); quotes are « » in es and ca, “ ” in en, and a
+text that names a button quotes it exactly. Genres are stored and filtered by AniList's English names and shown through
+`lib/genreLabel.ts` (also the themes of `distinct_catalog_genres`: a new one there needs its label); other AniList tags stay
+in English.
 
 The logo is `src-tauri/app-icon.png` (AOT monogram, red on white, rounded); the full icon set is regenerated from it via `npx tauri icon`. The Windows exe embeds the icon at **compile time** via `build.rs` (`tauri_build`) — changing `icons/icon.ico` may need a forced relink (`touch src-tauri/build.rs`) and a Windows icon-cache refresh for the new icon to show on the taskbar/desktop.
 

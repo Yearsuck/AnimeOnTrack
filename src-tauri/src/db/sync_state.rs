@@ -239,6 +239,11 @@ impl Db {
         }
 
         self.fill_user_fields(&mut map, &group_keys)?;
+        for (key, dates) in self.watch_dates_by_show(&group_keys)? {
+            if let Some(state) = map.get_mut(&key) {
+                state.dates = dates;
+            }
+        }
         Ok(map)
     }
 
@@ -480,6 +485,11 @@ impl Db {
                         tx.execute("UPDATE series SET user_note=?1 WHERE id=?2", (v, sid))?;
                     }
                 }
+                FieldChange::Dates(dates) => {
+                    for &sid in &members {
+                        self.carry_watch_dates(sid, dates)?;
+                    }
+                }
                 FieldChange::Watermark(w) => {
                     let w = *w;
                     for &sid in &members {
@@ -507,7 +517,8 @@ impl Db {
 
                         let needs_raise = w > 0.0 && eps.iter().any(|(_, num, seen)| *num <= target && !*seen);
                         if needs_raise {
-                            self.set_seen_cascade(sid, &format_ep_number(target), true)?;
+                            self.set_seen_undated(sid, &format_ep_number(target))?;
+                            self.apply_watch_dates(sid)?;
                             changed = true;
                         }
 

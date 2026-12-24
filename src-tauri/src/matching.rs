@@ -1240,10 +1240,6 @@ pub fn season_markers_compatible_with_slug(site_title: &str, site_slug: &str, ca
     }
 }
 
-pub fn season_markers_compatible(site_title: &str, catalog_titles: &[&str]) -> bool {
-    season_markers_compatible_with_slug(site_title, "", catalog_titles)
-}
-
 /// Checks if the title contains the words "live" and "action" as consecutive tokens.
 pub fn is_live_action(title: &str) -> bool {
     let norm = normalize_title(title);
@@ -2352,6 +2348,10 @@ mod tests {
             url: "u1",
         }];
         assert_eq!(best_match(&["Steins;Gate"], &sg0), None);
+    }
+
+    fn season_markers_compatible(site_title: &str, catalog_titles: &[&str]) -> bool {
+        season_markers_compatible_with_slug(site_title, "", catalog_titles)
     }
 
     #[test]

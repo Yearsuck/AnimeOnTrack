@@ -1,12 +1,35 @@
 import { useT } from "../../i18n";
+import type { Episode } from "../../types";
+import { useEpisodeDownload } from "../../lib/episodeDownloads";
 
-export type DownloadState = "none" | "queued" | "downloading" | "downloaded" | "failed";
+export type DownloadState = "none" | "queued" | "searching" | "downloading" | "downloaded" | "failed";
+
+/** An arrow into a tray. With `missed`, a dot on its corner: it was tried and could not be. */
+export function DownloadIcon({ missed = false }: { missed?: boolean }) {
+  return (
+    <svg className={missed ? "dl-icon missed" : "dl-icon"} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 12.8h10" />
+      {missed && <circle cx="13" cy="3" r="2.4" />}
+    </svg>
+  );
+}
+
+/** What an episode or chapter on its way says: percentage, or what it is waiting for. */
+function useProgressText() {
+  const t = useT();
+  return (state: DownloadState, percent: number | null) => {
+    if (state === "queued") return t("download.queued");
+    if (state === "searching") return t("download.searching");
+    return percent === null ? t("download.receiving") : `${percent} %`;
+  };
+}
+
+const isOnItsWay = (state: DownloadState) => state === "queued" || state === "searching" || state === "downloading";
 
 /** The download buttons of one episode or chapter row. */
 export function DownloadControl({
   state,
   percent = null,
-  error,
   deleteHint,
   onDownload,
   onCancel,
@@ -14,13 +37,13 @@ export function DownloadControl({
 }: {
   state: DownloadState;
   percent?: number | null;
-  error?: string | null;
   deleteHint: string;
   onDownload: () => void;
   onCancel: () => void;
   onDelete: () => void;
 }) {
   const t = useT();
+  const progressText = useProgressText();
   if (state === "downloaded") {
     return (
       <button type="button" className="btn btn-sm btn-ghost" title={deleteHint} aria-label={t("download.delete")} onClick={onDelete}>
@@ -28,28 +51,20 @@ export function DownloadControl({
       </button>
     );
   }
-  if (state === "queued" || state === "downloading") {
+  if (isOnItsWay(state)) {
     return (
       <>
-        <span className="dl-badge dl-active">
-          {percent === null ? t("download.queued") : t("download.downloading", { percent })}
-        </span>
+        <span className={state === "queued" ? "dl-badge" : "dl-badge dl-active"}>{progressText(state, percent)}</span>
         <button type="button" className="btn btn-sm" title={t("download.cancel")} aria-label={t("download.cancel")} onClick={onCancel}>
           ✕
         </button>
       </>
     );
   }
-  if (state === "failed") {
-    return (
-      <button type="button" className="btn btn-sm" title={`${t("download.failed")}${error ? `: ${error}` : ""}`} onClick={onDownload}>
-        ⚠ {t("download.retry")}
-      </button>
-    );
-  }
+  const label = t(state === "failed" ? "download.tryAgain" : "download.download");
   return (
-    <button type="button" className="btn btn-sm" title={t("download.download")} aria-label={t("download.download")} onClick={onDownload}>
-      ⬇
+    <button type="button" className="btn btn-sm" title={label} aria-label={label} onClick={onDownload}>
+      <DownloadIcon missed={state === "failed"} />
     </button>
   );
 }
@@ -65,17 +80,24 @@ export function DownloadBar({ percent }: { percent: number }) {
 
 /** What a row looks like in each state. */
 export const downloadRowClass = (state: DownloadState): string =>
-  state === "downloaded" ? " dl-row-done" : state === "queued" || state === "downloading" ? " dl-row-active" : "";
+  state === "downloaded" ? " dl-row-done" : isOnItsWay(state) ? " dl-row-active" : "";
 
 /** The state of a tile of Pendientes, next to its label. */
 export function DownloadTag({ state, percent = null }: { state: DownloadState; percent?: number | null }) {
   const t = useT();
+  const progressText = useProgressText();
   if (state === "none") return null;
-  const text = {
-    queued: t("download.queued"),
-    downloading: percent === null ? t("download.queued") : `${percent}%`,
-    downloaded: t("download.downloaded"),
-    failed: t("download.failed"),
-  }[state];
-  return <span className={`dl-tag ${state}`}>{text}</span>;
+  if (state === "failed") {
+    return (
+      <span className="dl-tag" role="img" title={t("download.missed")} aria-label={t("download.missed")}>
+        <DownloadIcon missed />
+      </span>
+    );
+  }
+  return <span className={`dl-tag ${state}`}>{state === "downloaded" ? t("download.downloaded") : progressText(state, percent)}</span>;
+}
+
+/** `DownloadTag` of an anime episode, live from the queue. */
+export function EpisodeDownloadTag({ episode }: { episode: Pick<Episode, "id" | "download_status"> }) {
+  return <DownloadTag {...useEpisodeDownload(episode)} />;
 }

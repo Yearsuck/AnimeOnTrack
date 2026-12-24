@@ -6,6 +6,7 @@ import { useStatsShape, type Shape } from "../lib/statsShape";
 import type { GenreCard, GenreCardSeries } from "../types";
 import { useFormatNumber } from "../lib/formatNumber";
 import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
+import { genreLabel } from "../lib/genreLabel";
 
 export type Datum = { name: string; count: number };
 
@@ -207,12 +208,13 @@ function GenreCardComponent({ rank, card, medium }: { rank: number; card: GenreC
       ? t("stats.genreCardsShowsOne", { n: n(card.show_count) })
       : t("stats.genreCardsShows", { n: n(card.show_count) });
   const pct = Math.round(card.share * 100);
+  const name = genreLabel(t, card.genre);
   return (
     <article className="genrecard" role="listitem">
       <div className="genrecard-rank">{rank}</div>
       <div className="genrecard-body">
         <div className="genrecard-header">
-          <h4 className="genrecard-genre" title={card.genre}>{card.genre}</h4>
+          <h4 className="genrecard-genre" title={name}>{name}</h4>
           <span className="genrecard-count">{amount}</span>
         </div>
         <div className="genrecard-meta">
@@ -224,9 +226,9 @@ function GenreCardComponent({ rank, card, medium }: { rank: number; card: GenreC
           <div className="genrecard-share-fill" style={{ width: `${pct}%`, background: categoryColor(card.genre) }} />
         </div>
         {card.top_series.length > 0 && (
-          <div className="genrecard-thumbs" role="list" aria-label={t("stats.genreCardThumbsAria", { genre: card.genre })}>
+          <div className="genrecard-thumbs" role="list" aria-label={t("stats.genreCardThumbsAria", { genre: name })}>
             {card.top_series.map((series) => (
-              <CardThumb key={series.title} series={series} label={card.genre} />
+              <CardThumb key={series.title} series={series} label={name} />
             ))}
           </div>
         )}

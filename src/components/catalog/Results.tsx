@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { genreLabel, genresByLabel } from "../../lib/genreLabel";
 
 /** What narrows the results: a count (when known), one removable chip per filter, "clear all". */
 export function ActiveFilters({
@@ -94,9 +95,9 @@ export function GenreTiles({ genres, onPick }: { genres: string[]; onPick: (genr
         {t("catalog.byGenre")}
       </h2>
       <div className="cat-genre-grid">
-        {genres.map((g) => (
+        {genresByLabel(t, genres).map((g) => (
           <button key={g} type="button" className="cat-genre" onClick={() => onPick(g)}>
-            {g}
+            {genreLabel(t, g)}
           </button>
         ))}
       </div>

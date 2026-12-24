@@ -62,6 +62,7 @@ export interface FilterChip {
 }
 
 export interface ChipLabels {
+  genre: (g: string) => string;
   format: (f: string) => string;
   status: (s: string) => string;
   sort: (s: string) => string;
@@ -80,7 +81,7 @@ export interface ChipLabels {
 export function activeFilterChips(s: CatalogFilterState, labels: ChipLabels): FilterChip[] {
   const chips: FilterChip[] = [];
   if (s.status) chips.push({ id: "status", label: labels.status(s.status), key: { kind: "status" } });
-  for (const g of s.selectedGenres) chips.push({ id: `genre:${g}`, label: g, key: { kind: "genre", genre: g } });
+  for (const g of s.selectedGenres) chips.push({ id: `genre:${g}`, label: labels.genre(g), key: { kind: "genre", genre: g } });
   if (s.format) chips.push({ id: "format", label: labels.format(s.format), key: { kind: "format" } });
   if (s.minScore !== null || s.maxScore !== null)
     chips.push({ id: "score", label: labels.score(s.minScore, s.maxScore), key: { kind: "score" } });
@@ -118,6 +119,7 @@ export function isBrowseFilter(f: CatalogFilter): boolean {
 }
 
 const NO_LABELS: ChipLabels = {
+  genre: () => "",
   format: () => "",
   status: () => "",
   sort: () => "",

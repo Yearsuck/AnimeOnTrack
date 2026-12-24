@@ -1838,7 +1838,7 @@ impl Db {
 /// key both `deduplicated_seen_episodes` and the roll-up's distinct-episode
 /// count use: mapped through the row's `RowAlign`, the raw number when the
 /// mapping has no answer, the raw text when it isn't numeric.
-fn canonical_episode_label(align: super::episode_align::RowAlign, number: &str) -> String {
+pub(crate) fn canonical_episode_label(align: super::episode_align::RowAlign, number: &str) -> String {
     match crate::db::episodes::parse_ep_number(number) {
         Some(n) => match align.to_canonical(n) {
             Some(c) => crate::db::episode_align::format_ep_number(c),
@@ -1854,6 +1854,10 @@ pub(crate) struct DeduplicatedSeenEpisode {
     pub group: String,
     pub series_id: i64,
     pub title: String,
+    /// Canonical number.
+    pub episode: String,
+    /// Says when it was watched: marked from Pending.
+    pub live: bool,
     pub seen_at: String,
     pub local_day: String,
     pub local_hour: i64,
@@ -1878,12 +1882,18 @@ impl Db {
 
         let mut stmt = self.conn.prepare(
             "SELECT e.series_id, s.title, e.number, e.seen_at,
-                    datetime(e.seen_at, 'localtime') AS local
+                    datetime(e.seen_at, 'localtime') AS local, e.id, 0,
+                    COALESCE(e.pending_seen_at = e.seen_at, 0)
              FROM episodes e
              JOIN series s ON s.id = e.series_id
              WHERE e.seen = 1 AND e.seen_at IS NOT NULL
                AND (?1 = 0 OR e.pending_seen_at = e.seen_at)
-             ORDER BY e.seen_at ASC, e.id ASC",
+             UNION ALL
+             SELECT d.series_id, s.title, d.episode, d.seen_at,
+                    datetime(d.seen_at, 'localtime'), 0, 1, d.live
+             FROM carried_dates d JOIN series s ON s.id = d.series_id
+             WHERE ?1 = 0 OR d.live = 1
+             ORDER BY 4 ASC, 6 ASC",
         )?;
 
         struct RawSeen {
@@ -1894,6 +1904,9 @@ impl Db {
             local_day: String,
             local_hour: i64,
             local_year: i32,
+            /// Waiting in `carried_dates`: its number is already the canonical one.
+            carried: bool,
+            live: bool,
         }
 
         let raw_rows = stmt
@@ -1910,6 +1923,8 @@ impl Db {
                     local_day: part(0..10),
                     local_hour: part(11..13).parse().unwrap_or_default(),
                     local_year: part(0..4).parse().unwrap_or_default(),
+                    carried: r.get(6)?,
+                    live: r.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1930,12 +1945,14 @@ impl Db {
                 cumulative: false,
             });
 
-            let canon_ep = canonical_episode_label(align, &r.number);
+            let canon_ep = if r.carried { r.number } else { canonical_episode_label(align, &r.number) };
 
             let item = DeduplicatedSeenEpisode {
                 group: group.clone(),
                 series_id: r.series_id,
                 title: r.title,
+                episode: canon_ep.clone(),
+                live: r.live,
                 seen_at: r.seen_at,
                 local_day: r.local_day,
                 local_hour: r.local_hour,
@@ -2098,8 +2115,9 @@ impl Db {
             .collect();
 
         let marks_tracked_since: Option<String> = self.conn.query_row(
-            "SELECT MIN(DATE(e.seen_at, 'localtime')) FROM episodes e
-             WHERE e.seen = 1 AND e.seen_at IS NOT NULL",
+            "SELECT DATE(MIN(at), 'localtime') FROM (
+                SELECT MIN(seen_at) AS at FROM episodes WHERE seen = 1 AND seen_at IS NOT NULL
+                UNION ALL SELECT MIN(seen_at) FROM carried_dates)",
             [],
             |r| r.get(0),
         )?;
@@ -2883,6 +2901,8 @@ impl Db {
              FROM episodes e
              WHERE e.seen = 1
                AND e.seen_at IS NOT NULL
+             UNION
+             SELECT CAST(strftime('%Y', DATE(seen_at, 'localtime')) AS INTEGER) FROM carried_dates
              ORDER BY y DESC",
         )?;
         let mut years: Vec<i32> = stmt

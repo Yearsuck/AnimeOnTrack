@@ -899,9 +899,12 @@ textarea.input {
 .poster .chip.chip-countdown {
   left: auto;
   right: 8px;
-  max-width: calc(45% - 12px);
+  max-width: calc(100% - 16px);
   color: var(--text);
   font-weight: var(--fw-semibold);
+}
+.poster .chip + .chip-countdown {
+  max-width: calc(45% - 12px);
 }
 .card-body {
   padding: 10px 10px var(--sp-3);
@@ -1529,14 +1532,25 @@ button.ep-title:focus-visible {
 .dl-tag.downloaded {
   color: var(--success);
 }
-.dl-tag.failed {
-  color: var(--danger);
+.dl-icon {
+  width: 16px;
+  height: 16px;
+  overflow: visible;
+  vertical-align: -3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.dl-error {
-  overflow-wrap: anywhere;
-  color: var(--danger);
-  font-size: var(--fs-xs);
-  margin-top: 2px;
+/* Tried and not possible: said by a dot, not by a sentence on every row. */
+.dl-icon circle {
+  fill: var(--accent);
+  stroke: none;
+}
+.dl-tag .dl-icon {
+  width: 13px;
+  height: 13px;
 }
 /* seen checkbox: interruptible transition for the base states, a one-shot
    pop keyframe only for the moment it becomes checked. */

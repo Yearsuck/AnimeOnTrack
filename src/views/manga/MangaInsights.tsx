@@ -47,7 +47,7 @@ export function MangaInsights({ stats: s }: { stats: MangaStats }) {
           note: lines(t("mangaStats.timeHelp"), novels.titles > 0 && t("mangaStats.timeHelpNovels")),
         },
         {
-          label: t("stats.completion"),
+          label: t("mangaStats.completion"),
           value: `${completion}%`,
           progress: completion,
           note: t("mangaStats.completionNote", { read: n(s.chapters_read), total: n(s.chapters_total) }),
@@ -155,7 +155,7 @@ export function MangaInsights({ stats: s }: { stats: MangaStats }) {
           note: s.streak_best > 0 ? t("mangaStats.streakBest", { count: n(s.streak_best) }) : undefined,
         },
         {
-          label: t("stats.completionSpeed"),
+          label: t("mangaStats.completionSpeed"),
           value:
             s.avg_completion_days !== null
               ? t("stats.completionSpeedValue", { days: fd(s.avg_completion_days) })

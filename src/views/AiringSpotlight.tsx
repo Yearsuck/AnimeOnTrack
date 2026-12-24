@@ -182,7 +182,7 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
                   <div className="spotlight-badges">
                     {isSeason && (
                       <span className="spotlight-badge badge-season">
-                        {t("spotlight.thisSeason") || "Esta temporada"}
+                        {t("spotlight.thisSeason")}
                       </span>
                     )}
                     {item.score != null && item.score > 0 && (
