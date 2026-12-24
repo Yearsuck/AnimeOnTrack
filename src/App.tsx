@@ -1105,12 +1105,13 @@ export default function App() {
                 including Pendientes, whose list it can invalidate by marking
                 episodes seen. `onPendingDataChanged` reloads that list
                 underneath, so closing the overlay reveals the real state
-                instead of the rows it just cleared. */}
+                instead of the rows it just cleared, and the library and the
+                season grid with them. */}
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <DetailView
                 series={selected}
                 onBack={closeSeries}
-                onChanged={onPendingDataChanged}
+                onChanged={onQuickChanged}
                 onOpenSeries={openSeries}
               />
             </Suspense>
