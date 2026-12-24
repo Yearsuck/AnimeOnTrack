@@ -913,7 +913,7 @@ export function StatsGraph({
       if (n.type === "hub") {
         const count = countsRef.current.get(n.key!) ?? 0;
         return `<span class="graph-tip"><strong>${escapeHtml(hubLabel(n.key!))}</strong> ${escapeHtml(
-          t("stats.graphSeriesCount", { count })
+          t(texts.graphCount, { count })
         )}</span>`;
       }
       const s = showById.get(n.showId!);
@@ -1113,7 +1113,7 @@ export function StatsGraph({
                 </button>
               </header>
               <p className="graph-card-meta">
-                {t("stats.graphSeriesCount", { count: counts.get(selectedHub.key) ?? 0 })},{" "}
+                {t(texts.graphCount, { count: counts.get(selectedHub.key) ?? 0 })},{" "}
                 {describe(atlas.shows.filter((s) => s.hubs.includes(selectedHub.key)))}
               </p>
               {selectedHub.folded.length > 0 && (

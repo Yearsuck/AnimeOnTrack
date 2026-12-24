@@ -243,7 +243,7 @@ export function MangaLibraryView({
       <div className="page-head">
         <h2 className="page-title">{t("nav.library")}</h2>
         <div className="spacer" />
-        <span className="muted">{t("common.seriesCount", { count: visible.length })}</span>
+        <span className="muted">{t("common.titleCount", { count: visible.length })}</span>
         {all.length > 0 && (
           <button
             type="button"

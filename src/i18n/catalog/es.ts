@@ -45,6 +45,7 @@ export const es = {
   "common.back": "← Volver",
   "common.noResults": "No hay resultados.",
   "common.seriesCount": "{count} {count|serie|series}",
+  "common.titleCount": "{count} {count|título|títulos}",
   "common.searchPlaceholder": "Buscar por nombre…",
   "common.episodeNumber": "Episodio {number}",
   "common.scan": "Buscar series",

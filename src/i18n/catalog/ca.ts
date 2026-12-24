@@ -41,6 +41,7 @@ export const ca: Messages = {
   "common.back": "← Torna",
   "common.noResults": "No hi ha resultats.",
   "common.seriesCount": "{count} {count|sèrie|sèries}",
+  "common.titleCount": "{count} {count|títol|títols}",
   "common.searchPlaceholder": "Busca pel nom…",
   "common.episodeNumber": "Episodi {number}",
   "common.scan": "Busca sèries",

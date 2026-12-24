@@ -38,6 +38,7 @@ export const en: Messages = {
   "common.back": "← Back",
   "common.noResults": "No results.",
   "common.seriesCount": "{count} {count|show|shows}",
+  "common.titleCount": "{count} {count|title|titles}",
   "common.searchPlaceholder": "Search by name…",
   "common.episodeNumber": "Episode {number}",
   "common.scan": "Find shows",

@@ -204,7 +204,9 @@ function GenreCardComponent({ rank, card, medium }: { rank: number; card: GenreC
       ? chapters
       : `${card.count > 0 ? `${chapters} · ` : ""}${t("mangaStats.volumesShort", { count: n(volumes) })}`;
   const shows =
-    card.show_count === 1
+    medium === "manga"
+      ? t("common.titleCount", { count: card.show_count })
+      : card.show_count === 1
       ? t("stats.genreCardsShowsOne", { n: n(card.show_count) })
       : t("stats.genreCardsShows", { n: n(card.show_count) });
   const pct = Math.round(card.share * 100);
