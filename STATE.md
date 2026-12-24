@@ -1,7 +1,13 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.1.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.1.0; en la rama `feature/downloads-look`, sin fusionar: lo de abajo). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## En la rama `feature/downloads-look` (sin publicar)
+- **Descargas en Pendientes**: sin texto en las casillas (se llenan mientras baja, una línea verde al borde cuando está), y
+  «Descargarlo todo» cuenta solo lo que falta por bajar.
+- **Web principal**: solo decide dónde se busca y se abre primero. Antes cambiaba la biblioteca, las listas, «Esta temporada» y
+  los episodios de la ficha; y el primer escaneo de una web nueva duplicaba series y seguía temporadas que no tocaban.
 
 ## Abierto
 - Sin probar en Windows ni Android: los capítulos para leer sin conexión. El paso de descarga del recorrido de manga solo tiene test.
