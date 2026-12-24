@@ -39,6 +39,7 @@ mod sync;
 mod cover_cache;
 #[cfg(desktop)]
 mod ui_watchdog;
+mod skip_times;
 mod watch_progress;
 mod window_fit;
 

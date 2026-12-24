@@ -1808,3 +1808,18 @@ fn a_position_reaches_the_same_episode_on_another_site() {
         .unwrap();
     assert!(plan.contains("idx_episodes_url"), "{plan}");
 }
+
+#[test]
+fn an_address_gives_the_show_and_its_own_episode_number() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("a", "https://a.example", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("show", "Some Show", None)).unwrap();
+    for number in ["3", "3.5"] {
+        db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: number.into(), title: None, url: format!("https://a.example/{number}"), released_at: None, seen: true, download_path: None, download_status: None }).unwrap();
+    }
+    assert_eq!(db.canonical_episode_at("https://a.example/3").unwrap(), None, "not linked");
+    db.conn.execute("UPDATE series SET anilist_id = 77", []).unwrap();
+    assert_eq!(db.canonical_episode_at("https://a.example/3").unwrap(), Some((77, 3)));
+    assert_eq!(db.canonical_episode_at("https://a.example/3.5").unwrap(), None);
+    assert_eq!(db.canonical_episode_at("https://a.example/9").unwrap(), None);
+}
