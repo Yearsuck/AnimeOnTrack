@@ -987,6 +987,20 @@ impl Db {
         Ok(number.filter(|n| *n >= 1.0 && n.fract() == 0.0).map(|n| (anilist_id, n as i64)))
     }
 
+    /// Minutes AniList gives to each episode of the show, when it is linked.
+    pub fn known_minutes(&self, episode_id: i64) -> Result<Option<i64>> {
+        let minutes = self
+            .conn
+            .query_row(
+                "SELECT c.duration FROM episodes e JOIN series s ON s.id = e.series_id
+                 JOIN anilist_catalog c ON c.id = s.anilist_id WHERE e.id = ?1",
+                [episode_id],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?;
+        Ok(minutes.flatten())
+    }
+
     /// For each address of an unseen episode, that episode and the same one on the other sites.
     /// Stops after `limit` addresses that have one. Grouping the library is the slow part: once.
     pub fn episode_ids_at(&self, urls: &[String], limit: usize) -> Result<Vec<Vec<i64>>> {

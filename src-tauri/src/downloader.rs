@@ -148,6 +148,18 @@ pub struct StagedPart {
     source_url: String,
 }
 
+impl StagedPart {
+    /// See `download_safety::far_too_short`.
+    pub fn far_too_short(&self, episode_minutes: Option<i64>) -> bool {
+        crate::download_safety::mp4_seconds(&self.part)
+            .is_some_and(|seconds| crate::download_safety::far_too_short(seconds, episode_minutes))
+    }
+
+    pub async fn discard(self) {
+        let _ = tokio::fs::remove_file(&self.part).await;
+    }
+}
+
 /// Inspect a finished `.part` file, rename it to `<base>.<ext>` and set Mark
 /// of the Web. Deletes the `.part` file on rejection.
 pub async fn finalize_staged(staged: StagedPart) -> Result<PathBuf, DlError> {
