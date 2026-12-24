@@ -218,6 +218,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **What do I watch?**: say how long you have (30 minutes to 3 hours) and Pending puts together a list of episodes that fits, with the time each one starts and when you finish.
 * **Continue watching**: what you left halfway goes on top of Pending, one click away.
 * **Resume**: close the player halfway and the episode opens at the same minute next time, also when you change server. Pending and the title page show the time you reached.
+* **Your server first**: the player opens on the server you last chose and watched on that site, instead of the site's first one, which is often a deleted video. The server buttons show their real name (Mega, Voe, YourUpload), not "Option 1".
 * **The next one, one click away**: at the end of an episode the app asks whether to mark it as seen, or mark it and open the next. Nothing is marked without your answer. Desktop only, and kept on this computer.
 
 ### 🔄 Signed In-App Updates

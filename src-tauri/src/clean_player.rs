@@ -188,6 +188,24 @@ pub fn script_for(url: &str) -> String {
     format!("({})({})", CLEAN_SCRIPT, config_json(url))
 }
 
+/// The buttons that change server, on the sites with several of them that have a name. Not the whole
+/// switcher: it can also hold "next episode" or "autoplay", which must never be pressed by itself.
+const SERVER_BUTTONS: &[(&str, &str)] = &[
+    ("tioanime", "#episode-options a"),
+    ("animeflv", ".server-frames button"),
+    ("jkanime", ".bg-servers a.servers"),
+    ("monoschinos", "button.srv"),
+];
+
+/// Page script that opens the server the user last watched on (see `server_memory.js`), for a site
+/// that has one to remember.
+pub fn server_memory_script(url: &str) -> Option<String> {
+    let ids = site_ids_for_url(url);
+    let (_, buttons) = SERVER_BUTTONS.iter().find(|(site, _)| ids.contains(site))?;
+    let config = serde_json::json!({ "buttons": buttons }).to_string();
+    Some(include_str!("server_memory.js").replace("__CONFIG__", &config))
+}
+
 /// Keep applying the clean layout to `win` until it closes. Fire-and-forget
 /// (runs on the async runtime, never blocks the main thread): polls the page
 /// (condition-based, bounded) until a player appears, then re-checks slowly so
@@ -554,6 +572,20 @@ try{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_server_memory_only_knows_real_server_buttons() {
+        for (site, buttons) in SERVER_BUTTONS {
+            let base = all_sites().iter().find(|s| s.id == *site).unwrap().default_base_url;
+            let script = server_memory_script(&format!("{base}/x")).unwrap();
+            assert!(script.contains(&serde_json::json!({ "buttons": buttons }).to_string()));
+            let page = std::fs::read_to_string(format!("tests/fixtures/{site}_episode.html")).unwrap();
+            let found = scraper::Html::parse_document(&page).select(&scraper::Selector::parse(buttons).unwrap()).count();
+            assert!(found > 1, "{site}: {found}");
+        }
+        assert!(server_memory_script("https://aniwaves.pro/watch/x").is_none());
+        assert!(server_memory_script("https://anilist.co/anime/1").is_none());
+    }
 
     #[test]
     fn poll_tolerates_transient_errors_but_stops_when_gone() {
