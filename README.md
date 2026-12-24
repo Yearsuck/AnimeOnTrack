@@ -210,6 +210,11 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Distraction-Free Playback**: Dedicated viewer window mode isolates the video stream and server switcher, stripping menus, banners, and third-party page clutter (`clean_player.rs`).
 * **Comprehensive Ad & Tracker Shield**: EasyList, EasyPrivacy, the uBlock lists and a curated host list are enforced at the network layer, inside the embedded players too (Windows). The lists update themselves every few days, pop-ups are answered with a dummy window so a click goes to the player, and transparent click-hijack layers are neutralized (`ad_block.rs`). Settings shows how many requests were blocked.
 
+### ⏯️ Picks up where you left it
+
+* **Resume**: close the player halfway and the episode opens at the same minute next time, also when you change server. Pending and the title page show the time you reached.
+* **The next one, one click away**: at the end of an episode the app asks whether to mark it as seen, or mark it and open the next. Nothing is marked without your answer. Desktop only, and kept on this computer.
+
 ### 🔄 Signed In-App Updates
 * **One-Click Auto-Updates**: Checks GitHub for newer releases in the background with manual "Check now" controls in Settings (`UpdateBanner.tsx`).
 * **Cryptographically Signed**: Every release payload is signed with a private key and verified host-side before installation.
