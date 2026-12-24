@@ -1,7 +1,7 @@
 //! Last answer of the heavy read commands (library, Pending, airing, stats), kept until the data
 //! changes. The key is SQLite's `total_changes()` (the app writes through one
 //! connection, so any write bumps it) less the writes of `Db::quietly`, a caller-chosen scope, and the current
-//! minute, because these answers also depend on the clock (what has aired).
+//! minute (or quarter of an hour), because these answers also depend on the clock (what has aired).
 //!
 //! `commands/heavy_reads.rs` works them out again in the background, so a screen seldom waits.
 
