@@ -122,6 +122,9 @@ search on every other downloadable site, then a second round after 90 s if some 
 - Cancelling frees the episode at once; the old task sees its own flag and writes to its own `.part`, so the two never mix.
 - A server can answer with a perfectly good video that is not the episode (YourUpload's `novideo.mp4`): it is refused by name, and
   so is any MP4 under a quarter of the length AniList gives to an episode (`far_too_short`).
+- `commands/download_check.rs` looks at the files behind the rows 5 s after starting, and when one is missing on playing it: a file
+  that is gone, that decoy or one far too short stop counting as downloaded. Only the decoy is deleted (`is_decoy`, its exact
+  length). Nothing is concluded without the downloads folder, or with it empty: the disk may not be connected.
 - Mega is AES-CTR with the key in the link; nothing is sent to it but the file id. Fragmented MP4 over HLS writes the init map first.
 - `AOT_URLS="<page> <page>" cargo test --lib live_servers -- --ignored --nocapture` says what each server of a page gives today.
 - A tile of Pending shows its download on itself, without words (`DownloadTag`): it fills while the file arrives, a line on the
@@ -144,7 +147,8 @@ opens the phone's player (`lib/playLocal.ts` decides). Unlike the viewer windows
   address of the episode's page: change both.
 - Full screen is the window's (`setFullscreen`), not the page's.
 - The browser fires `pause` just before `ended`: look at `video.ended` before taking a pause for the viewer's.
-- WebView2 cannot play a `.ts` (a download in pieces): on Windows `open_player` hands it to the computer's own player.
+- WebView2 cannot play a `.ts` (a download in pieces): on Windows `open_player` hands it to the computer's
+  own player, and `Player` asks it to when the next episode is one (`next_outside`).
 - The skip times are looked up when a download ends (`remember_skip_times`) and stay in `web_cache` for when there is no connection.
 
 ### Weight on a small computer
@@ -245,7 +249,7 @@ scanned, the first site searched, and where an episode opens (`episode_sources` 
   stands for a show is chosen by `row_rank` (`db/series.rs`: most episodes, a real row before an `anilist-N` placeholder,
   followed, cover, oldest) and dates, counts and kind come from the whole group (`SiteFacts`).
 - A scan links its new rows to AniList before anything else (`link_scanned_rows`, only those rows), or every show is there twice
-  until the background pass. A follow is carried to a new row only for the same AniList id: by title, season 1 took the follow
+  until the background pass. A title that finds nothing is tried again with its macrons spelled out (`spell_long_vowels`: ō is "ou"). A follow is carried to a new row only for the same AniList id: by title, season 1 took the follow
   of a season 3 that a site calls the same.
 - A command that reads the page of a stored row uses that row's site (`site_of_series`), not the main one.
 - Sites list as airing shows that ended years ago. AniList settles it for the linked ones; an unlinked, unfollowed one needs a date
