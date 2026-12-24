@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 16 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v0.39.0; `develop` lleva 17 PR sin publicar, ver «En `develop` sin publicar»). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Abierto
@@ -100,6 +100,16 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Android: compila y funciona en un móvil real, pero **no se publica instalador** todavía.
 
 ## En `develop` sin publicar
+- **La primera vez (#332, 2026-12-24)**. Plan y medidas: `docs/superpowers/plans/2026-12-24-first-run.md`.
+  - Tras el idioma sale «¿Qué has visto ya?»: trae la lista pública de AniList o MyAnimeList por nombre de usuario (o el
+    archivo de MyAnimeList), sagas enteras con un clic y pegar una lista. También desde Biblioteca y Pendientes vacías,
+    Ajustes y Ctrl+K. «▶ Ver» en el Catálogo abre el primer episodio que falta.
+  - animeyt.cc titula igual todas las temporadas: sus secuelas no se enlazaban y ahora sí. Lo que se está viendo y no está en
+    la web activa se busca en las demás.
+  - Probado en Windows con el ejecutable de release y datos vacíos: 575 títulos de AniList, marcar, guardar, Pendientes y
+    Death Note hasta el reproductor. Sin verificar: Linux y Android a mano, un archivo real de MyAnimeList, una lista privada
+    y pegar una lista en la pantalla real (solo tests).
+  - El catálogo de arranque publicado tiene unos dos meses; subir uno nuevo espera el permiso del autor.
 - **Tanda de la noche del 2026-12-24** (#315-#326 y #328-#331, sin release a petición del autor). Sin migración ni cambio del
   formato de sincronización. Plan y medidas: `docs/superpowers/plans/2026-12-23-overnight-adblock-motion-speed.md`.
   - **Bloqueo de anuncios (#317)**: el filtro llega a los reproductores incrustados (antes solo a la página), las listas se
