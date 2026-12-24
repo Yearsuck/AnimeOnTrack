@@ -164,6 +164,54 @@ impl AlignPreload {
 }
 
 impl Db {
+    /// `row_align` of many rows in three passes, for the statistics and the progress sync,
+    /// which align every row with a seen mark (four statements per row, one by one).
+    pub(crate) fn row_aligns(
+        &self,
+        series_ids: &[i64],
+        now: i64,
+    ) -> Result<std::collections::HashMap<i64, RowAlign>> {
+        let mut linked: Vec<(i64, i64)> = Vec::new();
+        for chunk in series_ids.chunks(5000) {
+            let ids = chunk.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT id, anilist_id FROM series WHERE id IN ({ids}) AND anilist_id IS NOT NULL"
+            ))?;
+            for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+                linked.push(row?);
+            }
+        }
+        let anilist_ids: Vec<i64> = linked.iter().map(|&(_, al)| al).collect();
+        let preload = self.align_preload(&anilist_ids, now)?;
+
+        // The episode numbers only decide anything for a later season (offset > 0).
+        let offset_ids: Vec<i64> = linked
+            .iter()
+            .filter(|(_, al)| preload.offset.get(al).is_some_and(|&o| o > 0))
+            .map(|&(id, _)| id)
+            .collect();
+        let mut numbers: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+        for chunk in offset_ids.chunks(5000) {
+            let ids = chunk.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+            let mut stmt = self
+                .conn
+                .prepare(&format!("SELECT series_id, number FROM episodes WHERE series_id IN ({ids})"))?;
+            for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+                let (id, number) = row?;
+                numbers.entry(id).or_default().push(number);
+            }
+        }
+
+        let linked: std::collections::HashMap<i64, i64> = linked.into_iter().collect();
+        Ok(series_ids
+            .iter()
+            .map(|&id| {
+                let numbers = numbers.get(&id).into_iter().flatten().map(String::as_str);
+                (id, preload.row_align(linked.get(&id).copied(), numbers))
+            })
+            .collect())
+    }
+
     /// Batched equivalent of `episode_offset` + the aired-count query of
     /// `row_align` for every id in `anilist_ids`.
     pub(crate) fn align_preload(&self, anilist_ids: &[i64], now: i64) -> Result<AlignPreload> {
@@ -330,7 +378,10 @@ mod tests {
             ids.push((sid, al, max));
         }
         let pre = db.align_preload(&al_ids, now).unwrap();
+        let sids: Vec<i64> = ids.iter().map(|&(sid, ..)| sid).collect();
+        let batched = db.row_aligns(&sids, now).unwrap();
         for (sid, al, max) in ids {
+            assert_eq!(batched[&sid], db.row_align(sid, now).unwrap(), "batched series {sid}");
             let nums: Vec<String> = (1..=max).map(|n| n.to_string()).collect();
             let got = pre.row_align(al, nums.iter().map(|s| s.as_str()));
             assert_eq!(got, db.row_align(sid, now).unwrap(), "series {sid}");

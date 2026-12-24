@@ -23,6 +23,12 @@ debug info only) and runs in ~13 s. The sandbox overrides the Tauri config, whic
 `CARGO_TARGET_DIR` (`src-tauri/target-sandbox`, ignored) or every switch between running and testing rebuilds the crate.
 Rust unit tests are unlikely to hit Windows Application Control / Smart App Control blocking the freshly-built test binary (`os error 4551`, "Una directiva de Control de aplicaciones bloqueó este archivo") — this is a machine-level policy issue unrelated to the code; if it happens, verify via `cargo build` + manual app testing instead of fighting it.
 
+Timings of the heavy reads, on a **copy** of a real database (never the live one; the test writes to it):
+`AOT_PERF_DB=<copy> cargo test --release --manifest-path src-tauri/Cargo.toml --lib <name> -- --ignored --nocapture`
+with `<name>` = `perf_hot_reads` (reads) or `perf_write_passes` (one pass of the startup writes). Run them one at a
+time, each on its own fresh copy (`commands/perf_bench.rs`; `AOT_PERF_DUMP=<file>`, one file per test, writes the
+outputs to compare two builds).
+
 Frontend:
 ```bash
 npx tsc --noEmit     # type-check only

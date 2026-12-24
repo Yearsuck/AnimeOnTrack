@@ -4365,3 +4365,46 @@ fn a_dropped_show_weighs_as_its_score_or_as_zero() {
     assert_eq!(w["Drama"], super::scores::taste_weight(Some(8.0)), "dropped and scored counts as its score");
     assert_eq!(w["Sports"], 2.0, "paused keeps the followed weight");
 }
+
+#[test]
+fn affinity_labels_come_from_anilist_else_the_site_and_the_first_scored_row_wins() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+    let add = |src: i64, slug: &str, title: &str, anilist: Option<i64>, genres: &[&str]| {
+        let id = db.upsert_series(src, &mk_airing(slug, title, None)).unwrap();
+        if let Some(al) = anilist {
+            db.set_anilist_id(id, al).unwrap();
+        }
+        let genres: Vec<String> = genres.iter().map(|g| g.to_string()).collect();
+        db.insert_series_genres(id, &genres).unwrap();
+        id
+    };
+    db.conn
+        .execute_batch(
+            "INSERT INTO anilist_catalog (id, title, url, sort_order) VALUES (1, 'Twin', 'u', 0), (2, 'Tags only', 'u', 1);
+             INSERT INTO anilist_catalog_genres (anilist_id, genre) VALUES (1, 'Action');
+             INSERT INTO anilist_catalog_tags (anilist_id, tag, rank) VALUES (1, 'Isekai', 80), (1, 'Minor', 20), (2, 'Magic', 90);",
+        )
+        .unwrap();
+    // AniList genres replace the site's; the two rows are one show.
+    let first = add(a, "twin", "Twin", Some(1), &["Comedia"]);
+    let second = add(b, "twin", "Twin", Some(1), &["Drama"]);
+    // With tags but no AniList genre, the site genres still count.
+    let tagged = add(a, "tags", "Tags only", Some(2), &["Romance"]);
+    // No label at all: its follow says nothing, even beside a labelled namesake.
+    let bare = add(a, "bare", "Namesake", None, &[]);
+    add(b, "bare", "Namesake", None, &["Sports"]);
+    for id in [first, second, tagged, bare] {
+        db.set_followed(id, true).unwrap();
+    }
+    db.conn.execute("UPDATE series SET user_score = 10 WHERE id = ?1", [first]).unwrap();
+    db.conn.execute("UPDATE series SET user_score = 0 WHERE id = ?1", [second]).unwrap();
+
+    let got = db.get_genre_affinity_across_sites().unwrap();
+    let want: HashMap<String, f64> = [("Action", 3.0), ("Isekai", 3.0), ("Magic", 2.0), ("Romance", 2.0), ("Sports", 0.0)]
+        .into_iter()
+        .map(|(g, w)| (g.to_string(), w))
+        .collect();
+    assert_eq!(got, want);
+}
