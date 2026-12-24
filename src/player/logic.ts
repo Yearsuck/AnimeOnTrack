@@ -1,6 +1,6 @@
 // What the player decides, apart from the video itself. The rules are those of the viewer windows
 // (`src-tauri/src/watch_progress.js`): change them in both.
-import type { PlayerTimes, SkipSegment } from "../types";
+import type { PlayerEpisode, PlayerTimes, SkipSegment } from "../types";
 
 /** Nearly every opening lasts 90 seconds. */
 export const JUMP = 85;
@@ -52,6 +52,12 @@ export function resumeAt(leftAt: [number, number] | null, duration: number): num
   const [t, d] = leftAt;
   const same = Math.abs(duration - d) < Math.max(30, d * 0.03);
   return same && t >= 60 && t < duration ? t - 5 : null;
+}
+
+/** Where the next episode is watched: in this player, in the computer's own or on its site. */
+export function nextIn(info: Pick<PlayerEpisode, "next_downloaded" | "next_outside">): "here" | "outside" | "site" {
+  if (!info.next_downloaded) return "site";
+  return info.next_outside ? "outside" : "here";
 }
 
 export type Action =

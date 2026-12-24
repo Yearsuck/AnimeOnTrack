@@ -495,6 +495,8 @@ export interface PlayerEpisode extends FinishedEpisode {
   /** Seconds, and length of the video it was left in. */
   left_at: [number, number] | null;
   end: SkipMode;
+  /** The next one is downloaded, but only the computer's own player can show it (a `.ts` on Windows). */
+  next_outside: boolean;
 }
 
 export interface SkipSegment {
