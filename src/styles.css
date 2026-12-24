@@ -2569,6 +2569,47 @@ body:has(.update-banner) .scan-widget {
 .detail-hero.has-banner {
   padding-top: var(--sp-8);
 }
+/* Drawn at a quarter of its size and enlarged, so that the blur costs little. */
+.detail-glow {
+  position: absolute;
+  /* Under the back button too; `.view-panel` keeps it over the page. */
+  z-index: -1;
+  inset: -60px calc(-1 * var(--sp-5)) auto;
+  height: 560px;
+  overflow: hidden;
+  opacity: 0.28;
+  transition: opacity var(--dur-slow) var(--ease-out);
+  -webkit-mask-image: radial-gradient(ellipse 75% 100% at 22% 0%, black, transparent);
+  mask-image: radial-gradient(ellipse 75% 100% at 22% 0%, black, transparent);
+  pointer-events: none;
+}
+[data-theme="light"] .detail-glow {
+  opacity: 0.2;
+}
+/* A banner already colours the top, and the text must stay readable over both. */
+.detail-hero.has-banner .detail-glow {
+  opacity: 0.12;
+}
+.detail-glow img {
+  display: block;
+  width: 25%;
+  height: 25%;
+  object-fit: cover;
+  /* Not as bright as a white cover (nor, in the light theme, as dark as a black one): the grey
+     text is over it. */
+  filter: blur(14px) saturate(1.8) brightness(0.65);
+  transform: scale(4);
+  transform-origin: 0 0;
+  animation: glow-in 700ms var(--ease-out);
+}
+[data-theme="light"] .detail-glow img {
+  filter: blur(14px) saturate(1.8) brightness(1.4);
+}
+@keyframes glow-in {
+  from {
+    opacity: 0;
+  }
+}
 .detail-banner {
   position: absolute;
   inset: 0 0 auto 0;
