@@ -116,6 +116,8 @@ The target sites sit behind Cloudflare, which at times answers plain HTTP with a
 
 Ad scripts listen on `window` in the capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go, so the docked server buttons did nothing (seen on Linux with TioAnime). `clean_player::GUARD_SCRIPT` is injected before any page script and keeps such listeners away from events on `.aot-sw`. Test a change with real clicks (`xdotool` on the sandbox display), `element.click()` alone proves less.
 
+The page is polled every 120 ms for the first 8 seconds (`OPENING`), so that the raw page is hardly seen, then every 900 ms.
+
 Between the player root and the video, every wrapper gets `.aot-wrap` (static, so the video is sized by the player and not by them): a 16:9 box in there (Gogoanime)
 made the video taller than the window, and the server bar covered its subtitles and controls.
 
@@ -257,10 +259,16 @@ quality term are untouched. Writes bump `total_changes()`, so `read_memo.rs` dro
 
 ### Read memo
 
-`read_memo.rs` keeps the last JSON of the heavy reads (`list_library`, `list_pending`, `pending_count`, `list_airing`,
-`list_airing_season`, the watch summary and insights, manga and score statistics) until
-`total_changes()` moves, the minute changes or the scope differs. It relies on the app writing through the single
-`state.db` connection: a second writing connection would serve stale answers.
+`read_memo.rs` keeps the last JSON of the heavy reads (Pending and its count, the library, airing, both statistics pages, the
+catalogue's filter lists, the taste behind the deck) until `Db::changes()` moves, the minute changes or the scope differs. It
+relies on the app writing through the single `state.db` connection: a second writing connection would serve stale answers.
+
+`commands/heavy_reads.rs` lists those reads (`reads!`, the first screens first) and, on desktop, works out again in a thread
+what has gone stale, through a read-only connection (`Db::open_reader`), so that opening a screen finds the answer ready. A
+new heavy read goes in that list and its command calls `answer`; it must not write. The thread only prepares what was asked
+for in the last 5 minutes and has one time budget for everything (`SHARE`): a limit per read adds up to half a core
+while something writes all the time. Jobs that fill in AniList's data for minutes write through `Db::quietly`, which leaves the
+answers standing until the next minute, and end with `count_quiet_writes`. Never use it for something the user did.
 
 ### Stats (franchise roll-up)
 
