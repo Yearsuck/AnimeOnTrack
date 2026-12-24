@@ -101,6 +101,8 @@ export const ca: Messages = {
   "pending.catchUpFailed": "{title}: no s'ha pogut marcar com a vist.",
   "pending.undo": "Desfés",
   "pending.undoUnavailable": "{title}: ja no es pot desfer, hi ha episodis vistos més recents.",
+  "watch.continue": "Continua mirant",
+  "watch.minutesLeft": "{count|queda|queden} {count} min",
   "watch.leftAt": "El vas deixar a {at} de {total}",
   "watch.finished": "Has arribat al final de l’episodi {number}. El marco com a vist?",
   "watch.seenAndNext": "Vist, i veure el {number}",

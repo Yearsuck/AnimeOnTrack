@@ -2,23 +2,23 @@
 // again whenever this window gets the focus back: that is when the viewer comes from watching.
 import { useSyncExternalStore } from "react";
 import { watchPositions } from "../api";
-import type { WatchPosition } from "../types";
+import { watchTarget } from "./watchTarget";
+import type { Episode, PendingGroup, Series, WatchPosition } from "../types";
 
 let positions: ReadonlyMap<number, WatchPosition> = new Map();
 const listeners = new Set<() => void>();
-let reading = false;
+let reading: Promise<void> | null = null;
 
-export async function readWatchPositions(): Promise<void> {
-  if (reading) return;
-  reading = true;
-  try {
-    positions = new Map((await watchPositions()).map((p) => [p.episode_id, p]));
-    listeners.forEach((l) => l());
-  } catch (e) {
-    console.error("watchPositions failed", e);
-  } finally {
-    reading = false;
-  }
+/** Never rejects. */
+export function readWatchPositions(): Promise<void> {
+  reading ??= watchPositions()
+    .then((all) => {
+      positions = new Map(all.map((p) => [p.episode_id, p]));
+      listeners.forEach((l) => l());
+    })
+    .catch((e) => console.error("watchPositions failed", e))
+    .finally(() => (reading = null));
+  return reading;
 }
 
 function subscribe(listener: () => void) {
@@ -35,6 +35,32 @@ function subscribe(listener: () => void) {
 
 export function useWatchPosition(episodeId: number): WatchPosition | undefined {
   return useSyncExternalStore(subscribe, () => positions.get(episodeId));
+}
+
+/** Every known position, last watched first. */
+export function useWatchPositions(): ReadonlyMap<number, WatchPosition> {
+  return useSyncExternalStore(subscribe, () => positions);
+}
+
+/** The pending episodes left halfway, last watched first, one per show. Not the downloaded ones:
+ *  the player of the computer opens those, from the start. */
+export function leftHalfway(
+  groups: readonly PendingGroup[],
+  known: ReadonlyMap<number, WatchPosition>,
+  limit: number,
+): { series: Series; episode: Episode; position: WatchPosition }[] {
+  if (known.size === 0) return [];
+  const byEpisode = new Map(groups.flatMap((g) => g.episodes.map((episode) => [episode.id, { series: g.series, episode }])));
+  const shows = new Set<number>();
+  const out = [];
+  for (const [id, position] of known) {
+    const found = byEpisode.get(id);
+    if (!found || shows.has(found.series.id) || watchTarget(found.episode) === "download") continue;
+    shows.add(found.series.id);
+    out.push({ ...found, position });
+    if (out.length === limit) break;
+  }
+  return out;
 }
 
 /** 754 -> "12:34", 3754 -> "1:02:34". */

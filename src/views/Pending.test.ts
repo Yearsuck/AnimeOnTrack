@@ -28,6 +28,7 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 vi.mock("../i18n", () => ({ useT: () => (key: string, vars?: { count?: number }) => (vars?.count === undefined ? key : `${key}:${vars.count}`) }));
 vi.mock("../api", () => ({
+  watchPositions: vi.fn(() => Promise.resolve([])),
   getActiveSite: vi.fn(() => Promise.resolve({ id: "animeflv" })),
   listPending: vi.fn(() => Promise.resolve([])),
 }));

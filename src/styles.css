@@ -463,6 +463,10 @@ a:focus-visible {
 /* ---------- Filter bar (Catálogo search/filters) ---------- */
 
 /* ---------- Layout ---------- */
+/* Beside the buttons of its row, `anywhere` lets a one-word title break in two. */
+.page-head .page-title {
+  overflow-wrap: break-word;
+}
 /* One-line explanation under a page title. Optional, but when a view uses it
    the treatment is the same everywhere instead of an inline muted span. */
 /* Generic flex row used to lay out a button/input group inline. Was
@@ -3120,6 +3124,8 @@ select.settings-select {
   }
 }
 .pending-list {
+  /* What sits above it comes and goes: the rows are placed from here (flipList). */
+  position: relative;
   display: grid;
   gap: var(--sp-4);
 }
