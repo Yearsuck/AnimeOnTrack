@@ -47,7 +47,7 @@ The app's SQLite DB lives at `%APPDATA%\com.animeontrack.app\animeontrack.sqlite
 
 ### Debug sandbox (reproduce bugs without touching your data)
 
-`node tools/sandbox/start.mjs [--fresh|--release]` runs the app on a **copy** of the real DB under a separate Tauri identifier (own data dir and WebView2 profile), with the WebView2 remote-debugging port open; `tools/sandbox/cdp.mjs` then calls any Tauri command, evals JS, or probes whether the UI/IPC is responsive. See `tools/sandbox/README.md` — notably, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` *replaces* Tauri's default WebView2 args, and omitting them makes the release app's IPC stall (a tooling artifact that looks like a real hang). A Windows *application hang* (event 1002) never writes `panic.log`; debug it with `cdb -pv -p <pid> -c "~*kn 28; q"` and local symbols.
+`node tools/sandbox/start.mjs [--fresh|--release|--no-port]` runs the app on a **copy** of the real DB under a separate Tauri identifier (own data dir and WebView2 profile), with the WebView2 remote-debugging port open (Windows Defender can kill the app for it without a word: `--no-port` leaves it out); `tools/sandbox/cdp.mjs` then calls any Tauri command, evals JS, or probes whether the UI/IPC is responsive. See `tools/sandbox/README.md` — notably, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` *replaces* Tauri's default WebView2 args, and omitting them makes the release app's IPC stall (a tooling artifact that looks like a real hang). A Windows *application hang* (event 1002) never writes `panic.log`; debug it with `cdb -pv -p <pid> -c "~*kn 28; q"` and local symbols.
 
 ### CI/CD (GitHub Actions)
 
