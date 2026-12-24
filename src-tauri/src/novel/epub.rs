@@ -1,7 +1,8 @@
 //! The text of an EPUB: the ZIP container, the package file and its reading order. Only what
 //! a book needs to be read as plain paragraphs; images, styles and fonts are never unpacked.
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -14,6 +15,8 @@ use super::text::{collapse, extract, is_front_matter, repeats_heading, MAX_CHARS
 /// Largest single text file unpacked (a whole volume in one file is about 1 MB).
 const MAX_ENTRY_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
+/// And all of them together: a small file can unpack to far more than any book.
+const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy)]
 struct Entry {
@@ -26,6 +29,8 @@ struct Entry {
 struct Archive<'a> {
     bytes: &'a [u8],
     entries: HashMap<String, Entry>,
+    /// Bytes that may still be unpacked.
+    left: Cell<u64>,
 }
 
 fn le16(b: &[u8], at: usize) -> Result<usize> {
@@ -60,7 +65,7 @@ impl<'a> Archive<'a> {
             entries.insert(String::from_utf8_lossy(name).into_owned(), entry);
             at += 46 + name_len + extra + comment;
         }
-        Ok(Self { bytes, entries })
+        Ok(Self { bytes, entries, left: Cell::new(MAX_TOTAL_BYTES) })
     }
 
     fn text(&self, name: &str) -> Result<String> {
@@ -71,14 +76,19 @@ impl<'a> Archive<'a> {
             .bytes
             .get(data..data.saturating_add(entry.packed))
             .ok_or_else(|| anyhow!("the EPUB is cut short"))?;
+        let limit = MAX_ENTRY_BYTES.min(self.left.get());
+        if limit == 0 {
+            bail!("the EPUB unpacks to far too much");
+        }
         let mut out = Vec::new();
         match entry.method {
-            0 => out.extend_from_slice(packed),
+            0 => out.extend_from_slice(&packed[..packed.len().min(limit as usize)]),
             8 => {
-                DeflateDecoder::new(packed).take(MAX_ENTRY_BYTES).read_to_end(&mut out).context("unpack the EPUB")?;
+                DeflateDecoder::new(packed).take(limit).read_to_end(&mut out).context("unpack the EPUB")?;
             }
             other => bail!("the EPUB uses compression {other}, which is not supported"),
         }
+        self.left.set(self.left.get().saturating_sub(out.len() as u64));
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 }
@@ -137,7 +147,10 @@ fn read_package(zip: &Archive) -> Result<Package> {
         .select(&sel("itemref"))
         .filter(|r| r.value().attr("linear") != Some("no"))
         .filter_map(|r| files.get(r.value().attr("idref")?).cloned())
-        .collect();
+        .collect::<Vec<_>>();
+    // A file named again and again would be unpacked and parsed again and again.
+    let mut listed = HashSet::new();
+    let spine = spine.into_iter().filter(|file| listed.insert(file.clone())).collect();
     let titles = contents.map(|name| read_titles(zip, &name)).unwrap_or_default();
     Ok(Package { spine, titles })
 }
@@ -279,6 +292,20 @@ pub(crate) mod tests {
             ("OEBPS/Text/ch1b.xhtml", "<html><head><title/></head><body><p>Still one.</p><script>evil()</script></body></html>"),
             ("OEBPS/Text/ch2.xhtml", "<html><body><p>Two.</p></body></html>"),
         ])
+    }
+
+    #[test]
+    fn a_file_listed_twice_is_read_once_and_unpacking_has_a_limit() {
+        let data = zip(&[
+            ("META-INF/container.xml", r#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#),
+            ("c.opf", r#"<package><manifest><item id="a" href="a.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="a"/></spine></package>"#),
+            ("a.xhtml", "<html><body><p>One.</p></body></html>"),
+        ]);
+        assert_eq!(read_book(&data).unwrap().paragraphs, ["One."]);
+        let archive = Archive::open(&data).unwrap();
+        archive.left.set(5);
+        assert_eq!(archive.text("a.xhtml").unwrap().len(), 5);
+        assert!(archive.text("a.xhtml").is_err());
     }
 
     #[test]

@@ -41,6 +41,7 @@ mod swipe;
 mod sync;
 mod trailer_page;
 mod video_server;
+mod viewer_guard;
 mod cover_cache;
 #[cfg(desktop)]
 mod ui_watchdog;
@@ -144,6 +145,24 @@ fn no_view_transitions<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("no-view-transitions")
         .js_init_script("delete Document.prototype.startViewTransition;".to_string())
         .build()
+}
+
+/// The app's commands are for its own two windows. A viewer window holds a scraped page, which
+/// could load the app's own address and be taken for a local one.
+fn may_call(window: &str) -> bool {
+    window == "main" || window == commands::PLAYER_WINDOW
+}
+
+fn only_app_windows<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if may_call(invoke.message.webview_ref().label()) {
+            return handler(invoke);
+        }
+        invoke.resolver.reject("not allowed from this window");
+        true
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -301,7 +320,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(only_app_windows(tauri::generate_handler![
             commands::scan_airing,
             commands::list_airing,
             commands::load_series_episodes,
@@ -488,9 +507,20 @@ pub fn run() {
             commands::novel_mark_read,
             commands::novel_source_search,
             commands::novel_set_source_match,
-        ])
+        ]))
         .run(context)
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod window_tests {
+    #[test]
+    fn only_the_app_windows_call_commands() {
+        assert!(super::may_call("main") && super::may_call("player"));
+        for other in ["viewer-1", "scraper-1", "cover-1", "Main", ""] {
+            assert!(!super::may_call(other), "{other}");
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

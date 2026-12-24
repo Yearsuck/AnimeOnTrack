@@ -181,6 +181,13 @@ hidden windows being built, toggling full screen hung the app in every run. The 
 - `ad_block/lists.rs` downloads the public lists every 4 days (`!#include` and `!#if` are followed: most uBlock rules live in yearly included files) into `<app data>/filters`; `filters/lists.txt.gz` is the fallback and what Linux compiles. The app's own rules are in `filters/aot.txt`; keep video and images out of them. See `filters/README.md`.
 - `AOT_ADBLOCK_LOG=<file>` writes every request with its verdict: start there when an ad gets through or a player stops.
 
+### What a viewer window may do
+
+The app's commands answer only to the `main` and `player` windows (`only_app_windows`, `lib.rs`): a new window of the app that
+calls commands goes in `may_call`. Viewer windows go only to public web addresses, save no download and get no permission but
+autoplay (`viewer_guard.rs`, Windows). `watch_progress` takes no notice of a page that reports an address other than the one its
+window shows.
+
 ### Clean player and click hijacking
 
 Ad scripts listen on `window` in the capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go, so the docked server buttons did nothing (seen on Linux with TioAnime). `clean_player::GUARD_SCRIPT` is injected before any page script and keeps such listeners away from events on `.aot-sw`. Test a change with real clicks (`xdotool` on the sandbox display), `element.click()` alone proves less.

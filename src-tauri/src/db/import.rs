@@ -6,6 +6,7 @@
 //! dates they were watched on wait in `carried_dates` (`watch_dates.rs`).
 
 use super::manga::{NewManga, READING_STATUSES};
+use super::manga_novels::MAX_READ;
 use super::scores::{normalize_note, validate_score};
 use super::watch_dates::{clean_date, WatchDates, WatchMark};
 use super::Db;
@@ -52,6 +53,9 @@ impl Db {
     fn import_manga_dates(&self, id: i64, m: &MangaExport) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         for (number, mark) in &m.read_on {
+            if number.parse::<f64>().is_ok_and(|n| n.abs() > MAX_READ as f64) {
+                continue;
+            }
             let Some(at) = clean_date(&mark.at) else { continue };
             self.conn.execute(
                 "INSERT INTO manga_progress (manga_id, number, read_at, via) VALUES (?1, ?2, ?3, ?4)
@@ -69,7 +73,8 @@ impl Db {
             self.conn.execute(
                 "INSERT INTO manga_novel_log (manga_id, at, delta) SELECT ?1, ?2, ?3
                  WHERE NOT EXISTS (SELECT 1 FROM manga_novel_log WHERE manga_id=?1 AND at=?2 AND delta=?3)",
-                params![id, at, step.delta],
+                // Statistics add these up: SQLite fails the whole query on an overflow.
+                params![id, at, step.delta.clamp(-MAX_READ, MAX_READ)],
             )?;
         }
         tx.commit()?;
@@ -146,7 +151,8 @@ impl Db {
             rows = vec![sid];
         }
 
-        let seen = a.highest_seen_episode.floor() as i64;
+        // The file can say any number.
+        let seen = (a.highest_seen_episode.floor() as i64).min(MAX_READ);
         let dates = dates_of(a);
         let status = a.watch_status.as_deref().filter(|s| WATCH_STATUSES.contains(s));
         let backlog = a.backlog_status.as_deref().filter(|s| matches!(*s, "want" | "discarded"));
@@ -242,17 +248,18 @@ impl Db {
              WHERE id=?1",
             params![
                 id,
-                m.novel_read.unwrap_or(0).max(0),
+                m.novel_read.unwrap_or(0).clamp(0, MAX_READ),
                 m.novel_unit.as_deref().filter(|u| matches!(*u, "volume" | "chapter")),
-                m.novel_volumes,
-                m.novel_chapters,
+                m.novel_volumes.map(|n| n.clamp(0, MAX_READ)),
+                m.novel_chapters.map(|n| n.clamp(0, MAX_READ)),
                 score_of(m.user_score),
                 note_of(&m.user_note),
             ],
         )?;
         if m.highest_chapter_read > 0.0 {
             // `backfill`: it was not read today, so statistics must not count it.
-            self.set_manga_read_cascade_via(id, &m.highest_chapter_read.to_string(), true, "backfill")?;
+            let highest = m.highest_chapter_read.min(MAX_READ as f64);
+            self.set_manga_read_cascade_via(id, &highest.to_string(), true, "backfill")?;
         }
         self.import_manga_dates(id, m)?;
         Ok(())
@@ -413,6 +420,25 @@ mod tests {
         assert_eq!(one(&new, read), 2);
         assert_eq!(one(&new, "SELECT SUM(delta) FROM manga_novel_log"), 2, "a second import adds nothing");
         assert_eq!(file_of(&new).manga, file.manga);
+    }
+
+    #[test]
+    fn absurd_numbers_in_a_file_are_bounded() {
+        let db = Db::open(":memory:").unwrap();
+        let src = site(&db);
+        let mut file = file_of(&old_pc());
+        file.anime[0].highest_seen_episode = 1e300;
+        file.manga = vec![serde_json::from_value(serde_json::json!({
+            "anilist_id": 9, "title": "N", "highest_chapter_read": 1e300, "novel_read": i64::MAX,
+            "novel_chapters": i64::MAX, "read_on": {"1e300": {"at": "2026-05-01 10:00:00", "live": true}}, "followed": true, "reading_status": "reading", "genres": [],
+            "novel_log": [{"at": "2026-05-01 10:00:00", "delta": i64::MAX}, {"at": "2026-05-02 10:00:00", "delta": i64::MAX}]
+        }))
+        .unwrap()];
+        db.import_library(src, &file).unwrap();
+        assert_eq!(one(&db, "SELECT SUM(delta) FROM manga_novel_log"), 2 * MAX_READ);
+        assert_eq!(one(&db, "SELECT MAX(novel_read, novel_chapters) FROM manga"), MAX_READ);
+        assert_eq!(one(&db, "SELECT MAX(carried_seen_number) FROM series"), MAX_READ);
+        assert_eq!(one(&db, "SELECT CAST(MAX(CAST(number AS REAL)) AS INTEGER) FROM manga_progress"), MAX_READ);
     }
 
     fn other_pc() -> LibraryExport {

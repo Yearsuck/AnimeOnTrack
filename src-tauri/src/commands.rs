@@ -76,6 +76,7 @@ mod web_cache;
 mod skip;
 mod local_player;
 pub use local_player::*;
+pub(crate) use local_player::WINDOW as PLAYER_WINDOW;
 #[cfg_attr(mobile, allow(unused_imports))]
 pub(crate) use skip::skip_segments;
 mod manga;

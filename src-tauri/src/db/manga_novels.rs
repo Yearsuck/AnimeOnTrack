@@ -14,7 +14,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 /// Upper bound for a typed number: a typo must not store a nonsense counter.
-const MAX_READ: i64 = 100_000;
+pub(super) const MAX_READ: i64 = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NovelProgress {

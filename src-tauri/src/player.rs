@@ -253,10 +253,16 @@ impl EpisodePlayer for AppWindowPlayer {
                         return !left_blank.load(Ordering::Relaxed);
                     }
                     left_blank.store(true, Ordering::Relaxed);
-                    !crate::ad_block::is_blocked_navigation(to, Some(&page))
+                    // No `file:`, app schemes or addresses of this computer and its network.
+                    crate::scraper_engine::navigation_allowed(to.as_str())
+                        && !crate::ad_block::is_blocked_navigation(to, Some(&page))
                 })
+                // An accepted download is saved without a word, and ads push programs.
+                .on_download(|_webview, _event| false)
                 .build()?)
         })?;
+        // Before `install`, which is what sends the window to the page.
+        crate::viewer_guard::deny_permissions(&win);
         crate::ad_block::install(&win, &url);
         store_blocked_count_on_close(&win);
         if watched {
