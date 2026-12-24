@@ -25,6 +25,8 @@ export interface TutorialStep {
   goes?: boolean;
   /** It happens on the title's detail page. */
   detail?: boolean;
+  /** Asks how to play the episodes, which only the desktop windows do. */
+  playback?: boolean;
   /** Fine in either mode (it is where the mode gets changed). */
   anyMedia?: boolean;
   /** Only to read: "Next" goes on, even when `doneWhen` could do it too. */
@@ -76,6 +78,7 @@ const ANIME_STEPS: readonly TutorialStep[] = [
     view: "pending",
     targets: (s) => [OPEN_MENU, ...inBlock(".split")(s)],
   },
+  { id: "playback", titleKey: "tutorial.playback.title", bodyKey: "tutorial.playback.body", playback: true },
   {
     id: "download",
     titleKey: "tutorial.download.title",
@@ -245,6 +248,11 @@ const MANGA_STEPS: readonly TutorialStep[] = [
 ];
 
 export const TOURS: Record<Media, readonly TutorialStep[]> = { anime: ANIME_STEPS, manga: MANGA_STEPS };
+
+/** The steps of a tour on this kind of device. */
+export function stepsOf(tour: Media, desktop: boolean): readonly TutorialStep[] {
+  return desktop ? TOURS[tour] : TOURS[tour].filter((s) => !s.playback);
+}
 
 /** Where the user has to be for `step`, when they are somewhere else. */
 export function missingPlace(step: TutorialStep, s: TourState, tour: Media): "view" | "detail" | null {

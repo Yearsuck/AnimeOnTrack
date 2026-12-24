@@ -1,7 +1,14 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.2.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-24 (publicada: v1.3.0; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## Lo que trae la v1.3.0 (2026-12-24, #341)
+- **Un solo botón al final**: «Siguiente episodio», que marca el que acaba, y una ✕. Con «Pasar al siguiente» espera 5 segundos
+  mientras se llena el contorno. Los cuadros sobre el vídeo dejan ver la imagen. El recorrido de anime pregunta si saltar la intro
+  y si pasar solo. Plan: `docs/superpowers/plans/2026-12-24-next-episode-button.md`.
+- Probado en Windows con vídeos reales, en el reproductor propio y en TioAnime. Sin verificar: la prueba de punta a punta de Linux
+  (adaptada, no ejecutada) y el modo de movimiento reducido.
 
 ## Lo que trae la v1.2.0 (2026-12-24, #338-#340)
 - **Descargas en Pendientes**: sin texto en las casillas (se llenan mientras baja, una línea verde al borde cuando está), y
@@ -53,7 +60,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   una web real.
 
 ## Publicado
-- Última versión: **v1.2.0** (2026-12-24), descrita arriba. Antes, **v1.1.0** (2026-12-24), también arriba.
+- Última versión: **v1.3.0** (2026-12-24), descrita arriba. Antes, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la

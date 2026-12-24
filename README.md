@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.2.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.3.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v120">What's New in v1.2.0</a></li>
+    <li><a href="#whats-new-in-v130">What's New in v1.3.0</a></li>
+    <li><a href="#previous-release-v120">Previous release: v1.2.0</a></li>
     <li><a href="#previous-release-v110">Previous release: v1.1.0</a></li>
     <li><a href="#previous-release-v100">Previous release: v1.0.0</a></li>
     <li><a href="#previous-release-v0390">Previous release: v0.39.0</a></li>
@@ -232,7 +233,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Continue watching**: what you left halfway goes on top of Pending, one click away.
 * **Resume**: close the player halfway and the episode opens at the same minute next time, also when you change server. Pending and the title page show the time you reached.
 * **Your server first**: the player opens on the server you last chose and watched on that site, instead of the site's first one, which is often a deleted video. The server buttons show their real name (Mega, Voe, YourUpload), not "Option 1".
-* **Next episode from the player**: when the closing credits start, the player asks whether you have seen the episode: seen and on to the next one, just seen, or not yet. The next one opens on the same screen, with the server you last chose, and starts by itself. Settings can make it go on after a short countdown, or turn it off. Nothing is marked without your answer, unless you choose the countdown. Desktop only.
+* **Next episode from the player**: when the closing credits start, a **Next episode** button shows over the video: it marks this one as watched and opens the next one on the same screen, with the server you last chose. It can go on by itself after 5 seconds, while the outline of the button fills; a pause stops it, and the ✕ leaves the episode unmarked. The tour asks how you want it, and Settings changes it or turns it off. Nothing is marked without your answer, unless you choose the countdown. Desktop only.
 
 ### 🔄 Signed In-App Updates
 * **One-Click Auto-Updates**: Checks GitHub for newer releases in the background with manual "Check now" controls in Settings (`UpdateBanner.tsx`).
@@ -440,7 +441,19 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.2.0
+## What's New in v1.3.0
+
+* **One button at the end of an episode**: "Next episode", which also marks the one you have just watched, and a ✕ to leave it as it is.
+* **On to the next one by itself**: with that turned on, the app waits 5 seconds while the outline of the button fills. Pause the video and it stays where it is.
+* **Buttons that let you see the video**: what the app draws over an episode is now see-through, and turns solid under the pointer.
+* **Choose it once**: the anime tour asks whether to skip the opening and the credits, and whether to go on by itself. If you already use the app, your settings stay as they were: turn both on in Settings, or take the tour again.
+* **Known limits**: the new button and the tour step have been tried by hand on Windows only, not on Linux. There is no Android package yet. On Windows, downloads saved as `.ts` open in your computer's own player.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.2.0
 
 * **A player of its own**: downloaded episodes open in a window of the app. It skips the opening and the credits, goes on where you left off, shows a picture as you move along the timeline, changes the speed and moves on to the next episode.
 * **Downloads you can trust**: a clip that a site shows in place of a deleted video is no longer taken for the episode, and the ones you already had can be downloaded again. A file you moved or deleted stops showing as downloaded.

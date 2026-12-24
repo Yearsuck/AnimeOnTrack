@@ -200,10 +200,12 @@ from the title or tooltip.
 
 `watch_progress.js` runs in every frame of a viewer (before the page's scripts), finds the longest video over 5 minutes and posts its position to the top page with `postMessage`; the top page keeps the last one per page (also over a reload, in `sessionStorage`) and `watch_progress.rs` reads that with `eval` every 8 s. There is no other channel: the app's IPC is never exposed to a scraped page, so treat the answer (an address and two numbers) as untrusted (`parse_answer`) and never write to the database from it. A frame that sees a new video, or a new source in the same element, asks the top page for the saved position, so a server change resumes too; it seeks once, only if the video is still under 20 s and lasts the same (3 %), and not before it plays: JW Player goes back to 0 when its play button is pressed.
 
-**The question at the end.** `EndCard` (`watch_progress.rs`) hands the page a question for a followed unseen episode: seen and the
-next one, seen, not yet (setting `player_next`: `off|button|auto`). The page draws it as a popover from the start of the closing
-credits (or 92 %), and in `auto` answers it after a 10 s countdown, which starts with the credits only when nothing comes after
-them (`auto_next_from`) and stops on a pause. The answer is one of three words in `read()`; Rust accepts it once, only for
+**The question at the end.** `EndCard` (`watch_progress.rs`) hands the page a question for a followed unseen episode: one button, the
+next one (which marks this one as seen; just that when there is none), and a × for not yet (setting `player_next`:
+`off|button|auto`). The page draws it as a popover from the start of the closing credits (or 92 %), and in `auto` answers it
+after 5 s, while the outline of the box fills. The count starts with the credits only when nothing comes after them, else 7 s
+before the end (`auto_next_from`), and stops on a pause. `src/player/EndCard.tsx` is the same box in the app's player: change
+both. What is drawn over a video is see-through (`GLASS`, `--pl-glass`) and solid under the pointer. The answer is one of three words in `read()`; Rust accepts it once, only for
 the episode it asked about and only when that is at its end, and emits `episode-answered`: `FinishedPrompt` in the main window, which holds
 the same question, does the marking and opens the next one on the same screen. So a hostile page can at most answer for the episode
 that is open. A window opened in place of another (`replaces`) gets `__PLAY__`: its frames ask the top page once a second whether
