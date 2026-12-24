@@ -895,6 +895,7 @@ export const ca: Messages = {
   "download.statusFailed": "{count} per tornar a provar",
   "download.downloadPending": "Descarrega els pendents ({count})",
   "download.downloadAllPending": "Descarrega-ho tot ({count})",
+  "download.stopAll": "Atura les descàrregues ({count})",
   "download.nothingPending": "No hi ha episodis pendents que es puguin descarregar.",
   "download.batchQueued": "{count} {count|afegit|afegits} a la cua.",
   "download.batchError": "No s'ha pogut afegir a la cua.",

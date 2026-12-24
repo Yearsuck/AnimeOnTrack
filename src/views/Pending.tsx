@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade, undoSeen } from "../api";
+import { cancelAllDownloads, cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade, undoSeen } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { playLocal, playLocalError } from "../lib/playLocal";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
-import { useDownloadsLeft } from "../lib/episodeDownloads";
+import { useDownloadsActive, useDownloadsLeft } from "../lib/episodeDownloads";
 import { episodeTarget } from "../lib/episodeTarget";
 import { DownloadIcon, EpisodeDownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
@@ -77,6 +77,17 @@ export function Pending({
   }, [loaded, groups]);
   const [queueing, setQueueing] = useState(false);
   const [queueMsg, setQueueMsg] = useState<string | null>(null);
+
+  async function stopDownloads() {
+    try {
+      await cancelAllDownloads();
+      setQueueMsg(null);
+      await load();
+    } catch (e) {
+      console.error("cancelAllDownloads failed", e);
+      setQueueMsg(t("errors.generic", { detail: String(e) }));
+    }
+  }
 
   async function downloadAll() {
     setQueueing(true);
@@ -194,16 +205,22 @@ export function Pending({
   // reported by the backend, not by anything done on this screen.
   useEffect(() => {
     let cancelled = false;
-    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
-      if (cancelled || !isDownloadOver(payload)) return;
-      load()
+    // Stopping everything ends a hundred downloads at once: one reading is enough for them.
+    let timer: number | undefined;
+    const reload = () =>
+      void load()
         .then((fresh) => {
           if (!cancelled && !isDownloading(fresh)) setQueueMsg(null);
         })
         .catch((e) => console.error("listPending failed after a download:", e));
+    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
+      if (cancelled || !isDownloadOver(payload)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reload, 150);
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       void unlisten.then((off) => off()).catch(() => {});
     };
   }, [load]);
@@ -428,6 +445,7 @@ export function Pending({
   }
 
   const toDownload = useDownloadsLeft(groups);
+  const downloading = useDownloadsActive();
   const episodeCount = groups.reduce((n, g) => n + g.episodes.length, 0);
 
   return (
@@ -447,6 +465,11 @@ export function Pending({
             }}
           >
             {t(planning ? "plan.close" : "plan.open")}
+          </button>
+        )}
+        {downloading > 1 && (
+          <button type="button" className="btn" onClick={() => void stopDownloads()}>
+            {t("download.stopAll", { count: downloading })}
           </button>
         )}
         {toDownload > 0 && (

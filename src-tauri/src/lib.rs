@@ -420,6 +420,7 @@ pub fn run() {
             commands::download_all_pending,
             commands::delete_series_downloads,
             commands::cancel_download,
+            commands::cancel_all_downloads,
             commands::active_downloads,
             commands::delete_download,
             commands::get_downloads_size,

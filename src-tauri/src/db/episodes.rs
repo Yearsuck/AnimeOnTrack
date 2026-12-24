@@ -1244,6 +1244,18 @@ impl Db {
 
     /// Clear the download_path and download_status columns for the given
     /// episode IDs — called after the on-disk file has been deleted.
+    pub fn clear_unfinished_downloads(&self, episode_ids: &[i64]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for id in episode_ids {
+            tx.execute(
+                "UPDATE episodes SET download_path = NULL, download_status = NULL
+                 WHERE id=?1 AND COALESCE(download_status, '') <> 'downloaded'",
+                [id],
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
     pub fn clear_download_columns(&self, episode_ids: &[i64]) -> Result<()> {
         for &id in episode_ids {
             self.conn.execute(

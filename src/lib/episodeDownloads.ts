@@ -81,3 +81,6 @@ export function useEpisodeDownload(episode: Pick<Episode, "id" | "download_statu
 
 export const useDownloadsLeft = (groups: Parameters<typeof downloadsLeft>[0]): number =>
   useSyncExternalStore(subscribe, useCallback(() => downloadsLeft(groups, live), [groups]));
+
+/** How many are queued or on their way, whatever show they are of. */
+export const useDownloadsActive = (): number => useSyncExternalStore(subscribe, () => live.size);

@@ -898,6 +898,7 @@ export const es = {
   "download.statusFailed": "{count} por volver a intentar",
   "download.downloadPending": "Descargar pendientes ({count})",
   "download.downloadAllPending": "Descargar todo ({count})",
+  "download.stopAll": "Parar descargas ({count})",
   "download.nothingPending": "No hay episodios pendientes que se puedan descargar.",
   "download.batchQueued": "{count} {count|añadido|añadidos} a la cola.",
   "download.batchError": "No se ha podido añadir a la cola.",

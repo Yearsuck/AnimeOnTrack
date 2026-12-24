@@ -878,6 +878,7 @@ export const en: Messages = {
   "download.statusFailed": "{count} to try again",
   "download.downloadPending": "Download pending ({count})",
   "download.downloadAllPending": "Download all ({count})",
+  "download.stopAll": "Stop downloads ({count})",
   "download.nothingPending": "No pending episodes can be downloaded.",
   "download.batchQueued": "{count} added to the queue.",
   "download.batchError": "Couldn't add to the queue.",

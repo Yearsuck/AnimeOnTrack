@@ -418,6 +418,9 @@ export const savePlayerPosition = (
   position: { seconds: number; duration: number; finished: boolean; ask: boolean },
 ) => invoke<void>("save_player_position", { episodeId, ...position });
 
+/** Empties the queue: the running ones too. Answers how many there were. */
+export const cancelAllDownloads = () => invoke<number>("cancel_all_downloads");
+
 export const cancelDownload = (episodeId: number) =>
   invoke<void>("cancel_download", { episodeId });
 
