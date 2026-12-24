@@ -860,6 +860,7 @@ export const en: Messages = {
   "download.onDisk": "Downloaded: works without internet",
   "download.meteredBlocked":
     "The download is stopped to save mobile data. To go on, turn on “Use mobile data” in Settings.",
+  "download.fileMissing": "the downloaded file isn't there. Did you move or delete it?",
   "download.openPlayerFailed": "Couldn't open the video: {error}",
   "download.playOffline": "▶ Watch offline",
   "download.cancel": "Cancel download",

@@ -877,6 +877,7 @@ export const ca: Messages = {
   "download.onDisk": "Descarregat: es veu sense internet",
   "download.meteredBlocked":
     "La descàrrega està aturada per no gastar dades mòbils. Per continuar, activa «Fes servir dades mòbils» a Ajustos.",
+  "download.fileMissing": "no es troba el fitxer descarregat. L'has mogut o esborrat?",
   "download.openPlayerFailed": "No s'ha pogut obrir el vídeo: {error}",
   "download.playOffline": "▶ Mira sense connexió",
   "download.cancel": "Cancel·la la descàrrega",

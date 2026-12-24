@@ -881,6 +881,7 @@ export const es = {
   "download.onDisk": "Descargado: se ve sin internet",
   "download.meteredBlocked":
     "La descarga está parada para no gastar datos móviles. Para seguir, activa «Usar datos móviles» en Ajustes.",
+  "download.fileMissing": "no se encuentra el archivo descargado. ¿Lo has movido o borrado?",
   "download.openPlayerFailed": "No se ha podido abrir el vídeo: {error}",
   "download.playOffline": "▶ Ver sin conexión",
   "download.cancel": "Cancelar descarga",
