@@ -16,6 +16,7 @@ import { RelatedRow } from "../components/detail/RelatedRow";
 import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
 import "../styles/animesheet.css";
 import "../styles/related-nav.css";
+import { genreLabel } from "../lib/genreLabel";
 
 // In-app info sheet for a catalog title: the data the catalog already holds
 // plus AniList's description, relations and trailer (get_anime_extras). Used
@@ -450,7 +451,7 @@ function AnimeSheet({
               <ul className="sheet-genres" aria-label={t("animeSheet.genres")}>
                 {genres.map((g) => (
                   <li key={g} className="tag">
-                    {g}
+                    {genreLabel(t, g)}
                   </li>
                 ))}
               </ul>

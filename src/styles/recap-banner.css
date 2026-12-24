@@ -1,12 +1,21 @@
 /* The way into the year in review, on top of the statistics. */
+.recap-entry {
+  display: grid;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+.recap-years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
 .recap-banner {
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-4);
   width: 100%;
-  min-height: 84px;
-  margin-bottom: var(--sp-4);
+  min-height: 104px;
   padding: var(--sp-3) var(--sp-5);
   overflow: hidden;
   border: 0;
@@ -36,8 +45,8 @@
   margin: calc(-1 * var(--sp-3)) 0 calc(-1 * var(--sp-3)) auto;
 }
 .recap-banner-covers img {
-  width: 76px;
-  height: 108px;
+  width: 88px;
+  height: 124px;
   margin: -12px 0 0 -14px;
   border-radius: var(--radius-sm);
   object-fit: cover;

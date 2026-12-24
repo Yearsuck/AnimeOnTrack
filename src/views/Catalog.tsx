@@ -9,6 +9,7 @@ import {
 } from "../api";
 import { useT } from "../i18n";
 import { createFilterCache } from "../lib/createFilterCache";
+import { genreLabel } from "../lib/genreLabel";
 import { formatLabel, sortFormats } from "../lib/formatLabel";
 import { useFormatNumber } from "../lib/formatNumber";
 import { PosterCard, posterMetaLine, stopCardEvent } from "../components/PosterCard";
@@ -129,6 +130,7 @@ export function Catalog({
     chips,
     ...tools
   } = useCatalogFilters(catalogFilterCache, {
+    genre: (g) => genreLabel(t, g),
     format: (f) => formatLabel(t, f),
     status: (s) => (s in STATUS_LABEL ? t(STATUS_LABEL[s]) : s),
     sort: (s) => t("catalog.sortChip", { sort: s in SORT_LABEL ? t(SORT_LABEL[s]) : s }),

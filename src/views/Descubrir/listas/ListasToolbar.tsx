@@ -6,6 +6,7 @@ import { formatLabel } from "../../../lib/formatLabel";
 import { MIN_SCORE_OPTIONS, type ListasFilterState, type SortKey, type StatusFilter } from "./types";
 import "../../../styles/filters.css";
 import "../../../styles/catalog.css";
+import { genreLabel, genresByLabel } from "../../../lib/genreLabel";
 
 export interface ListasToolbarProps {
   filterState: ListasFilterState;
@@ -83,7 +84,7 @@ export function ListasToolbar({
   for (const f of filterState.selectedFormats)
     chips.push({ id: `fmt:${f}`, label: formatLabel(t, f), remove: () => onFormatChange("") });
   for (const g of filterState.selectedGenres)
-    chips.push({ id: `genre:${g}`, label: g, remove: () => onToggleGenre(g) });
+    chips.push({ id: `genre:${g}`, label: genreLabel(t, g), remove: () => onToggleGenre(g) });
   if (filterState.minScore != null)
     chips.push({
       id: "score",
@@ -239,7 +240,7 @@ export function ListasFilterDrawer({
         <fieldset className="cat-drawer-group">
           <legend className="cat-drawer-legend">{t("catalog.genres")}</legend>
           <div className="chip-row">
-            {availableGenres.map((g) => {
+            {genresByLabel(t, availableGenres).map((g) => {
               const active = filterState.selectedGenres.includes(g);
               return (
                 <Chip
@@ -248,7 +249,7 @@ export function ListasFilterDrawer({
                   aria-pressed={active}
                   onClick={() => onToggleGenre(g)}
                 >
-                  {g}
+                  {genreLabel(t, g)}
                 </Chip>
               );
             })}

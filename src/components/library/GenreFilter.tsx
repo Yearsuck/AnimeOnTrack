@@ -8,6 +8,7 @@ import {
   visibleGenres,
   type GenreFilterState,
 } from "../../lib/genreFilter";
+import { genreLabel, genresByLabel } from "../../lib/genreLabel";
 
 const CAP = 12;
 
@@ -26,7 +27,7 @@ export function GenreFilter({
   const t = useT();
   const [showAll, setShowAll] = useState(false);
   if (options.length === 0) return null;
-  const shown = visibleGenres(options, value, showAll, CAP);
+  const shown = visibleGenres(genresByLabel(t, options), value, showAll, CAP);
   const hidden = options.length - shown.length;
   return (
     <div className="filter-group">
@@ -43,14 +44,14 @@ export function GenreFilter({
               className={`chip-toggle${mark !== "neutral" ? ` active chip-${mark}` : ""}`}
               onClick={() => onChange(cycleGenre(value, g))}
               aria-pressed={mark !== "neutral"}
-              aria-label={t("library.genreChipAria", { genre: g, state: t(`library.genreState.${mark}`) })}
+              aria-label={t("library.genreChipAria", { genre: genreLabel(t, g), state: t(`library.genreState.${mark}`) })}
             >
               {mark !== "neutral" && (
                 <span className="chip-state" aria-hidden="true">
                   {mark === "include" ? "+" : "−"}
                 </span>
               )}
-              {g}
+              {genreLabel(t, g)}
             </button>
           );
         })}

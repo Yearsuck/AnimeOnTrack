@@ -307,6 +307,17 @@ impl Db {
         // (hourly stats). It counts only while it equals `seen_at`, so
         // un-marking and re-marking elsewhere invalidates it by itself.
         ensure_column(&self.conn, "episodes", "pending_seen_at", "TEXT")?;
+        // carried_dates: when episodes were watched according to another computer, while the
+        // episode itself is not here (see `watch_dates.rs`).
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS carried_dates (
+                series_id INTEGER NOT NULL,
+                episode TEXT NOT NULL,
+                seen_at TEXT NOT NULL,
+                live INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (series_id, episode)
+            ) WITHOUT ROWID;",
+        )?;
         // Offline downloads: path to the local video file and its current
         // download state ("downloading" | "downloaded" | "failed" | NULL).
         ensure_column(&self.conn, "episodes", "download_path", "TEXT")?;
@@ -899,6 +910,7 @@ impl Db {
 }
 
 mod export;
+pub mod watch_dates;
 mod web_cache;
 mod import;
 pub use import::ImportReport;
@@ -930,6 +942,7 @@ pub mod sync_state;
 
 pub use series::SwipeHistoryRow;
 pub use catalog::{CatalogAiringMeta, CatalogFilter, SeriesBannerScore};
+pub use episodes::SearchContext;
 pub use airing::{EpisodeSourceCandidate, PendingSort};
 pub(crate) use airing::is_csp_displayable_cover;
 pub(crate) use episodes::parse_ep_number;

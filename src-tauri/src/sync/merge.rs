@@ -30,6 +30,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::db::watch_dates::{keep_earliest, WatchDates};
 use crate::sync::doc::{
     ApplyOp, BaseEntry, FieldChange, ShowRecord, ShowState, Stamp, SyncDoc, SYNC_SCHEMA_VERSION,
 };
@@ -206,6 +207,19 @@ fn merge_field<T: Clone>(
     FieldOutcome { out, local_won, apply }
 }
 
+/// Both lists of dates in one, up to the last episode seen.
+fn merge_dates(local: Option<&ShowState>, remote: Option<&ShowRecord>, watermark: f64) -> WatchDates {
+    let mut out = WatchDates::new();
+    for dates in [local.map(|l| &l.dates), remote.map(|r| &r.dates)].into_iter().flatten() {
+        for (episode, mark) in dates {
+            if crate::db::parse_ep_number(episode).is_some_and(|n| n <= watermark + 1e-9) {
+                keep_earliest(&mut out, episode, mark.clone());
+            }
+        }
+    }
+    out
+}
+
 pub fn merge(input: &MergeInput) -> MergeOutput {
     let keys: BTreeSet<&str> = input
         .local
@@ -328,7 +342,22 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
         );
         take(nt.local_won, nt.apply.map(FieldChange::Note));
 
+        let dates = merge_dates(local, remote, m.out.as_ref().map_or(0.0, |s| s.v));
+        // A show this device never had arrives with its dates; one it deleted does not come back.
+        let news: WatchDates = match local {
+            None if key_in_base => WatchDates::new(),
+            _ => dates
+                .iter()
+                .filter(|(ep, date)| local.and_then(|l| l.dates.get(*ep)) != Some(*date))
+                .map(|(ep, date)| (ep.clone(), date.clone()))
+                .collect(),
+        };
+        if !news.is_empty() {
+            apply.push(ApplyOp { key: key.to_string(), anilist_id, title: title.clone(), change: FieldChange::Dates(news) });
+        }
+
         let record = ShowRecord {
+            dates,
             anilist_id,
             title,
             followed: f.out,

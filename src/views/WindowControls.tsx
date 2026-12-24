@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useT } from "../i18n";
 import { isMobile } from "../lib/platform";
 
 // Custom minimize / maximize-restore / close controls for the frameless
@@ -17,6 +18,7 @@ export function WindowControls() {
 }
 
 function DesktopWindowControls() {
+  const t = useT();
   const win = useMemo(() => getCurrentWindow(), []);
   const [maximized, setMaximized] = useState(false);
 
@@ -49,7 +51,7 @@ function DesktopWindowControls() {
       <button
         type="button"
         className="win-btn"
-        aria-label="Minimizar"
+        aria-label={t("window.minimize")}
         onClick={() => win.minimize()}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -59,7 +61,7 @@ function DesktopWindowControls() {
       <button
         type="button"
         className="win-btn"
-        aria-label={maximized ? "Restaurar" : "Maximizar"}
+        aria-label={t(maximized ? "window.restore" : "window.maximize")}
         onClick={() => win.toggleMaximize()}
       >
         {maximized ? (
@@ -76,7 +78,7 @@ function DesktopWindowControls() {
       <button
         type="button"
         className="win-btn win-btn-close"
-        aria-label="Cerrar"
+        aria-label={t("common.close")}
         onClick={() => win.close()}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">

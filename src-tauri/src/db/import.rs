@@ -1,11 +1,13 @@
 //! Merge a library export (`library_export`) into this database. Only ever adds: it never
 //! unfollows, unmarks or overwrites a value the user already has here.
 //!
-//! The file holds no episodes. A show without a row gets an `anilist-N` placeholder on the
-//! active site, and its progress waits in `carried_seen_number` until the episode list exists.
+//! The file holds no episode list. A show without a row gets an `anilist-N` placeholder on the
+//! active site, and its progress waits in `carried_seen_number` until the episodes exist; the
+//! dates they were watched on wait in `carried_dates` (`watch_dates.rs`).
 
 use super::manga::{NewManga, READING_STATUSES};
 use super::scores::{normalize_note, validate_score};
+use super::watch_dates::{clean_date, WatchDates, WatchMark};
 use super::Db;
 use crate::library_export::{AnimeExport, LibraryExport, MangaExport};
 use crate::matching::CatalogIndex;
@@ -33,7 +35,47 @@ fn note_of(v: &Option<String>) -> Option<String> {
     normalize_note(v.clone()).ok().flatten()
 }
 
+/// The dates of a show. A file of before 1.1.0 only says when its last episode was watched.
+fn dates_of(a: &AnimeExport) -> WatchDates {
+    match &a.last_seen_at {
+        Some(at) if a.watched_on.is_empty() && a.highest_seen_episode > 0.0 => {
+            let last = super::episode_align::format_ep_number(a.highest_seen_episode);
+            WatchDates::from([(last, WatchMark { at: at.clone(), live: false })])
+        }
+        _ => a.watched_on.clone(),
+    }
+}
+
 impl Db {
+    /// When each chapter was read. A mark the reader made on that chapter says more than one that
+    /// was filled in, and of two alike the first one stays.
+    fn import_manga_dates(&self, id: i64, m: &MangaExport) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for (number, mark) in &m.read_on {
+            let Some(at) = clean_date(&mark.at) else { continue };
+            self.conn.execute(
+                "INSERT INTO manga_progress (manga_id, number, read_at, via) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(manga_id, number) DO UPDATE SET
+                    read_at = CASE
+                        WHEN read_at IS NULL OR (excluded.via='user' AND COALESCE(via, '')<>'user') THEN excluded.read_at
+                        WHEN via='user' AND excluded.via<>'user' THEN read_at
+                        ELSE MIN(read_at, excluded.read_at) END,
+                    via = CASE WHEN read_at IS NULL OR excluded.via='user' THEN excluded.via ELSE via END",
+                params![id, number, at, if mark.live { "user" } else { "backfill" }],
+            )?;
+        }
+        for step in &m.novel_log {
+            let Some(at) = clean_date(&step.at) else { continue };
+            self.conn.execute(
+                "INSERT INTO manga_novel_log (manga_id, at, delta) SELECT ?1, ?2, ?3
+                 WHERE NOT EXISTS (SELECT 1 FROM manga_novel_log WHERE manga_id=?1 AND at=?2 AND delta=?3)",
+                params![id, at, step.delta],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn import_library(&self, source_id: i64, lib: &LibraryExport) -> Result<ImportReport> {
         let mut report = ImportReport::default();
         // Built only if a file has shows without an AniList id.
@@ -105,6 +147,7 @@ impl Db {
         }
 
         let seen = a.highest_seen_episode.floor() as i64;
+        let dates = dates_of(a);
         let status = a.watch_status.as_deref().filter(|s| WATCH_STATUSES.contains(s));
         let backlog = a.backlog_status.as_deref().filter(|s| matches!(*s, "want" | "discarded"));
         let (kept, followed_here) = self.state_here(&rows, status)?;
@@ -138,6 +181,7 @@ impl Db {
                     params![sid, seen],
                 )?;
                 self.apply_carried_seen(sid)?;
+                self.carry_watch_dates(sid, &dates)?;
             }
         }
         Ok(true)
@@ -210,6 +254,7 @@ impl Db {
             // `backfill`: it was not read today, so statistics must not count it.
             self.set_manga_read_cascade_via(id, &m.highest_chapter_read.to_string(), true, "backfill")?;
         }
+        self.import_manga_dates(id, m)?;
         Ok(())
     }
 }
@@ -232,11 +277,142 @@ mod tests {
         insert_eps_seen_up_to(db, sid, total, 0);
     }
 
-    /// Watch dates cannot travel: the file has no episodes to hang them on.
+    /// The one date that comes from the episodes themselves, which a fresh install does not have.
     fn undated(mut lib: LibraryExport) -> LibraryExport {
         lib.anime.iter_mut().for_each(|a| a.last_seen_at = None);
-        lib.manga.iter_mut().for_each(|m| m.last_read_at = None);
         lib
+    }
+
+    /// Show 77 with three episodes, seen on three days; the first one from Pending.
+    fn old_pc() -> Db {
+        let db = Db::open(":memory:").unwrap();
+        let src = site(&db);
+        let sid = db.upsert_series(src, &mk_airing("x", "Show X", None)).unwrap();
+        db.set_anilist_id(sid, 77).unwrap();
+        db.set_followed(sid, true).unwrap();
+        insert_eps_seen_up_to(&db, sid, 5, 3);
+        for (number, at) in [("1", "2026-03-01 20:00:00"), ("2", "2026-03-04 20:00:00"), ("3", "2026-03-09 20:00:00")] {
+            db.conn.execute("UPDATE episodes SET seen_at=?2 WHERE number=?1", [number, at]).unwrap();
+        }
+        db.conn.execute("UPDATE episodes SET pending_seen_at=seen_at WHERE number='1'", []).unwrap();
+        db
+    }
+
+    fn file_of(db: &Db) -> LibraryExport {
+        parse_json(&render_json(&db.export_library().unwrap(), "t").unwrap().0).unwrap()
+    }
+
+    fn days(db: &Db) -> Vec<(String, i64)> {
+        let year = db.get_yearly_activity(2026).unwrap();
+        year.days.into_iter().filter(|d| d.count > 0).map(|d| (d.day, d.count)).collect()
+    }
+
+    fn one_each(days: [&str; 3]) -> Vec<(String, i64)> {
+        days.map(|d| (d.to_string(), 1)).into()
+    }
+
+    #[test]
+    fn the_days_travel_even_before_the_episodes_are_known() {
+        let expected = one_each(["2026-03-01", "2026-03-04", "2026-03-09"]);
+        let old = old_pc();
+        assert_eq!(days(&old), expected);
+
+        let new = Db::open(":memory:").unwrap();
+        let src = site(&new);
+        new.import_library(src, &file_of(&old)).unwrap();
+        assert_eq!(days(&new), expected, "no episode yet");
+        assert_eq!(new.get_watch_insights().unwrap().marks_tracked_since.as_deref(), Some("2026-03-01"));
+        assert_eq!(new.get_hourly_distribution().unwrap().iter().map(|h| h.count).sum::<i64>(), 1);
+        assert_eq!(file_of(&new).anime[0].watched_on, file_of(&old).anime[0].watched_on, "and on to a third one");
+
+        // The site is read: the placeholder becomes a real row and gets its episodes.
+        let placeholder = one(&new, "SELECT id FROM series WHERE slug='anilist-77'");
+        let real = new.upsert_series(src, &mk_airing("real", "Another Name", None)).unwrap();
+        new.merge_series_into(real, placeholder).unwrap();
+        episodes(&new, real, 5);
+        new.apply_carried_seen(real).unwrap();
+        assert_eq!(days(&new), expected);
+        assert_eq!(one(&new, "SELECT COUNT(*) FROM carried_dates"), 0);
+        assert_eq!(one(&new, "SELECT COUNT(*) FROM episodes WHERE pending_seen_at=seen_at"), 1);
+
+        // And back: the old computer learns what was seen on the new one.
+        new.set_seen_cascade(real, "4", true).unwrap();
+        new.conn.execute("UPDATE episodes SET seen_at='2026-04-01 20:00:00' WHERE number='4'", []).unwrap();
+        old.import_library(one(&old, "SELECT id FROM sources"), &file_of(&new)).unwrap();
+        assert_eq!(days(&old).last().unwrap(), &("2026-04-01".to_string(), 1));
+        assert_eq!(days(&old).len(), 4);
+    }
+
+    #[test]
+    fn a_later_file_repairs_the_dates_an_earlier_import_made_up() {
+        let new = Db::open(":memory:").unwrap();
+        let src = site(&new);
+        let sid = new.upsert_series(src, &mk_airing("x", "Show X", None)).unwrap();
+        new.set_anilist_id(sid, 77).unwrap();
+        insert_eps_seen_up_to(&new, sid, 5, 3);
+        new.conn.execute("UPDATE episodes SET seen_at='2026-12-21 15:03:00' WHERE seen=1", []).unwrap();
+        new.import_library(src, &file_of(&old_pc())).unwrap();
+        assert_eq!(days(&new), one_each(["2026-03-01", "2026-03-04", "2026-03-09"]));
+    }
+
+    #[test]
+    fn progress_without_dates_is_not_dated_today() {
+        let mut file = file_of(&old_pc());
+        file.anime[0].watched_on.clear();
+        let new = Db::open(":memory:").unwrap();
+        let src = site(&new);
+        let sid = new.upsert_series(src, &mk_airing("x", "Show X", None)).unwrap();
+        new.set_anilist_id(sid, 77).unwrap();
+        episodes(&new, sid, 5);
+        new.import_library(src, &file).unwrap();
+        assert_eq!(one(&new, "SELECT COUNT(*) FROM episodes WHERE seen=1"), 3);
+        assert_eq!(days(&new), [("2026-03-09".to_string(), 1)], "only the last one, which an old file does say");
+    }
+
+    #[test]
+    fn unmarking_forgets_the_dates_and_nonsense_is_ignored() {
+        let new = Db::open(":memory:").unwrap();
+        let src = site(&new);
+        let mut file = file_of(&old_pc());
+        file.anime[0].watched_on.insert("2".into(), WatchMark { at: "soon".into(), live: false });
+        file.anime[0].watched_on.insert("3".into(), WatchMark { at: "2099-01-01 00:00:00".into(), live: false });
+        new.import_library(src, &file).unwrap();
+        assert_eq!(one(&new, "SELECT COUNT(*) FROM carried_dates"), 1);
+        let sid = one(&new, "SELECT id FROM series");
+        new.set_seen_cascade(sid, "1", false).unwrap();
+        assert_eq!(one(&new, "SELECT COUNT(*) FROM carried_dates"), 0);
+    }
+
+    #[test]
+    fn chapters_and_novel_steps_keep_their_days() {
+        let old = Db::open(":memory:").unwrap();
+        site(&old);
+        let new_manga = |anilist_id: i64| NewManga {
+            anilist_id,
+            title: format!("T{anilist_id}"),
+            title_native: None,
+            cover_url: None,
+            country: None,
+            status: None,
+        };
+        let id = old.upsert_manga(&new_manga(5)).unwrap();
+        old.set_manga_followed(id, true).unwrap();
+        old.set_manga_read_cascade(id, "1", true).unwrap();
+        old.set_manga_read_cascade(id, "2", true).unwrap();
+        old.conn.execute("UPDATE manga_progress SET read_at='2026-05-0'||number||' 10:00:00'", []).unwrap();
+        old.conn
+            .execute("INSERT INTO manga_novel_log (manga_id, at, delta) VALUES (?1, '2026-05-03 10:00:00', 2)", [id])
+            .unwrap();
+        let file = file_of(&old);
+        let new = Db::open(":memory:").unwrap();
+        let src = site(&new);
+        for _ in 0..2 {
+            new.import_library(src, &file).unwrap();
+        }
+        let read = "SELECT COUNT(*) FROM manga_progress WHERE via='user' AND read_at LIKE '2026-05-0%'";
+        assert_eq!(one(&new, read), 2);
+        assert_eq!(one(&new, "SELECT SUM(delta) FROM manga_novel_log"), 2, "a second import adds nothing");
+        assert_eq!(file_of(&new).manga, file.manga);
     }
 
     fn other_pc() -> LibraryExport {

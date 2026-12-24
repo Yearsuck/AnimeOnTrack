@@ -6,10 +6,10 @@ use tauri::Manager;
 
 const DAY: i64 = 24 * 60 * 60;
 
-/// The times known for the episode at `url`; empty when it is not linked to AniList, nobody has
+/// The times known for the episode at `url`, on a video of `length` seconds (0: any); empty when it is not linked to AniList, nobody has
 /// timed it, or the viewer does not want them.
 #[cfg_attr(mobile, allow(dead_code))]
-pub(crate) async fn skip_segments(app: &AppHandle, url: &str) -> Result<(Vec<Segment>, SkipMode), String> {
+pub(crate) async fn skip_segments(app: &AppHandle, url: &str, length: i64) -> Result<(Vec<Segment>, SkipMode), String> {
     let state = app.state::<AppState>();
     let (mode, episode) = state.with_db(|db| Ok((db.get_player_skip()?, db.canonical_episode_at(url)?)))?;
     let Some((anilist_id, number)) = episode.filter(|_| mode != SkipMode::Off) else {
@@ -17,8 +17,8 @@ pub(crate) async fn skip_segments(app: &AppHandle, url: &str) -> Result<(Vec<Seg
     };
     let mal = known(app, format!("mal:{anilist_id}"), 30 * DAY, fetch_mal_id(anilist_id)).await?;
     let Some(mal) = mal else { return Ok((Vec::new(), mode)) };
-    let timed = async { Ok(Some(fetch_segments(mal, number).await?).filter(|s| !s.is_empty())) };
-    let segments = known(app, format!("skip:{mal}:{number}"), 7 * DAY, timed).await?;
+    let timed = async { Ok(Some(fetch_segments(mal, number, length).await?).filter(|s| !s.is_empty())) };
+    let segments = known(app, format!("skip:{mal}:{number}:{length}"), 7 * DAY, timed).await?;
     Ok((segments.unwrap_or_default(), mode))
 }
 

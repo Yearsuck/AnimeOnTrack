@@ -826,9 +826,7 @@
   padding-right: var(--sp-4);
 }
 .genrecard-genre {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 .genrecard-meta {

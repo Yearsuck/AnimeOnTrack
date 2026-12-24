@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { resolveCoverUrl } from "../../lib/posterFallback";
 import { isMobile } from "../../lib/platform";
+import { useT } from "../../i18n";
+import { genreLine } from "../../lib/genreLabel";
 
 export interface HeroItem {
   id: number;
@@ -34,6 +36,7 @@ export function HeroBanner({
   /** Buttons for the featured title. */
   actions: (id: number) => ReactNode;
 }) {
+  const t = useT();
   const [pickedId, setPickedId] = useState<number | null>(null);
   // Banner being replaced: kept underneath until the new one has faded in.
   const [outgoing, setOutgoing] = useState<string | null>(null);
@@ -108,7 +111,7 @@ export function HeroBanner({
           </p>
           <h2 className="cat-hero-title">{hero.title}</h2>
           {hero.facts && <p className="cat-hero-facts">{hero.facts}</p>}
-          {hero.genres.length > 0 && <p className="cat-hero-genres">{hero.genres.slice(0, 4).join(", ")}</p>}
+          {hero.genres.length > 0 && <p className="cat-hero-genres">{genreLine(t, hero.genres, 4)}</p>}
           {hero.countdown && (
             <p className="cat-hero-countdown">
               <span className="cat-hero-countdown-label">{hero.countdown.label}</span>

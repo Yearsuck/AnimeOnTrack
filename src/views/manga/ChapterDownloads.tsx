@@ -91,7 +91,7 @@ function useChapterDownload(mangaId: number, number: string, language?: string) 
   const item = useReadingItem(mangaId, number, language);
   const percent = item?.status === "downloading" ? percentOf(item) : null;
   const state: DownloadState = item?.status ?? "none";
-  return { state, percent, error: item?.error ?? null };
+  return { state, percent };
 }
 
 /** Download, cancel, delete or retry one chapter, on its row of the title page. */
@@ -107,13 +107,12 @@ export function ChapterDownloadControl({
   onDownload: Download;
 }) {
   const t = useT();
-  const { state, percent, error } = useChapterDownload(manga.id, number, language);
+  const { state, percent } = useChapterDownload(manga.id, number, language);
   const discard = () => void remove(manga.id, [number], language);
   return (
     <DownloadControl
       state={state}
       percent={percent}
-      error={error}
       deleteHint={t("download.deleteKeepsRead")}
       onDownload={() => void onDownload([{ manga, numbers: [number], language }], true)}
       onCancel={discard}

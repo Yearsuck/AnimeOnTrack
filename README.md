@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.0.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.1.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,7 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v100">What's New in v1.0.0</a></li>
+    <li><a href="#whats-new-in-v110">What's New in v1.1.0</a></li>
     <li><a href="#previous-release-v0390">Previous release: v0.39.0</a></li>
     <li><a href="#previous-release-v0381">Previous release: v0.38.1</a></li>
     <li><a href="#previous-release-v0370">Previous release: v0.37.0</a></li>
@@ -159,7 +159,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Manga, manhwa and light novels too**: download one chapter, the next 5, 10, 25 or 50, or everything left of a title, and from Pending the next few of every title at once. Downloaded chapters open first in the reader and need no connection; if a source fails, the next one is tried, and an interrupted chapter goes on from the pages it has. They are removed once read, like episodes (Settings turns it off).
 * **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
-* **Six download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, and MonosChinos, through Mp4upload, YourUpload, Mediafire, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
+* **Seven download-capable sites, many hosts**: TioAnime, JKAnime, animeyt.cc, GogoAnime, AnimeFLV, MonosChinos and AnimeFenix, through Mp4upload, YourUpload, Mediafire, Mega, Streamtape, Mixdrop, Vidhide, VOE, Ok.ru and direct mp4 players, plus a built-in HLS downloader for stream-only hosts. If a server fails the next one is tried, then the other sites; an interrupted download goes on from where it was, and the queue survives a restart. See [`docs/superpowers/plans/2026-10-14-download-sources-research.md`](docs/superpowers/plans/2026-10-14-download-sources-research.md) for what each site serves and what cannot be done (captcha, encrypted or anti-bot hosts).
 * **Quarantine before a file is kept**: every download is a `.part` until it is a real, well-formed video container (MP4, MPEG-TS or Matroska, checked end to end, with no Windows executable hidden inside; the extension comes from the bytes, never the URL; HLS segments are checked one by one) and Windows Defender finds nothing. Kept files get the Mark of the Web and the downloads folder denies *execute* on its files. This is hardening, not a virtual machine.
 * **Auto-Delete on Seen**: the local file is removed once the episode is marked watched.
 
@@ -201,7 +201,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Comprehensive Stats**: View total hours watched, completion percentages, activity timelines, and genre distributions.
 * **Franchise Rollups**: Multi-season epics (e.g., *One Piece*, *Boruto*) consolidate into single franchises instead of fragmented arcs.
 * **3D Knowledge Graph**: Explore your entire anime universe with an interactive, GPU-accelerated 3D force-directed graph powered by Three.js: node and link weights follow watched episodes, click to select, right-click for a context menu.
-* **Your year in anime**: a full-screen review of the year (episodes, hours, top shows, months, genres, manga) from Statistics, with a picture to save. Worked out on your computer; episodes you marked many at a time count as history, not as watched.
+* **Your year in anime**: a full-screen review of the year from Statistics, page after page: hours, a calendar of every day, your day and hour, the biggest marathon, top shows, genres, the ones you scored best, the oldest and the least known, manga, and a name for the way you watch. Earlier years can be opened too, and the last page has a picture to save, for a post or a story. Worked out on your computer; episodes you marked many at a time count as history, not as watched.
 * **Yearly Activity Heatmap**: A full-year contribution-style grid with quartile-based intensity levels.
 
 ### ☁️ Encrypted Google Drive Backup
@@ -210,7 +210,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
 ### 🔁 Device Sync
-* **Conflict-Free Merge**: Follows and "Ya lo vi" status win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
+* **Conflict-Free Merge**: Follows and "Already seen" win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
 * **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 
@@ -223,13 +223,13 @@ by your own score instead of treating every followed show alike. Scores stay on 
 
 ### ⏯️ Picks up where you left it
 
-* **Skip the intro**: a button over the video, inside the players of the sites, jumps over the opening, the recap and the credits. Settings can make it skip by itself or turn it off. The times come from [AniSkip](https://aniskip.com), timed by other viewers; only the public number of the show and the episode number are sent, and nothing appears for an episode nobody has timed.
+* **Skip the intro**: a button over the video, inside the players of the sites, jumps over the opening, the recap and the credits. Settings can make it skip by itself or turn it off. The times come from [AniSkip](https://aniskip.com), timed by other viewers; only the public number of the show and the episode number are sent, and nothing appears for an episode nobody has timed. They are looked up for the exact length of the video, an automatic skip can be undone for a few seconds, the **S** key does the same as the button, and an episode nobody has timed offers a jump of 1:25.
 * **The saga in order**: a title page lists all its seasons, films and specials as they came out, with what you have watched and which one is next.
 * **What do I watch?**: say how long you have (30 minutes to 3 hours) and Pending puts together a list of episodes that fits, with the time each one starts and when you finish.
 * **Continue watching**: what you left halfway goes on top of Pending, one click away.
 * **Resume**: close the player halfway and the episode opens at the same minute next time, also when you change server. Pending and the title page show the time you reached.
 * **Your server first**: the player opens on the server you last chose and watched on that site, instead of the site's first one, which is often a deleted video. The server buttons show their real name (Mega, Voe, YourUpload), not "Option 1".
-* **The next one, one click away**: at the end of an episode the app asks whether to mark it as seen, or mark it and open the next. Nothing is marked without your answer. Desktop only, and kept on this computer.
+* **Next episode from the player**: when the closing credits start, the player asks whether you have seen the episode: seen and on to the next one, just seen, or not yet. The next one opens on the same screen, with the server you last chose, and starts by itself. Settings can make it go on after a short countdown, or turn it off. Nothing is marked without your answer, unless you choose the countdown. Desktop only.
 
 ### 🔄 Signed In-App Updates
 * **One-Click Auto-Updates**: Checks GitHub for newer releases in the background with manual "Check now" controls in Settings (`UpdateBanner.tsx`).
@@ -250,15 +250,15 @@ Ten adapters are bundled out of the box, all conforming to a pluggable `SiteAdap
 
 | Site | Default Domain | Adapter ID | Primary Language | Offline downloads |
 |:---|:---|:---|:---:|:---:|
-| **AnimeYT** | `animeyt.cc` | `animeytx` | Spanish (Castilian / LatAm) | direct mp4 player |
-| **TioAnime** | `tioanime.com` | `tioanime` | Spanish (Castilian / LatAm) | YourUpload, Mp4upload, Ok.ru… |
+| **AnimeYT** | `animeyt.cc` | `animeytx` | Spanish (Castilian / LatAm) | Mega, YourUpload, Ok.ru… |
+| **TioAnime** | `tioanime.com` | `tioanime` | Spanish (Castilian / LatAm) | Mega, YourUpload, Mp4upload, VOE, Ok.ru… |
 | **AnimeFLV** | `animeflv.or.at` | `animeflv` | Spanish (Castilian / LatAm) | Mp4upload, VOE |
-| **JKanime** | `jkanime.net` | `jkanime` | Spanish (Castilian / LatAm) | Mp4upload, Mediafire, Mixdrop, Vidhide, VOE… |
+| **JKanime** | `jkanime.net` | `jkanime` | Spanish (Castilian / LatAm) | Mediafire, Mega, Mp4upload, Mixdrop, Streamtape, VOE… |
 | **GogoAnime** | `gogoanime.by` | `gogoanime` | English (Sub / Dub) | HLS |
 | **AnimeLand** | `w7.animeland.tv` | `animeland` | English (Dubbed) | not possible (see research doc) |
 | **Aniwaves** | `aniwaves.pro` | `aniwaves` | English | - |
 | **MonosChinos** | `monoschinos.st` | `monoschinos` | Spanish (Castilian / LatAm) | Mp4upload, Ok.ru, VOE… |
-| **AnimeFenix** | `animefenix.com.co` | `animefenix` | Spanish (Castilian / LatAm) | - |
+| **AnimeFenix** | `animefenix.com.co` | `animefenix` | Spanish (Castilian / LatAm) | direct mp4 player |
 | **AnimoraTV** | `www.animoratv.com` | `animoratv` | Spanish (Castilian / LatAm) | - |
 
 Every adapter keeps a per-site mirror list that fails over automatically when a domain dies. AnimeFLV moved to a new WordPress site (`animeflv.or.at`) in October 2026; existing installs are migrated to it on first launch.
@@ -436,7 +436,22 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.0.0
+## What's New in v1.1.0
+
+* **Your year in anime, told properly**: thirteen pages that turn by themselves (your days, streaks, shows, genres, finds and the kind of viewer you were), earlier years too, and two pictures to share. Episodes marked all at once do not count, because nobody knows which day they were watched.
+* **Your days travel with you**: the JSON export and the device sync now carry the day you watched each episode, and the JSON also the day you read each chapter. Files saved with an earlier version do not have them: update both computers, then export again.
+* **Downloads that keep trying**: every server of the page, then the same episode on the other sites, and a second round later. The queue no longer stays at 0% when you click again, and a failure is just a small mark on the icon.
+* **Seen, and on to the next one**: at the end of an episode a button over the video marks it and opens the next. In Settings it can do it without asking, or not appear at all.
+* **Better skipping**: the opening and credits times are picked for the length of your video, and an episode with no times gets a 1:25 jump.
+* **Clearer words**: every text reviewed in English, Spanish and Catalan, and genres shown in your language.
+* **Fixes**: YouTube trailers showed "Error 153" in the installed app on Linux.
+* **Known limits**: tested by hand on Linux only; Windows passes the automatic tests. Opening the next episode without asking has not been tried on a real site. Downloaded episodes open in your system's player, without the skip button.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.0.0
 
 * **Your first minutes**: the app asks what you have already seen. Bring your public AniList or MyAnimeList list by user name, mark whole sagas with one click or paste a list, and watch from a search result.
 * **A better player**: episodes go on where you left them, a button skips the opening and the credits, on four sites the server you chose last opens by itself, and at the end the app offers to mark the episode and open the next one.
