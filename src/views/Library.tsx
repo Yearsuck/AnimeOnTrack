@@ -317,11 +317,13 @@ export function Library({
   onOpenSeries,
   onGoToListas,
   onGoAiring,
+  onAddSeen,
 }: {
   refreshSignal?: number;
   onOpenSeries: (s: Series) => void;
   onGoToListas?: () => void;
   onGoAiring?: () => void;
+  onAddSeen?: () => void;
 }) {
   const t = useT();
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -583,6 +585,11 @@ export function Library({
               <button type="button" className="btn btn-primary" onClick={onGoAiring}>
                 {t("library.goAiring")}
               </button>
+              {onAddSeen && (
+                <button type="button" className="btn" onClick={onAddSeen}>
+                  {t("starter.open")}
+                </button>
+              )}
             </div>
           )}
         </div>

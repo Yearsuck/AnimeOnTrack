@@ -12,6 +12,7 @@ import { PendingBlock, PendingList, PendingSort, pendingPlace } from "../compone
 import { PendingSkeleton } from "../components/Skeletons";
 import { CheckMark } from "../components/CheckMark";
 import { ContinueWatching } from "../components/ContinueWatching";
+import { LibraryLookup } from "../components/LibraryLookup";
 import { WatchPlan, dropWatchPlan, hasWatchPlan } from "../components/WatchPlan";
 import { WatchedUpTo } from "../components/WatchedUpTo";
 import { readWatchPositions } from "../lib/watchPositions";
@@ -29,6 +30,7 @@ export function Pending({
   onChanged,
   refreshSignal,
   onGoDiscover,
+  onAddSeen,
 }: {
   onOpenSeries: (s: Series) => void;
   onChanged: () => void;
@@ -41,6 +43,7 @@ export function Pending({
   // Same pattern as AiringGrid's identically-named prop.
   refreshSignal?: number;
   onGoDiscover?: () => void;
+  onAddSeen?: () => void;
 }) {
   const t = useT();
   const [groups, setGroups] = useState<PendingGroup[]>([]);
@@ -423,6 +426,8 @@ export function Pending({
         </p>
       )}
 
+      <LibraryLookup />
+
       {!loaded ? (
         <PendingSkeleton />
       ) : groups.length === 0 ? (
@@ -439,6 +444,11 @@ export function Pending({
               >
                 {t("continue.discover")}
               </button>
+              {onAddSeen && (
+                <button type="button" className="btn" onClick={onAddSeen}>
+                  {t("starter.open")}
+                </button>
+              )}
             </div>
           )}
         </div>

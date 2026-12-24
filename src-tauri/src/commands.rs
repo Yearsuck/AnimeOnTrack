@@ -62,6 +62,8 @@ pub use download::*;
 mod diagnostics;
 pub use diagnostics::*;
 
+mod first_run;
+pub use first_run::*;
 mod library_export;
 pub use library_export::*;
 mod storage;
@@ -189,6 +191,10 @@ pub struct AppState {
     /// import is in flight, later triggers no-op, and the next scan after it
     /// finishes picks up whatever is still missing.
     pub library_import_running: std::sync::atomic::AtomicBool,
+    /// Asked for while one was running: what was added meanwhile is not in its list, so it goes again.
+    pub library_import_again: std::sync::atomic::AtomicBool,
+    /// AniList ids the library import has already searched for on every site.
+    pub looked_everywhere: std::sync::Mutex<std::collections::HashSet<i64>>,
     /// Same one-at-a-time guard as `library_import_running`, for the
     /// post-scan episode backfill (`spawn_episode_backfill`) — a separate
     /// flag because the two background jobs do unrelated work and either can
@@ -217,6 +223,8 @@ pub struct AppState {
     pub airing_meta_cache: Mutex<Option<(i64, std::sync::Arc<crate::db::CatalogAiringMeta>)>>,
     /// Library and stats answers, reused until something is written.
     pub read_memo: crate::read_memo::ReadMemo,
+    /// The catalogue grouped by saga, for "what have you seen?".
+    pub starter_cache: crate::db::StarterCache,
 }
 
 /// Run `f` under `m`'s lock. A poisoned mutex (a previous holder panicked,

@@ -469,7 +469,7 @@ pub async fn link_catalog_series(
 /// **user-initiated** — this is real per-series scraping, so it must never run
 /// as a silent bulk crawl (Cloudflare). Emits `library-import-progress`.
 /// Clears `library_import_running` on drop, so the flag is released on every
-/// exit path of `run_library_import` (early `?` errors included).
+/// exit path of `library_import_pass` (early `?` errors included).
 /// RAII reset for a "one at a time" `AtomicBool` guard (see
 /// `library_import_running`/`episode_backfill_running` on `AppState`) — flips
 /// it back to `false` however the guarded scope is left (early `?` return or
@@ -495,7 +495,7 @@ pub async fn import_library_to_active_site(
 /// button. Fire-and-forget: the airing list returns to the UI immediately
 /// while the paced per-series scraping runs behind it, emitting the same
 /// `library-import-progress` events the manual path does. The
-/// `library_import_running` guard inside `run_library_import` makes a second
+/// `library_import_running` guard inside `library_import_pass` makes a second
 /// overlapping scan a no-op instead of a doubled scrape sweep, and once the
 /// library is fully resolved the missing set is empty so this costs nothing.
 pub fn spawn_library_import(app: AppHandle) {
@@ -506,15 +506,43 @@ pub fn spawn_library_import(app: AppHandle) {
     });
 }
 
-/// Shared body of the manual command and the post-scan auto-import. Takes an
+/// The manual command and the automatic import both come through here: passes until none of them
+/// left anything asked for meanwhile undone.
+async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImportResult, String> {
+    use crate::models::LibraryImportResult;
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+    let add = |a: LibraryImportResult, b: LibraryImportResult| LibraryImportResult {
+        total: a.total + b.total,
+        linked: a.linked + b.linked,
+        skipped: a.skipped + b.skipped,
+    };
+    let state = app.state::<AppState>();
+    let mut sum = LibraryImportResult { total: 0, linked: 0, skipped: 0 };
+    loop {
+        state.library_import_again.store(false, Ordering::SeqCst);
+        let pass = library_import_pass(app.clone()).await;
+        // Set by a call that found this one running: what it added is not in the list just done.
+        if !state.library_import_again.load(Ordering::SeqCst) || state.library_import_running.load(Ordering::SeqCst) {
+            return pass.map(|last| add(sum, last));
+        }
+        match pass {
+            Ok(done) => sum = add(sum, done),
+            Err(e) => eprintln!("[library] import pass failed, starting the next: {e}"),
+        }
+    }
+}
+
+/// One pass over what is missing on the active site. Takes an
 /// owned `AppHandle` (not a `State`) so it can run detached in a spawned task;
 /// resolves the managed `AppState` internally, exactly like
 /// `auto_backup_if_due`.
-async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImportResult, String> {
+async fn library_import_pass(app: AppHandle) -> Result<crate::models::LibraryImportResult, String> {
     use std::sync::atomic::Ordering;
     use tauri::Emitter;
     use tauri::Manager;
-    const PACED: std::time::Duration = std::time::Duration::from_millis(2100);
+    // On top of the spacing `page_fetch` keeps between the requests to a host.
+    const PACED: std::time::Duration = std::time::Duration::from_millis(600);
 
     let state = app.state::<AppState>();
 
@@ -522,6 +550,7 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
     // concurrent per-series scrape of the same site (Cloudflare). `swap` claims
     // the flag atomically; if it was already set, bail as a no-op result.
     if state.library_import_running.swap(true, Ordering::SeqCst) {
+        state.library_import_again.store(true, Ordering::SeqCst);
         return Ok(crate::models::LibraryImportResult { total: 0, linked: 0, skipped: 0 });
     }
     // Clear the flag no matter how we leave this function (any `?` early
@@ -530,11 +559,14 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
     let _clear = RunningGuard(&state.library_import_running);
 
     let src = get_source_id(&state)?;
-    let missing = state.with_db(|db| {
+    let mut missing = state.with_db(|db| {
         // Rebuild the projection first so follows made this session are included.
         db.sync_library_from_series()?;
         Ok(db.library_entries_missing_on_site(src)?)
     })?;
+    // What is being watched first: a list brought from another site can hold hundreds left halfway.
+    let shelved = state.with_db(|db| Ok(db.shelved_anilist_ids()?))?;
+    missing.sort_by_key(|e| e.anilist_id.is_some_and(|id| shelved.contains(&id)));
     let total = missing.len();
     let mut linked = 0usize;
     let mut skipped = 0usize;
@@ -567,8 +599,18 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
             db.set_anilist_id(sid, anilist_id)?;
             Ok(sid)
         })?;
-        match link_series_core(&app, &state, sid, false).await {
-            Ok((_, Some(target_id))) => {
+        // What is being watched and is on no site yet is looked for on the others too, once a session:
+        // without that it has no episode at all. For the rest the aim is only to bring it to this site.
+        let everywhere = !shelved.contains(&anilist_id)
+            && state.with_db(|db| Ok(db.on_no_site(anilist_id)?))?
+            && state.looked_everywhere.lock().unwrap_or_else(|e| e.into_inner()).insert(anilist_id);
+        let linked_to = link_series_core(&app, &state, sid, everywhere).await;
+        if everywhere && linked_to.is_err() {
+            // The active site did not answer, so the others were not asked.
+            state.looked_everywhere.lock().unwrap_or_else(|e| e.into_inner()).remove(&anilist_id);
+        }
+        match linked_to {
+            Ok((outcome, Some(target_id))) => {
                 state.with_db(|db| {
                     db.set_followed_canonical(target_id, true)?;
                     db.set_backlog_status(target_id, None)?;
@@ -582,6 +624,10 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
                     Ok(())
                 })?;
                 linked += 1;
+                // Pendientes fills as they arrive, not at the end.
+                if let LinkOutcome::Linked { episodes, .. } = outcome {
+                    let _ = app.emit("series-episodes", serde_json::json!({ "series_id": target_id, "episodes": episodes }));
+                }
             }
             // NoMatch on this site, or a scrape error. The placeholder row
             // created above is now an unreachable orphan (its url points at
@@ -783,8 +829,8 @@ async fn link_series_core(
 
     let (matched, adapter, target_source_id, is_fallback) = match active_match {
         Some(hit) => (hit, a, info.source_id, false),
-        // The library import exists to bring entries onto the ACTIVE site, and a row
-        // that lands on another source would stay "missing" there: no fallback.
+        // The library import mostly brings entries that are on another site already onto the
+        // ACTIVE one: no fallback for those.
         None if !allow_fallback => return Ok((LinkOutcome::NoMatch, None)),
         None => {
             let all_sites = crate::adapter::all_sites();

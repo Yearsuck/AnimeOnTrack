@@ -133,8 +133,16 @@ Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000
 
 ## Key Features
 
+### 🚀 Your years of anime, in a minute
+The first run asks for your language and then **what you have already seen**. Three ways in, to mix as you like:
+- **Your AniList or MyAnimeList user name** (public lists): titles, states, progress and scores. MyAnimeList's export file (`.xml`, `.xml.gz`) works too.
+- **Cards of the most popular sagas**: one click marks the whole saga as seen, being watched or wanted, and `−`/`+` says up to which part.
+- **Paste a list** from your notes in the search box, one title per line.
+
+What you are watching is then looked up on your site and lands in Pending with your progress. It is also in the empty Library, in Settings and in **Ctrl+K** ("Add what I have already seen"). It only ever adds. In the catalogue, **▶ Watch** on a search result starts a show and opens its first episode in one click.
+
 ### 🧭 A tour done on the real app
-The first run asks one question (Spanish or English subtitles) and finds a working site by itself. Then a tour rings the real buttons and waits until you press them: follow a show, see its episodes in Pending, choose which site to watch on, download an episode, mark it seen, drop it or unfollow it. The first time you switch to Manga a second tour does the same with a title and the reader. Leave at any point; both can be replayed from Settings.
+While you answer, the app finds a working site by itself. Then a tour rings the real buttons and waits until you press them: follow a show, see its episodes in Pending, choose which site to watch on, download an episode, mark it seen, drop it or unfollow it. The first time you switch to Manga a second tour does the same with a title and the reader. Leave at any point; both can be replayed from Settings.
 
 **Ctrl+K** opens the quick search from any screen: type part of a name to open a title of your library, your manga or the catalogue, or to jump to a screen.
 

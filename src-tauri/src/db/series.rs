@@ -369,7 +369,9 @@ impl Db {
     /// synthetic row. `followed`/`watched_externally` are OR'd (either source
     /// wanting it means the merged row does); `backlog_status` is
     /// most-specific-wins — the existing row's own status survives if it
-    /// already has one, otherwise the synthetic row's takes over. Slug/url/
+    /// already has one, otherwise the synthetic row's takes over. The score and
+    /// the note follow the same rule; the watch state too, unless the existing
+    /// row is already followed or seen, which is a state of its own. Slug/url/
     /// cover/kind/episodes are untouched: the existing row is canonical
     /// (already scraped through the normal path), not the synthetic one.
     /// Wrapped in one transaction so a crash between the flag merge and the
@@ -415,6 +417,10 @@ impl Db {
                     ELSE cover_url
                 END,
                 anilist_id = COALESCE(anilist_id, ?5),
+                watch_status = CASE WHEN followed=1 OR watched_externally=1 THEN watch_status
+                    ELSE COALESCE(watch_status, (SELECT watch_status FROM series WHERE id=?7)) END,
+                user_score = COALESCE(user_score, (SELECT user_score FROM series WHERE id=?7)),
+                user_note = COALESCE(user_note, (SELECT user_note FROM series WHERE id=?7)),
                 carried_seen_number = NULLIF(MAX(COALESCE(carried_seen_number, 0),
                     COALESCE((SELECT carried_seen_number FROM series WHERE id=?7), 0)), 0)
              WHERE id=?6",

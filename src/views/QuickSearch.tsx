@@ -3,7 +3,8 @@ import { decideCatalogCard, getAnimeCatalog, linkCatalogSeries, listLibrary, man
 import { UndoToast, type ToastContent } from "../components/UndoToast";
 import { useT } from "../i18n";
 import { useBackLayer } from "../lib/backStack";
-import { decideArgs, startTitle } from "../lib/catalogDecision";
+import { decideArgs, startAndFind } from "../lib/catalogDecision";
+import { playNextUp } from "../lib/firstEpisode";
 import { formatLabel } from "../lib/formatLabel";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { bestMatches, moveActive } from "../lib/quickSearch";
@@ -266,7 +267,8 @@ function QuickSearch({
 export function QuickSearchHost({ open, onChanged, ...props }: QuickSearchHostProps) {
   const t = useT();
   const [toast, setToast] = useState<ToastContent | null>(null);
-  const say = (message: string) => setToast({ id: Date.now(), message });
+  const say = (message: string, action?: Pick<ToastContent, "actionLabel" | "onAction">) =>
+    setToast({ id: Date.now(), message, ...action });
 
   async function decide(a: CatalogAnime, decision: "Want" | "Seen", done: string) {
     try {
@@ -282,9 +284,15 @@ export function QuickSearchHost({ open, onChanged, ...props }: QuickSearchHostPr
   // The same actions as in the catalog. Its rows are full `CatalogAnime`.
   const sheet = useAnimeSheet({
     onStart: async (a) => {
-      const result = await startTitle(a as CatalogAnime);
+      const { result, next } = await startAndFind(a as CatalogAnime);
       const ok = result === "started" || result === "alreadyStarted";
       if (ok) onChanged();
+      if (next) {
+        return say(t("catalog.startedOne", { title: a.title }), {
+          actionLabel: t("catalog.watchEpisode", { number: next.episode.number }),
+          onAction: () => void playNextUp(next),
+        });
+      }
       say(
         result === "notFound"
           ? t("catalog.startNotFound", { title: a.title })

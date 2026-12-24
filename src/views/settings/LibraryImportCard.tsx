@@ -6,7 +6,7 @@ import { useT } from "../../i18n";
 /// "Traer mi biblioteca a este sitio": resolves your whole canonical library
 /// onto the active site (searches + links the ones not present here, replaying
 /// watched progress). Self-contained; listens to the paced import's progress.
-export function LibraryImportCard() {
+export function LibraryImportCard({ onAddSeen }: { onAddSeen?: () => void }) {
   const t = useT();
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; title: string } | null>(null);
@@ -38,6 +38,16 @@ export function LibraryImportCard() {
   }
 
   return (
+    <>
+      {onAddSeen && (
+        <div className="settings-section">
+          <h3 className="settings-section-title">{t("starter.open")}</h3>
+          <p className="settings-section-desc">{t("starter.settingsDesc")}</p>
+          <button type="button" className="btn btn-primary" onClick={onAddSeen}>
+            {t("starter.title")}
+          </button>
+        </div>
+      )}
     <div className="settings-section">
       <h3 className="settings-section-title">{t("settings.importHeading")}</h3>
       <p className="settings-section-desc">{t("settings.importDesc")}</p>
@@ -55,5 +65,6 @@ export function LibraryImportCard() {
       )}
       {result && <p className="muted settings-msg">{result}</p>}
     </div>
+    </>
   );
 }

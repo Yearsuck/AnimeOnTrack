@@ -1221,6 +1221,32 @@ fn merge_series_into_transfers_flags_and_deletes_synthetic() {
 }
 
 #[test]
+fn merge_series_into_keeps_the_state_score_and_note_of_either_row() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "b", "animeflv").unwrap();
+    let mut n = 0;
+    let mut merged = |survivor: &str, synthetic: &str| {
+        n += 1;
+        let add = |slug: String, set: &str| {
+            let id = db.upsert_series(src, &crate::db::test_support::mk_airing(&slug, &slug, None)).unwrap();
+            db.conn.execute(&format!("UPDATE series SET {set} WHERE id=?1"), [id]).unwrap();
+            id
+        };
+        let (keep, gone) = (add(format!("real-{n}"), survivor), add(format!("anilist-{n}"), synthetic));
+        db.merge_series_into(keep, gone).unwrap();
+        db.conn
+            .query_row("SELECT watch_status, user_score, user_note FROM series WHERE id=?1", [keep], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<f64>>(1)?, r.get::<_, Option<String>>(2)?))
+            })
+            .unwrap()
+    };
+    let dropped = "followed=1, watch_status='dropped', user_score=4, user_note='meh'";
+    assert_eq!(merged("followed=0", dropped), (Some("dropped".into()), Some(4.0), Some("meh".into())));
+    assert_eq!(merged("followed=1, user_score=9", dropped), (None, Some(9.0), Some("meh".into())));
+    assert_eq!(merged("watch_status='paused'", dropped).0.as_deref(), Some("paused"));
+}
+
+#[test]
 fn merge_series_into_keeps_existing_backlog_status_when_it_already_has_one() {
     let db = Db::open(":memory:").unwrap();
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();

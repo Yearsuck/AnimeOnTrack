@@ -43,9 +43,11 @@ function saveTab(tab: SettingsTab) {
 export function Settings({
   onSiteChanged,
   onReplayTutorial,
+  onAddSeen,
 }: {
   onSiteChanged?: (site: SiteSummary) => void;
   onReplayTutorial?: (tour: MediaKind) => void;
+  onAddSeen?: () => void;
 }) {
   const t = useT();
   const [activeTab, setActiveTab] = useState<SettingsTab>(getInitialTab);
@@ -154,7 +156,7 @@ export function Settings({
             {visited.has("data") && (
               <>
                 {isMobile && <MobileDataSettingsCard />}
-                <LibraryImportCard />
+                <LibraryImportCard onAddSeen={onAddSeen} />
                 <LibraryExportCard />
                 <BackupCard />
                 <SyncCard />

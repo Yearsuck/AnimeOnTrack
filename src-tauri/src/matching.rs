@@ -9,11 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// One candidate title scraped off a search-results page.
 pub struct TitleCandidate<'a> {
     pub title: &'a str,
-    /// The candidate's source URL. `best_match` returns the winning index, so
-    /// callers read the URL from their own parallel list rather than from
-    /// here; the field is carried for callers that want a self-contained
-    /// candidate. `#[allow]` since nothing reads it through this struct today.
-    #[allow(dead_code)]
+    /// The candidate's source URL: `best_match_season_aware` reads the season off it.
     pub url: &'a str,
 }
 
@@ -935,7 +931,14 @@ pub fn best_match_season_aware(
     let mut best: Option<MatchResult> = None;
 
     for (index, candidate) in candidates.iter().enumerate() {
-        let candidate_norm = normalize_title(candidate.title);
+        let mut candidate_norm = normalize_title(candidate.title);
+        // Some sites give every season the same name and tell them apart only in the address
+        // ("sousou-no-frieren-temporada-2").
+        if !title_has_season_marker(candidate.title) {
+            if let Some(n) = season_from_slug(candidate.url).filter(|n| *n >= 2) {
+                candidate_norm.push_str(&format!(" season {n}"));
+            }
+        }
         let mut candidate_best_score = 0.0_f64;
 
         for q in &normalized_queries {
@@ -2537,6 +2540,19 @@ mod tests {
             None,
             "plain attack on titan query must not match final season candidate"
         );
+    }
+
+    #[test]
+    fn season_aware_reads_the_season_off_the_address_when_every_card_has_the_same_name() {
+        // animeyt.cc, 2026-12-24.
+        let cands = ["sousou-no-frieren-temporada-2", "sousou-no-frieren"].map(|slug| TitleCandidate {
+            title: "Sousou no Frieren",
+            url: slug,
+        });
+        let pick = |q: &[&str]| best_match_season_aware(q, &cands).map(|m| m.index);
+        assert_eq!(pick(&["Sousou no Frieren 2nd Season", "Frieren: Beyond Journey’s End Season 2"]), Some(0));
+        assert_eq!(pick(&["Sousou no Frieren", "Frieren: Beyond Journey’s End"]), Some(1));
+        assert_eq!(pick(&["Sousou no Frieren 3rd Season"]), None);
     }
 
     #[test]

@@ -15,7 +15,8 @@ import { PosterCard, posterMetaLine, stopCardEvent } from "../components/PosterC
 import { Menu } from "../components/Menu";
 import { ProgressTrack } from "../components/ProgressTrack";
 import { usePresence } from "../lib/usePresence";
-import { decideArgs, startTitle } from "../lib/catalogDecision";
+import { decideArgs, startAndFind, startTitle } from "../lib/catalogDecision";
+import { playNextUp, type NextUp } from "../lib/firstEpisode";
 import { startSeriesSequentially, summarizeStart } from "../lib/startWatchingQueue";
 import type { CatalogAnime, CatalogFacets, CatalogFilter, CatalogSyncProgress } from "../types";
 import type { MessageKey } from "../i18n";
@@ -143,6 +144,8 @@ export function Catalog({
   const [selected, setSelected] = useState<Map<number, CatalogAnime>>(new Map());
   const [batching, setBatching] = useState(false);
   const [batchMsg, setBatchMsg] = useState<string | null>(null);
+  /** Goes with the message: the first episode of the one title just started. */
+  const [next, setNext] = useState<NextUp | null>(null);
 
   const toggleSelect = useCallback((a: CatalogAnime) => {
     setSelected((prev) => {
@@ -205,11 +208,18 @@ export function Catalog({
   async function runStartWatching(cards: CatalogAnime[], clearSelection = false) {
     if (cards.length === 0) return;
     setBatching(true);
+    setNext(null);
     setBatchMsg(t("catalog.starting", { current: 1, total: cards.length }));
     try {
+      let found: NextUp | null = null;
       const counts = await startSeriesSequentially(
         cards,
-        startTitle,
+        async (a) => {
+          if (cards.length > 1) return startTitle(a);
+          const started = await startAndFind(a);
+          found = started.next;
+          return started.result;
+        },
         (current, total) => {
           setBatchMsg(t("catalog.starting", { current, total }));
         }
@@ -224,12 +234,35 @@ export function Catalog({
 
       if (cards.length === 1 && counts.notFound === 1) {
         setBatchMsg(t("catalog.startNotFound", { title: cards[0].title }));
+      } else if (found) {
+        setNext(found);
+        setBatchMsg(t("catalog.startedOne", { title: cards[0].title }));
       } else {
         const { started, problems } = summarizeStart(counts);
         setBatchMsg(t("catalog.batchStartDone", { started, problems }));
       }
     } catch (e) {
       setBatchMsg(t("errors.generic", { detail: String(e) }));
+    } finally {
+      setBatching(false);
+    }
+  }
+
+  /** "Ver" on a card: start it and open its first episode left, in one click. */
+  async function watchNow(a: CatalogAnime, origin: Element) {
+    setBatching(true);
+    setNext(null);
+    setBatchMsg(t("catalog.lookingFor", { title: a.title }));
+    try {
+      const { result, next: found } = await startAndFind(a);
+      if (result === "started" || result === "alreadyStarted") onChanged?.();
+      if (found) {
+        setBatchMsg(null);
+        await playNextUp(found, origin.isConnected ? origin : null);
+      } else {
+        const why = result === "failed" ? "startFailed" : result === "notFound" ? "startNotFound" : "nothingToWatch";
+        setBatchMsg(t(`catalog.${why}`, { title: a.title }));
+      }
     } finally {
       setBatching(false);
     }
@@ -541,7 +574,16 @@ export function Catalog({
             />
           )}
 
-          {batchMsg && <p className="muted catalog-count">{batchMsg}</p>}
+          {batchMsg && (
+            <p className="muted catalog-count" role="status">
+              {batchMsg}{" "}
+              {next && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={(e) => void playNextUp(next, e.currentTarget)}>
+                  {t("catalog.watchEpisode", { number: next.episode.number })}
+                </button>
+              )}
+            </p>
+          )}
 
           {items.length === 0 && loading ? (
             <PosterGridSkeleton />
@@ -631,6 +673,17 @@ export function Catalog({
                     genres={a.genres}
                     meta={posterMetaLine(t, { episodes: a.episodes, score: a.average_score })}
                     selectable
+                    actionWhileSelectable
+                    action={
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={batching}
+                        onClick={(e) => void watchNow(a, e.currentTarget)}
+                      >
+                        {t("catalog.watchNow")}
+                      </button>
+                    }
                     selected={selected.has(a.id)}
                     onActivate={() => toggleSelect(a)}
                     corner={
