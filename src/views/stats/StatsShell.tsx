@@ -4,6 +4,7 @@ import { ViewSkeleton } from "../../components/ViewSkeleton";
 import { useT } from "../../i18n";
 import { BackLevel, useBackLayer } from "../../lib/backStack";
 import { isMobile } from "../../lib/platform";
+import { RecapBanner } from "./RecapBanner";
 import "../../styles/stats.css";
 
 export type StatsTab = "resumen" | "grafo" | "generos";
@@ -161,6 +162,7 @@ export function StatsShell<T>({
         </div>
       )}
 
+      {data !== null && view === "resumen" && <RecapBanner active={active} />}
       {data !== null && (
         <>
           <div className={panel("resumen")}>{summary(data)}</div>

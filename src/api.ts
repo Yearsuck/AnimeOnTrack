@@ -21,6 +21,7 @@ import type {
   DustyEntry,
   PopularityBias,
   YearlyActivity,
+  YearRecap,
   SeriesGraphNode,
   SwipeCard,
   SwipeDecision,
@@ -184,6 +185,14 @@ export const getPopularityBias = () => invoke<PopularityBias>("get_popularity_bi
 
 export const getYearlyActivity = (year: number) =>
   invoke<YearlyActivity>("get_yearly_activity", { year });
+
+export const getYearRecap = (year: number) => invoke<YearRecap>("get_year_recap", { year });
+
+/** A copy on disk (`file:`) of a remote cover, whose pixels a page may read. */
+export const localCover = (url: string) => invoke<string>("local_cover", { url });
+
+/** Saves the picture of the year in review (PNG in base64) and returns where. */
+export const saveRecapImage = (year: number, png: string) => invoke<string>("save_recap_image", { year, png });
 
 export const getActivityYears = () => invoke<number[]>("get_activity_years");
 

@@ -460,7 +460,7 @@ struct SeriesWatchRow {
 /// is missing data (AniList reports 0 for some entries), not a zero-minute
 /// episode, so callers fall back to their estimate instead of pricing every
 /// episode at nothing.
-fn known_duration(duration: Option<i64>) -> Option<i64> {
+pub(super) fn known_duration(duration: Option<i64>) -> Option<i64> {
     duration.filter(|&minutes| minutes > 0)
 }
 
@@ -1830,6 +1830,9 @@ fn canonical_episode_label(align: super::episode_align::RowAlign, number: &str) 
 
 #[derive(Debug, Clone)]
 pub(crate) struct DeduplicatedSeenEpisode {
+    /// The show it belongs to, whatever site it was marked on (`canonical_group_keys`).
+    pub group: String,
+    pub series_id: i64,
     pub title: String,
     pub seen_at: String,
     pub local_day: String,
@@ -1910,6 +1913,8 @@ impl Db {
             let canon_ep = canonical_episode_label(align, &r.number);
 
             let item = DeduplicatedSeenEpisode {
+                group: group.clone(),
+                series_id: r.series_id,
                 title: r.title,
                 seen_at: r.seen_at,
                 local_day: r.local_day,

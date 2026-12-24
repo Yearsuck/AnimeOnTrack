@@ -871,6 +871,7 @@ mod manga_facts;
 pub use manga_facts::MangaFacts;
 mod manga_sources;
 pub use manga_sources::SourceLink;
+mod recap;
 pub(crate) mod manga_stats;
 pub(crate) mod novel_reading;
 pub(crate) mod reading_downloads;

@@ -111,3 +111,13 @@ pub async fn get_hourly_distribution(state: State<'_, AppState>) -> Result<Vec<H
 pub async fn get_popularity_bias(state: State<'_, AppState>) -> Result<PopularityBias, String> {
     Ok(state.with_db(|db| Ok(db.get_popularity_bias()?))?)
 }
+
+/// The year in review. Memory keeps one year: the screen only ever shows one.
+#[tauri::command]
+pub async fn get_year_recap(state: State<'_, AppState>, year: i32) -> Result<tauri::ipc::Response, String> {
+    let now = chrono::Utc::now().timestamp();
+    let json = state.with_db(|db| {
+        state.read_memo.json("recap", db, i64::from(year), now, || Ok(db.year_recap(year)?))
+    })?;
+    Ok(tauri::ipc::Response::new(json))
+}
