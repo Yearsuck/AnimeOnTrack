@@ -1045,6 +1045,10 @@ textarea.input {
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
 }
+/* The margin is for when it has a line of its own. */
+.page-head .lib-filter-bar {
+  margin-bottom: 0;
+}
 .seg {
   display: inline-flex;
   border: 1px solid var(--border);
