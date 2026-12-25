@@ -55,6 +55,7 @@ import { TrailerBox } from "../components/TrailerBox";
 import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
 import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
 import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
 import { Chip } from "../components/Chip";
 import { DetailFactsSkeleton, EpisodesSkeleton, RelatedRowSkeleton } from "../components/Skeletons";
 import { useGradual } from "../lib/useGradual";
@@ -175,14 +176,30 @@ export function SeriesDetail({
   };
 
 
+  // The title on screen: another one can open in this same page, and what was asked for the one
+  // before can still arrive.
+  const shownId = useRef(series.id);
+  shownId.current = series.id;
+  /** The episodes could not be read, which is not "no episodes". */
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   async function load(): Promise<Episode[]> {
+    const shown = () => shownId.current === series.id;
     setLoading(true);
     try {
       const eps = await listEpisodes(series.id);
-      setEpisodes(eps);
+      if (shown()) {
+        setEpisodes(eps);
+        setFailed(false);
+      }
       return eps;
+    } catch (err) {
+      console.error("listEpisodes failed for", series.id, err);
+      if (shown()) setFailed(true);
+      throw err;
     } finally {
-      setLoading(false);
+      if (shown()) setLoading(false);
     }
   }
   // Marked from the question at the end of an episode, with this screen open.
@@ -190,8 +207,9 @@ export function SeriesDetail({
     () =>
       onUserAction((action) => {
         if (action.media === "anime" && action.kind === "seen")
-          listEpisodes(series.id).then(setEpisodes, (e) => console.error("listEpisodes failed", e));
+          void load().catch(() => {});
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [series.id],
   );
   // `catalogLoaded` gates the AniList link: until the lookup answers there is
@@ -304,8 +322,11 @@ export function SeriesDetail({
     let left = false;
     // Another title opened in this same page: its episodes are not these.
     setEpisodes([]);
+    setLinking(false);
+    setReading(false);
     (async () => {
       const eps = await load();
+      if (left) return;
       // Opening the detail view of an unlinked catalog row (synthetic
       // `anilist-{id}` slug, no episodes yet) is one of the three explicit
       // link triggers in the design spec: the user asked to see episode
@@ -320,21 +341,23 @@ export function SeriesDetail({
         } catch (err) {
           console.error("linkCatalogSeries failed for", series.id, err);
         } finally {
-          setLinking(false);
+          if (!left) setLinking(false);
         }
-        await load();
         onChanged();
+        if (!left) await load();
       } else if (eps.length === 0 && !isUnlinkedCatalogRow(series) && linkTriedRef.current !== series.id) {
         // Never scanned (not followed yet): read its page now.
         linkTriedRef.current = series.id;
         setReading(true);
         try {
           await loadSeriesEpisodes(series.id);
-          await load();
+          if (!left) await load();
         } catch (err) {
           console.error("loadSeriesEpisodes failed for", series.id, err);
+          // "No episodes" would be a statement about the show, and nobody has read its page.
+          if (!left) setFailed(true);
         } finally {
-          setReading(false);
+          if (!left) setReading(false);
         }
       } else if (startsLate(eps) && !isUnlinkedCatalogRow(series)) {
         // The first episodes are not here: until 1.2.0 only the last ones of AnimeYT were read.
@@ -348,12 +371,12 @@ export function SeriesDetail({
           console.error("loadSeriesEpisodes failed for", series.id, err);
         }
       }
-    })();
+    })().catch(() => {});
     return () => {
       left = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series.id]);
+  }, [series.id, attempt]);
 
   // Cascading + optimistic: update local state immediately (no reload, so
   // scroll position never jumps), then persist in the background. Marking an
@@ -379,9 +402,7 @@ export function SeriesDetail({
     });
   }
 
-  // Another title can open in this same page: the message of the one before goes with it.
-  const shownId = useRef(series.id);
-  shownId.current = series.id;
+  // The message of the title before goes with it.
   useEffect(() => setToast(null), [series.id]);
 
   function offerUndo(seen: boolean, count: number, undo: number) {
@@ -818,7 +839,11 @@ export function SeriesDetail({
       ) : firstLoad ? (
         <EpisodesSkeleton />
       ) : episodes.length === 0 ? (
-        <div className="empty">{t("seriesDetail.noEpisodes")}</div>
+        failed ? (
+          <LoadFailed onRetry={() => setAttempt((n) => n + 1)} />
+        ) : (
+          <div className="empty">{t("seriesDetail.noEpisodes")}</div>
+        )
       ) : (
         <section aria-labelledby="detail-episodes-title">
           <div className="detail-eps-head">
