@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { useBackLayer } from "../lib/backStack";
 import { useFocusTrap } from "../lib/useFocusTrap";
@@ -52,6 +52,8 @@ export interface ReaderProps {
   onUnavailable?: (error: unknown, page: number, count: number) => boolean;
   /** The reader is close to the end: get the next chapter ready. */
   onNearEnd?: () => void;
+  /** Shown over the reader, inside its focus: the Undo of a mark. */
+  overlay?: ReactNode;
 }
 
 /** From this many pages before the end, the next chapter is fetched. */
@@ -689,6 +691,7 @@ function ChapterReader(props: ReaderProps) {
           </span>
         </footer>
       )}
+      {props.overlay}
       {settings && (
         <div className="reader-sheet-backdrop" onClick={() => setSettings(false)}>
           <div className="reader-sheet" role="group" aria-label={t("reader.settings")} onClick={(e) => e.stopPropagation()}>

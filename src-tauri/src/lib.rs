@@ -475,6 +475,7 @@ pub fn run() {
             commands::manga_chapters,
             commands::manga_refresh,
             commands::manga_set_read,
+            commands::manga_undo_read,
             commands::manga_set_page,
             commands::manga_last_page,
             commands::manga_chapter_page_count,

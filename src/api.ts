@@ -143,10 +143,16 @@ export const setAllowMeteredData = (allowed: boolean) =>
 export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });
 
+/** What a mark took, and the number that undoes it. */
+export interface Marked {
+  changed: number;
+  undo: number;
+}
+
 /** `changed` episodes: marking one takes the earlier ones, un-marking the later ones. `undo` is for `undoSeen`;
  *  passed as `joins` to a second mark of the same show, one undo takes both back. */
 export const setSeenCascade = (seriesId: number, number: string, seen: boolean, fromPending = false, joins?: number) =>
-  announce(invoke<{ changed: number; undo: number }>("set_seen_cascade", { seriesId, number, seen, fromPending, joins }), { media: "anime", kind: "seen", id: seriesId, seen });
+  announce(invoke<Marked>("set_seen_cascade", { seriesId, number, seen, fromPending, joins }), { media: "anime", kind: "seen", id: seriesId, seen });
 
 /** Undoes one `setSeenCascade`, dates included. Fails if the show was marked again since. */
 export const undoSeen = (undo: number) => invoke<void>("undo_seen", { undo });
@@ -707,7 +713,10 @@ export const mangaRefresh = (mangaId: number) =>
   invoke<number>("manga_refresh", { mangaId });
 
 export const mangaSetRead = (mangaId: number, number: string, read: boolean) =>
-  announce(invoke<void>("manga_set_read", { mangaId, number, read }), { media: "manga", kind: "seen", id: mangaId, seen: read });
+  announce(invoke<Marked>("manga_set_read", { mangaId, number, read }), { media: "manga", kind: "seen", id: mangaId, seen: read });
+
+/** Undoes one `mangaSetRead` or `novelMarkRead`. Fails if the title was marked again since. */
+export const mangaUndoRead = (undo: number) => invoke<void>("manga_undo_read", { undo });
 
 export const mangaSetPage = (mangaId: number, number: string, page: number) =>
   invoke<void>("manga_set_page", { mangaId, number, page });
@@ -1011,7 +1020,7 @@ export const novelChapterText = (mangaId: number, chapterId: string) =>
 
 /** Marks the chapter and every earlier one read and raises the novel counter. */
 export const novelMarkRead = (mangaId: number, chapterNumber: string, language?: string) =>
-  invoke<NovelProgress>("novel_mark_read", { mangaId, chapterNumber, language });
+  invoke<Marked>("novel_mark_read", { mangaId, chapterNumber, language });
 
 export const novelSourceSearch = (source: string, query: string) =>
   invoke<NovelCandidate[]>("novel_source_search", { source, query });

@@ -432,7 +432,7 @@ pub(super) fn releasing_read<T>(
     app: &AppHandle,
     manga_id: i64,
     mark: impl FnOnce(&Db) -> anyhow::Result<T>,
-) -> Result<T, String> {
+) -> Result<(T, Vec<ReadingDownload>), String> {
     let (value, finished) = app.state::<AppState>().with_db(|db| {
         if !db.get_auto_delete_seen_downloads().unwrap_or(true) {
             return Ok((mark(db)?, Vec::new()));
@@ -445,10 +445,29 @@ pub(super) fn releasing_read<T>(
         }
         Ok((value, before))
     })?;
-    if let Err(e) = remove(app, finished, true) {
+    if let Err(e) = remove(app, finished.clone(), true) {
         eprintln!("[reading] release: {e}");
     }
-    Ok(value)
+    Ok((value, finished))
+}
+
+/// Puts back the rows a mark let go of. One whose files have already gone stays gone: it would
+/// say "downloaded" with nothing to read.
+pub(super) fn restore_downloads(app: &AppHandle, rows: Vec<ReadingDownload>) -> Result<(), String> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let root = app_data(app)?;
+    app.state::<AppState>().with_db(|db| {
+        for row in &rows {
+            if row.status != "downloaded" || has_files(&root, row) {
+                db.restore_reading_download(row)?;
+            }
+        }
+        Ok(())
+    })?;
+    WAKE.notify_one();
+    Ok(())
 }
 
 /// Queue chapters of a title. `language` is the list a novel is read in, and absent for manga;

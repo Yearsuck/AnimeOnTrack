@@ -537,6 +537,8 @@ impl Db {
     }
 }
 
+mod marks;
+pub use marks::MangaMarks;
 mod numbering;
 pub(crate) use numbering::{shown_numbers, Numbering};
 

@@ -379,3 +379,48 @@ fn a_prologue_and_an_extra_past_the_end_are_not_pending() {
     let library = db.manga_library(&["es".to_string()]).unwrap();
     assert_eq!((library[0].total, library[0].read_count), (4, 4));
 }
+
+#[test]
+fn undo_gives_back_every_mark_with_its_date_and_origin() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2", "3", "4"]);
+    let es = ["es".to_string()];
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+    db.conn.execute("UPDATE manga_progress SET read_at='2020-01-01 00:00:00' WHERE number='2'", []).unwrap();
+    db.set_manga_last_page(id, "3", 7).unwrap();
+
+    // Ticking the last one takes two; un-ticking the first takes all four.
+    let before = db.manga_marks(id).unwrap();
+    db.set_manga_read_cascade(id, "4", true).unwrap();
+    assert_eq!(db.manga_chapters_changed(&before, &es).unwrap(), 2);
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.manga_marks(id).unwrap(), before);
+
+    db.set_manga_read_cascade(id, "1", false).unwrap();
+    assert_eq!(db.manga_chapters_changed(&before, &es).unwrap(), 2);
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.manga_marks(id).unwrap(), before);
+
+    // A page saved after the mark is not lost.
+    db.set_manga_read_cascade(id, "4", true).unwrap();
+    db.set_manga_last_page(id, "4", 3).unwrap();
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.get_manga_last_page(id, "4").unwrap(), Some(3));
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "2"]);
+}
+
+#[test]
+fn chapters_that_a_site_brings_after_a_mark_do_not_take_its_undo_away() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2", "3", "4"]);
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+    let before = db.manga_marks(id).unwrap();
+    db.set_manga_read_cascade(id, "4", true).unwrap();
+    let after = db.manga_marks(id).unwrap();
+
+    db.upsert_manga_chapters(id, &[mk_chapter("1.5", "es", "x"), mk_chapter("3.5", "es", "y")]).unwrap();
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "1.5", "2", "3", "3.5", "4"]);
+    assert!(db.manga_marks_stand(&after).unwrap());
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "1.5", "2"]);
+}

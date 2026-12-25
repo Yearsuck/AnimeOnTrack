@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   mangaChapterPage,
@@ -11,6 +11,7 @@ import {
   openEpisode,
   type Chapter,
   type Manga,
+  type Marked,
 } from "../../api";
 import { useT } from "../../i18n";
 import { useBackLayer } from "../../lib/backStack";
@@ -42,11 +43,16 @@ export function MangaReader({
   number,
   onClose,
   onChanged,
+  onMarked,
+  overlay,
 }: {
   manga: Manga;
   number: string;
   onClose: () => void;
   onChanged: () => void;
+  /** A chapter was marked by finishing it. */
+  onMarked: (marked: Marked) => void;
+  overlay?: ReactNode;
 }) {
   const t = useT();
   const prefsKey = String(manga.anilist_id);
@@ -110,9 +116,12 @@ export function MangaReader({
     // A finished chapter reopens at its start.
     mangaSetPage(manga.id, current, 0)
       .then(() => mangaSetRead(manga.id, current, true))
-      .then(onChanged)
+      .then((marked) => {
+        onMarked(marked);
+        onChanged();
+      })
       .catch((err) => console.error("manga reader: mark read failed", err));
-  }, [manga.id, current, onChanged]);
+  }, [manga.id, current, onChanged, onMarked]);
 
   const prefetched = useRef("");
   function prefetchNext() {
@@ -168,6 +177,7 @@ export function MangaReader({
       }}
       onFinished={finished}
       onClose={onClose}
+      overlay={overlay}
       nextNumber={next?.number}
       onNext={next ? () => show(next.number) : undefined}
       onNearEnd={prefetchNext}

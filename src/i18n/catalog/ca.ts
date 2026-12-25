@@ -1680,6 +1680,8 @@ export const ca: Messages = {
   "genre.detective": "Detectius",
   "genre.survival": "Supervivència",
   "genre.videoGames": "Videojocs",
+  "manga.markedMany": "{count} {count|capítol marcat com a llegit|capítols marcats com a llegits}.",
+  "manga.unmarkedMany": "{count} {count|capítol torna|capítols tornen} a estar per llegir.",
   "manga.sources.noChapters": "Sense capítols",
   "manga.sources.count": "{count} {count|capítol|capítols}",
 };

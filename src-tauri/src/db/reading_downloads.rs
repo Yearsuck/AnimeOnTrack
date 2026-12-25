@@ -82,6 +82,25 @@ impl Db {
         Ok(added > 0)
     }
 
+    /// Put a removed row back as it was, unless the chapter was asked for again.
+    pub fn restore_reading_download(&self, row: &ReadingDownload) -> Result<()> {
+        self.conn.execute(
+            &format!("INSERT OR IGNORE INTO reading_downloads ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"),
+            params![
+                row.manga_id,
+                row.number,
+                row.language,
+                row.status,
+                row.source,
+                row.source_chapter_id,
+                row.copy_language,
+                row.bytes,
+                row.error
+            ],
+        )?;
+        Ok(())
+    }
+
     /// Every row, or those of one title, in the order they were asked for.
     pub fn reading_downloads(&self, manga_id: Option<i64>) -> Result<Vec<ReadingDownload>> {
         let mut stmt = self.conn.prepare(&format!(

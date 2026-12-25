@@ -94,6 +94,8 @@ mod manga_sources;
 pub use manga_sources::*;
 mod novel_reading;
 pub use novel_reading::*;
+mod manga_undo;
+pub use manga_undo::*;
 mod reading_downloads;
 pub use reading_downloads::*;
 

@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   novelChapterText,
   novelMarkRead,
   type Manga,
+  type Marked,
   type NovelChapterText,
 } from "../api";
 import { useT } from "../i18n";
@@ -34,11 +35,19 @@ export function NovelReader({
   number,
   onClose,
   onChanged,
+  onMarked,
+  overlay,
+  version,
 }: {
   manga: Pick<Manga, "id" | "title">;
   number: string;
   onClose: () => void;
   onChanged: () => void;
+  onMarked: (marked: Marked) => void;
+  /** Shown over the reader, inside its focus: the Undo of a mark. */
+  overlay?: ReactNode;
+  /** Moves when marks change, also by an Undo. */
+  version: number;
 }) {
   const t = useT();
   const { list, setList, failed: listFailed, load: reloadList, entries, language } = useNovelChapters(manga.id);
@@ -71,6 +80,15 @@ export function NovelReader({
   const listLoaded = list !== null;
   // Not found only once every source has answered.
   const lookup = lookupState(listLoaded && (!!entry || !list.refreshing), listFailed, !!entry);
+
+  const seenVersion = useRef(version);
+  useEffect(() => {
+    if (seenVersion.current === version) return;
+    seenVersion.current = version;
+    // What was taken back can be marked again.
+    sent.current.clear();
+    void reloadList();
+  }, [version, reloadList]);
 
   // Depends on the chapter, not on the list object: marking read replaces the list.
   useEffect(() => {
@@ -145,7 +163,8 @@ export function NovelReader({
       if (sent.current.has(chapterNumber)) return;
       sent.current.add(chapterNumber);
       novelMarkRead(manga.id, chapterNumber, language).then(
-        () => {
+        (marked) => {
+          onMarked(marked);
           setList((l) => (l ? { ...l, read: markedThrough(novelEntries(l, language), chapterNumber).filter((e) => e.read).map((e) => e.number) } : l));
           setMarkErrorFor((f) => (f === chapterNumber ? null : f));
           onChangedRef.current();
@@ -157,7 +176,7 @@ export function NovelReader({
         }
       );
     },
-    [manga.id, language, setList]
+    [manga.id, language, setList, onMarked]
   );
 
   function onScroll() {
@@ -347,6 +366,7 @@ export function NovelReader({
 
   return (
     <div ref={rootRef} className="reader novel-reader" role="dialog" aria-modal="true" aria-label={manga.title} style={style}>
+      {overlay}
       <header className={`reader-bar reader-top${chrome || settings || !text ? "" : " reader-hidden"}`}>
         <button type="button" className="btn btn-ghost reader-button" onClick={close} aria-label={t("reader.close")}>
           ‹

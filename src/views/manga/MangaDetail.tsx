@@ -32,6 +32,8 @@ import { CheckMark } from "../../components/CheckMark";
 import { CoverGlow, DetailFacts, DetailGenres, StatusChips } from "../../components/detail/DetailParts";
 import { RelatedRow } from "../../components/detail/RelatedRow";
 import { ProgressTrack } from "../../components/ProgressTrack";
+import { UndoToast } from "../../components/UndoToast";
+import { UNDO_MS, useMarkUndo } from "../../components/useMarkUndo";
 import { ScoreNote } from "../../components/ScoreNote";
 import { formatLabel } from "../../lib/formatLabel";
 import { MANGA_STATUSES, normalizeStatus } from "../../lib/mangaHome";
@@ -181,6 +183,20 @@ export function MangaDetail({
     } finally {
       setBusy(false);
     }
+  }
+
+  const undo = useMarkUndo(() => {
+    reload().catch((err) => setError(String(err)));
+    onChanged();
+  });
+  // The page stays when another title opens in it: its Undo goes.
+  useEffect(() => undo.close(), [anilistId, undo.close]);
+
+  function toggleRead(entry: ChapterEntry) {
+    if (!manga) return;
+    run(async () => {
+      undo.offer(await mangaSetRead(manga.id, entry.number, !entry.read), !entry.read);
+    });
   }
 
   function open(entry: ChapterEntry) {
@@ -648,7 +664,7 @@ export function MangaDetail({
                     aria-pressed={entry.read}
                     title={t(entry.read ? "manga.markUnread" : "manga.markRead", { number: entry.number })}
                     aria-label={t(entry.read ? "manga.markUnread" : "manga.markRead", { number: entry.number })}
-                    onClick={() => run(() => mangaSetRead(manga.id, entry.number, !entry.read))}
+                    onClick={() => toggleRead(entry)}
                   >
                     <CheckMark />
                   </button>
@@ -658,6 +674,7 @@ export function MangaDetail({
             ))}
           </div>
         ))}
+      <UndoToast toast={undo.toast} duration={UNDO_MS} onClose={undo.close} />
       {list.length > visible.length && (
         <button type="button" className="btn" onClick={() => setAll(true)}>
           {t("manga.showAll", { count: list.length })}

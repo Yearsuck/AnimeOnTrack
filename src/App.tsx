@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { listen } from "@tauri-apps/api/event";
 import { BackLevel, useBackLayer } from "./lib/backStack";
 import { UndoToast, type ToastContent } from "./components/UndoToast";
+import { UNDO_MS, useMarkUndo } from "./components/useMarkUndo";
 import { Onboarding } from "./views/Onboarding";
 import { AiringGrid } from "./views/AiringGrid";
 import { Pending } from "./views/Pending";
@@ -57,7 +58,7 @@ import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
 import { runCatalogMaintenance, type MaintenanceSteps } from "./lib/catalogMaintenance";
 import { useIdlePreload } from "./lib/useIdlePreload";
-import type { LibraryImportReport, Manga } from "./api";
+import type { LibraryImportReport, Manga, Marked } from "./api";
 import { addedMessage } from "./lib/starter";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
@@ -284,6 +285,10 @@ export default function App() {
   const [mangaVersion, setMangaVersion] = useState(0);
   const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
   const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
+  // Here and not in the reader: closing it must not take the Undo away.
+  const readerUndo = useMarkUndo(mangaChanged);
+  const offerReaderUndo = readerUndo.offer;
+  const onReaderMark = useCallback((marked: Marked) => offerReaderUndo(marked, true), [offerReaderUndo]);
   const readingRef = useRef(false);
   readingRef.current = reading !== null;
   const closeReader = useCallback(() => {
@@ -889,6 +894,8 @@ export default function App() {
     </button>
   );
 
+  const readerToast = <UndoToast toast={readerUndo.toast} duration={UNDO_MS} onClose={readerUndo.close} />;
+
   return (
     <div className="app-shell">
       {/* Frameless window: the topbar IS the title bar. `data-tauri-drag-region`
@@ -1143,6 +1150,7 @@ export default function App() {
         </Suspense>
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
+      {!reading && readerToast}
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
       <FinishedPrompt onChanged={onQuickChanged} />
@@ -1152,10 +1160,10 @@ export default function App() {
         <ErrorBoundary name="manga-reader" fixed onBack={closeReader} backLabel={t("common.close")} resetKey={`${reading.manga.anilist_id}:${reading.number}`}>
           {mangaFormat(reading.manga.country, reading.manga.format) === "novel" ? (
             <Suspense fallback={null}>
-              <NovelReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+              <NovelReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} onMarked={onReaderMark} overlay={readerToast} version={mangaVersion} />
             </Suspense>
           ) : (
-            <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+            <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} onMarked={onReaderMark} overlay={readerToast} />
           )}
         </ErrorBoundary>
       )}
