@@ -161,7 +161,7 @@ export function ListasView({
 
   return (
     <div className="listas-container">
-      {error && !unread && <ListasError error={error} onRetry={reload} />}
+      {error && !unread && <ListasError onRetry={reload} />}
 
       <ListasHeader
         activeTab={activeTab}

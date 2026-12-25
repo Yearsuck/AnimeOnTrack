@@ -291,12 +291,13 @@ function AnimeSheet({
     return () => window.removeEventListener("keydown", onWindowKey, true);
   }, [escape]);
 
-  // Focus moves into the dialog and goes back to the opener on close.
+  // Focus moves into the dialog and goes back to the opener on close. The opener is read while
+  // rendering: by the time effects run again (StrictMode) the focus is already in the dialog.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     dialogRef.current?.querySelector<HTMLElement>(".sheet-close")?.focus();
     return () => opener?.focus?.();
-  }, []);
+  }, [opener]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     // Keep the host view's window-level shortcuts (the swipe deck's arrows)
