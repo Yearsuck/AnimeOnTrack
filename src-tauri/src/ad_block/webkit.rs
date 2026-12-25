@@ -85,6 +85,25 @@ mod platform {
         manager: Option<webkit2gtk::UserContentManager>,
         /// The compiled lists being loaded.
         lists: Option<PathBuf>,
+        /// Held while the lists are being compiled.
+        _compiling: Option<Compiling>,
+    }
+
+    static COMPILING: AtomicBool = AtomicBool::new(false);
+
+    /// The one compilation of the lists there may be; dropping it lets another one start.
+    struct Compiling;
+
+    impl Compiling {
+        fn start() -> Option<Self> {
+            (!COMPILING.swap(true, Ordering::Relaxed)).then_some(Self)
+        }
+    }
+
+    impl Drop for Compiling {
+        fn drop(&mut self) {
+            COMPILING.store(false, Ordering::Relaxed);
+        }
     }
 
     impl Pending {
@@ -135,12 +154,11 @@ mod platform {
         finish(ffi::webkit_user_content_filter_store_load_finish, source, result, user_data);
     }
 
-    /// Compiles `json` under `id` and gives it to `manager`, if any. Asynchronous; call it on
-    /// the main thread.
-    fn save(store_dir: &Path, id: &str, json: String, manager: Option<&webkit2gtk::UserContentManager>) {
+    /// Compiles `json` under `id` and gives it to the manager in `pending`, if any. Asynchronous;
+    /// call it on the main thread.
+    fn save(store_dir: &Path, id: &str, json: String, pending: Pending) {
         let (Some(dir), Ok(id)) = (store_dir.to_str(), CString::new(id)) else { return };
         let rules = glib::Bytes::from_owned(json.into_bytes());
-        let pending = Pending { manager: manager.cloned(), lists: None };
         unsafe {
             let store = ffi::webkit_user_content_filter_store_new(dir.to_glib_none().0);
             ffi::webkit_user_content_filter_store_save(
@@ -160,15 +178,16 @@ mod platform {
     /// the full lists.
     pub fn install(webview: &webkit2gtk::WebView, store_dir: &Path) {
         let Some(manager) = webview.user_content_manager() else { return };
-        save(store_dir, "aot-hosts", hosts_json(), Some(&manager));
+        let hosts = Pending { manager: Some(manager.clone()), lists: None, _compiling: None };
+        save(store_dir, "aot-hosts", hosts_json(), hosts);
         if !super::super::ENGINE_ENABLED.load(Ordering::Relaxed) {
             return;
         }
         // Those of before an update do until the new ones are compiled.
         let Some(lists) = compiled_lists(store_dir).or_else(|| list_files(store_dir).pop()) else { return };
-        let Some(id) = lists.to_str().and_then(|file| Some(&file[file.find(LISTS_PREFIX)?..])) else { return };
+        let Some(id) = name_of(&lists).and_then(|name| Some(&name[name.find(LISTS_PREFIX)?..])) else { return };
         let (Some(dir), Ok(id)) = (store_dir.to_str(), CString::new(id)) else { return };
-        let pending = Pending { manager: Some(manager), lists: Some(lists.clone()) };
+        let pending = Pending { manager: Some(manager), lists: Some(lists.clone()), _compiling: None };
         unsafe {
             let store = ffi::webkit_user_content_filter_store_new(dir.to_glib_none().0);
             ffi::webkit_user_content_filter_store_load(
@@ -182,29 +201,32 @@ mod platform {
         }
     }
 
+    fn name_of(file: &Path) -> Option<&str> {
+        file.file_name()?.to_str()
+    }
+
     fn list_files(store_dir: &Path) -> Vec<PathBuf> {
         let files = std::fs::read_dir(store_dir).into_iter().flatten().flatten().map(|f| f.path());
-        files.filter(|p| p.to_string_lossy().contains(LISTS_PREFIX)).collect()
+        files.filter(|p| name_of(p).is_some_and(|name| name.contains(LISTS_PREFIX))).collect()
     }
 
     fn compiled_lists(store_dir: &Path) -> Option<PathBuf> {
         let id = lists_id();
-        list_files(store_dir).into_iter().find(|p| p.to_string_lossy().contains(&id))
+        list_files(store_dir).into_iter().find(|p| name_of(p).is_some_and(|name| name.contains(&id)))
     }
 
     /// Compiles the lists in a thread, once at a time.
     fn compile_lists(dir: PathBuf, delay: Duration) {
-        static COMPILING: AtomicBool = AtomicBool::new(false);
-        if COMPILING.swap(true, Ordering::Relaxed) {
-            return;
-        }
+        let Some(compiling) = Compiling::start() else { return };
         let work = move || {
             std::thread::sleep(delay);
             let lists = super::super::unzip(BUNDLED_GZ).map(|lists| super::super::lists::with_own_rules(&lists));
             if let Some(json) = lists.and_then(|lists| lists_json(&lists)) {
-                glib::MainContext::default().invoke(move || save(&dir, &lists_id(), json, None));
+                glib::MainContext::default().invoke(move || {
+                    let pending = Pending { manager: None, lists: None, _compiling: Some(compiling) };
+                    save(&dir, &lists_id(), json, pending);
+                });
             }
-            COMPILING.store(false, Ordering::Relaxed);
         };
         let _ = std::thread::Builder::new().name("adblock-lists".to_string()).spawn(work);
     }
