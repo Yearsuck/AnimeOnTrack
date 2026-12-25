@@ -24,6 +24,7 @@ import {
 } from "../../api";
 import { useT, type MessageKey } from "../../i18n";
 import { useWebCacheRefresh } from "../../lib/useWebCacheRefresh";
+import { openErrorText } from "../../lib/linkError";
 import { ChapterDownloadBar, ChapterDownloadControl, ChapterDownloadPanel, useDownloadMessage } from "./ChapterDownloads";
 import { NovelSection } from "./NovelSection";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
@@ -211,7 +212,7 @@ export function MangaDetail({
   function open(entry: ChapterEntry) {
     if (!manga) return;
     const url = entry.chapter.external_url;
-    if (url) openEpisode(url).catch((err) => setError(String(err)));
+    if (url) openEpisode(url).catch((err) => setError(openErrorText(err)));
     else onRead(manga, entry.number);
   }
 
@@ -353,7 +354,7 @@ export function MangaDetail({
   const progressLabel = t("manga.progress", { read: readCount, total });
   const openLink = (e: React.MouseEvent, url: string) => {
     e.preventDefault();
-    openEpisode(url).catch((err) => setError(String(err)));
+    openEpisode(url).catch((err) => setError(openErrorText(err)));
   };
 
   return (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useBackLayer } from "../../lib/backStack";
 import { useT } from "../../i18n";
 import { LoadFailed } from "../../components/LoadFailed";
 import type { Series } from "../../types";
@@ -43,6 +44,7 @@ export function ListasView({
     setSelectMode(on);
     if (!on) setSelectedIds(new Set());
   }, []);
+  useBackLayer(selectMode, () => handleSelectModeChange(false));
 
   // View mode persistence in localStorage
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
