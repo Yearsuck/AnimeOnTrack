@@ -107,11 +107,16 @@ export function SeriesAbout({
       )}
 
       {paras.length === 0 ? (
-        !anilistUnavailable && (
-          <p className="muted detail-about-empty">
-            {anilistLoading ? t("seriesDetail.loadingSynopsis") : t("seriesDetail.noSynopsis")}
-          </p>
-        )
+        !anilistUnavailable &&
+        (anilistLoading ? (
+          <div className="detail-synopsis" role="status" aria-label={t("seriesDetail.loadingSynopsis")}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="skeleton skeleton-text" aria-hidden="true" />
+            ))}
+          </div>
+        ) : (
+          <p className="muted detail-about-empty">{t("seriesDetail.noSynopsis")}</p>
+        ))
       ) : (
         <div
           className={`detail-synopsis${clampable && !expanded ? " clamped" : ""}`}

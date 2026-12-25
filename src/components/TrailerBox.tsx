@@ -52,7 +52,7 @@ export function TrailerBox({ trailer, title }: { trailer: Trailer; title: string
   const frame = useTrailerFrame(trailer, playing);
 
   return (
-    <section className="sheet-trailer" aria-labelledby={titleId}>
+    <section className={`sheet-trailer${playing ? " playing" : ""}`} aria-labelledby={titleId}>
       <div className="sheet-trailer-head">
         <h3 id={titleId} className="section-title">
           {t("animeSheet.trailer")}

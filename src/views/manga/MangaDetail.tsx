@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   mangaChapters,
   mangaDetail,
@@ -40,7 +40,7 @@ import { MANGA_STATUSES, normalizeStatus } from "../../lib/mangaHome";
 import { mangaFormat } from "../../lib/mangaFormat";
 import { mangaFormatText } from "../../lib/mangaCard";
 import { initials, resolveCoverUrl } from "../../lib/posterFallback";
-import { arrivedViaMorph } from "../../lib/viewTransition";
+import { arrivedViaMorph, pageSettled } from "../../lib/viewTransition";
 import { warmOnIntent } from "../../lib/warmChapter";
 import "../../styles/manga-home.css";
 import { sheetForAnilistId, useAnimeSheet } from "../AnimeSheet";
@@ -106,6 +106,12 @@ export function MangaDetail({
   // Arrived through the poster morph: the cover skips its own entrance.
   const [viaMorph] = useState(arrivedViaMorph);
   const latest = useRef(0);
+  const [libraryRead, setLibraryRead] = useState(false);
+  // The page is as it will stay: the transition that opens it can show it.
+  const settled = libraryRead && (detail !== null || detailFailed);
+  useLayoutEffect(() => {
+    if (settled) pageSettled();
+  }, [settled]);
   const { message: downloadMessage, download } = useDownloadMessage();
 
   // Only the newest reload counts: an older one must not restore a previous status or read list.
@@ -145,7 +151,9 @@ export function MangaDetail({
   }, [anilistId]);
 
   useEffect(() => {
-    reload().catch((err) => setError(String(err)));
+    reload()
+      .catch((err) => setError(String(err)))
+      .finally(() => setLibraryRead(true));
   }, [reload, version]);
 
   const [detailAttempt, setDetailAttempt] = useState(0);

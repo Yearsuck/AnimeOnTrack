@@ -2607,12 +2607,11 @@ body:has(.update-banner) .scan-widget {
     }
   }
 }
+/* The same room on top with a banner or without: it arrives after the page. */
 .detail-hero {
   position: relative;
   margin-bottom: var(--sp-5);
-}
-.detail-hero.has-banner {
-  padding-top: var(--sp-8);
+  padding-top: var(--sp-6);
 }
 /* Drawn at a quarter of its size and enlarged, so that the blur costs little. */
 .detail-glow {
@@ -2761,6 +2760,63 @@ body:has(.update-banner) .scan-widget {
   gap: var(--sp-2);
   margin-top: var(--sp-4);
 }
+/* What the page is for: a size above the rest. */
+.detail-actions .btn-primary {
+  min-height: 38px;
+  padding: 0 var(--sp-5);
+  font-size: var(--fs-md);
+}
+.detail-actions .btn {
+  min-height: 38px;
+}
+.detail-action-wait {
+  width: 128px;
+  height: 38px;
+}
+.detail-progress-wait {
+  width: min(420px, 100%);
+  height: 25px;
+  margin-top: var(--sp-3);
+}
+.detail-fact-wait {
+  height: 33px;
+}
+.detail-related-title-wait {
+  width: 180px;
+  height: 20px;
+  margin-bottom: var(--sp-3);
+}
+.related-lines-wait {
+  height: 44px;
+  margin-top: 6px;
+}
+.ep-row-wait {
+  width: 100%;
+  height: 32px;
+}
+.detail-eps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+.detail-eps-head .section-title {
+  margin: 0;
+}
+.detail-eps-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+/* Synopsis and trailer. */
+.detail-side {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
 
 /* Synopsis panel */
 .detail-about {
@@ -2860,7 +2916,8 @@ body:has(.update-banner) .scan-widget {
   .detail-hero-grid {
     grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
   }
-  .detail-about {
+  .detail-about,
+  .detail-side {
     grid-column: auto;
   }
 }

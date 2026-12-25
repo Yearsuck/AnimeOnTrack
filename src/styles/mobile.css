@@ -309,10 +309,7 @@
   /* Series Detail: Hero grid & poster alignment */
   .detail-hero {
     margin-bottom: var(--sp-3);
-  }
-
-  .detail-hero.has-banner {
-    padding-top: var(--sp-6);
+    padding-top: var(--sp-4);
   }
 
   .detail-banner {
@@ -718,10 +715,7 @@ html[data-platform="mobile"] .detail-back {
 
 html[data-platform="mobile"] .detail-hero {
   margin-bottom: var(--sp-3);
-}
-
-html[data-platform="mobile"] .detail-hero.has-banner {
-  padding-top: var(--sp-6);
+  padding-top: var(--sp-4);
 }
 
 html[data-platform="mobile"] .detail-banner {
@@ -877,7 +871,8 @@ html[data-platform="mobile"] .scan-widget {
   html .input,
   html select.input,
   html .menu-item,
-  html .split .btn {
+  html .split .btn,
+  html .detail-actions .btn {
     min-height: var(--hit-min);
   }
   html .split .split-toggle,
