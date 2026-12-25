@@ -117,7 +117,14 @@
   box-shadow: var(--shadow-md);
   transition:
     opacity var(--dur) var(--ease-out),
-    transform var(--dur) var(--ease-out);
+    transform var(--dur) var(--ease-out),
+    translate var(--dur) var(--ease-out);
+}
+/* "Undo" of a catch-up sits at the bottom of a narrow window: make room for it. */
+@media (max-width: 1400px) {
+  body:has(.toast) .finished {
+    translate: 0 -64px;
+  }
 }
 @starting-style {
   .finished {
