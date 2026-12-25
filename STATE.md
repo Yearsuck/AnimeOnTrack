@@ -14,7 +14,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Probado en Linux (`docs/superpowers/plans/2026-12-25-linux-validation.md`), 28 pruebas de punta a punta incluidas, y en Windows
   con el ejecutable de release y una copia de los datos: Alt+Izquierda en Descubrir y en la selección, mover varias series a la vez,
   AnimeYT reproduciendo con el servidor OK, el lector de manga con una web caída y todas las pantallas.
-- Sin verificar: el actualizador, el MSI, el `.rpm`, un teléfono de verdad y la barra de novelas (#365) en Windows.
+- Android, en un teléfono de verdad (Android 17, APK de depuración, tras publicar): primer uso, marcar, selección con Atrás, todas
+  las pestañas, Descubrir y el lector de manga, sin cierres. «Ver» abre el navegador del teléfono, como estaba previsto.
+- Sin verificar: el actualizador, el MSI, el `.rpm` y la barra de novelas (#365) en Windows. En el teléfono, las descargas.
 - Plan de la tanda y lo que se dejó así: `docs/superpowers/plans/2026-12-24-experience-pass.md`.
 
 ## Lo que trae la v1.3.1 (2026-12-24)
