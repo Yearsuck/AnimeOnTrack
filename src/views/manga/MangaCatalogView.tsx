@@ -13,6 +13,7 @@ import { FilterDrawer } from "../../components/catalog/FilterDrawer";
 import { HeroBanner } from "../../components/catalog/HeroBanner";
 import { genreLabel } from "../../lib/genreLabel";
 import { ActiveFilters, FiltersButton, GenreTiles, LoadMore } from "../../components/catalog/Results";
+import { LoadFailed } from "../../components/LoadFailed";
 import { Shelf } from "../../components/catalog/Shelf";
 import { useCatalogFilters, type CatalogFilterMemory } from "../../components/catalog/useCatalogFilters";
 import { SortSelect } from "../../components/filters";
@@ -142,11 +143,13 @@ export function MangaCatalogView({
       }
     );
   }, []);
+  const noRails = RAILS.every((rail) => rails[rail] === "error");
   // Stored rails come at once; missing ones share a single AniList request in the backend.
-  useEffect(() => {
+  const loadHome = useCallback(() => {
     RAILS.forEach(loadRail);
     mangaGenres().then(setGenres, (err) => console.error("manga genres failed", err));
   }, [loadRail]);
+  useEffect(loadHome, [loadHome]);
   // An old rail is shown first and refreshed behind: swap it in when the new one arrives.
   useWebCacheRefresh((key) => {
     const rail = RAILS.find((r) => key === `manga:rail2:${r}::1`);
@@ -350,7 +353,9 @@ export function MangaCatalogView({
                   }}
                 />
               )}
-              {RAILS.map((rail) => {
+              {/* They share one request: when it fails they all do, and once is enough to say it. */}
+              {noRails && <LoadFailed onRetry={loadHome} />}
+              {!noRails && RAILS.map((rail) => {
                 const state = rails[rail];
                 if (Array.isArray(state) && !state.length) return null;
                 const title = t(`mangaCat.rail.${rail}`);

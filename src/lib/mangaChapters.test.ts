@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Chapter } from "../api";
-import { chapterAfter, chapterList, nextUnread, readableRows } from "./mangaChapters";
+import { chapterAfter, chapterBefore, chapterList, nextUnread, readableRows } from "./mangaChapters";
 
 const row = (number: string, language: string, id: string, external: string | null = null): Chapter => ({
   number,
@@ -34,6 +34,8 @@ describe("chapter list", () => {
     expect(nextUnread(list)?.number).toBe("2");
     expect(chapterAfter(list, "2")?.number).toBe("10.5");
     expect(chapterAfter(list, "10.5")).toBeUndefined();
+    expect(chapterBefore(list, "10.5")?.number).toBe("2");
+    expect(chapterBefore(list, "1")).toBeUndefined();
     expect(nextUnread([])).toBeUndefined();
   });
 });
@@ -102,5 +104,7 @@ describe("extras", () => {
     expect(nextUnread(rows(["1"]))?.number).toBe("3");
     expect(chapterAfter(rows([]), "1")?.number).toBe("3");
     expect(chapterAfter(rows(["2"]), "1")?.number).toBe("2");
+    expect(chapterBefore(rows([]), "3")?.number).toBe("1");
+    expect(chapterBefore(rows(["2"]), "3")?.number).toBe("2");
   });
 });
