@@ -3,8 +3,8 @@
 Qué se ha probado en Linux de lo que lleva `develop` sin publicar (#345-#347, plan `2026-12-24-experience-pass.md`), qué fallos
 han salido y qué se ha hecho con ellos. Commit final probado: **`87abf65`**. No se ha tocado `main`, ni tags, ni releases.
 
-**En corto**: lo nuevo funciona en Linux. Han salido siete fallos que merecía la pena arreglar y están en `develop`; tres de ellos son solo de
-Linux. Quedan detalles menores apuntados abajo, varios en archivos que lleva otro equipo.
+**En corto**: lo nuevo funciona en Linux. Han salido siete fallos que merecía la pena arreglar y están en `develop`; cuatro son solo de
+Linux (tres de la app y uno de las pruebas). Quedan detalles menores apuntados abajo, varios en archivos que lleva otro equipo.
 
 ## Equipo
 Ubuntu 26.04.1, kernel 7.2.9, GNOME 50 en **Wayland** (también X11 con Xvfb y Xwayland), WebKitGTK **2.52.6-0ubuntu0.26.04.2**, GStreamer 1.28.2.
@@ -83,7 +83,7 @@ Cada PR: revisión independiente de solo lectura, CI verde y merge `--no-ff`.
 | Baja | «Escaneando listado de estrenos» sale en español en los otros idiomas (`commands/scan.rs:224`) | El texto también sirve para reconocer la fase (`lib/progress.ts`): pide un cambio aparte |
 | Baja | En Wayland la ventana mide 1280x869: GTK suma los 37 px de una barra que no se ve | En 1366x768 se abre maximizada y cabe |
 | Baja | Un aviso de error que sustituye a otro en los 200 ms de su salida, usando solo el teclado, puede quedarse | Visto al leer el código; muy raro |
-| Baja | Deshacer un «Marcar todo»: si la base de datos falla a mitad, la primera parte no se revierte, y no se entera de marcas que llegan por sincronización | Visto al leer el código |
+| Baja | «Marcar todo como visto»: si falla la segunda parte y también su reversión, la primera queda marcada. Y deshacer no se entera de marcas que llegan por sincronización | Visto al leer el código |
 | Baja | Novelas de LNORI: la letra capital queda pegada a la palabra siguiente | No es de Linux; sin investigar |
 
 ## 6. Búsqueda de fallos de Linux
