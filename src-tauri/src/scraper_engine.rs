@@ -1,4 +1,6 @@
 use anyhow::{anyhow, Result};
+#[cfg(not(target_os = "android"))]
+use crate::lock_util::LockRecover;
 // Android cannot open hidden windows: there every entry point below hands off to
 // `android` (an off-screen WebView plugin), and the window machinery is not compiled.
 #[cfg(not(target_os = "android"))]
@@ -356,6 +358,9 @@ async fn fetch_html_with_script_inner(
 
     let build_started = std::time::Instant::now();
     let app_for_build = app.clone();
+    let failure = PageFailure::default();
+    #[cfg(target_os = "linux")]
+    let failure_of_page = failure.clone();
     let build_result = crate::window_build::build_window(
         app,
         move || {
@@ -378,9 +383,13 @@ async fn fetch_html_with_script_inner(
             // On Linux `viewer_guard::deny_downloads` does it for every window.
             #[cfg(windows)]
             let window = window.on_download(|_webview, _event| false);
-            window
-                .build()
-                .map_err(Into::into)
+            let window = window.build()?;
+            #[cfg(target_os = "linux")]
+            crate::page_failure::on_page_failure(&window, move |_, _, error| {
+                *failure_of_page.lock_or_recover() = Some(error.to_string());
+                false
+            })?;
+            Ok(window)
         },
     );
     let window_build_ms = build_started.elapsed().as_millis();
@@ -396,13 +405,18 @@ async fn fetch_html_with_script_inner(
         }
     };
 
-    let result = extract_when_ready(app, &window, window_build_ms, total_started, extra_script).await;
+    let result = extract_when_ready(app, &window, &failure, window_build_ms, total_started, extra_script).await;
     window.close().ok();
     // After close(): if the close call itself is what hangs, the log must not
     // claim the window was already closed.
     note_window_activity(&format!("scraper window closed: {host_for_log}"));
     result
 }
+
+/// Why the page of a window did not open, once the browser says so (only WebKitGTK does): there is
+/// nothing to wait for then, and the next mirror can be tried.
+#[cfg(not(target_os = "android"))]
+type PageFailure = std::sync::Arc<Mutex<Option<String>>>;
 
 /// Poll until the page is past any Cloudflare interstitial and has rendered
 /// real content, then extract the full HTML. Condition-based waiting rather
@@ -412,6 +426,7 @@ async fn fetch_html_with_script_inner(
 async fn extract_when_ready(
     app: &AppHandle,
     window: &WebviewWindow,
+    failure: &PageFailure,
     window_build_ms: u128,
     total_started: std::time::Instant,
     extra_script: Option<&str>,
@@ -462,6 +477,9 @@ len: document.body ? document.body.innerHTML.length : -1})";
     while started.elapsed() < MAX_WAIT {
         tokio::time::sleep(interval).await;
         poll_num += 1;
+        if let Some(why) = failure.lock_or_recover().take() {
+            return Err(anyhow!("the page did not open: {why}"));
+        }
         match eval(window, PROBE, 10).await {
             Ok(json) => {
                 let inner: String = serde_json::from_str(&json).unwrap_or_default();
