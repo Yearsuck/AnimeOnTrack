@@ -290,14 +290,14 @@ impl AppState {
 }
 
 #[tauri::command]
-pub fn get_allow_metered_data(state: State<'_, AppState>) -> Result<bool, String> {
+pub async fn get_allow_metered_data(state: State<'_, AppState>) -> Result<bool, String> {
     state
         .with_db(|db| Ok(db.get_allow_metered_data()?))
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn set_allow_metered_data(state: State<'_, AppState>, allowed: bool) -> Result<(), String> {
+pub async fn set_allow_metered_data(state: State<'_, AppState>, allowed: bool) -> Result<(), String> {
     state
         .with_db(|db| {
             db.set_allow_metered_data(allowed)?;

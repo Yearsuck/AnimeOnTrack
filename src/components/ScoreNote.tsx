@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { UserReview } from "../api";
 import { useT } from "../i18n";
+import { inOrder } from "../lib/inOrder";
 import { NOTE_COUNTER_FROM, NOTE_MAX, noteLength, noteToSave } from "../lib/userScore";
 import { Icon } from "./Icon";
 import { ScoreSteps } from "./ScoreSteps";
@@ -63,8 +64,7 @@ export function ScoreNote({
     wantScore.current = next;
     const seq = ++scoreSeq.current;
     if (alive.current) setScoreState("saving");
-    fns.current
-      .saveScore(next)
+    inOrder(() => fns.current.saveScore(next))
       .then(() => {
         if (seq !== scoreSeq.current) return;
         savedScore.current = next;
@@ -97,8 +97,7 @@ export function ScoreNote({
     wantNote.current = value;
     const seq = ++noteSeq.current;
     if (alive.current) setNoteState("saving");
-    fns.current
-      .saveNote(value)
+    inOrder(() => fns.current.saveNote(value))
       .then(() => {
         if (seq !== noteSeq.current) return;
         savedNote.current = value;
@@ -118,7 +117,8 @@ export function ScoreNote({
 
   useEffect(() => {
     alive.current = true;
-    load()
+    // After what the page of before may have left saving.
+    inOrder(load)
       .then((r) => {
         if (!alive.current) return;
         wantScore.current = savedScore.current = r.user_score;
