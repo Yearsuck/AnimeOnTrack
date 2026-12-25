@@ -3176,6 +3176,10 @@ select.filter-select {
   font-weight: var(--fw-bold);
   font-variant-numeric: tabular-nums;
 }
+/* Not read yet: it keeps its place without saying "0". */
+.seg-count.waiting {
+  visibility: hidden;
+}
 .seg-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

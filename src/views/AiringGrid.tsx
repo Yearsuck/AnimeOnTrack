@@ -11,6 +11,8 @@ import { CoverImage } from "../components/PosterCard";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
 import { AiringSpotlight } from "./AiringSpotlight";
 import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
+import { PosterGridSkeleton } from "../components/Skeletons";
 
 // A series' cover_url is a data: URI (fetched via webview), a cached local file:
 // path (served via asset protocol), or an AniList CDN URL. Unfetched series still
@@ -157,6 +159,7 @@ function AiringCard({
 type AiringViewMode = "all" | "season" | "week";
 
 export type AiringSort = "release" | "score";
+const NO_ITEMS: AiringItem[] = [];
 const SORT_KEY = "aot.airingSort";
 
 function loadSort(): AiringSort {
@@ -191,7 +194,10 @@ export function AiringGrid({
   onGoPending?: () => void;
 }) {
   const t = useT();
-  const [items, setItems] = useState<AiringItem[]>([]);
+  // Null until the first read: nothing read yet is not the same as nothing airing.
+  const [read, setItems] = useState<AiringItem[] | null>(null);
+  const items = read ?? NO_ITEMS;
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
 
@@ -228,9 +234,14 @@ export function AiringGrid({
 
   async function load() {
     const seq = ++loadSeqRef.current;
-    const data = await listAiringSeason();
-    if (seq === loadSeqRef.current) {
+    try {
+      const data = await listAiringSeason();
+      if (seq !== loadSeqRef.current) return;
       setItems(data);
+      setFailed(false);
+    } catch (e) {
+      console.error("listAiringSeason failed:", e);
+      if (seq === loadSeqRef.current) setFailed(true);
     }
   }
 
@@ -402,7 +413,7 @@ export function AiringGrid({
       <div className="page-head airing-toolbar">
         <div className="airing-toolbar-top">
           <h2 className="page-title">{t("nav.airing")}</h2>
-          {isMobile && <span className="muted airing-count">{t("common.seriesCount", { count: filtered.length })}</span>}
+          {isMobile && read && <span className="muted airing-count">{t("common.seriesCount", { count: filtered.length })}</span>}
         </div>
         <div className="search">
           <span className="icon"><Icon name="search" /></span>
@@ -448,7 +459,8 @@ export function AiringGrid({
           aria-pressed={onlyFollowed}
           onClick={() => setOnlyFollowed((v) => !v)}
         >
-          <Icon name="star" /> {t("airing.followingFilter", { count: followedCount })}
+          <Icon name="star" /> {t("airing.followingFilter")}
+          <span className={`seg-count${read ? "" : " waiting"}`}>{followedCount}</span>
         </button>
         <div className="airing-sort">
           <span className="muted text-sm">{t("airing.sortLabel")}</span>
@@ -470,7 +482,7 @@ export function AiringGrid({
           </div>
         </div>
         <div className="spacer" />
-        {!isMobile && <span className="muted">{t("common.seriesCount", { count: filtered.length })}</span>}
+        {!isMobile && read && <span className="muted">{t("common.seriesCount", { count: filtered.length })}</span>}
       </div>
 
       {viewMode === "season" && (
@@ -483,7 +495,21 @@ export function AiringGrid({
         <AiringSpotlight items={spotlightItems} onOpenSeries={onOpenSeries} />
       )}
 
-      {filtered.length === 0 ? (
+      {read === null ? (
+        failed ? (
+          <LoadFailed
+            onRetry={() => {
+              setFailed(false);
+              void load();
+            }}
+          />
+        ) : (
+          <>
+            {viewMode !== "week" && <div className="skeleton spotlight" aria-hidden="true" />}
+            <PosterGridSkeleton />
+          </>
+        )
+      ) : filtered.length === 0 ? (
         <div className="empty">
           {viewMode === "week"
             ? t("airing.weekEmpty")

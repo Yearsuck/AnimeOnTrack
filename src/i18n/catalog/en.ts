@@ -25,6 +25,8 @@ export const en: Messages = {
   "error.reload": "Reload",
   "error.copy": "Copy details",
   "common.refresh": "Refresh",
+  "common.loadFailed": "Couldn't load. Try again.",
+  "common.retry": "Try again",
   "common.refreshing": "Refreshing…",
   "common.cancel": "Cancel",
   "common.watch": "Watch",
@@ -46,7 +48,7 @@ export const en: Messages = {
 
   "errors.generic": "Couldn't complete the action. {detail}",
 
-  "airing.followingFilter": "Following ({count})",
+  "airing.followingFilter": "Following",
   "airing.sortLabel": "Sort by",
   "airing.sortRelease": "Newest",
   "airing.sortScore": "Top rated",
@@ -1449,7 +1451,6 @@ export const en: Messages = {
   "manga.novel.pendingTitle": "Novels in progress",
   "manga.markFailed": "{title}: couldn't mark as read",
   "manga.undo": "Undo",
-  "manga.loadFailed": "Couldn't load. Try again.",
   "manga.progress": "{read} of {total} {total|chapter|chapters} read",
   "manga.home.newCount": "{count} new",
   "manga.home.readNext": "Read ch. {number}",

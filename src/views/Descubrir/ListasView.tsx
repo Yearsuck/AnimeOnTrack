@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useT } from "../../i18n";
+import { LoadFailed } from "../../components/LoadFailed";
 import type { Series } from "../../types";
 import "../../styles/listas.css";
 
@@ -71,6 +72,10 @@ export function ListasView({
     reload,
     entriesFor,
   } = useListasData();
+
+  /** The first read failed: there is nothing to show, which is not "no titles". */
+  const unread = error !== null && want.length + discarded.length + watched.length === 0;
+  const waiting = loading || unread;
 
   const currentRawList = useMemo(() => {
     if (activeTab === "want") return want;
@@ -156,7 +161,7 @@ export function ListasView({
 
   return (
     <div className="listas-container">
-      {error && <ListasError error={error} onRetry={reload} />}
+      {error && !unread && <ListasError error={error} onRetry={reload} />}
 
       <ListasHeader
         activeTab={activeTab}
@@ -166,6 +171,7 @@ export function ListasView({
           discarded: discarded.length,
           watched: watched.length,
         }}
+        waiting={waiting}
         viewMode={viewMode}
         onViewModeChange={handleViewModeChange}
         selectMode={selectMode}
@@ -185,7 +191,7 @@ export function ListasView({
         onYearToChange={setYearTo}
         onClearFilters={resetFilters}
         activeFilterCount={activeFilterCount}
-        resultCount={filteredEntries.length}
+        resultCount={waiting ? null : filteredEntries.length}
         drawerOpen={drawerOpen}
         onToggleDrawer={() => setDrawerOpen((v) => !v)}
         quickFilters={
@@ -193,6 +199,7 @@ export function ListasView({
             <SmartGroups
               quickFilter={filterState.quickFilter}
               onToggleQuickFilter={toggleQuickFilter}
+              waiting={waiting}
               counts={smartCounts}
             />
           ) : null
@@ -219,6 +226,8 @@ export function ListasView({
 
       {loading ? (
         <ListasSkeleton viewMode={viewMode} />
+      ) : unread ? (
+        <LoadFailed onRetry={() => void reload()} />
       ) : currentRawList.length === 0 ? (
         <ListasEmpty
           isFilteredNoResults={false}

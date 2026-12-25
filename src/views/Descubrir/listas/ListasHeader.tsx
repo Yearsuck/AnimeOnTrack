@@ -4,6 +4,8 @@ import type { ListTab, ViewMode } from "./types";
 export interface ListasHeaderProps {
   activeTab: ListTab;
   onTabChange: (tab: ListTab) => void;
+  /** The lists are not read yet: the counts are not zeros. */
+  waiting: boolean;
   counts: {
     want: number;
     discarded: number;
@@ -22,6 +24,7 @@ export function ListasHeader({
   activeTab,
   onTabChange,
   counts,
+  waiting,
   viewMode,
   onViewModeChange,
   selectMode,
@@ -54,7 +57,7 @@ export function ListasHeader({
             onClick={() => onTabChange(tb.key)}
           >
             {tb.label}
-            <span className="seg-count">{tb.count}</span>
+            <span className={`seg-count${waiting ? " waiting" : ""}`}>{tb.count}</span>
           </button>
         ))}
       </div>

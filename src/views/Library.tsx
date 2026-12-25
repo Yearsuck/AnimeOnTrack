@@ -19,6 +19,7 @@ import type { LibraryItem, Series } from "../types";
 import { sheetForAnilistId, useAnimeSheet } from "./AnimeSheet";
 import { byScore } from "../lib/userScore";
 import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
 
 type Status = "completed" | "watching" | "plan" | "paused" | "dropped";
 // Airing / finished filter (lives under "Más filtros"; applies to every tab).
@@ -335,6 +336,7 @@ export function Library({
   // False until the first listLibrary settles: skeleton cards hold the grid's
   // space instead of flashing the empty state.
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState(() => libraryFilterCache.current?.query ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState(query);
 
@@ -448,7 +450,14 @@ export function Library({
 
   const load = useCallback(() => {
     listLibrary()
-      .then(setItems)
+      .then((fresh) => {
+        setItems(fresh);
+        setFailed(false);
+      })
+      .catch((e) => {
+        console.error("listLibrary failed:", e);
+        setFailed(true);
+      })
       .finally(() => setLoaded(true));
   }, []);
 
@@ -535,7 +544,7 @@ export function Library({
         <h2 className="page-title">{t("nav.library")}</h2>
         <div className="spacer" />
         <span className="muted">
-          {t("common.seriesCount", { count: items.length === 0 ? 0 : visibleCount })}
+          {items.length > 0 && t("common.seriesCount", { count: visibleCount })}
         </span>
         {!selectMode && items.length > 0 && (
           <button
@@ -562,6 +571,13 @@ export function Library({
 
       {!loaded ? (
         <PosterGridSkeleton />
+      ) : failed && items.length === 0 ? (
+        <LoadFailed
+          onRetry={() => {
+            setLoaded(false);
+            load();
+          }}
+        />
       ) : items.length === 0 ? (
         <div className="empty">
           {t("library.emptyTitle")}

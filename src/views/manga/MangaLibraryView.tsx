@@ -15,6 +15,7 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { GradualGrid } from "../../components/GradualGrid";
 import { GenreFilter } from "../../components/library/GenreFilter";
 import { LibraryFilterBar, SegRow } from "../../components/library/LibraryFilterBar";
+import { LoadFailed } from "../../components/LoadFailed";
 import { Menu } from "../../components/Menu";
 import { PosterGridSkeleton } from "../../components/Skeletons";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
@@ -208,7 +209,7 @@ export function MangaLibraryView({
       console.error("manga batch failed", err);
       setToast({
         id: ++toastId.current,
-        message: t("manga.loadFailed"),
+        message: t("watch.markFailed"),
         actionLabel: t("pending.dismiss"),
         onAction: () => {},
       });
@@ -258,16 +259,14 @@ export function MangaLibraryView({
 
       {!items ? (
         <PosterGridSkeleton />
+      ) : failed && !items.length ? (
+        <LoadFailed onRetry={() => setAttempt((n) => n + 1)} />
       ) : !items.length ? (
-        <div className="empty" role={failed ? "alert" : undefined}>
-          {t(failed ? "manga.loadFailed" : "manga.noneFollowed")}
+        <div className="empty">
+          {t("manga.noneFollowed")}
           <div className="empty-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={failed ? () => setAttempt((n) => n + 1) : onSearch}
-            >
-              {t(failed ? "reader.retry" : "mlib.goCatalog")}
+            <button type="button" className="btn btn-primary" onClick={onSearch}>
+              {t("mlib.goCatalog")}
             </button>
           </div>
         </div>

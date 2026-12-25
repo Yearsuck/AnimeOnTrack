@@ -40,7 +40,7 @@ import {
 } from "../../lib/swipeGesture";
 import { useAnimeSheet } from "../AnimeSheet";
 import { genreLabel } from "../../lib/genreLabel";
-
+import { LoadFailed } from "../../components/LoadFailed";
 
 type CardTransform = { x: number; y: number; rotate: number };
 type DecideOptions = { lockHeld?: boolean; skipCssExit?: boolean };
@@ -77,6 +77,8 @@ export function SwipeView() {
   const [outDirection, setOutDirection] = useState<SwipeOutDirection>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [exhausted, setExhausted] = useState(false);
+  /** The deck could not be read, which is not "no more titles". */
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const busyRef = useRef(false);
   const cardElementRef = useRef<HTMLButtonElement | null>(null);
@@ -251,6 +253,7 @@ export function SwipeView() {
       cardUrlRef.current = next.url;
       setCard(next);
       setExhausted(false);
+      setFailed(false);
       if (queueRef.current.length <= REFILL_THRESHOLD) {
         fillQueue().catch((err) => console.error("fillQueue failed in background refill", err));
       }
@@ -272,7 +275,7 @@ export function SwipeView() {
       .catch((err) => {
         console.error("fillQueue failed in popNext", err);
         if (cardUrlRef.current === null && queueRef.current.length === 0) {
-          setExhausted(true);
+          setFailed(true);
         }
       })
       .finally(() => {
@@ -304,7 +307,7 @@ export function SwipeView() {
         } catch (err) {
           console.error("fillQueue failed on initial load", err);
           if (!cancelled && cardUrlRef.current === null && queueRef.current.length === 0) {
-            setExhausted(true);
+            setFailed(true);
           }
         } finally {
           if (!cancelled) {
@@ -655,6 +658,7 @@ export function SwipeView() {
         cardUrlRef.current = last.card.url;
         setReturned({ url: last.card.url, side: last.side });
         setExhausted(false);
+        setFailed(false);
         setCard(last.card);
         forgetLink(last.card.title);
       }
@@ -774,7 +778,14 @@ export function SwipeView() {
       {({ openSettings, activeBans }) => (
         <>
           {sheet.element}
-          {exhausted ? (
+          {failed ? (
+            <LoadFailed
+              onRetry={() => {
+                setFailed(false);
+                popNext();
+              }}
+            />
+          ) : exhausted ? (
             <div className="disc-empty">
               <h3 className="disc-empty-title">{t("discover.exhaustedTitle")}</h3>
               <p className="muted">

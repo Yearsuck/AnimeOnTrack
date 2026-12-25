@@ -21,7 +21,8 @@ export interface ListasToolbarProps {
   onYearToChange: (yr: number | null) => void;
   onClearFilters: () => void;
   activeFilterCount: number;
-  resultCount: number;
+  /** Null until the lists are read. */
+  resultCount: number | null;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
   /** Quick-filter chips (Quiero ver only), first in the chips row. */
@@ -146,7 +147,7 @@ export function ListasToolbar({
       </div>
 
       <div className="cat-active listas-active">
-        <span className="cat-count">{t("catalog.resultsCount", { count: resultCount })}</span>
+        <span className="cat-count">{resultCount === null ? "" : t("catalog.resultsCount", { count: resultCount })}</span>
         {quickFilters}
         {chips.map((c) => (
           <button

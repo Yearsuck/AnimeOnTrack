@@ -28,6 +28,8 @@ export const ca: Messages = {
   "error.reload": "Recarrega",
   "error.copy": "Copia els detalls",
   "common.refresh": "Actualitza",
+  "common.loadFailed": "No s'ha pogut carregar. Torna-ho a provar.",
+  "common.retry": "Torna-ho a provar",
   "common.refreshing": "Actualitzant…",
   "common.cancel": "Cancel·la",
   "common.watch": "Mira",
@@ -51,7 +53,7 @@ export const ca: Messages = {
   "errors.generic": "No s'ha pogut completar l'acció. {detail}",
 
   // AiringGrid.tsx
-  "airing.followingFilter": "Seguint ({count})",
+  "airing.followingFilter": "Seguint",
   "airing.sortLabel": "Ordena per",
   "airing.sortRelease": "Més recents",
   "airing.sortScore": "Més ben valorades",
@@ -1473,7 +1475,6 @@ export const ca: Messages = {
   "manga.novel.pendingTitle": "Novel·les en curs",
   "manga.markFailed": "{title}: no s'ha pogut marcar com a llegit",
   "manga.undo": "Desfés",
-  "manga.loadFailed": "No s'ha pogut carregar. Torna-ho a provar.",
   "manga.progress": "{read} de {total} {total|capítol llegit|capítols llegits}",
   "manga.home.newCount": "{count} {count|nou|nous}",
   "manga.home.readNext": "Llegeix cap. {number}",

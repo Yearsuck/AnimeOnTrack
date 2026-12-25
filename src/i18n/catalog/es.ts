@@ -32,6 +32,8 @@ export const es = {
   "error.reload": "Recargar",
   "error.copy": "Copiar detalles",
   "common.refresh": "Actualizar",
+  "common.loadFailed": "No se ha podido cargar. Vuelve a intentarlo.",
+  "common.retry": "Reintentar",
   "common.refreshing": "Actualizando…",
   "common.cancel": "Cancelar",
   "common.watch": "Ver",
@@ -55,7 +57,7 @@ export const es = {
   "errors.generic": "No se ha podido completar la acción. {detail}",
 
   // AiringGrid.tsx
-  "airing.followingFilter": "Siguiendo ({count})",
+  "airing.followingFilter": "Siguiendo",
   "airing.sortLabel": "Ordenar por",
   "airing.sortRelease": "Más recientes",
   "airing.sortScore": "Mejor valoradas",
@@ -1469,7 +1471,6 @@ export const es = {
   "manga.novel.pendingTitle": "Novelas en curso",
   "manga.markFailed": "{title}: no se ha podido marcar como leído",
   "manga.undo": "Deshacer",
-  "manga.loadFailed": "No se ha podido cargar. Vuelve a intentarlo.",
   "manga.progress": "{read} de {total} {total|capítulo leído|capítulos leídos}",
   "manga.home.newCount": "{count} {count|nuevo|nuevos}",
   "manga.home.readNext": "Leer cap. {number}",
