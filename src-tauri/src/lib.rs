@@ -30,6 +30,8 @@ mod matching;
 mod metered_data;
 mod models;
 mod page_fetch;
+#[cfg(target_os = "linux")]
+mod page_failure;
 mod player;
 mod read_memo;
 mod recommend;
