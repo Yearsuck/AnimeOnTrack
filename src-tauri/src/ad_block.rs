@@ -394,6 +394,45 @@ fn is_playback(url: &url::Url, resource_context: i32) -> bool {
     path.rsplit_once('.').is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
 }
 
+/// Embedded players that play an advert clip from another site before the episode.
+const PREROLL_PLAYERS: &[&str] = &["savefiles.com"];
+
+/// Whether a request is the advert clip of one of [`PREROLL_PLAYERS`]. The clip's host changes,
+/// so it is told by its address: media from another site, two numbered folders and a file named
+/// after its quality, size and bitrate. All of it must match, so that an episode is never refused.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_preroll(url: &url::Url, referer: Option<&str>, resource_context: i32) -> bool {
+    // Asked first: the referer is only parsed for media.
+    if request_type_for_context(resource_context) != "media" {
+        return false;
+    }
+    let of_player = |host: &str| {
+        PREROLL_PLAYERS.iter().any(|p| host == *p || host.strip_suffix(p).is_some_and(|rest| rest.ends_with('.')))
+    };
+    let from_player = referer
+        .and_then(|r| url::Url::parse(r).ok())
+        .is_some_and(|r| r.host_str().is_some_and(of_player));
+    if !from_player || url.host_str().is_some_and(of_player) {
+        return false;
+    }
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let parts: Vec<&str> = url.path().split('/').skip(1).collect();
+    let [first, second, file] = parts[..] else {
+        return false;
+    };
+    let Some(name) = file.strip_suffix(".mp4") else {
+        return false;
+    };
+    let mut name = name.split('_');
+    let (quality, size, bitrate, rest) = (name.next(), name.next(), name.next(), name.next());
+    number(first)
+        && number(second)
+        && matches!(quality, Some("high" | "medium" | "low"))
+        && size.and_then(|s| s.split_once('x')).is_some_and(|(w, h)| number(w) && number(h))
+        && bitrate.is_some_and(number)
+        && rest.is_none()
+}
+
 /// Whether a request should be blocked based on host lists and the adblock engine. `page` is
 /// the address of the window's main frame, `referer` the header of the request.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -413,7 +452,13 @@ pub fn is_blocked_request(url: &str, page: &str, referer: Option<&str>, resource
     if is_blocked_host(host) {
         return true;
     }
-    if is_allowed_host(host) || is_playback(&parsed, resource_context) {
+    if is_allowed_host(host) {
+        return false;
+    }
+    if engine_enabled() && is_preroll(&parsed, referer, resource_context) {
+        return true;
+    }
+    if is_playback(&parsed, resource_context) {
         return false;
     }
     let req_type = effective_request_type(resource_context, url, page);
@@ -754,6 +799,42 @@ mod tests {
     }
 
     #[test]
+    fn a_player_with_an_advert_clip_only_plays_its_own_video() {
+        let page = "https://site.example/ver/x";
+        let ask = |url: &str, referer: Option<&str>, context| is_blocked_request(url, page, referer, context);
+        let player = Some("https://savefiles.com/");
+        let clip = "https://adclips.example/459/241/high_1920x1080_6000.mp4";
+        assert!(ask(clip, player, 4));
+        assert!(ask(clip, Some("https://www.savefiles.com:443/e/abc"), 4));
+        assert!(!ask("https://s1.savefiles.com/459/241/high_1920x1080_6000.mp4", player, 4), "its own host");
+        // Its own video, whatever the context, and the pieces it reads with xhr.
+        assert!(!ask("https://s1.savefiles.com/hls2/01/index.m3u8", player, 4));
+        assert!(!ask("https://s1.savefiles.com/hls2/01/seg-1.ts", player, 7));
+        assert!(!ask("https://cdn.example/seg-1.ts", player, 7));
+        // An episode the player keeps on another host is never shaped like a clip.
+        for episode in [
+            "https://cdn.example/v/abc123/episode.mp4",
+            "https://cdn.example/459/241/video.mp4",
+            "https://cdn.example/hls/459/241/high_1920x1080_6000.mp4",
+            "https://cdn.example/459/abc/high_1920x1080_6000.mp4",
+            "https://cdn.example/459/241/high_quality_6000.mp4",
+        ] {
+            assert!(!ask(episode, player, 4), "{episode}");
+        }
+        // Every other player keeps its video wherever it lives.
+        assert!(!ask(clip, Some("https://mytsumi.example/"), 4));
+        assert!(!ask(clip, Some("https://notsavefiles.com/"), 4));
+        assert!(!ask(clip, None, 4));
+
+        // Here and not in a test of its own: the switch is of the whole process.
+        set_engine_enabled(false);
+        let without_filter = ask(clip, player, 4);
+        set_engine_enabled(true);
+        assert!(!without_filter);
+        assert!(ask(clip, player, 4));
+    }
+
+    #[test]
     fn request_type_for_context_maps_webview2_contexts() {
         assert_eq!(request_type_for_context(1), "document");
         assert_eq!(request_type_for_context(2), "stylesheet");
@@ -868,13 +949,5 @@ mod tests {
         assert!(!is_blocked_request("data:text/plain,hello", "", None, 1));
         assert!(!is_blocked_request("javascript:alert(1)", "", None, 6));
         assert!(!is_blocked_request("not-a-valid-url", "", None, 1));
-    }
-
-    #[test]
-    fn engine_toggle_enables_and_disables() {
-        set_engine_enabled(false);
-        assert!(!ENGINE_ENABLED.load(Ordering::Relaxed));
-        set_engine_enabled(true);
-        assert!(ENGINE_ENABLED.load(Ordering::Relaxed));
     }
 }
