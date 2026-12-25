@@ -42,6 +42,8 @@ fn lists_json(lists: &str) -> Option<String> {
     serde_json::to_string(&rules).ok()
 }
 
+const LISTS_PREFIX: &str = "aot-lists-";
+
 /// Names the compiled lists after their content, so an app update compiles the new ones.
 fn lists_id() -> String {
     use sha2::{Digest, Sha256};
@@ -52,7 +54,7 @@ fn lists_id() -> String {
         hash.update(host);
     }
     let hash = hash.finalize();
-    format!("aot-lists-{}", hash.iter().take(6).map(|b| format!("{b:02x}")).collect::<String>())
+    format!("{LISTS_PREFIX}{}", hash.iter().take(6).map(|b| format!("{b:02x}")).collect::<String>())
 }
 
 pub use platform::*;
@@ -61,7 +63,8 @@ mod platform {
     use super::*;
     use std::ffi::CString;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
     use tauri::Manager;
     use webkit2gtk::glib::{self, translate::*};
     use webkit2gtk::{ffi, gio, WebViewExt};
@@ -76,28 +79,62 @@ mod platform {
         *mut *mut glib::ffi::GError,
     ) -> *mut ffi::WebKitUserContentFilter;
 
-    /// Ends a save or a load. `user_data` is null or a strong reference to the content manager
-    /// that gets the filter.
+    /// What a save or a load needs at its end; it travels as `user_data`.
+    struct Pending {
+        /// Gets the filter.
+        manager: Option<webkit2gtk::UserContentManager>,
+        /// The compiled lists being loaded.
+        lists: Option<PathBuf>,
+        /// Held while the lists are being compiled.
+        _compiling: Option<Compiling>,
+    }
+
+    static COMPILING: AtomicBool = AtomicBool::new(false);
+
+    /// The one compilation of the lists there may be; dropping it lets another one start.
+    struct Compiling;
+
+    impl Compiling {
+        fn start() -> Option<Self> {
+            (!COMPILING.swap(true, Ordering::Relaxed)).then_some(Self)
+        }
+    }
+
+    impl Drop for Compiling {
+        fn drop(&mut self) {
+            COMPILING.store(false, Ordering::Relaxed);
+        }
+    }
+
+    impl Pending {
+        fn into_ptr(self) -> glib::ffi::gpointer {
+            Box::into_raw(Box::new(self)) as glib::ffi::gpointer
+        }
+    }
+
+    /// Ends a save or a load. `user_data` comes from `Pending::into_ptr`.
     unsafe fn finish(
         finish: Finish,
         source: *mut glib::gobject_ffi::GObject,
         result: *mut gio::ffi::GAsyncResult,
         user_data: glib::ffi::gpointer,
     ) {
-        let manager = user_data as *mut ffi::WebKitUserContentManager;
+        let pending = Box::from_raw(user_data as *mut Pending);
         let mut error = std::ptr::null_mut();
         let filter = finish(source as *mut _, result, &mut error);
-        if filter.is_null() {
-            let error: Option<glib::Error> = from_glib_full(error);
-            eprintln!("[ad_block] content filter: {error:?}");
-        } else {
-            if !manager.is_null() {
-                ffi::webkit_user_content_manager_add_filter(manager, filter);
+        if !filter.is_null() {
+            if let Some(manager) = &pending.manager {
+                ffi::webkit_user_content_manager_add_filter(manager.to_glib_none().0, filter);
             }
             ffi::webkit_user_content_filter_unref(filter);
+            return;
         }
-        if !manager.is_null() {
-            glib::gobject_ffi::g_object_unref(manager as *mut _);
+        let error: Option<glib::Error> = from_glib_full(error);
+        eprintln!("[ad_block] content filter: {error:?}");
+        // Compiled by another version of WebKitGTK: it would fail the same way in every window.
+        if let Some((file, dir)) = pending.lists.as_deref().and_then(|file| Some((file, file.parent()?))) {
+            let _ = std::fs::remove_file(file);
+            compile_lists(dir.to_path_buf(), Duration::ZERO);
         }
     }
 
@@ -117,14 +154,12 @@ mod platform {
         finish(ffi::webkit_user_content_filter_store_load_finish, source, result, user_data);
     }
 
-    /// Compiles `json` under `id` and gives it to `manager`, if any. Asynchronous; call it on
-    /// the main thread.
-    fn save(store_dir: &Path, id: &str, json: String, manager: Option<&webkit2gtk::UserContentManager>) {
+    /// Compiles `json` under `id` and gives it to the manager in `pending`, if any. Asynchronous;
+    /// call it on the main thread.
+    fn save(store_dir: &Path, id: &str, json: String, pending: Pending) {
         let (Some(dir), Ok(id)) = (store_dir.to_str(), CString::new(id)) else { return };
         let rules = glib::Bytes::from_owned(json.into_bytes());
         unsafe {
-            let manager: *mut ffi::WebKitUserContentManager =
-                manager.map_or(std::ptr::null_mut(), |m| m.to_glib_full());
             let store = ffi::webkit_user_content_filter_store_new(dir.to_glib_none().0);
             ffi::webkit_user_content_filter_store_save(
                 store,
@@ -132,7 +167,7 @@ mod platform {
                 rules.to_glib_none().0,
                 std::ptr::null_mut(),
                 Some(saved),
-                manager as glib::ffi::gpointer,
+                pending.into_ptr(),
             );
             // The pending operation keeps its own reference to the store.
             glib::gobject_ffi::g_object_unref(store as *mut _);
@@ -143,52 +178,67 @@ mod platform {
     /// the full lists.
     pub fn install(webview: &webkit2gtk::WebView, store_dir: &Path) {
         let Some(manager) = webview.user_content_manager() else { return };
-        save(store_dir, "aot-hosts", hosts_json(), Some(&manager));
-        if !super::super::ENGINE_ENABLED.load(Ordering::Relaxed) || compiled_lists(store_dir).is_none() {
+        let hosts = Pending { manager: Some(manager.clone()), lists: None, _compiling: None };
+        save(store_dir, "aot-hosts", hosts_json(), hosts);
+        if !super::super::ENGINE_ENABLED.load(Ordering::Relaxed) {
             return;
         }
-        let (Some(dir), Ok(id)) = (store_dir.to_str(), CString::new(lists_id())) else { return };
+        // Those of before an update do until the new ones are compiled.
+        let Some(lists) = compiled_lists(store_dir).or_else(|| list_files(store_dir).pop()) else { return };
+        let Some(id) = name_of(&lists).and_then(|name| Some(&name[name.find(LISTS_PREFIX)?..])) else { return };
+        let (Some(dir), Ok(id)) = (store_dir.to_str(), CString::new(id)) else { return };
+        let pending = Pending { manager: Some(manager), lists: Some(lists.clone()), _compiling: None };
         unsafe {
-            let manager: *mut ffi::WebKitUserContentManager = manager.to_glib_full();
             let store = ffi::webkit_user_content_filter_store_new(dir.to_glib_none().0);
             ffi::webkit_user_content_filter_store_load(
                 store,
                 id.as_ptr(),
                 std::ptr::null_mut(),
                 Some(loaded),
-                manager as glib::ffi::gpointer,
+                pending.into_ptr(),
             );
             glib::gobject_ffi::g_object_unref(store as *mut _);
         }
     }
 
+    fn name_of(file: &Path) -> Option<&str> {
+        file.file_name()?.to_str()
+    }
+
     fn list_files(store_dir: &Path) -> Vec<PathBuf> {
         let files = std::fs::read_dir(store_dir).into_iter().flatten().flatten().map(|f| f.path());
-        files.filter(|p| p.to_string_lossy().contains("aot-lists-")).collect()
+        files.filter(|p| name_of(p).is_some_and(|name| name.contains(LISTS_PREFIX))).collect()
     }
 
     fn compiled_lists(store_dir: &Path) -> Option<PathBuf> {
         let id = lists_id();
-        list_files(store_dir).into_iter().find(|p| p.to_string_lossy().contains(&id))
+        list_files(store_dir).into_iter().find(|p| name_of(p).is_some_and(|name| name.contains(&id)))
+    }
+
+    /// Compiles the lists in a thread, once at a time.
+    fn compile_lists(dir: PathBuf, delay: Duration) {
+        let Some(compiling) = Compiling::start() else { return };
+        let work = move || {
+            std::thread::sleep(delay);
+            let lists = super::super::unzip(BUNDLED_GZ).map(|lists| super::super::lists::with_own_rules(&lists));
+            if let Some(json) = lists.and_then(|lists| lists_json(&lists)) {
+                glib::MainContext::default().invoke(move || {
+                    let pending = Pending { manager: None, lists: None, _compiling: Some(compiling) };
+                    save(&dir, &lists_id(), json, pending);
+                });
+            }
+        };
+        let _ = std::thread::Builder::new().name("adblock-lists".to_string()).spawn(work);
     }
 
     /// Compiles the lists unless this version of them is there already, a little after startup
-    /// so it does not compete with it.
+    /// so it does not compete with it. The old ones go once the new ones are there.
     pub fn prepare_in_background(app: tauri::AppHandle) {
         let Some(dir) = store_dir(&app) else { return };
-        let work = move || {
-            if compiled_lists(&dir).is_some() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_secs(6));
-            for old in list_files(&dir) {
-                let _ = std::fs::remove_file(old);
-            }
-            let lists = super::super::unzip(BUNDLED_GZ).map(|lists| super::super::lists::with_own_rules(&lists));
-            let Some(json) = lists.and_then(|lists| lists_json(&lists)) else { return };
-            let _ = app.run_on_main_thread(move || save(&dir, &lists_id(), json, None));
-        };
-        let _ = std::thread::Builder::new().name("adblock-lists".to_string()).spawn(work);
+        let Some(current) = compiled_lists(&dir) else { return compile_lists(dir, Duration::from_secs(6)) };
+        for old in list_files(&dir).into_iter().filter(|file| *file != current) {
+            let _ = std::fs::remove_file(old);
+        }
     }
 }
 
