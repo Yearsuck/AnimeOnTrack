@@ -27,5 +27,30 @@ title changes, double clicks, downloads cancelled midway, a refresh with viewers
 No database migration and no change to the sync format. One PR per track into `develop`, each with an independent review and
 green CI. At the end the merged result is built and walked again.
 
-## Findings and result
-Written here as the tracks finish.
+## Result (2026-12-25)
+Merged into `develop`, each with a review and green CI. Nothing was released.
+
+| Track | Pull request | What it changed |
+| --- | --- | --- |
+| Motion, finishing a show | #345 | a card when the last episode is watched, and what to go on with |
+| Security | #346, #349 | scraped pages cannot reach the app, private addresses, downloads or permissions |
+| Defects | #347, #348, #352 | what a night of use found; undo of marks keeps the dates |
+| Framing | #355 | the player of every site fits the window, with a black veil until it is ready |
+| Manga | #356, #358, #363, #365 | numbering, undo, end of a chapter, download queue, arrows between chapters |
+| Screens and smoothness | #359 | failed reads say so, one gesture for every grid, drawn icons, one card redrawn per mark |
+| Pages that do not open | #357, #360 | plain words and a button instead of the error of the browser |
+| Ad blocking | #361 | Savefiles, Mixdrop and Voe; a log that can be replayed |
+| Linux | #350, #351, #353, #354, #362, #364 | window size, ad lists, language of the refresh bar, missing GStreamer plugins |
+| Android | #366 | back closes what is open, and nothing is cut or covered; only tried on the emulator |
+
+Opened on Windows on 2026-12-25 with everything together: TioAnime, JKAnime, MonosChinos, GogoAnime, AnimeFLV and AnimeYT show
+their player framed. AnimeFenix does too, but its video host answers 403.
+
+## Left as it is
+- The addresses stored for Aniwaves (`aniwaves.ru`) open a blank page, and an old AnimeLand address goes to its home page.
+- AnimeYT and Byse/Filemoon sometimes ask for a human check. Doodstream and Lulu do not resolve.
+- Manga-Oni numbers Solo Leveling one higher than the other sites. The daily figures of manga count chapters 0 and 0.01.
+- The percentages of the genres and the total above them do not add up to the same figure.
+- "Delete completely" in Discarded does not ask first. The guided tour skips finished steps when going back.
+- A new user sees no sign of the manga on the first screen; the language of the chapters is only among the library filters.
+- On Windows a bad certificate still shows the page of the browser.
