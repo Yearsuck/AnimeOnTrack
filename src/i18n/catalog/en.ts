@@ -1355,7 +1355,6 @@ export const en: Messages = {
   "reader.fellBack": "The chosen site is not answering. You are seeing {name}.",
   "reader.missing":
     "Chapter {number} is no longer on any site. Refresh the title and open it again.",
-  "reader.badImage": "The image is damaged.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
   "manga.kindAria": "Anime or manga",

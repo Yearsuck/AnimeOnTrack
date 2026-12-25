@@ -221,12 +221,6 @@
   border: 1px solid var(--border-strong);
 }
 
-.reader-detail {
-  max-width: 60ch;
-  font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
-}
-
 .reader-notice {
   position: absolute;
   top: calc(64px + env(safe-area-inset-top, 0px));

@@ -1375,7 +1375,6 @@ export const es = {
   "reader.fellBack": "La web elegida no responde. Lo ves en {name}.",
   "reader.missing":
     "El capítulo {number} ya no está en ninguna web. Actualiza el título y vuelve a abrirlo.",
-  "reader.badImage": "La imagen está dañada.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
   "manga.kindAria": "Anime o manga",

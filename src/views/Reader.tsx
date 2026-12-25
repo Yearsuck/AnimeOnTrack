@@ -8,6 +8,8 @@ import {
   clampPan,
   MAX_ZOOM,
   createFinishTracker,
+  reachedEnd,
+  READ_ON_PX,
   createPageCache,
   isStripPage,
   keyStep,
@@ -18,7 +20,7 @@ import {
   visiblePage,
   type PageStep,
 } from "../lib/reader";
-import { loadPrefs, resolveMode, savePrefs, type ReaderPrefs } from "../lib/readerPrefs";
+import { loadPrefs, resolveDirection, resolveMode, savePrefs, type ReaderPrefs } from "../lib/readerPrefs";
 import "../styles/reader.css";
 
 export interface ReaderProps {
@@ -61,8 +63,6 @@ const PRELOAD = 6;
 const DOUBLE_TAP_MS = 280;
 const DOUBLE_TAP_ZOOM = 2.4;
 
-const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err ?? ""));
-
 /** Full-screen chapter reader. Another chapter starts from a clean state. */
 export function Reader(props: ReaderProps) {
   return <ChapterReader key={JSON.stringify([props.prefsKey, props.number, props.copyKey ?? null])} {...props} />;
@@ -75,13 +75,13 @@ function ChapterReader(props: ReaderProps) {
   /** The pages turned out to be slices of a vertical strip. */
   const [tall, setTall] = useState(false);
   const mode = resolveMode(prefs, country, tall);
-  const { direction } = prefs;
+  const direction = resolveDirection(prefs, country);
   // The host may pass new function identities on every render.
   const propsRef = useRef(props);
   propsRef.current = props;
 
   const [count, setCount] = useState<number | null>(null);
-  const [countError, setCountError] = useState<string | null>(null);
+  const [countError, setCountError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   /** Page on screen. In paged mode, `count` is the end-of-chapter card. */
   const [current, setCurrent] = useState(0);
@@ -93,10 +93,12 @@ function ChapterReader(props: ReaderProps) {
   const [shown, setShown] = useState<ReadonlySet<number>>(new Set());
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  /** Why each failed page failed. */
-  const pageErrors = useRef(new Map<number, string>());
   const [cache] = useState(() => createPageCache((i) => propsRef.current.loadPage(i)));
   const [finishes] = useState(createFinishTracker);
+  /** The lowest page reading went on from, since the chapter opened or the page bar was used. */
+  const [readFrom, setReadFrom] = useState<number | null>(null);
+  /** The reader went on past the last page. */
+  const [beyond, setBeyond] = useState(false);
   const [chrome, setChrome] = useState(true);
   const [settings, setSettings] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
@@ -109,6 +111,10 @@ function ChapterReader(props: ReaderProps) {
   const nearEnd = useRef(false);
   const pointer = useRef<{ x: number; y: number; at: number; panX: number; panY: number } | null>(null);
   const suppressClick = useRef(false);
+  /** Where the finger touched the strip. */
+  const touchY = useRef(0);
+  /** The highest place of the strip since its scrollbar was pressed; null once something else moves it. */
+  const barFrom = useRef<number | null>(null);
   const lastTap = useRef(0);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ span: number; x: number; y: number; zoom: { x: number; y: number; scale: number } } | null>(null);
@@ -121,7 +127,7 @@ function ChapterReader(props: ReaderProps) {
 
   useEffect(() => {
     let cancelled = false;
-    setCountError(null);
+    setCountError(false);
     propsRef.current.loadPageCount().then(
       (n) => {
         if (cancelled) return;
@@ -130,7 +136,7 @@ function ChapterReader(props: ReaderProps) {
       },
       (err) => {
         console.error("reader: page count failed", err);
-        if (!cancelled && !propsRef.current.onUnavailable?.(err, 0, 0)) setCountError(errorText(err));
+        if (!cancelled && !propsRef.current.onUnavailable?.(err, 0, 0)) setCountError(true);
       }
     );
     return () => {
@@ -142,7 +148,6 @@ function ChapterReader(props: ReaderProps) {
   countRef.current = count;
   const setPage = useCallback((index: number, src: string | null, error?: unknown) => {
     if (src === null) {
-      pageErrors.current.set(index, errorText(error));
       // Nothing of this copy has been seen yet and the page wanted is missing: it is no good.
       const wanted = index === clampPage(currentRef.current, countRef.current ?? 1);
       const total = countRef.current ?? 0;
@@ -207,8 +212,52 @@ function ChapterReader(props: ReaderProps) {
   useEffect(() => {
     if (!count) return;
     const page = clampPage(current, count);
-    if (shown.has(page) && finishes(page, count)) propsRef.current.onFinished();
-  }, [count, current, shown, finishes]);
+    const ended = reachedEnd(page, count, { readFrom, beyond: beyond || current >= count });
+    if (shown.has(page) && finishes(ended)) propsRef.current.onFinished();
+  }, [count, current, shown, readFrom, beyond, finishes]);
+
+  /** Before the page moves: it is where this gesture reads on from. */
+  function readingFrom() {
+    const page = currentRef.current;
+    setReadFrom((from) => Math.min(from ?? page, page));
+  }
+
+  /** With nothing on screen the strip cannot scroll, and would pass for its own bottom.
+   *  Refs: the key listener outlives renders. */
+  function pageOnScreen() {
+    const total = countRef.current;
+    return !!total && shownRef.current.has(clampPage(currentRef.current, total));
+  }
+
+  function atBottom() {
+    const stage = stageRef.current;
+    return !!stage && stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 1;
+  }
+
+  /** A wheel, a finger or a key taking the strip forward. */
+  function readingOn() {
+    barFrom.current = null;
+    if (!pageOnScreen()) return;
+    readingFrom();
+    if (atBottom()) setBeyond(true);
+  }
+
+  /** The End key: a jump, like the page bar, unless there is nowhere left to go. */
+  function toTheEnd() {
+    barFrom.current = null;
+    if (pageOnScreen() && atBottom()) setBeyond(true);
+    else setReadFrom(null);
+  }
+
+  /** The strip moved. Pulled down to the bottom by its scrollbar, it was read to the end: the press
+   *  alone does not say which way it goes. */
+  function onStripScroll() {
+    syncStrip();
+    const top = stageRef.current?.scrollTop ?? 0;
+    if (barFrom.current === null) return;
+    if (top > barFrom.current && pageOnScreen() && atBottom()) setBeyond(true);
+    barFrom.current = Math.min(barFrom.current, top);
+  }
 
   const syncStrip = useCallback(() => {
     const stage = stageRef.current;
@@ -243,6 +292,7 @@ function ChapterReader(props: ReaderProps) {
       if (!count) return;
       setZoom(null);
       setChrome(false);
+      readingFrom();
       setCurrent((i) => clampPage(i + step, count + 1));
     },
     [count]
@@ -251,7 +301,10 @@ function ChapterReader(props: ReaderProps) {
   function jump(index: number) {
     if (!count) return;
     const target = clampPage(index, count);
+    barFrom.current = null;
     setZoom(null);
+    setReadFrom(null);
+    setBeyond(false);
     setCurrent(target);
     if (mode === "strip" && stageRef.current) {
       stageRef.current.scrollTop = pageRefs.current[target]?.offsetTop ?? 0;
@@ -276,6 +329,8 @@ function ChapterReader(props: ReaderProps) {
       if (mode === "strip") {
         const stage = stageRef.current;
         const step = e.key === " " || e.key === "PageDown" ? 1 : e.key === "PageUp" ? -1 : 0;
+        if (e.key === "End") toTheEnd();
+        else if (step > 0 || e.key === "ArrowDown") readingOn();
         if (!stage || !step) return; // arrows scroll natively
         e.preventDefault();
         stage.scrollBy({ top: step * stage.clientHeight * 0.85, behavior: prefs.animate ? "smooth" : "auto" });
@@ -418,11 +473,10 @@ function ChapterReader(props: ReaderProps) {
     savePrefs(localStorage, props.prefsKey, merged);
   }
 
-  function failure(message: string, detail: string | undefined, retry: () => void) {
+  function failure(message: string, retry: () => void) {
     return (
       <div className="reader-state" role="alert">
         <p>{message}</p>
-        {detail && <p className="reader-detail">{detail}</p>}
         <button type="button" className="btn btn-primary reader-button" onClick={retry}>
           {t("reader.retry")}
         </button>
@@ -444,7 +498,7 @@ function ChapterReader(props: ReaderProps) {
 
   function page(index: number) {
     const src = pages.get(index);
-    if (src === null) return failure(t("reader.pageError"), pageErrors.current.get(index), () => retryPage(index));
+    if (src === null) return failure(t("reader.pageError"), () => retryPage(index));
     if (src === undefined) return loading;
     return (
       <img
@@ -453,7 +507,10 @@ function ChapterReader(props: ReaderProps) {
         alt={t("reader.pageAlt", { page: index + 1 })}
         draggable={false}
         onLoad={() => setShown((prev) => (prev.has(index) ? prev : new Set(prev).add(index)))}
-        onError={() => setPage(index, null, t("reader.badImage"))}
+        onError={() => {
+          console.error("reader: page is not an image", index);
+          setPage(index, null);
+        }}
       />
     );
   }
@@ -462,7 +519,12 @@ function ChapterReader(props: ReaderProps) {
     <div className="reader-end">
       <p>{t("reader.finished", { number })}</p>
       {onNext && nextNumber !== undefined ? (
-        <button type="button" className="btn btn-primary reader-button" onClick={onNext}>
+        <button type="button" className="btn btn-primary reader-button" onClick={() => {
+            // Going on is finishing it, however the last page was reached.
+            if (finishes(true)) propsRef.current.onFinished();
+            onNext();
+          }}
+        >
           {t("reader.next", { number: nextNumber })}
         </button>
       ) : (
@@ -497,7 +559,7 @@ function ChapterReader(props: ReaderProps) {
   }
 
   function content() {
-    if (countError !== null) return failure(t("reader.error"), countError, () => setAttempt((n) => n + 1));
+    if (countError) return failure(t("reader.error"), () => setAttempt((n) => n + 1));
     if (count === null) return loading;
     if (count <= 0) return <div className="reader-state">{t("reader.empty")}</div>;
     if (mode === "paged") return track(count);
@@ -525,11 +587,12 @@ function ChapterReader(props: ReaderProps) {
   const bars = chrome || !count || settings;
 
   function option<K extends keyof ReaderPrefs>(key: K, value: ReaderPrefs[K], label: string) {
+    const current = key === "direction" ? direction : prefs[key];
     return (
       <button
         type="button"
-        className={`seg-btn${prefs[key] === value ? " active" : ""}`}
-        aria-pressed={prefs[key] === value}
+        className={`seg-btn${current === value ? " active" : ""}`}
+        aria-pressed={current === value}
         onClick={() => change({ [key]: value })}
       >
         {label}
@@ -566,12 +629,36 @@ function ChapterReader(props: ReaderProps) {
         ref={stageRef}
         className="reader-stage"
         tabIndex={-1}
-        onScroll={paged ? undefined : syncStrip}
+        onScroll={paged ? undefined : onStripScroll}
         // Reading on: the bars step aside (a tap brings them back). Not on scroll,
         // which also fires when the strip positions itself.
-        onTouchMove={paged ? undefined : () => setChrome(false)}
-        onWheel={paged ? undefined : () => setChrome(false)}
-        onPointerDown={paged ? onPointerDown : undefined}
+        onTouchStart={paged ? undefined : (e) => (touchY.current = e.touches[0].clientY)}
+        onTouchMove={
+          paged
+            ? undefined
+            : (e) => {
+                setChrome(false);
+                if (touchY.current - e.touches[0].clientY > READ_ON_PX) readingOn();
+              }
+        }
+        onWheel={
+          paged
+            ? undefined
+            : (e) => {
+                setChrome(false);
+                if (e.deltaY > 0) readingOn();
+              }
+        }
+        // Past the client width is the scrollbar: dragging it is reading too.
+        onPointerDown={
+          paged
+            ? onPointerDown
+            : (e) => {
+                if (e.nativeEvent.offsetX < e.currentTarget.clientWidth || !pageOnScreen()) return;
+                readingFrom();
+                barFrom.current = e.currentTarget.scrollTop;
+              }
+        }
         onPointerMove={paged ? onPointerMove : undefined}
         onPointerUp={paged ? onPointerUp : undefined}
         onPointerCancel={paged ? onPointerCancel : undefined}
@@ -579,7 +666,8 @@ function ChapterReader(props: ReaderProps) {
       >
         {content()}
       </div>
-      {props.notice && bars && !settings && (
+      {/* Said of the copy on screen: with nothing on it there is nothing to say. */}
+      {props.notice && shown.size > 0 && bars && !settings && (
         <p className="reader-notice" role="status">
           {props.notice}
         </p>

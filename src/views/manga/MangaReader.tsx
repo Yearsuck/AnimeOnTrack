@@ -51,7 +51,7 @@ export function MangaReader({
   const t = useT();
   const prefsKey = String(manga.anilist_id);
   const [data, setData] = useState<Loaded | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   /** Chapter on screen and the page it opens at; changes only once both are known. */
   const [at, setAt] = useState<{ number: string; page: number } | null>(null);
@@ -65,13 +65,13 @@ export function MangaReader({
 
   useEffect(() => {
     let cancelled = false;
-    setError(null);
+    setError(false);
     Promise.all([mangaChapters(manga.id), mangaGetLanguages()]).then(
       ([{ chapters, read }, languages]) =>
         !cancelled && setData({ chapters, read, languages: parseLanguages(languages) }),
       (err) => {
         console.error("manga reader: chapters failed", err);
-        if (!cancelled) setError(String(err));
+        if (!cancelled) setError(true);
       }
     );
     return () => {
@@ -130,18 +130,18 @@ export function MangaReader({
     if (!external) return;
     openEpisode(external).then(onClose, (err) => {
       console.error("open chapter failed", err);
-      setError(String(err));
+      setError(true);
     });
   }, [external]);
 
-  if (error !== null || (list && !entry)) {
+  if (error || (list && !entry)) {
     return (
       <ReaderMessage
         title={manga.title}
-        text={error !== null ? t("reader.error") : t("reader.missing", { number: current })}
-        detail={error}
+        text={error ? t("reader.error") : t("reader.missing", { number: current })}
+        failed={error}
         onClose={onClose}
-        onRetry={error !== null && !external ? () => setAttempt((n) => n + 1) : undefined}
+        onRetry={error && !external ? () => setAttempt((n) => n + 1) : undefined}
       />
     );
   }
@@ -199,13 +199,13 @@ export function MangaReader({
 function ReaderMessage({
   title,
   text,
-  detail,
+  failed,
   onClose,
   onRetry,
 }: {
   title: string;
   text: string;
-  detail?: string | null;
+  failed?: boolean;
   onClose: () => void;
   onRetry?: () => void;
 }) {
@@ -213,9 +213,8 @@ function ReaderMessage({
   useBackLayer(true, onClose);
   return (
     <div className="reader" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="reader-state" role={detail ? "alert" : "status"}>
+      <div className="reader-state" role={failed ? "alert" : "status"}>
         <p>{text}</p>
-        {detail && <p className="reader-detail">{detail}</p>}
         {onRetry && (
           <button type="button" className="btn btn-primary reader-button" onClick={onRetry}>
             {t("reader.retry")}

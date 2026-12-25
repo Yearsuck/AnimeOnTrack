@@ -1379,7 +1379,6 @@ export const ca: Messages = {
   "reader.fellBack": "La web triada no respon. Ho veus a {name}.",
   "reader.missing":
     "El capítol {number} ja no és a cap web. Actualitza el títol i torna a obrir-lo.",
-  "reader.badImage": "La imatge està malmesa.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
   "manga.kindAria": "Anime o manga",
