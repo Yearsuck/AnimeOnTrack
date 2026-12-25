@@ -22,6 +22,8 @@ a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 <p>__TEXT__</p>
 <a id="retry" href="__URL__" autofocus>__RETRY__</a>
 <script>
+// The black veil of the viewer (clean_player.rs) waits for as long as the address is a blank one, as this page's is.
+if (window.__aotUnveil) window.__aotUnveil();
 addEventListener("online", function () { document.getElementById("retry").click(); });
 </script>
 </body>

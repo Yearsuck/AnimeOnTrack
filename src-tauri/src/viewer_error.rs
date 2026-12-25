@@ -100,13 +100,19 @@ mod tests {
         assert!(html.contains("site.example no responde"));
         assert!(html.contains(r#"href="https://www.site.example/ver/x-1?a=1&amp;b=2""#));
         assert!(html.contains("a &lt; b") && html.contains("Otra vez"));
-        assert!(!html.contains("__"));
+        assert!(["__TITLE__", "__TEXT__", "__RETRY__", "__URL__"].iter().all(|gap| !html.contains(gap)));
     }
 
     #[test]
     fn an_address_cannot_write_in_the_page() {
         let html = page("https://site.example/\"><script>x</script>", &labels()).unwrap();
         assert!(!html.contains("<script>x") && !html.contains("/\">"));
+    }
+
+    #[test]
+    fn the_veil_of_the_opening_does_not_stay_over_it() {
+        assert!(page("https://site.example/", &labels()).unwrap().contains("window.__aotUnveil()"));
+        assert!(crate::clean_player::GUARD_SCRIPT.contains("window.__aotUnveil="), "the name the page calls");
     }
 
     #[test]
