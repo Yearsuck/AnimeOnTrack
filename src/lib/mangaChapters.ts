@@ -89,4 +89,10 @@ export function chapterAfter(list: ChapterEntry[], number: string): ChapterEntry
   return undefined;
 }
 
+/** The chapter that comes before `number`; an extra only if read before. */
+export function chapterBefore(list: ChapterEntry[], number: string): ChapterEntry | undefined {
+  const value = chapterValue(number);
+  return list.find((c) => c.value < value && (c.read || !c.extra));
+}
+
 export const parseLanguages = (setting: string): string[] => setting.split(",").filter(Boolean);

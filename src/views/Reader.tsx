@@ -41,6 +41,9 @@ export interface ReaderProps {
   /** Absent on the last available chapter. */
   nextNumber?: string;
   onNext?: () => void;
+  /** Chapter that comes before; undefined on the first one. */
+  previousNumber?: string;
+  onPrevious?: () => void;
   /** Identifies the copy of the chapter being shown: another one starts from a clean state. */
   copyKey?: string;
   /** Said over the first pages, e.g. that another source is being shown. */
@@ -603,6 +606,25 @@ function ChapterReader(props: ReaderProps) {
     );
   }
 
+  /** On the side its chapter is at, as the pages go. */
+  const toRight = !paged || direction === "ltr";
+  function chapterButton(which: "previous" | "next", side: "left" | "right") {
+    const to = which === "next" ? nextNumber : props.previousNumber;
+    return (
+      <button
+        type="button"
+        className="btn btn-ghost reader-button"
+        // Until a page is on screen its shape may still turn the reader round, and the arrows with it.
+        disabled={to === undefined || !shown.size}
+        aria-label={t(which === "next" ? "novel.nextAria" : "novel.prevAria")}
+        title={to === undefined ? undefined : t("reader.chapter", { number: to })}
+        onClick={which === "next" ? onNext : props.onPrevious}
+      >
+        <Icon name={side} />
+      </button>
+    );
+  }
+
   return (
     <div
       ref={rootRef}
@@ -677,6 +699,7 @@ function ChapterReader(props: ReaderProps) {
       )}
       {!!count && (
         <footer className={`reader-bar reader-bottom${bars ? "" : " reader-hidden"}`}>
+          {chapterButton(toRight ? "previous" : "next", "left")}
           <input
             type="range"
             className="reader-scrubber"
@@ -690,6 +713,7 @@ function ChapterReader(props: ReaderProps) {
           <span className="reader-counter tabular" aria-live="polite">
             {t("reader.counter", { page: shownPage + 1, total: count })}
           </span>
+          {chapterButton(toRight ? "next" : "previous", "right")}
         </footer>
       )}
       {props.overlay}

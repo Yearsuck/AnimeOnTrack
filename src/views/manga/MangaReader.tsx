@@ -17,6 +17,7 @@ import { useT } from "../../i18n";
 import { useBackLayer } from "../../lib/backStack";
 import {
   chapterAfter,
+  chapterBefore,
   chapterList,
   parseLanguages,
   readableRows,
@@ -85,15 +86,20 @@ export function MangaReader({
     };
   }, [manga.id, attempt]);
 
+  const asked = useRef("");
   const show = useCallback(
-    (target: string) =>
-      mangaLastPage(manga.id, target)
+    (target: string) => {
+      asked.current = target;
+      return mangaLastPage(manga.id, target)
         .catch(() => null)
         .then((page) => {
+          // Another chapter was asked for meanwhile.
+          if (asked.current !== target) return;
           setFailed([]);
           setLeft(null);
           setAt({ number: target, page: page ?? 0 });
-        }),
+        });
+    },
     [manga.id]
   );
 
@@ -105,6 +111,7 @@ export function MangaReader({
   const current = at?.number ?? number;
   const entry = list?.find((c) => c.number === current);
   const next = list ? chapterAfter(list, current) : undefined;
+  const previous = list ? chapterBefore(list, current) : undefined;
   const rows = useMemo(
     () => (data ? readableRows(data.chapters, current, data.languages, preferred, picked) : []),
     [data, current, preferred, picked]
@@ -180,6 +187,8 @@ export function MangaReader({
       overlay={overlay}
       nextNumber={next?.number}
       onNext={next ? () => show(next.number) : undefined}
+      previousNumber={previous?.number}
+      onPrevious={previous ? () => show(previous.number) : undefined}
       onNearEnd={prefetchNext}
       notice={fallen ? t("reader.fellBack", { name: label(row) }) : null}
       sources={sources.map((r) => ({
