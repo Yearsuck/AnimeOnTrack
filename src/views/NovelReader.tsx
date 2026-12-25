@@ -21,7 +21,7 @@ import {
   scrollFraction,
   type NovelPrefs,
 } from "../lib/novelReaderPrefs";
-import { handledKey, lookupState, mayRemember, scrollKeyCounts, shouldAutoMark } from "../lib/novelReaderGate";
+import { barIsDragged, handledKey, lookupState, mayRemember, onScrollBar, scrollKeyCounts, shouldAutoMark } from "../lib/novelReaderGate";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { useNovelChapters } from "../lib/useNovelChapters";
 import { Icon } from "../components/Icon";
@@ -118,6 +118,8 @@ export function NovelReader({
   readyRef.current = ready;
   /** The reader scrolled since the text was placed; a restored position is not that. */
   const lastInput = useRef<number | null>(null);
+  /** Scrolls since the button went down on the scroll bar; null while it is not held. */
+  const barScrolls = useRef<number | null>(null);
   const pendingSave = useRef<{ chapter: string; fraction: number } | null>(null);
 
   // Resume where this chapter was left, once its text is on screen.
@@ -183,6 +185,7 @@ export function NovelReader({
   function onScroll() {
     const stage = stageRef.current;
     if (!stage || !readyRef.current) return;
+    if (barScrolls.current !== null && barIsDragged(++barScrolls.current)) lastInput.current = performance.now();
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(remember, 250);
     pendingSave.current = {
@@ -245,6 +248,18 @@ export function NovelReader({
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // The bar may be let go anywhere, and not every engine tells: a key or a move without the button ends it too.
+  useEffect(() => {
+    const letGo = (e: Event) => {
+      if (e.type !== "pointermove" || !(e as PointerEvent).buttons) barScrolls.current = null;
+    };
+    const events = ["pointerup", "pointercancel", "pointermove", "keydown", "blur"];
+    for (const name of events) window.addEventListener(name, letGo, true);
+    return () => {
+      for (const name of events) window.removeEventListener(name, letGo, true);
+    };
   }, []);
 
   function change(key: keyof NovelPrefs, value: number) {
@@ -395,6 +410,11 @@ export function NovelReader({
         className="reader-stage novel-stage"
         tabIndex={-1}
         onScroll={onScroll}
+        onPointerDown={(e) => {
+          const stage = e.currentTarget;
+          const bar = onScrollBar(e.clientX, stage.getBoundingClientRect().left, stage.clientWidth);
+          barScrolls.current = bar && e.button === 0 ? 0 : null;
+        }}
         onTouchMove={() => {
           lastInput.current = performance.now();
           setChrome(false);
