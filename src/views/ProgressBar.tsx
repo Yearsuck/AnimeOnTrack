@@ -10,6 +10,7 @@ import {
   reduceRefreshInactivity,
   reduceRefreshProgress,
   reduceRefreshTimeout,
+  refreshTitle,
   type RefreshProgressPayload,
   type RefreshWidgetState,
 } from "../lib/progress";
@@ -43,6 +44,9 @@ export interface ProgressBarProps {
 // hover/focus. Enters with @starting-style and exits through usePresence.
 export function ProgressBar({ error = false, onDismissError, quietErrors = false }: ProgressBarProps) {
   const t = useT();
+  // The listeners stay the whole session, and the language may change meanwhile.
+  const tRef = useRef(t);
+  tRef.current = t;
   const STAGE_LABEL: Record<string, string> = useMemo(
     () => ({
       opening: t("progress.stageOpening"),
@@ -159,7 +163,7 @@ export function ProgressBar({ error = false, onDismissError, quietErrors = false
         {
           current: payload.current,
           total: payload.total,
-          title: payload.title,
+          title: refreshTitle(payload, tRef.current),
           stage: payload.done === true ? null : stageRef.current,
         },
         !wasVisible || payload.done === true || payload.error === true

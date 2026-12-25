@@ -1,4 +1,9 @@
 import { describe, it, expect } from "vitest";
+import { interpolate } from "../i18n";
+import { ca } from "../i18n/catalog/ca";
+import { en } from "../i18n/catalog/en";
+import { es } from "../i18n/catalog/es";
+
 import {
   clampRatio,
   nextPresence,
@@ -17,8 +22,11 @@ import {
   DONE_HOLD_MS,
   REFRESH_INACTIVITY_MS,
   reduceRefreshInactivity,
+  refreshTitle,
   type RefreshProgressPayload,
 } from "./progress";
+
+const CATALOGS = { es, en, ca };
 
 describe("clampRatio", () => {
   it("divides value by max", () => {
@@ -148,11 +156,31 @@ describe("timings", () => {
   });
 });
 
+describe("refreshTitle", () => {
+  const at = (extra: Partial<RefreshProgressPayload>): RefreshProgressPayload => ({ current: 0, total: 0, title: "", ...extra });
+  const say = (lang: keyof typeof CATALOGS, payload: RefreshProgressPayload) =>
+    refreshTitle(payload, (key, params) => interpolate(CATALOGS[lang][key], params));
+
+  it("says each step in the language of the app", () => {
+    expect(say("en", at({ phase: "listing" }))).toBe("Reading the airing list");
+    expect(say("en", at({ phase: "listing", page: 3 }))).toBe("Reading the airing list (page 3)");
+    expect(say("es", at({ phase: "listing", page: 3 }))).toBe("Leyendo la lista de «En emisión» (página 3)");
+    expect(say("ca", at({ phase: "listed" }))).toBe("Llista llegida");
+    expect(say("en", at({ phase: "covers", title: "Show A" }))).toBe("Cover of Show A");
+  });
+
+  it("leaves the name of a show as it is, whatever it looks like", () => {
+    const show = at({ phase: "series", current: 1, total: 4, title: "Escaneando el cielo" });
+    expect(say("en", show)).toBe("Escaneando el cielo");
+    expect(stepPhaseProgress(INITIAL_PHASE_STATE, show, null).phase).toBe("series");
+  });
+});
+
 describe("phase progress mapping", () => {
   it("maps listing events within 0..0.10 even when total is 0", () => {
     const start = stepPhaseProgress(
       INITIAL_PHASE_STATE,
-      { current: 0, total: 0, title: "Escaneando listado de estrenos", done: false },
+      { current: 0, total: 0, phase: "listing", title: "", done: false },
       null
     );
     expect(start.phase).toBe("listing");
@@ -161,7 +189,7 @@ describe("phase progress mapping", () => {
 
     const page2 = stepPhaseProgress(
       start,
-      { current: 2, total: 0, title: "Escaneando estrenos (página 2)", done: false },
+      { current: 2, total: 0, phase: "listing", page: 2, title: "", done: false },
       null
     );
     expect(page2.phase).toBe("listing");
@@ -170,7 +198,7 @@ describe("phase progress mapping", () => {
 
     const complete = stepPhaseProgress(
       page2,
-      { current: 0, total: 0, title: "Listado completo", done: false },
+      { current: 0, total: 0, phase: "listed", title: "", done: false },
       null
     );
     expect(complete.phase).toBe("listing");
@@ -180,7 +208,7 @@ describe("phase progress mapping", () => {
   it("maps series 1..4 within 0.10..0.80 and increases with current", () => {
     const afterListing = stepPhaseProgress(
       INITIAL_PHASE_STATE,
-      { current: 0, total: 0, title: "Listado completo", done: false },
+      { current: 0, total: 0, phase: "listed", title: "", done: false },
       null
     );
     const s1 = stepPhaseProgress(
@@ -210,7 +238,7 @@ describe("phase progress mapping", () => {
   it("uses the episodes stage to identify series work when total is unknown", () => {
     const listing = stepPhaseProgress(
       INITIAL_PHASE_STATE,
-      { current: 0, total: 0, title: "Listado completo", done: false },
+      { current: 0, total: 0, phase: "listed", title: "", done: false },
       null
     );
     const series = stepPhaseProgress(
@@ -231,12 +259,12 @@ describe("phase progress mapping", () => {
     );
     const c1 = stepPhaseProgress(
       inSeries,
-      { current: 1, total: 10, title: "Descargando carátulas: Anime A", done: false },
+      { current: 1, total: 10, phase: "covers", title: "Anime A", done: false },
       "covers"
     );
     const c2 = stepPhaseProgress(
       c1,
-      { current: 5, total: 10, title: "Descargando carátulas: Anime B", done: false },
+      { current: 5, total: 10, phase: "covers", title: "Anime B", done: false },
       null
     );
     expect(c1.phase).toBe("covers");
@@ -247,7 +275,7 @@ describe("phase progress mapping", () => {
 
     const coverBatchComplete = stepPhaseProgress(
       c2,
-      { current: 10, total: 10, title: "Descargando carátulas: Anime C", done: false },
+      { current: 10, total: 10, phase: "covers", title: "Anime C", done: false },
       "covers"
     );
     expect(coverBatchComplete.ratio).toBeLessThan(1);
@@ -261,7 +289,7 @@ describe("phase progress mapping", () => {
     // Cover backlog starts at 0/20: ratio must stay >= seriesRatio and jump into >= 0.80.
     state = stepPhaseProgress(
       state,
-      { current: 0, total: 20, title: "Descargando carátulas: Backlog", done: false },
+      { current: 0, total: 20, phase: "covers", title: "Backlog", done: false },
       "covers"
     );
     expect(state.ratio).toBeGreaterThanOrEqual(seriesRatio);
@@ -270,7 +298,7 @@ describe("phase progress mapping", () => {
     // Phase A advances to 15/20 (0.95).
     state = stepPhaseProgress(
       state,
-      { current: 15, total: 20, title: "Descargando carátulas: Airing", done: false },
+      { current: 15, total: 20, phase: "covers", title: "Airing", done: false },
       "covers"
     );
     const peakCoverRatio = state.ratio;
@@ -279,7 +307,7 @@ describe("phase progress mapping", () => {
     // Phase B starts with a new smaller total (0/3): must NOT go backwards!
     state = stepPhaseProgress(
       state,
-      { current: 0, total: 3, title: "Descargando carátulas: Fallback", done: false },
+      { current: 0, total: 3, phase: "covers", title: "Fallback", done: false },
       "covers"
     );
     expect(state.ratio).toBe(peakCoverRatio);
@@ -313,7 +341,7 @@ describe("phase progress mapping", () => {
     // Out-of-order listing event arriving during series phase is ignored for regression.
     state = stepPhaseProgress(
       state,
-      { current: 1, total: 0, title: "Escaneando estrenos (página 1)", done: false },
+      { current: 1, total: 0, phase: "listing", page: 1, title: "", done: false },
       null
     );
     expect(state.phase).toBe("series");

@@ -1,16 +1,41 @@
 // Pure progress/presence logic shared by the scan bar, the catalog sync block and
 // ProgressTrack. The motion itself is CSS (styles.css, "Progress track").
 
+import type { MessageKey } from "../i18n";
+
 export type ProgressMode = "determinate" | "indeterminate";
 export type Presence = "hidden" | "shown" | "leaving";
 export type PresenceEvent = "show" | "hide" | "exit";
 
+/** What a refresh is doing (`RefreshPhase` in commands.rs). */
+export type RefreshStep = "listing" | "listed" | "series" | "covers" | "done" | "failed";
+
 export interface RefreshProgressPayload {
+  phase?: RefreshStep;
   current: number;
   total: number;
+  /** The page of the airing list, from the second on. */
+  page?: number | null;
+  /** The show, in the phases that go show by show. */
   title: string;
   done?: boolean;
   error?: boolean;
+}
+
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+/** What to say about a step, in the language of the app. */
+export function refreshTitle(payload: RefreshProgressPayload, t: Translate): string {
+  switch (payload.phase) {
+    case "listing":
+      return payload.page ? t("progress.listingPage", { page: payload.page }) : t("progress.listing");
+    case "listed":
+      return t("progress.listed");
+    case "covers":
+      return t("progress.coverOf", { title: payload.title });
+    default:
+      return payload.title;
+  }
 }
 
 /** How long a leaving element stays mounted: its exit transition is --dur-fast (120ms). */
@@ -106,18 +131,15 @@ const PHASE_RANK: Record<RefreshPhase, number> = {
   done: 4,
 };
 
-const LISTING_TITLE_RE = /^(escaneando|listado completo|preparando)/i;
-const COVERS_TITLE_RE = /^descargando car[aá]tulas\b/i;
-
-/** Infer which backend phase an event belongs to using title, stage, and total. */
+/** The phase an event belongs to: the backend's, or what the stage and the total tell. */
 export function detectRefreshPhase(
   payload: RefreshProgressPayload,
   stage: string | null,
   currentPhase: RefreshPhase = "idle"
 ): RefreshPhase {
   if (payload.done === true) return "done";
-  if (stage === "covers" || COVERS_TITLE_RE.test(payload.title.trim())) return "covers";
-  if (LISTING_TITLE_RE.test(payload.title.trim())) return "listing";
+  if (stage === "covers" || payload.phase === "covers") return "covers";
+  if (payload.phase === "listing" || payload.phase === "listed") return "listing";
   if (stage === "episodes") {
     return currentPhase === "covers" ? "covers" : "series";
   }
@@ -152,7 +174,7 @@ export function stepPhaseProgress(
   let rawRatio = base.ratio;
   switch (detected) {
     case "listing": {
-      if (/^listado completo/i.test(payload.title.trim())) {
+      if (payload.phase === "listed") {
         rawRatio = 0.1;
       } else if (payload.total > 0) {
         rawRatio = 0.1 * clampRatio(payload.current, payload.total);

@@ -99,35 +99,72 @@ pub use manga_undo::*;
 mod reading_downloads;
 pub use reading_downloads::*;
 
+/// What a refresh is doing. The words are the frontend's (`refreshTitle` in `lib/progress.ts`).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RefreshPhase {
+    /// Reading the airing list.
+    Listing,
+    /// The whole airing list has been read.
+    Listed,
+    /// Reading the page of a show.
+    Series,
+    /// Downloading the cover of a show.
+    Covers,
+    Done,
+    Failed,
+}
+
 #[derive(Serialize, Clone)]
 struct RefreshProgress {
+    phase: RefreshPhase,
     current: usize,
     total: usize,
+    /// The page of the list, from the second on.
+    page: Option<u32>,
     done: bool,
+    /// The show, in the phases that go show by show; else a text in Spanish, for whoever does not
+    /// look at `phase` yet.
     title: String,
     error: bool,
 }
 
-fn emit_refresh_progress(app: &AppHandle, current: usize, total: usize, title: &str, done: bool) {
-    let _ = app.emit(
-        "refresh-progress",
-        RefreshProgress {
-            current,
-            total,
-            title: title.to_string(),
-            done,
-            error: false,
-        },
-    );
+impl RefreshProgress {
+    fn new(phase: RefreshPhase, current: usize, total: usize, title: String) -> Self {
+        let done = matches!(phase, RefreshPhase::Done);
+        Self { phase, current, total, page: None, done, title, error: matches!(phase, RefreshPhase::Failed) }
+    }
+
+    fn listing(page: u32) -> Self {
+        let title = if page > 1 { format!("Escaneando estrenos (página {page})") } else { "Escaneando listado de estrenos".into() };
+        Self { page: (page > 1).then_some(page), ..Self::new(RefreshPhase::Listing, 0, 0, title) }
+    }
+
+    fn listed() -> Self {
+        Self::new(RefreshPhase::Listed, 0, 0, "Listado completo".into())
+    }
+
+    fn series(current: usize, total: usize, title: &str) -> Self {
+        Self::new(RefreshPhase::Series, current, total, title.into())
+    }
+
+    fn covers(current: usize, total: usize, title: &str) -> Self {
+        Self::new(RefreshPhase::Covers, current, total, title.into())
+    }
+
+    fn done(current: usize, total: usize) -> Self {
+        Self::new(RefreshPhase::Done, current, total, "Completado".into())
+    }
+
+    fn emit(self, app: &AppHandle) {
+        let _ = app.emit("refresh-progress", self);
+    }
 }
 
 /// Terminal event of a failed run: without it the widget stays "running" until
 /// its inactivity watchdog, and a caller other than the topbar shows no error.
 fn emit_refresh_failed(app: &AppHandle) {
-    let _ = app.emit(
-        "refresh-progress",
-        RefreshProgress { current: 0, total: 0, title: String::new(), done: false, error: true },
-    );
+    RefreshProgress::new(RefreshPhase::Failed, 0, 0, String::new()).emit(app);
 }
 
 #[derive(Debug, PartialEq)]
@@ -149,7 +186,7 @@ fn scan_airing_chained(ok: bool, has_fallback: bool) -> bool {
 
 fn emit_scan_end(app: &AppHandle, ok: bool, chained: bool) {
     match scan_end(ok, chained) {
-        Some(ScanEnd::Done) => emit_refresh_progress(app, 0, 0, "Completado", true),
+        Some(ScanEnd::Done) => RefreshProgress::done(0, 0).emit(app),
         Some(ScanEnd::Failed) => emit_refresh_failed(app),
         None => {}
     }

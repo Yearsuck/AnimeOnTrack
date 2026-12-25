@@ -221,7 +221,7 @@ async fn scrape_airing_listing(
     mirrors: &[String],
     a: &dyn SiteAdapter,
 ) -> Result<(Vec<Series>, String, bool), String> {
-    emit_refresh_progress(app, 0, 0, "Escaneando listado de estrenos", false);
+    RefreshProgress::listing(1).emit(app);
     // Walk every page of the airing listing, not just the first. Some sites
     // paginate their "en emisión" directory (TioAnime: ~5 pages of 20), so a
     // single-page scan silently dropped every followed show past page 1 from
@@ -248,7 +248,7 @@ async fn scrape_airing_listing(
             complete = true;
             break;
         };
-        emit_refresh_progress(app, 0, 0, &format!("Escaneando estrenos (página {page})"), false);
+        RefreshProgress::listing(page).emit(app);
         // Wrap the parse in a one-element Vec so scrape_via_mirrors doesn't read
         // an empty page as a mirror failure (same trick as search_site): an
         // empty page is the end of pagination, handled right below.
@@ -277,7 +277,7 @@ async fn scrape_airing_listing(
             break;
         }
     }
-    emit_refresh_progress(app, 0, 0, "Listado completo", false);
+    RefreshProgress::listed().emit(app);
     Ok((series, working_mirror, complete))
 }
 
@@ -665,7 +665,7 @@ pub async fn backfill_genres(app: AppHandle, state: State<'_, AppState>) -> Resu
     let total = candidates.len();
     let mut filled = 0i64;
     for (idx, s) in candidates.into_iter().enumerate() {
-        emit_refresh_progress(&app, idx, total, &s.title, false);
+        RefreshProgress::series(idx, total, &s.title).emit(&app);
         if backfill_series_genre_if_missing(&app, &state.db, &mirrors, &s, a.as_ref()).await {
             let got = state.with_db(|db| Ok(!db.series_needs_genre_backfill(s.id)?))?;
             if got {
@@ -674,7 +674,7 @@ pub async fn backfill_genres(app: AppHandle, state: State<'_, AppState>) -> Resu
             tokio::time::sleep(std::time::Duration::from_millis(800)).await;
         }
     }
-    emit_refresh_progress(&app, total, total, "Completado", true);
+    RefreshProgress::done(total, total).emit(&app);
     Ok(filled)
 }
 
@@ -1104,7 +1104,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         }
     }
     if let Some(title) = last_skipped_title {
-        emit_refresh_progress(&app, idx, total_series, &title, false);
+        RefreshProgress::series(idx, total_series, &title).emit(&app);
     }
     let skipped = total_series - to_fetch.len();
     eprintln!(
@@ -1119,7 +1119,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     let mut series_tried = 0usize;
     for chunk in to_fetch.chunks(REFRESH_CONCURRENCY) {
         for s in chunk {
-            emit_refresh_progress(&app, idx, total_series, &s.title, false);
+            RefreshProgress::series(idx, total_series, &s.title).emit(&app);
             idx += 1;
         }
 
@@ -1275,7 +1275,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     // made every cover fetch fail, then near-zero on every refresh after).
     let backlog_total = cover_backlog.len();
     for (i, s) in cover_backlog.iter().enumerate() {
-        emit_refresh_progress(&app, i, backlog_total, &format!("Descargando carátulas: {}", s.title), false);
+        RefreshProgress::covers(i, backlog_total, &s.title).emit(&app);
         if let Some(remote) = &s.cover_url {
             if !crate::db::is_csp_displayable_cover(Some(remote)) {
                 cover_attempted.insert(s.id);
@@ -1408,13 +1408,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         for task in tasks {
             if let Ok((id, title, remote, row_src, res)) = task.await {
                 airing_cover_current += 1;
-                emit_refresh_progress(
-                    &app,
-                    airing_cover_current,
-                    airing_cover_total,
-                    &format!("Descargando carátulas: {title}"),
-                    false,
-                );
+                RefreshProgress::covers(airing_cover_current, airing_cover_total, &title).emit(&app);
                 match res {
                     Ok(path) => {
                         let normalized = path.display().to_string().replace('\\', "/");
@@ -1463,13 +1457,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         .collect();
     let webview_total = webview_queue.len();
     for (i, (id, title, remote)) in webview_queue.into_iter().enumerate() {
-        emit_refresh_progress(
-            &app,
-            i + 1,
-            webview_total,
-            &format!("Descargando carátulas: {title}"),
-            false,
-        );
+        RefreshProgress::covers(i + 1, webview_total, &title).emit(&app);
         match fetch_cover_image(&app, &remote).await {
             Ok(data_uri) => {
                 if crate::cover_cache::is_placeholder_data_uri(&data_uri) {
@@ -1504,7 +1492,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
 
     spawn_after_refresh(&app, force);
 
-    emit_refresh_progress(&app, 0, 0, "Completado", true);
+    RefreshProgress::done(0, 0).emit(&app);
     eprintln!(
         "[scrape] refresh() wall time: {:?} for {total_series} followed series ({skipped} skipped), {total_new} new episodes",
         refresh_started.elapsed()
