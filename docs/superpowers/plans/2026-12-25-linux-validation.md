@@ -119,3 +119,84 @@ Cada PR: revisión independiente de solo lectura, CI verde y merge `--no-ff`.
 ## 7. Sin probar
 KDE; sonido real; suspender el equipo de verdad; entrar en Google Drive; instalar el `.deb` y el actualizador; más de 1000 títulos en una
 lista; usar la app un rato largo a 125, 150 y 200 %; y lo marcado arriba como «sin probar», «sin confirmar» o «no repetida».
+
+# Tercera tanda (2026-12-25)
+
+Incluye lo que quedaba de la segunda. Equipo: Ubuntu 26.04, GNOME 50 en Wayland, WebKitGTK 2.52.6. Sistema limpio: contenedores de Ubuntu
+24.04 con WebKitGTK 2.52.6. Siempre con bibliotecas inventadas y en carpetas temporales. Casi todo se probó en Xvfb, sin tarjeta gráfica; se dice
+dónde fue en Wayland.
+
+**Commits probados**: `8fe9355` (develop con #355 a #358), `c7541c5` (#359) y `c318667` (develop con #359 a #364). Los tres pasan `tsc`,
+vitest, `clippy`, `cargo test --lib` y los 28 e2e. Con el equipo compilando a la vez, los e2e dieron 2 y 3 fallos distintos cada vez;
+repetidos con menos carga, `c318667` pasó los 28. `8fe9355` no se repitió.
+
+## Pull requests
+| PR | Qué | Estado |
+| --- | --- | --- |
+| #357 | Pasar al siguiente espejo en cuanto una web no abre | Fusionado |
+| #358 | Letra capital de LNORI | Fusionado |
+| #360 | Aviso cuando una web no abre, también en Linux, y fuera el velo negro que lo tapaba en los dos sistemas | Fusionado |
+| #362 | Textos de progreso en el idioma de la app | Fusionado |
+| #364 | El reproductor dice qué falta si no hay GStreamer | Fusionado |
+| #365 | Novelas: arrastrar la barra hasta el final marca el capítulo | Fusionado |
+| #368 | Biblioteca: mover varias a «Por empezar» ya no las saca | Abierto |
+| #369 | La tira se abre en la página donde se dejó | Abierto |
+
+## Probado, falla y sin probar
+| Punto | Resultado | Cómo |
+| --- | --- | --- |
+| Web que no abre: puerto cerrado, nombre que no existe, certificado malo, sin red | Probado | Red aparte, quitando la ruta y la interfaz. «Reintentar» y la vuelta de la red cargan la misma dirección, con su consulta y su `#` |
+| Un marco que falla no tapa el vídeo; 403, 404, descarga y navegación cancelada tampoco | Probado | Tres marcos rotos con el vídeo en marcha |
+| #359: iconos, letra, ficha, catálogo, listas largas, nota | Probado, con fallos menores | Comentario en #359 |
+| #355: encuadre en cinco webs reales, y cambio de servidor | Probado, con fallos que ya estaban | Comentario en #355 |
+| #356: cuándo se da por leído, varios y «Deshacer», 25 y «Parar» | Probado, con fallos | Comentario en #356 |
+| Barras superpuestas de GTK | Probado: igual que las clásicas | La app pone su propia barra de 10 px. En la tira ya marcaba; en novelas no, arreglado en #365 |
+| `.deb` y AppImage encima de 1.3.1 | Probado | Series, episodios y ajustes idénticos; nombre, icono y lanzador correctos. Los paquetes se numeraron 1.3.2 solo para la prueba |
+| Vídeo con los paquetes | Probado | `.deb` y AppImage, en X11 y en GNOME Wayland aislado. El AppImage, sin GStreamer ni WebKit en el sistema |
+| Primer arranque con y sin red | Probado en X11 con el AppImage | Sin red lo dice y deja reintentar o elegir otra web |
+| Sin plugins de GStreamer | Fallaba, arreglado en #364 | Negro con sonido, mudo o colgado, según lo que faltase |
+| Memoria tras 30 aperturas y cierres | Probado: vuelve a su sitio | De 303 a 203 MB en el visor y de 314 a 246 en el reproductor; un solo proceso web. 1.3.1, igual |
+| Suspender y reanudar | **Solo simulado** | Con los procesos congelados 70 s, en reposo y reproduciendo, sigue sin reiniciarse. Congelada 35 s, una descarga continúa donde iba, con la conexión cortada y con la conexión muerta |
+| Tarjeta de fin de serie con el reproductor a pantalla completa | Probado | Espera a que se vuelva a la ventana principal |
+| Una sincronización no enseña esa tarjeta | **Solo leído en el código** | El aviso sale únicamente de marcar episodios (`commands/seen.rs`) |
+| «En emisión» descansa sin el foco | Probado | 0 pases en 20 s; en 1.3.1, 3 |
+
+## Fallos sin arreglar
+| Gravedad | Fallo | Ya en 1.3.1 |
+| --- | --- | --- |
+| Media | JKAnime: un anuncio flotante tapa controles y se queda el clic (`clean_player.js`, `markChain`) | Sí |
+| Media | AnimeFLV con MP4Upload: ni botón de saltar ni progreso; el reproductor da duración 0:00 | Sí |
+| Media | Doble clic en la marca de un capítulo: se pierde «Deshacer» y quedan marcados los anteriores (`useMarkUndo.ts`) | No tenía «Deshacer» |
+| Media | Contador de una novela: «Deshacer» devuelve el número, no las marcas (`NovelProgress.tsx`) | No comparable |
+| Media-baja | Obra terminada leída hasta el 200 de 201: siguen pendientes 200.5 y 201 (`numbering.rs`) | Sí |
+| Baja | Nota: al arrastrar se ve «6.5 · Guardado» y no se guarda; y con las flechas se pierde el anillo del foco | No |
+| Baja | Manga dice «0 títulos» cuando no ha podido leer la lista | Sin mirar |
+| Baja | «Ajustes» se corta en la barra a 940 px en español y al 150 % | Sí |
+| Baja | AnimeFenix: lista de servidores en gris claro sobre blanco | Sí |
+| Baja | El visor se ve blanco entre 0,6 y 2 s antes del velo | Sí |
+| Baja | Tira: con una última página muy alta marca antes del final | Sí |
+
+## Sin probar
+Suspender el equipo de verdad; tarjeta gráfica, escalado del escritorio y sonido reales; KDE; Google Drive y la sincronización entre dos equipos; el
+actualizador; el primer arranque en Wayland; AnimeYT reproduciendo (pide comprobar que eres humano); la comprobación real de Cloudflare;
+AnimoraTV (caída); pantalla táctil; webs reales de novelas; y #365, #368 y #369 en Windows.
+
+## Propuesta: los secretos en Linux
+Hoy `google_client_secret` y `gdrive_refresh_token` están en texto plano en `settings`, en un fichero con permisos 0644.
+
+**Qué y con qué.** Como en Android: una clave aleatoria de 32 bytes en el llavero, y los secretos cifrados con ella en `settings` con prefijo
+propio (`lss1:`). El AES-256-GCM ya está (`secure_store::aks`). Crate: `oo7` 0.7 (Rust puro, MIT; GNOME Keyring, KWallet y KeePassXC), sobre el
+`zbus` 5 que ya entra con `notify-rust`; la alternativa es `secret-service` 6. Hay que comprobar que su modo `tokio`, que cambia el de `zbus`
+para todos, no rompe las notificaciones. Sin su almacén en fichero: dejaría la clave al lado de lo que protege.
+
+**Sin llavero o bloqueado.**
+- *No hay*: como hoy, con la base en 0600 y una línea en Ajustes que lo diga.
+- *Bloqueado*: no se pide la contraseña al arrancar, sino al usar Drive; la copia automática se salta ese turno.
+- *La clave ya no está*: Drive dice «hay que volver a conectar» y no se borra lo guardado. Hoy `unprotect` responde vacío en todos los casos:
+  tendría que distinguir «bloqueado».
+- La lectura va en un hilo aparte, con límite de tiempo y sin tener cogido `state.db`.
+
+**Pasar los que ya hay.** Con el llavero abierto: crear la clave, guardarla y volver a leerla; cifrar cada secreto, descifrarlo y comparar;
+escribir los dos en una transacción, y solo si nadie los ha cambiado (como en `lib.rs` para Android). Si algo falla, queda el texto plano y se
+intenta en el siguiente arranque. Al acabar, `VACUUM` y `wal_checkpoint(TRUNCATE)`, porque el texto viejo sigue en el fichero. Las copias ya
+subidas a Drive lo conservan. Restaurar en otro equipo, o volver a una versión anterior, obliga a conectar de nuevo.
