@@ -152,6 +152,8 @@ opens the phone's player (`lib/playLocal.ts` decides). Unlike the viewer windows
 - The browser fires `pause` just before `ended`: look at `video.ended` before taking a pause for the viewer's.
 - WebView2 cannot play a `.ts` (a download in pieces): on Windows `open_player` hands it to the computer's
   own player, and `Player` asks it to when the next episode is one (`next_outside`).
+- Without its GStreamer plugins WebKitGTK gives no error: black with sound, or the page hangs. `lacksDecoders` asks
+  `canPlayType` before the video is opened, and the player says which packages are missing.
 - The skip times are looked up when a download ends (`remember_skip_times`) and stay in `web_cache` for when there is no connection.
 
 ### Weight on a small computer

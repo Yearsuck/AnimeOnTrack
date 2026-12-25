@@ -336,6 +336,7 @@ export const es = {
   "player.seek": "Momento del vídeo",
   "player.external": "Abrirlo con el reproductor del ordenador",
   "player.cantPlay": "No se ha podido reproducir este vídeo aquí.",
+  "player.noDecoders": "A este ordenador le faltan los componentes de GStreamer para ver vídeos. En Ubuntu y Debian son los paquetes {packages}. Instálalos y vuelve a abrir la aplicación.",
   "player.onSite": "Verlo en la web",
   "player.resumed": "Sigue desde {at}",
   "player.opening": "Abriendo el episodio {number}…",

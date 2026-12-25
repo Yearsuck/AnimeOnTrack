@@ -125,3 +125,13 @@ export function rateAfter(rate: number, by: number): number {
 }
 
 export const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+
+/** What every download is made of: H.264 and AAC. */
+const DOWNLOAD_TYPE = 'video/mp4; codecs="avc1.640028, mp4a.40.2"';
+
+/**
+ * Whether this computer lacks what it takes to play a download. WebKitGTK plays with the GStreamer
+ * plugins it finds, and without them there is no error to wait for: the picture stays black with
+ * the sound on, or the page hangs. So ask before opening the video.
+ */
+export const lacksDecoders = (canPlayType: (type: string) => string) => canPlayType(DOWNLOAD_TYPE) === "";

@@ -323,6 +323,7 @@ export const en: Messages = {
   "player.seek": "Position in the video",
   "player.external": "Open it in your computer's player",
   "player.cantPlay": "Couldn't play this video here.",
+  "player.noDecoders": "This computer lacks the GStreamer components needed to play videos. On Ubuntu and Debian they are the packages {packages}. Install them and open the app again.",
   "player.onSite": "Watch it on the site",
   "player.resumed": "Resuming from {at}",
   "player.opening": "Opening episode {number}…",
