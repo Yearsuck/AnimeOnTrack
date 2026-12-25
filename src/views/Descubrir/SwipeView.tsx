@@ -60,6 +60,14 @@ function cardTransform({ x, y, rotate }: CardTransform): string {
   return `translate3d(${x}px, ${y}px, 0) rotate(${rotate}deg)`;
 }
 
+/** The covers of the next cards, so that one is there when its turn comes. */
+function warmPosters(queue: SwipeCard[]) {
+  for (const { poster_url } of queue.slice(0, 3)) {
+    const src = resolveCoverUrl(poster_url);
+    if (src) new Image().src = src;
+  }
+}
+
 export function SwipeView() {
   const t = useT();
   const [card, setCard] = useState<SwipeCard | null>(null);
@@ -219,6 +227,7 @@ export function SwipeView() {
           // burning more rounds chasing the same not-yet-decided cards.
           if (fresh.length === 0) break;
           queueRef.current = [...queueRef.current, ...fresh];
+          warmPosters(queueRef.current);
         }
       } while (pendingResetRef.current);
     };
@@ -238,6 +247,7 @@ export function SwipeView() {
     const next = queueRef.current[0];
     if (next) {
       queueRef.current = queueRef.current.slice(1);
+      warmPosters(queueRef.current);
       cardUrlRef.current = next.url;
       setCard(next);
       setExhausted(false);
@@ -859,9 +869,15 @@ export function SwipeView() {
                         ))}
                       </ul>
                     )}
-                    <p className={`disc-synopsis${synopsis === null ? " loading" : ""}`}>
-                      {synopsis === null ? t("common.loading") : synopsis || t("discover.noSynopsis")}
-                    </p>
+                    {synopsis === null ? (
+                      <div className="disc-synopsis-wait" role="status" aria-label={t("common.loading")}>
+                        <div className="skeleton" />
+                        <div className="skeleton" />
+                        <div className="skeleton" />
+                      </div>
+                    ) : (
+                      <p className="disc-synopsis">{synopsis || t("discover.noSynopsis")}</p>
+                    )}
                     <button type="button" className="btn-text disc-more" onClick={() => openSheet(card)}>
                       {t("discover.fullSheet")}
                     </button>
