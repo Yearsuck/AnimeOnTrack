@@ -47,6 +47,10 @@
      the alpha differences were subtle enough not to be worth a 4th token. */
   --overlay-bg: rgba(11, 21, 33, 0.85);
   --overlay-strong: rgba(5, 18, 31, 0.8);
+  /* Text over a picture darkened by its own scrim: the same in both themes, the picture is the
+     ground and not the page. */
+  --media-ink: #ffffff;
+  --media-ground: rgba(8, 14, 22, 0.92);
   --border-soft: rgba(36, 56, 74, 0.5);
 
   /* 4px spacing scale */
@@ -3677,6 +3681,8 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   flex: 0 0 calc(100% / var(--slides, 4));
   position: relative;
   height: 100%;
+  /* The blurred backdrop is larger than its slide and showed on the edge of the one beside it. */
+  overflow: hidden;
 }
 .spotlight-bg {
   width: 100%;
@@ -3690,7 +3696,7 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   width: calc(100% + 40px);
   height: calc(100% + 40px);
   object-fit: cover;
-  filter: blur(28px) brightness(0.35);
+  filter: blur(28px) brightness(0.6);
   transform: scale(1.05);
   display: block;
   pointer-events: none;
@@ -3698,13 +3704,9 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
 .spotlight-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.1) 0%,
-    transparent 40%,
-    var(--surface) 85%,
-    var(--surface) 100%
-  );
+  background:
+    linear-gradient(90deg, var(--media-ground) -30%, transparent 60%),
+    linear-gradient(180deg, transparent 30%, var(--media-ground) 100%);
   pointer-events: none;
 }
 .spotlight-content {
@@ -3770,8 +3772,7 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   font-weight: var(--fw-bold);
   line-height: var(--lh-tight);
   margin: 0;
-  color: var(--text);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  color: var(--media-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -3831,13 +3832,13 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   height: 10px;
   border-radius: var(--radius-round);
   border: none;
-  background: var(--border);
+  background: color-mix(in srgb, var(--media-ink) 45%, transparent);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring);
 }
 @media (hover: hover) and (pointer: fine) {
   .spotlight-dot:hover {
-    background: var(--muted);
+    background: var(--media-ink);
   }
 }
 .spotlight-dot.active {
