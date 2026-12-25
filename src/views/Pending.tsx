@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { cancelAllDownloads, cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade, undoSeen } from "../api";
+import { cancelAllDownloads, cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listPending, setSeenCascade, undoSeen } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { playLocal, playLocalError } from "../lib/playLocal";
 import { useT } from "../i18n";
@@ -22,7 +22,7 @@ import { readWatchPositions } from "../lib/watchPositions";
 import { watchTarget } from "../lib/watchTarget";
 import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downloadEvents";
 import { fadeAway } from "../lib/fadeAway";
-import { catchUp, undoCatchUp } from "../lib/catchUp";
+import { catchUp } from "../lib/catchUp";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
 
 const REMOVE_MS = 220;
@@ -306,13 +306,13 @@ export function Pending({
     }
   }
 
-  // Marks every pending episode of a series seen in one go; Undo restores the
-  // previous highest-seen episode.
+  // Marks every pending episode of a series seen in one go; Undo leaves each one as it was.
   async function catchUpSeries(series: Series, eps: Episode[]) {
     if (eps.length < 2 || catchingUp.current.has(series.id)) return;
     catchingUp.current.add(series.id);
     try {
-      await catchUp(eps, setSeenCascade);
+      const undo = await catchUp(eps, setSeenCascade, undoSeen);
+      if (undo === null) return;
       await load();
       onChanged();
       toastFor.current = series.id;
@@ -321,18 +321,16 @@ export function Pending({
         message: t("pending.caughtUp", { title: series.title, count: eps.length }),
         actionLabel: t("pending.undo"),
         onAction: () => {
-          undoCatchUp(eps, setSeenCascade, listEpisodes)
-            .then((done) => {
-              if (!done) {
-                setToast({
-                  id: ++toastId.current,
-                  message: t("pending.undoUnavailable", { title: series.title }),
-                  actionLabel: t("pending.dismiss"),
-                  onAction: () => {},
-                });
-              }
+          undoSeen(undo)
+            .catch((e) => {
+              console.error("catch-up undo failed:", e);
+              setToast({
+                id: ++toastId.current,
+                message: t("pending.undoUnavailable", { title: series.title }),
+                actionLabel: t("pending.dismiss"),
+                onAction: () => {},
+              });
             })
-            .catch((e) => console.error("catch-up undo failed:", e))
             .finally(() => {
               void load();
               onChanged();

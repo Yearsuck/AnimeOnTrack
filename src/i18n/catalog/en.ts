@@ -100,8 +100,7 @@ export const en: Messages = {
   "pending.caughtUp": "{title}: {count} {count|episode|episodes} marked as watched.",
   "pending.catchUpFailed": "{title}: couldn't mark as watched.",
   "pending.undo": "Undo",
-  "pending.undoUnavailable":
-    "{title}: can't be undone any more, later episodes are already watched.",
+  "pending.undoUnavailable": "{title}: couldn't undo it.",
   "watch.continue": "Continue watching",
   "watch.minutesLeft": "{count} min left",
   "watch.leftAt": "You left it at {at} of {total}",

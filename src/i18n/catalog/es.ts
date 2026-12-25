@@ -110,8 +110,7 @@ export const es = {
   "pending.caughtUp": "{title}: {count} {count|episodio visto|episodios vistos}.",
   "pending.catchUpFailed": "{title}: no se ha podido marcar como visto.",
   "pending.undo": "Deshacer",
-  "pending.undoUnavailable":
-    "{title}: ya no se puede deshacer porque hay episodios posteriores vistos.",
+  "pending.undoUnavailable": "{title}: no se ha podido deshacer.",
   "watch.continue": "Seguir viendo",
   "watch.minutesLeft": "{count|queda|quedan} {count} min",
   "watch.leftAt": "Lo dejaste en {at} de {total}",

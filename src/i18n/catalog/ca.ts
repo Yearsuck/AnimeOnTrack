@@ -106,8 +106,7 @@ export const ca: Messages = {
   "pending.caughtUp": "{title}: {count} {count|episodi vist|episodis vistos}.",
   "pending.catchUpFailed": "{title}: no s'ha pogut marcar com a vist.",
   "pending.undo": "Desfés",
-  "pending.undoUnavailable":
-    "{title}: ja no es pot desfer perquè hi ha episodis posteriors vistos.",
+  "pending.undoUnavailable": "{title}: no s'ha pogut desfer.",
   "watch.continue": "Continua mirant",
   "watch.minutesLeft": "{count|queda|queden} {count} min",
   "watch.leftAt": "Ho vas deixar al {at} de {total}",
