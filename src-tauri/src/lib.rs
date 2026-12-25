@@ -282,6 +282,8 @@ pub fn run() {
                 window_fit::fit_window_to_work_area(&main_win);
                 #[cfg(windows)]
                 idle_memory::watch(&main_win);
+                #[cfg(target_os = "linux")]
+                viewer_guard::deny_downloads(&main_win);
             }
 
             // Start the main-thread liveness watchdog. It posts a tiny

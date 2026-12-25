@@ -236,6 +236,10 @@ impl EpisodePlayer for AppWindowPlayer {
                 builder = builder.initialization_script_for_all_frames(script);
             }
             let left_blank = std::sync::atomic::AtomicBool::new(false);
+            // An accepted download is saved without a word, and ads push programs. On Linux
+            // `viewer_guard::deny_downloads` does it for every window.
+            #[cfg(not(target_os = "linux"))]
+            let builder = builder.on_download(|_webview, _event| false);
             Ok(builder
                 .title("AnimeOnTrack")
                 .inner_size(1280.0, 800.0)
@@ -257,8 +261,6 @@ impl EpisodePlayer for AppWindowPlayer {
                     crate::scraper_engine::navigation_allowed(to.as_str())
                         && !crate::ad_block::is_blocked_navigation(to, Some(&page))
                 })
-                // An accepted download is saved without a word, and ads push programs.
-                .on_download(|_webview, _event| false)
                 .build()?)
         })?;
         // Before `install`, which is what sends the window to the page.

@@ -375,7 +375,7 @@ async fn fetch_html_with_script_inner(
                 .on_navigation(|url| navigation_allowed(url.as_str()))
                 // Nobody watches this window: whatever it wants to open or save is not wanted.
                 .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
-            // On Linux the handler stays in the context all windows share: one more for every page read.
+            // On Linux `viewer_guard::deny_downloads` does it for every window.
             #[cfg(windows)]
             let window = window.on_download(|_webview, _event| false);
             window
@@ -624,7 +624,7 @@ async fn fetch_cover_image_inner(app: &AppHandle, label: &str, image_url: &str) 
                 .on_navigation(|url| navigation_allowed(url.as_str()))
                 // Nobody watches this window: whatever it wants to open or save is not wanted.
                 .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny);
-            // On Linux the handler stays in the context all windows share: one more for every page read.
+            // On Linux `viewer_guard::deny_downloads` does it for every window.
             #[cfg(windows)]
             let window = window.on_download(|_webview, _event| false);
             window
