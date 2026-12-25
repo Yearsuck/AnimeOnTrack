@@ -560,10 +560,15 @@ mod windows_filter {
 
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2, ICoreWebView2HttpRequestHeaders, ICoreWebView2_2, ICoreWebView2_22,
+        ICoreWebView2NavigationStartingEventArgs, COREWEBVIEW2_PERMISSION_KIND,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
     };
-    use webview2_com::{take_pwstr, NavigationStartingEventHandler, WebResourceRequestedEventHandler};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use webview2_com::{
+        take_pwstr, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+        PermissionRequestedEventHandler, WebResourceRequestedEventHandler,
+    };
     use windows::core::{w, Interface, Result, PWSTR};
 
     unsafe fn referer(headers: &ICoreWebView2HttpRequestHeaders) -> Option<String> {
@@ -572,8 +577,71 @@ mod windows_filter {
         Some(take_pwstr(value)).filter(|v| !v.is_empty())
     }
 
+    unsafe fn log_navigation(
+        window: u64,
+        kind: &str,
+        args: &ICoreWebView2NavigationStartingEventArgs,
+        uri: &str,
+        cancelled: bool,
+    ) {
+        let (mut by_user, mut redirected) = (windows::core::BOOL::default(), windows::core::BOOL::default());
+        let _ = args.IsUserInitiated(&mut by_user);
+        let _ = args.IsRedirected(&mut redirected);
+        let flags = format!(
+            "user={} redirect={} cancelled={cancelled}",
+            by_user.as_bool(),
+            redirected.as_bool()
+        );
+        super::log_line(window, kind, &[&flags, uri]);
+    }
+
+    /// What the request filter does not see: frames changing page, pop-ups and permission prompts.
+    unsafe fn log_events(core: &ICoreWebView2, window: u64) -> Result<()> {
+        let mut token = 0i64;
+        core.add_FrameNavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    log_navigation(window, "frame-nav", &args, &take_pwstr(uri), false);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        core.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    let mut by_user = windows::core::BOOL::default();
+                    args.IsUserInitiated(&mut by_user)?;
+                    let flags = format!("user={}", by_user.as_bool());
+                    super::log_line(window, "new-window", &[&flags, &take_pwstr(uri)]);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    let mut kind = COREWEBVIEW2_PERMISSION_KIND(0);
+                    args.PermissionKind(&mut kind)?;
+                    super::log_line(window, "permission", &[&kind.0.to_string(), &take_pwstr(uri)]);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )
+    }
+
     /// Must run on the window's own thread, before its first real navigation.
     pub unsafe fn register(core: &ICoreWebView2) -> Result<()> {
+        static WINDOWS: AtomicU64 = AtomicU64::new(0);
+        let window = WINDOWS.fetch_add(1, Ordering::Relaxed) + 1;
         let env = core.cast::<ICoreWebView2_2>()?.Environment()?;
 
         // `Source` still names the previous page while the new one is being requested.
@@ -587,18 +655,27 @@ mod windows_filter {
                         // Refused by the window's own rule (it runs first): the page stays.
                         let mut cancelled = windows::core::BOOL::default();
                         args.Cancel(&mut cancelled)?;
+                        let mut uri = PWSTR::null();
+                        args.Uri(&mut uri)?;
+                        let uri = take_pwstr(uri);
+                        log_navigation(window, "nav", &args, &uri, cancelled.as_bool());
                         if cancelled.as_bool() {
                             return Ok(());
                         }
-                        let mut uri = PWSTR::null();
-                        args.Uri(&mut uri)?;
-                        *page.borrow_mut() = take_pwstr(uri);
+                        *page.borrow_mut() = uri;
                     }
                     Ok(())
                 }
             })),
             &mut token,
         )?;
+
+        if super::log_file().is_some() {
+            // Only a log: without it the window still needs its filter.
+            if let Err(e) = log_events(core, window) {
+                crate::file_log::warn(&format!("ad log without the events of the window: {e}"));
+            }
+        }
 
         // The plain filter only reports the main frame and iframes of the same site, and every
         // embedded player is an iframe of another one: its ads were never checked.
@@ -625,7 +702,19 @@ mod windows_filter {
 
             let page = page.borrow();
             let blocked = super::is_blocked_request(&uri, &page, referer.as_deref(), context.0);
-            super::log_request(&uri, &page, referer.as_deref(), context.0, blocked);
+            if super::log_file().is_some() {
+                super::log_line(
+                    window,
+                    if blocked { "BLOCK" } else { "pass" },
+                    &[
+                        super::effective_request_type(context.0, &uri, &page),
+                        &context.0.to_string(),
+                        referer.as_deref().unwrap_or("-"),
+                        &uri,
+                        &page,
+                    ],
+                );
+            }
             if blocked {
                 super::BLOCKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let response = env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?;
@@ -637,26 +726,28 @@ mod windows_filter {
     }
 }
 
-/// With `AOT_ADBLOCK_LOG=<file>` every request of the viewer windows is written there with the
-/// decision taken, to find out why an ad got through or a player stopped.
+/// With `AOT_ADBLOCK_LOG=<file>` every request, navigation, pop-up and permission prompt of the
+/// viewer windows is written there with the decision taken, to find out why an ad got through or
+/// a player stopped.
 #[cfg(windows)]
-fn log_request(url: &str, page: &str, referer: Option<&str>, resource_context: i32, blocked: bool) {
-    use std::io::Write;
+fn log_file() -> Option<&'static Mutex<std::fs::File>> {
     static LOG: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
-    let file = LOG.get_or_init(|| {
+    LOG.get_or_init(|| {
         let path = std::env::var_os("AOT_ADBLOCK_LOG")?;
         std::fs::OpenOptions::new().create(true).append(true).open(path).ok().map(Mutex::new)
-    });
-    if let Some(Ok(mut file)) = file.as_ref().map(|f| f.lock()) {
-        let _ = writeln!(
-            file,
-            "{}\t{}\t{}\t{}",
-            if blocked { "BLOCK" } else { "pass" },
-            effective_request_type(resource_context, url, page),
-            referer.unwrap_or("-"),
-            url
-        );
-    }
+    })
+    .as_ref()
+}
+
+/// One line: time in ms, window, verdict, then what the event carries.
+#[cfg(windows)]
+fn log_line(window: u64, verdict: &str, fields: &[&str]) {
+    use std::io::Write;
+    let Some(Ok(mut file)) = log_file().map(|f| f.lock()) else {
+        return;
+    };
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let _ = writeln!(file, "{at}\t{window}\t{verdict}\t{}", fields.join("\t"));
 }
 
 #[cfg(test)]
@@ -832,6 +923,43 @@ mod tests {
         set_engine_enabled(true);
         assert!(!without_filter);
         assert!(ask(clip, player, 4));
+    }
+
+    /// Runs a log written with `AOT_ADBLOCK_LOG` through the rules of the app and the bundled lists:
+    /// what changes its verdict and what a request costs. The app may have had newer lists when it
+    /// wrote the log. No request is made.
+    #[test]
+    #[ignore = "needs AOT_ADBLOCK_REPLAY=<log>"]
+    fn replay_a_request_log() {
+        let path = std::env::var("AOT_ADBLOCK_REPLAY").expect("AOT_ADBLOCK_REPLAY");
+        let log = std::fs::read_to_string(path).unwrap();
+        let _ = ENGINE.set(Mutex::new(engine_from(&unzip(BUNDLED_GZ).unwrap())));
+        let requests: Vec<Vec<&str>> = log
+            .lines()
+            .map(|l| l.split('\t').collect::<Vec<_>>())
+            .filter(|f| f.len() == 8 && (f[2] == "BLOCK" || f[2] == "pass"))
+            .collect();
+        let started = std::time::Instant::now();
+        let verdicts: Vec<bool> = requests
+            .iter()
+            .map(|f| {
+                let referer = (f[5] != "-").then_some(f[5]);
+                is_blocked_request(f[6], f[7], referer, f[4].parse().unwrap_or(0))
+            })
+            .collect();
+        let each = started.elapsed() / requests.len().max(1) as u32;
+        let mut changed = std::collections::BTreeSet::new();
+        for (f, blocked) in requests.iter().zip(&verdicts) {
+            if (f[2] == "BLOCK") != *blocked {
+                let url: String = f[6].chars().take(110).collect();
+                changed.insert(format!("{} {} {url}", if *blocked { "NOW BLOCKED" } else { "NOW PASSES" }, f[3]));
+            }
+        }
+        for line in &changed {
+            println!("{line}");
+        }
+        let blocked = verdicts.iter().filter(|b| **b).count();
+        println!("{} requests, {blocked} refused, {} changed, {each:?} each", requests.len(), changed.len());
     }
 
     #[test]
