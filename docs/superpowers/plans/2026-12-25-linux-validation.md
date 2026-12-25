@@ -1,3 +1,80 @@
+# Última pasada antes de publicar (2026-12-25)
+
+`develop` en 0154eef (#344 a #367) frente a la 1.3.1 publicada. Ubuntu 26.04, WebKitGTK 2.52.6; paquetes hechos y probados en
+contenedores de Ubuntu 24.04. Siempre con datos inventados o una copia. **Ningún fallo que impida publicar.**
+
+Siguen abiertos y fuera de `develop`: #368, #369 y #370 (tercera tanda) y #371 (de esta pasada).
+
+## Probado
+
+| Qué | Resultado |
+|---|---|
+| **Base**: `tsc`, 641 tests de la interfaz, colores, capas, clippy, 1892 tests de Rust, 28 e2e | Todo bien (20 tests de Rust ignorados, como siempre) |
+| **`.deb`** encima de la 1.3.1 | Series, episodios y ajustes idénticos; nombre, icono y lanzador bien; el reproductor propio reproduce |
+| **AppImage** en un sistema sin WebKit ni GStreamer | Arranca con los mismos datos y reproduce |
+| **Primer arranque** con red | Bien en X11 (AppImage) y en Wayland (binario del `.deb`), también reproduciendo |
+| **Primer arranque** sin red (X11) | Lo dice y deja reintentar o elegir otra web |
+| **TioAnime** | Mega, Voe y YourUpload reproducen; pantalla completa bien. El Mega de un episodio no arrancó; con otro episodio, sí |
+| **JKAnime** | Desu reproduce; Magi, Mega y Streamwish cargan y caben, sin llegar a verlos reproducir |
+| **MonosChinos** | Mega, Voe y Savefiles reproducen; cambio de servidor bien |
+| **GogoAnime** | Reproduce; pantalla completa y vuelta bien |
+| **AnimeFLV** | Voe reproduce y cabe |
+| **AnimeYT** | Cabe, reproduce y pantalla completa, pero solo tras la comprobación de robot (ver nota) |
+| **Selección** en bibliotecas y catálogos, de anime y manga | Escape, Cancelar, atrás y el lote salen de la selección sin cambiar de pantalla. El foco vuelve a «Seleccionar» con Cancelar y con el lote; con Escape se queda en la tarjeta |
+| **Alt+Izquierda** | No hacía nada en Linux: arreglado en #371 |
+| **Lote largo en Listas** (4035 títulos), atrás a mitad | La barra se cierra, el lote termina y no se pierde nada |
+| **Flechas de capítulo** del lector de manga | Primero y último desactivados; de derecha a izquierda cambian de lado; no marcan como leído |
+| **Barra de la novela** (#365) | Arrastrarla no marca; llegar al final con la rueda, sí |
+| **Textos de actualizar** (#362) | Bien en es, en y ca |
+| **Web que no abre** (#360) | Puerto cerrado, certificado malo y nombre inexistente: mensaje en los tres idiomas. Con 403, 404 o un marco roto se deja la página |
+| **Aviso de GStreamer** (#364) | Sale con los cuatro conjuntos de complementos que quité, en los tres idiomas; con todo instalado, reproduce |
+| **Terminar una serie** | La tarjeta espera a la ventana principal si el reproductor está a pantalla completa; con siguiente temporada y con la pregunta del final se ven las dos, sin taparse, a 1280 y 940 |
+| **60 aperturas y cierres del visor** | 227 MB (221 en la 1.3.1), un solo proceso web. Reproductor propio, 30 veces: 203 MB |
+| **Congelar el proceso** 45 s, en reposo y reproduciendo | Responde en unos 0,2 s, sin reinicio ni `hang.log` |
+| **16 pantallas** en oscuro y claro, 1280 y 940, es y ca | Sin errores de la app. «Ajustes» sigue cortado a 940 en español (ya conocido) |
+
+Las webs se miraron a 1280x832 y 940x600.
+
+CPU en reposo con 1500 títulos inventados, en % de un núcleo, sin ninguna animación en marcha:
+
+| | Pendientes | En emisión | Biblioteca | Catálogo | Estadísticas | Ajustes |
+|---|---|---|---|---|---|---|
+| 1.3.1 | 45,8 | 6,3 | 0,2 | 18,5 | 0,3 | 0,3 |
+| `develop` | 3,5 | 3,8 | 0,2 | 1,5 | 0,8 | 0,2 |
+
+**Nota sobre AnimeYT.** Mi guion pulsó dos veces, sin mirar, «Click to show that you're not a robot» de Filemoon (en MonosChinos y en
+AnimeYT). No debía. En AnimeYT el vídeo empezó después de eso, así que no vale como prueba de que vaya sin intervención: hay que
+abrirlo a mano.
+
+## Anuncios
+
+| Servidor | Qué se ve |
+|---|---|
+| Savefiles | Un anuncio de vídeo de 10-15 s (`vidwestxyz.com`) mientras las listas no están preparadas, unos 18 s tras el primer arranque o una actualización. Después se para. En la 1.3.1 también salía |
+| Voe | Ninguno en unos 20 s. Contacta con `feafree.org` y `periodpennavigation.com`, además de su espejo `brittanytotalunder.com` |
+| Mixdrop | Ninguno, pero el vídeo no llega a empezar (abajo) |
+
+## Fallos
+
+| Fallo | Cómo repetirlo | Estado |
+|---|---|---|
+| Alt+Izquierda no vuelve atrás en Linux | Biblioteca, «Seleccionar», Alt+Izquierda | Arreglado en #371, con teclas reales antes y después |
+| Alt+Izquierda descarta la tarjeta en Descubrir | Descubrir, Alt+Izquierda. Por el código, también en Windows y en la 1.3.1 | Arreglado en #371 |
+| Savefiles: la imagen se congela y el tiempo sigue | Un episodio concreto de MonosChinos, servidor Savefiles | No es de la app: igual en la 1.3.1 y en WebKitGTK solo |
+| Mixdrop no empieza | Cualquier vídeo suyo de los probados | No es de la app: igual en WebKitGTK solo |
+| Si falla parte de un lote y ya se ha pulsado atrás, no se ve el mensaje y los fallidos quedan seleccionados | Solo leído en el código (`ListasView.tsx`, `BulkActionBar.tsx`) | Sin arreglar, menor |
+| La barra de servidores de AnimeYT se ve gris claro al reproducir | AnimeYT, reproducir y no mover el ratón | Sin arreglar, estético |
+
+## Sin probar
+
+- Suspender el equipo de verdad (solo se congeló el proceso), sonido, gráfica y escalado reales, y KDE.
+- El actualizador, el `.rpm`, Google Drive y la sincronización entre dos equipos.
+- Pantalla completa en JKAnime y MonosChinos. En AnimeFLV (Voe) ni la F ni el doble clic la activaron, y no probé su botón.
+- El botón de la siguiente temporada en la tarjeta de fin de serie, y el primer arranque sin red en Wayland.
+- Windows: #365, #368, #369 y #371 solo se han usado en Linux (en Windows pasa la CI).
+
+---
+
 # Validación en Linux de la pasada de experiencia (2026-12-25)
 
 Qué se ha probado en Linux de lo que lleva `develop` sin publicar (#345-#347, plan `2026-12-24-experience-pass.md`), qué fallos
