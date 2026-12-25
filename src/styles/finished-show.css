@@ -37,9 +37,6 @@
 body:has(.finished:not(.leaving)) .fshow {
   translate: 0 -168px;
 }
-html[data-platform="mobile"] .fshow {
-  bottom: calc(56px + env(safe-area-inset-bottom, 0px) + var(--sp-4));
-}
 /* "Undo" of a catch-up sits at the bottom of a narrow window (.finished does the same in watched.css). */
 @media (max-width: 1400px) {
   body:has(.toast) .fshow {
