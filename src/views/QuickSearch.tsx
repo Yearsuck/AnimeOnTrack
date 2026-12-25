@@ -7,7 +7,7 @@ import { decideArgs, startAndFind } from "../lib/catalogDecision";
 import { playNextUp } from "../lib/firstEpisode";
 import { formatLabel } from "../lib/formatLabel";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
-import { bestMatches, moveActive } from "../lib/quickSearch";
+import { bestMatches, byMatch, moveActive } from "../lib/quickSearch";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { useAnimeSheet } from "./AnimeSheet";
 import type { MediaKind } from "./manga/MediaKindSwitch";
@@ -110,7 +110,10 @@ function QuickSearch({
     let current = true;
     const id = setTimeout(() => {
       getAnimeCatalog(1, { search: text })
-        .then((page) => current && setCatalog({ query: text, items: page.items }))
+        .then((page) => {
+          if (!current) return;
+          setCatalog({ query: text, items: byMatch(page.items, (a) => [a.title, a.title_romaji, a.title_english], text) });
+        })
         .catch((e) => {
           console.error("quick search: catalog failed", e);
           if (current) setCatalog({ query: text, items: [] });
