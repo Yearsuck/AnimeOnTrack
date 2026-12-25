@@ -11,6 +11,7 @@
 //! A novel id is `<id>/<slug>`, a chapter id `<book id>/<book slug>/pageNN`. Numbers are
 //! positions over all volumes.
 
+use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -173,7 +174,9 @@ fn parse_book(html: &str) -> Vec<(String, ChapterText)> {
     let doc = Html::parse_document(html);
     let starts = parse_toc(&doc);
     let mut out: Vec<(String, ChapterText)> = Vec::new();
+    let mut capitals = HashSet::new();
     for section in doc.select(&sel("section.chapter")) {
+        capitals.extend(section.select(&sel("p")).filter_map(drop_capital));
         let page = section.value().attr("id").unwrap_or_default();
         if starts.iter().any(|(p, _)| p == page) {
             out.push((page.to_string(), ChapterText::default()));
@@ -191,7 +194,52 @@ fn parse_book(html: &str) -> Vec<(String, ChapterText)> {
         }
     }
     out.retain(|(_, t)| !t.paragraphs.is_empty());
+    part_drop_capitals(&mut out, &capitals);
     out
+}
+
+/// The first word of a paragraph whose first letter has an element of its own, with nothing
+/// between them, and could be a word by itself: "Iwas", but also "It".
+fn drop_capital(p: ElementRef) -> Option<String> {
+    let mut parts = p.text().filter(|t| !t.trim().is_empty());
+    let capital = parts.next()?.trim_start();
+    if !matches!(capital.trim_start_matches(OPENING), "I" | "A" | "O") {
+        return None;
+    }
+    let word = first_word(parts.next()?);
+    word.starts_with(char::is_alphabetic).then(|| format!("{capital}{word}"))
+}
+
+const OPENING: [char; 4] = ['\u{201c}', '\u{2018}', '"', '\''];
+
+fn first_word(text: &str) -> &str {
+    &text[..text.find(|c| !is_word_char(c)).unwrap_or(text.len())]
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphabetic() || matches!(c, '\'' | '\u{2019}')
+}
+
+/// Puts back the space some volumes lose after a drop capital. The markup of "I was" and "It was"
+/// is the same, so the rest of the volume tells: "was" is a word in it and "iwas" is not.
+fn part_drop_capitals(chapters: &mut [(String, ChapterText)], capitals: &HashSet<String>) {
+    if capitals.is_empty() {
+        return;
+    }
+    let start = |p: &str| capitals.iter().find(|c| p.strip_prefix(c.as_str()).is_some_and(|rest| !rest.starts_with(is_word_char))).cloned();
+    let mut words = HashSet::new();
+    for p in chapters.iter().flat_map(|(_, t)| &t.paragraphs) {
+        let rest = start(p).map_or(p.as_str(), |c| &p[c.len()..]);
+        words.extend(rest.split(|c| !is_word_char(c)).filter(|w| !w.is_empty()).map(str::to_lowercase));
+    }
+    for p in chapters.iter_mut().flat_map(|(_, t)| &mut t.paragraphs) {
+        let Some(joined) = start(p) else { continue };
+        let word = joined.trim_start_matches(OPENING).to_lowercase();
+        // The capital is one of I, A, O: one byte.
+        if !words.contains(&word) && words.contains(&word[1..]) {
+            p.insert(joined.len() - word.len() + 1, ' ');
+        }
+    }
 }
 
 fn append(text: &mut ChapterText, section: ElementRef) {
@@ -328,11 +376,31 @@ mod tests {
         assert_eq!(ids, ["page04", "page05", "page07"]);
         let (_, prologue) = &texts[0];
         assert_eq!(prologue.heading.as_deref(), Some("Prologue"));
-        assert_eq!(prologue.paragraphs, ["Iwas a thirty-four-year-old man.", "The end of it."]);
+        assert_eq!(prologue.paragraphs, ["I was a thirty-four-year-old man.", "That was the end of it."]);
         let (_, one) = &texts[1];
         assert_eq!(one.heading.as_deref(), Some("Chapter 1: Is This Another World?"));
         // page06 is not in the contents: it continues page05.
         assert_eq!(one.paragraphs, ["First page.", "Second page."]);
+    }
+
+    #[test]
+    fn a_drop_capital_is_parted_only_from_another_word() {
+        let texts = parse_book(include_str!("../../tests/fixtures/novel_lnori_dropcap.html"));
+        let first: Vec<&str> = texts.iter().map(|(_, t)| t.paragraphs[0].as_str()).collect();
+        assert_eq!(
+            first,
+            [
+                "I was late for the lighthouse.",
+                "I WAS STILL LATE.",
+                "It was raining on the pier.",
+                "\u{201c}A boat!\u{201d} she said.",
+                "After the storm, nothing moved.",
+                "The lamp went out.",
+                "I\u{2019}m the keeper now.",
+                "Inkwells do not float.",
+                "I had the key.",
+            ]
+        );
     }
 
     #[test]
