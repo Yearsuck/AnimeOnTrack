@@ -185,7 +185,8 @@ On GTK a window has no real outer size or place before its first layout: `outer_
 - The players are iframes of another site, and `AddWebResourceRequestedFilter` does not report those: it needs `ICoreWebView2_22` with all source kinds, registered **before** the navigation. So the window is created on `about:blank` and `ad_block::install` sends it to the page. A request is judged against its `Referer` (the iframe), not the page.
 - `popup_guard.js` runs in every frame: with pop-ups denied `window.open` answered null, and ad scripts kept their click trap until one opened. It returns a dummy window instead, and hides ad boxes that stay empty.
 - `ad_block/lists.rs` downloads the public lists every 4 days (`!#include` and `!#if` are followed: most uBlock rules live in yearly included files) into `<app data>/filters`; `filters/lists.txt.gz` is the fallback and what Linux compiles. The app's own rules are in `filters/aot.txt`; keep video and images out of them. See `filters/README.md`.
-- `AOT_ADBLOCK_LOG=<file>` writes every request with its verdict: start there when an ad gets through or a player stops.
+- Savefiles plays an ad clip from another host before the episode; `is_preroll` refuses it by its player and the shape of its address.
+- `AOT_ADBLOCK_LOG=<file>` writes every request with its verdict, and the navigations, pop-ups and permission prompts: start there when an ad gets through or a player stops. `AOT_ADBLOCK_REPLAY=<file> cargo test --lib replay_a_request_log -- --ignored --nocapture` runs a log through the app's rules and the bundled lists and prints what changes. A log has the addresses of what was watched: do not share it.
 
 ### What a viewer window may do
 
