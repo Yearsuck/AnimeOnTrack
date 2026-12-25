@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.3.1) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.4.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v131">What's New in v1.3.1</a></li>
+    <li><a href="#whats-new-in-v140">What's New in v1.4.0</a></li>
+    <li><a href="#previous-release-v131">Previous release: v1.3.1</a></li>
     <li><a href="#previous-release-v130">Previous release: v1.3.0</a></li>
     <li><a href="#previous-release-v120">Previous release: v1.2.0</a></li>
     <li><a href="#previous-release-v110">Previous release: v1.1.0</a></li>
@@ -444,7 +445,24 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.3.1
+## What's New in v1.4.0
+
+* **Players that fit**: the player of every site fills the window as it should, with fewer ads, and a site that does not open says so and lets you try again.
+* **When you finish a show**: a card to score it and see its next season.
+* **Undo**: every mark that takes several episodes or chapters can be taken back.
+* **Library and catalogue**: a click opens a title. Selecting is a mode of its own, and several titles can be moved to any state at once.
+* **Manga and light novels**: go to the chapter before or after from the reader, stop the download queue, and a chapter counts as read only when you have read it.
+* **A clearer look**: drawn icons, tidier title pages and statistics, and a score you pick on ten bars.
+* **Lighter**: far less processor while nothing happens. On Linux, Pending went from 46 % to 3.5 % of a core.
+* **Safer**: the sites you open cannot reach the app or your network, and cannot download anything.
+* **Linux**: Alt+Left goes back, a manga strip opens where you left it, and the app says which video components are missing.
+* **Known limits**: Mixdrop did not start in our tests. Savefiles can show an ad for the first seconds after installing or updating. Some servers of AnimeYT ask you to prove you are not a robot, and one of them (Epsilon) still shows an ad for adults on Windows. There is no Android package yet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.3.1
 
 * **The next episode starts by itself on Mega too**: with "go on to the next one" turned on, the next episode opened but stayed paused when its server was Mega.
 * **Checked on Linux**: the button at the end of an episode, the new step of the tour and the sound of the app's own player.
