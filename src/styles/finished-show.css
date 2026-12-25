@@ -161,57 +161,7 @@ html[data-platform="mobile"] .fshow {
 
 .fshow-score {
   width: 100%;
-  margin: var(--sp-3) 0 0;
-  padding: 0;
-  border: 0;
-}
-.fshow-score legend {
-  display: flex;
-  gap: var(--sp-2);
-  align-items: baseline;
-  padding: 0;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-.fshow-score legend strong {
-  color: var(--text);
-  font-size: var(--fs-md);
-  font-variant-numeric: tabular-nums;
-}
-.fshow-steps {
-  display: flex;
-  margin: 0 -2px;
-}
-.fshow-steps label {
-  flex: 1;
-  /* The bars are thin; what is pressed is not. */
-  padding: var(--sp-2) 2px;
-  cursor: pointer;
-}
-.fshow-steps input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-.fshow-steps span {
-  display: block;
-  height: 10px;
-  border-radius: 3px;
-  background: var(--surface-4);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
-}
-.fshow-steps label.on span {
-  background: var(--accent-solid);
-  box-shadow: none;
-}
-.fshow-steps label:active span {
-  transform: scaleY(0.8);
-}
-.fshow-steps input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  margin-top: var(--sp-3);
 }
 .fshow-error {
   color: var(--danger);

@@ -9,19 +9,6 @@ export function formatScore(score: number): string {
   return Number.isInteger(score) ? String(score) : score.toFixed(1);
 }
 
-/**
- * Input text to a score: "" is null (no score), a number 0-10 is rounded to the nearest
- * half step, anything else is "invalid". Accepts a decimal comma.
- */
-export function parseScoreInput(text: string): number | null | "invalid" {
-  const raw = text.trim().replace(",", ".");
-  if (raw === "") return null;
-  if (!/^\d+(\.\d+)?$/.test(raw)) return "invalid";
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0 || n > 10) return "invalid";
-  return Math.round(n * 2) / 2;
-}
-
 /** Characters as the backend counts them (code points, not UTF-16 units). */
 export function noteLength(note: string): number {
   return Array.from(note).length;

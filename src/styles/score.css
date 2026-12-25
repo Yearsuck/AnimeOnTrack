@@ -3,14 +3,18 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  margin-top: var(--sp-3);
+  margin-top: var(--sp-4);
 }
 
 .score-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-2);
+}
+
+.score-note .steps {
+  flex: 0 1 300px;
 }
 
 .score-label {
@@ -19,20 +23,25 @@
 }
 
 /* Scoped under .score-note: the global .input / .btn rules load later and would win a tie. */
-.score-note .score-input {
-  width: 9em;
-  min-height: 36px;
-}
-
-.score-out-of {
-  color: var(--muted);
-}
-
 .score-note .score-note-box {
-  min-height: 72px;
+  max-width: 560px;
+  min-height: 56px;
+  max-height: 280px;
   padding: var(--sp-2) var(--sp-3);
   resize: vertical;
   font: inherit;
+  /* As tall as what is written, where the engine knows how. */
+  field-sizing: content;
+}
+
+.score-note .score-write {
+  align-self: flex-start;
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .score-note .score-write:hover {
+    color: var(--text);
+  }
 }
 
 .score-foot {
@@ -53,13 +62,10 @@
 }
 
 @media (max-width: 600px), (pointer: coarse) {
-  .score-note .score-input,
-  .score-note .score-clear {
-    min-height: 44px;
-  }
-
+  .score-note .score-write,
   .score-note .score-clear {
     min-width: 44px;
+    min-height: 44px;
   }
 }
 
