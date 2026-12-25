@@ -141,3 +141,13 @@ export function clampPan(x: number, y: number, scale: number, width: number, hei
   };
   return { x: limit(x, width), y: limit(y, height) };
 }
+
+/**
+ * Where the strip has to be scrolled to so that what is at the top of the screen stays there after
+ * the pages above changed height. `before` and `after` are the tops of the pages.
+ */
+export function keepPlace(before: number[], after: number[], scrollTop: number): number {
+  let at = -1;
+  while (at + 1 < before.length && before[at + 1] <= scrollTop) at++;
+  return at < 0 || at >= after.length ? scrollTop : scrollTop + after[at] - before[at];
+}
