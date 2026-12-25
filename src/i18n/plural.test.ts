@@ -22,7 +22,7 @@ describe("plural forms", () => {
     expect(one(ca["common.seriesCount"])).toBe("1 sèrie");
     expect(one(es["notify.body"])).toBe("1 episodio nuevo");
     expect(one(en["pending.episodesToWatch"])).toBe("1 episode to watch");
-    expect(one(ca["discover.linked"])).toBe("✓ Trobat (1 episodi)");
+    expect(one(ca["discover.linked"])).toBe("Trobat (1 episodi)");
     expect(one(es["mangaStats.titlesWithoutData"])).toContain("De 1 título terminado no sabemos cuántos capítulos tiene");
     expect(one(en["mangaStats.titlesWithoutData"])).toContain("how many chapters 1 completed title has");
     expect(one(ca["mangaStats.streakBest"])).toBe("la millor: 1 dia seguit");

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { openEpisode, trailerPage } from "../api";
 import { useT } from "../i18n";
 import type { Trailer } from "../types";
+import { Icon } from "./Icon";
 import "../styles/trailer.css";
 
 // `site` and `id` are validated by the backend ([A-Za-z0-9_-], <= 64 chars)
@@ -61,7 +62,7 @@ export function TrailerBox({ trailer, title }: { trailer: Trailer; title: string
           className="btn-text"
           onClick={() => openEpisode(watchUrl).catch((err) => console.error("openEpisode failed for", watchUrl, err))}
         >
-          {t(youtube ? "animeSheet.watchYoutube" : "animeSheet.watchDailymotion")}
+          {t(youtube ? "animeSheet.watchYoutube" : "animeSheet.watchDailymotion")} <Icon name="external" />
         </button>
       </div>
       <div className="sheet-trailer-frame">
@@ -84,7 +85,7 @@ export function TrailerBox({ trailer, title }: { trailer: Trailer; title: string
               />
             )}
             <span className="sheet-trailer-icon" aria-hidden="true">
-              ▶
+              <Icon name="play" />
             </span>
             <span className="sr-only">{t("animeSheet.playTrailer")}</span>
           </button>

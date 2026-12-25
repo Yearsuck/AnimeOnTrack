@@ -11,6 +11,7 @@ import { useT, type MessageKey } from "../i18n";
 import { formatLabel } from "../lib/formatLabel";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { genreLine } from "../lib/genreLabel";
+import { Icon } from "./Icon";
 
 /**
  * The meta line every Catálogo poster card shows: "25 episodios · 85%", or
@@ -151,7 +152,7 @@ export function PosterCard({
         {badge && <span className="poster-badge">{badge}</span>}
         {selected && (
           <span className="card-select-check" aria-hidden="true">
-            ✓
+            <Icon name="check" />
           </span>
         )}
         {action && (!selectable || (actionWhileSelectable && !selected)) && (

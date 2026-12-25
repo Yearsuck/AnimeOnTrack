@@ -16,6 +16,7 @@ import type { Series } from "../../../types";
 import { OverflowMenu } from "../components";
 import type { ListTab, ListasEntry } from "./types";
 import { genreLine } from "../../../lib/genreLabel";
+import { Icon } from "../../../components/Icon";
 
 export interface ListasDenseRowProps {
   entry: ListasEntry;
@@ -96,7 +97,7 @@ export function ListasDenseRow({
           aria-label={t("discover.listas.selectItemAria", { title: series.title })}
           aria-pressed={isSelected}
         >
-          {isSelected ? "✓" : ""}
+          {isSelected && <Icon name="check" />}
         </button>
       )}
 

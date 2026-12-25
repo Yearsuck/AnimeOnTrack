@@ -8,6 +8,7 @@ import { PLAN_LENGTHS, planNow, planTimes, planWatch, type PlanItem } from "../l
 import { useWatchPositions } from "../lib/watchPositions";
 import type { Episode, PendingGroup, Series } from "../types";
 import { CheckMark } from "./CheckMark";
+import { Icon } from "./Icon";
 import "../styles/watch-plan.css";
 
 type OnWatch = (series: Series, episode: Episode, origin: Element) => void;
@@ -148,7 +149,7 @@ function PlanRow({
           {t("common.episodeNumber", { number: episode.number })} · {t("plan.minutes", { count: minutes })}
         </span>
       </span>
-      {next && <span className="plan-go">{t("common.watch")}</span>}
+      {next && <span className="plan-go"><Icon name="play" /> {t("common.watch")}</span>}
     </button>
   );
 }

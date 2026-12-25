@@ -6,6 +6,7 @@ import { usePresence } from "../lib/usePresence";
 import { formatScore } from "../lib/userScore";
 import { announce } from "../lib/userActions";
 import type { FinishedShow } from "../types";
+import { Icon } from "./Icon";
 import "../styles/finished-show.css";
 
 const EXIT_MS = 200;
@@ -166,7 +167,7 @@ export default function FinishedShowCard({
             )}
           </div>
           <button type="button" className="fshow-close" aria-label={t("common.close")} onClick={() => setOpen(false)}>
-            ✕
+            <Icon name="close" />
           </button>
         </section>
       )}

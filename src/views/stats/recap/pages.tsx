@@ -16,6 +16,7 @@ import {
 import type { RecapShow, YearRecap } from "../../../types";
 import { Count, Cover, Figures, Lead, share, step, Text } from "./parts";
 import { genreLabel } from "../../../lib/genreLabel";
+import { Icon } from "../../../components/Icon";
 
 const DAY_MONTH = { day: "numeric", month: "long" } as const;
 
@@ -400,7 +401,7 @@ function Scored({ recap }: { recap: YearRecap }) {
         {recap.best_scored.map((show, i) => (
           <li key={i} style={step((recap.best_scored.length - i) * 4)} data-place={i + 1}>
             <Cover url={show.cover_url} className="recap-cover" />
-            <b>★ {format(show.score)}</b>
+            <b><Icon name="star" /> {format(show.score)}</b>
             <strong>{show.title}</strong>
           </li>
         ))}

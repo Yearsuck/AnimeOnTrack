@@ -4,6 +4,7 @@ import { useBackLayer } from "../lib/backStack";
 import { SHORTCUT_ROWS } from "../lib/shortcuts";
 import { isMobile } from "../lib/platform";
 import { useFocusTrap } from "../lib/useFocusTrap";
+import { Icon } from "../components/Icon";
 
 interface ShortcutsOverlayProps {
   open: boolean;
@@ -43,7 +44,7 @@ export function ShortcutsOverlay({ open, onClose }: ShortcutsOverlayProps) {
             onClick={onClose}
             aria-label={t("shortcuts.close")}
           >
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         <div className="shortcuts-list">

@@ -68,6 +68,7 @@ import { MangaLibraryView } from "./views/manga/MangaLibraryView";
 import { MangaCatalogView } from "./views/manga/MangaCatalogView";
 import { MangaReader } from "./views/manga/MangaReader";
 import { mangaFormat } from "./lib/mangaFormat";
+import { Icon } from "./components/Icon";
 import "./styles/manga.css";
 
 const loadLibrary = () => import("./views/Library");
@@ -848,7 +849,7 @@ export default function App() {
     ),
   };
 
-  const refreshWord = t("common.refresh").replace(/^↻\s*/, "");
+  const refreshWord = t("common.refresh");
   const quickActions: QuickAction[] = [
     { id: "pending", label: t("nav.pending"), keys: "1", run: () => navigate("pending") },
     { id: "airing", label: t("nav.airing"), keys: "2", run: () => navigate("airing") },
@@ -925,7 +926,7 @@ export default function App() {
         <div className="spacer" data-tauri-drag-region={dragProp} />
         {!isMobile && (
           <button type="button" className="btn btn-ghost topbar-quick" onClick={() => setQuickOpen(true)} disabled={tutorial !== null} aria-label={t("quick.title")}>
-            <span aria-hidden="true">⌕</span>
+            <Icon name="search" />
             <kbd className="shortcuts-key">Ctrl K</kbd>
           </button>
         )}
@@ -947,7 +948,7 @@ export default function App() {
             busy={refreshing}
             idle={
               <>
-                <span aria-hidden="true">↻</span>
+                <Icon name="refresh" />
                 <span className="topbar-word"> {refreshWord}</span>
               </>
             }

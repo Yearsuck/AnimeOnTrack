@@ -14,6 +14,7 @@ import type { AnimeExtras, CatalogAnime, RelatedAnime, Series } from "../types";
 import { TrailerBox } from "../components/TrailerBox";
 import { RelatedRow } from "../components/detail/RelatedRow";
 import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
+import { Icon } from "../components/Icon";
 import "../styles/animesheet.css";
 import "../styles/related-nav.css";
 import { genreLabel } from "../lib/genreLabel";
@@ -398,11 +399,11 @@ function AnimeSheet({
         ))}
         {!atRoot && (
           <button type="button" className="sheet-back" onClick={goBack} aria-label={t("animeSheet.back")}>
-            ‹
+            <Icon name="left" />
           </button>
         )}
         <button type="button" className="sheet-close" onClick={onClose} aria-label={t("animeSheet.close")}>
-          ✕
+          <Icon name="close" />
         </button>
         <div className="sheet-scroll" ref={scrollRef}>
           {banner ? (
@@ -496,7 +497,7 @@ function AnimeSheet({
             className={hasActions ? "btn btn-ghost" : "btn"}
             onClick={() => openEpisode(anime.url).catch((err) => console.error("openEpisode failed for", anime.url, err))}
           >
-            {t("seriesDetail.openPage")}
+            {t("seriesDetail.openPage")} <Icon name="external" />
           </button>
         </div>
       </div>

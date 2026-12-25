@@ -9,6 +9,7 @@ import { useFocusTrap } from "../../lib/useFocusTrap";
 import type { YearRecap } from "../../types";
 import { RecapEnd } from "./recap/RecapEnd";
 import { RecapPageView } from "./recap/pages";
+import { Icon } from "../../components/Icon";
 import "../../styles/recap.css";
 
 /** The year in review, full screen, one page at a time. The pages turn by themselves until someone
@@ -85,7 +86,7 @@ export function YearRecapStory({ recap, onClose }: { recap: YearRecap; onClose: 
           </svg>
         </button>
         <button type="button" className="recap-close" aria-label={t("common.close")} onClick={onClose}>
-          ✕
+          <Icon name="close" />
         </button>
       </div>
       <div className="recap-live" aria-live="polite">
@@ -102,7 +103,7 @@ export function YearRecapStory({ recap, onClose }: { recap: YearRecap; onClose: 
         tabIndex={at === 0 ? -1 : undefined}
         onClick={() => go(at - 1)}
       >
-        <span>‹</span>
+        <Icon name="left" />
       </button>
       <button
         ref={next}
@@ -113,7 +114,7 @@ export function YearRecapStory({ recap, onClose }: { recap: YearRecap; onClose: 
         tabIndex={at === pages.length - 1 ? -1 : undefined}
         onClick={() => go(at + 1)}
       >
-        <span>›</span>
+        <Icon name="right" />
       </button>
     </div>,
     document.body,

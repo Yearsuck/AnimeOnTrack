@@ -24,6 +24,7 @@ import { anilistIdFromUrl } from "./helpers";
 import { DeckPanel } from "./DeckPanel";
 import { HistoryRow } from "./HistoryRow";
 import { deckCardInfo, useCardSynopsis } from "./deckCard";
+import { Icon } from "../../components/Icon";
 import "../../styles/discover.css";
 import { useLinkQueue } from "./useLinkQueue";
 import { resolveCoverUrl } from "../../lib/posterFallback";
@@ -905,7 +906,7 @@ export function SwipeView() {
                     aria-label={t("discover.undoTitle")}
                     title={t("discover.undoTitle")}
                   >
-                    ↺
+                    <Icon name="undo" />
                   </button>
                 </div>
               </div>

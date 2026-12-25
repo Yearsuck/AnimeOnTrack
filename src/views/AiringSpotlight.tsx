@@ -4,6 +4,7 @@ import { resolveCoverUrl } from "../lib/posterFallback";
 import { getSeriesBanner } from "../api";
 import type { AiringItem } from "../types";
 import { isWithinLastThreeMonths } from "./AiringGrid";
+import { Icon } from "../components/Icon";
 
 type AiringSpotlightProps = {
   items: AiringItem[];
@@ -189,7 +190,7 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
                     )}
                     {item.score != null && item.score > 0 && (
                       <span className="spotlight-badge badge-score">
-                        ★ {Math.round(item.score)}%
+                        <Icon name="star" /> {Math.round(item.score)}%
                       </span>
                     )}
                   </div>
@@ -216,7 +217,7 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
           onClick={goPrev}
           aria-label={t("spotlight.prevBtn")}
         >
-          ‹
+          <Icon name="left" />
         </button>
         <div className="spotlight-dots" role="tablist" aria-label={t("spotlight.dotsAria")}>
           {featuredItems.map((_, idx) => (
@@ -235,7 +236,7 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
           onClick={goNext}
           aria-label={t("spotlight.nextBtn")}
         >
-          ›
+          <Icon name="right" />
         </button>
       </div>
     </div>

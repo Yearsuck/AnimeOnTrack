@@ -10,6 +10,7 @@ import { GradualGrid } from "../components/GradualGrid";
 import { CoverImage } from "../components/PosterCard";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
 import { AiringSpotlight } from "./AiringSpotlight";
+import { Icon } from "../components/Icon";
 
 // A series' cover_url is a data: URI (fetched via webview), a cached local file:
 // path (served via asset protocol), or an AniList CDN URL. Unfetched series still
@@ -132,7 +133,7 @@ function AiringCard({
         )}
         {score != null && score > 0 && (
           <span className="chip chip-score" title={t("airing.scoreTooltip")}>
-            ★ {Math.round(score)}%
+            <Icon name="star" /> {Math.round(score)}%
           </span>
         )}
         <AiringPoster title={s.title} coverUrl={s.cover_url} />
@@ -146,7 +147,7 @@ function AiringCard({
           onClick={(e) => onToggle(e, s)}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          {s.followed ? t("airing.followingBtn") : t("airing.followBtn")}
+          {s.followed && <Icon name="check" />} {t(s.followed ? "airing.followingBtn" : "airing.followBtn")}
         </button>
       </div>
     </div>
@@ -404,7 +405,7 @@ export function AiringGrid({
           {isMobile && <span className="muted airing-count">{t("common.seriesCount", { count: filtered.length })}</span>}
         </div>
         <div className="search">
-          <span className="icon">⌕</span>
+          <span className="icon"><Icon name="search" /></span>
           <input
             className="input"
             placeholder={t("common.searchPlaceholder")}
@@ -447,7 +448,7 @@ export function AiringGrid({
           aria-pressed={onlyFollowed}
           onClick={() => setOnlyFollowed((v) => !v)}
         >
-          {t("airing.followingFilter", { count: followedCount })}
+          <Icon name="star" /> {t("airing.followingFilter", { count: followedCount })}
         </button>
         <div className="airing-sort">
           <span className="muted text-sm">{t("airing.sortLabel")}</span>

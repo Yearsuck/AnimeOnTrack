@@ -10,6 +10,7 @@ import { useDiscoverMode } from "../../discoverMode";
 import { getInitialDeckPanelOpen, persistDeckPanelOpen } from "./helpers";
 import { countActiveFilters, DECK_DEFAULTS } from "./deckReset";
 import { DateRangeControl, ScoreRangeControl } from "../../components/filters";
+import { Icon } from "../../components/Icon";
 import "../../styles/catalog.css";
 import { genreLabel, genresByLabel } from "../../lib/genreLabel";
 
@@ -243,7 +244,7 @@ export function DeckPanel({
               onClick={() => setDrawer(false)}
               aria-label={t("discover.deckSettingsClose")}
             >
-              ✕
+              <Icon name="close" />
             </button>
           </div>
 

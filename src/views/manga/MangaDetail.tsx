@@ -45,6 +45,7 @@ import { warmOnIntent } from "../../lib/warmChapter";
 import "../../styles/manga-home.css";
 import { sheetForAnilistId, useAnimeSheet } from "../AnimeSheet";
 import { SeriesAbout } from "../SeriesInfo";
+import { Icon } from "../../components/Icon";
 // Last, so its rules follow the sheets the imports above pull in.
 import "../../styles/parity-detail.css";
 
@@ -350,7 +351,7 @@ export function MangaDetail({
   return (
     <div className="page manga-detail-page">
       <button type="button" className="btn btn-ghost detail-back" onClick={onBack}>
-        {t("common.back")}
+        <Icon name="back" /> {t("common.back")}
       </button>
       {error && (
         <p className="settings-error" role="alert">
@@ -387,12 +388,12 @@ export function MangaDetail({
                 href={`https://anilist.co/manga/${anilistId}`}
                 onClick={(e) => openLink(e, `https://anilist.co/manga/${anilistId}`)}
               >
-                {t("seriesDetail.openPage")}
+                {t("seriesDetail.openPage")} <Icon name="external" />
               </a>
               {links.map((link) => (
                 <a key={link.url} className="detail-site-link" href={link.url} onClick={(e) => openLink(e, link.url)}>
                   {link.site}
-                  {link.language ? ` (${link.language})` : ""} ↗
+                  {link.language ? ` (${link.language})` : ""} <Icon name="external" />
                 </a>
               ))}
             </div>
@@ -433,7 +434,7 @@ export function MangaDetail({
                 )}
                 {!novel && (
                   <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
-                    {t("common.refresh")}
+                    <Icon name="refresh" /> {t("common.refresh")}
                   </button>
                 )}
                 <button type="button" className="btn btn-ghost" data-tour="unfollow" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>

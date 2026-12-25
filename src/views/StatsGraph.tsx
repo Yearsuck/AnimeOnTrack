@@ -39,6 +39,7 @@ import {
   type Vec3,
 } from "./stats/graphModel";
 import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
+import { Icon } from "../components/Icon";
 import "../styles/statsgraph.css";
 import { genreLabel } from "../lib/genreLabel";
 
@@ -1109,7 +1110,7 @@ export function StatsGraph({
                   onClick={() => setSelection(null)}
                   aria-label={t("stats.graphClose")}
                 >
-                  ✕
+                  <Icon name="close" />
                 </button>
               </header>
               <p className="graph-card-meta">
@@ -1171,7 +1172,7 @@ function ShowCard({
         {cover && !failed && <img className="graph-card-cover" src={cover} alt="" width={56} height={80} loading="lazy" decoding="async" onError={markFailed} />}
         <h3 className="graph-card-title">{show.title}</h3>
         <button type="button" className="graph-card-close" onClick={onClose} aria-label={t("stats.graphClose")}>
-          ✕
+          <Icon name="close" />
         </button>
       </header>
       <p className="graph-card-meta">

@@ -24,6 +24,7 @@ import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downlo
 import { fadeAway } from "../lib/fadeAway";
 import { catchUp } from "../lib/catchUp";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
+import { Icon } from "../components/Icon";
 
 const REMOVE_MS = 220;
 type PendingSort = "remaining_asc" | "remaining_desc";
@@ -366,7 +367,7 @@ export function Pending({
       <>
         <div className="split">
           <button type="button" className="btn btn-sm split-main" data-ep={episode.id} onClick={(e) => watch(series, episode, e.currentTarget)}>
-            {t("common.watch")}
+            <Icon name="play" /> {t("common.watch")}
           </button>
           <Menu
             className="btn btn-sm split-toggle"
@@ -391,7 +392,7 @@ export function Pending({
                     {
                       id: "download",
                       label: t("download.cancel"),
-                      icon: <DownloadMark>✕</DownloadMark>,
+                      icon: <DownloadMark name="close" />,
                       onSelect: () => void cancelDownload(episode.id).catch((e) => console.error("cancelDownload failed", e)),
                     },
                   ]
@@ -400,7 +401,7 @@ export function Pending({
                     {
                       id: "download",
                       label: t("download.delete"),
-                      icon: <DownloadMark>✕</DownloadMark>,
+                      icon: <DownloadMark name="close" />,
                       onSelect: () => void removeDownload(episode),
                     },
                   ]

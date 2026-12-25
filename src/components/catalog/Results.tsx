@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { genreLabel, genresByLabel } from "../../lib/genreLabel";
+import { Icon } from "../Icon";
 
 /** What narrows the results: a count (when known), one removable chip per filter, "clear all". */
 export function ActiveFilters({
@@ -26,7 +27,7 @@ export function ActiveFilters({
         >
           {c.label}
           <span aria-hidden="true" className="cat-chip-x">
-            ✕
+            <Icon name="close" />
           </span>
         </button>
       ))}

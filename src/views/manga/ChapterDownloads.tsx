@@ -272,9 +272,9 @@ export function ChapterTileActions({
   const discard = () => void remove(manga.id, [number], language);
   const file: MenuItem =
     state === "downloaded"
-      ? { id: "download-delete", label: t("download.delete"), icon: <DownloadMark>✕</DownloadMark>, onSelect: discard }
+      ? { id: "download-delete", label: t("download.delete"), icon: <DownloadMark name="close" />, onSelect: discard }
       : state === "queued" || state === "downloading"
-        ? { id: "download-cancel", label: t("download.cancel"), icon: <DownloadMark>✕</DownloadMark>, onSelect: discard }
+        ? { id: "download-cancel", label: t("download.cancel"), icon: <DownloadMark name="close" />, onSelect: discard }
         : {
             id: "download",
             label: t(state === "failed" ? "download.tryAgain" : "pending.download"),

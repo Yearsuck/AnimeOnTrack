@@ -18,6 +18,7 @@ import { genreFilterCount, genreKey, matchesGenres, NO_GENRES, type GenreFilterS
 import type { LibraryItem, Series } from "../types";
 import { sheetForAnilistId, useAnimeSheet } from "./AnimeSheet";
 import { byScore } from "../lib/userScore";
+import { Icon } from "../components/Icon";
 
 type Status = "completed" | "watching" | "plan" | "paused" | "dropped";
 // Airing / finished filter (lives under "Más filtros"; applies to every tab).
@@ -276,7 +277,7 @@ const LibraryCard = memo(function LibraryCard({
       action={
         next ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={playNext}>
-            {t("library.playNext", { number: next.number })}
+            <Icon name="play" /> {t("library.playNext", { number: next.number })}
           </button>
         ) : undefined
       }
@@ -716,7 +717,7 @@ export function Library({
                     <span className="muted text-sm">{t("library.backlogBannerDesc")}</span>
                   </div>
                   <button type="button" className="btn btn-primary btn-sm" onClick={onGoToListas}>
-                    {t("library.backlogBannerBtn")} →
+                    {t("library.backlogBannerBtn")} <Icon name="forward" />
                   </button>
                 </div>
               )}

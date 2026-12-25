@@ -32,6 +32,7 @@ import { isBrowseFilter, pickThisWeek } from "./catalog/browse";
 import { CatalogHero, useCountdownText, useNowSecs } from "./catalog/CatalogHero";
 import { CatalogShelf, clearShelfCache } from "./catalog/CatalogShelf";
 import { useAnimeSheet } from "./AnimeSheet";
+import { Icon } from "../components/Icon";
 import "../styles/filters.css";
 import "../styles/catalog.css";
 
@@ -683,7 +684,7 @@ export function Catalog({
                         disabled={batching}
                         onClick={(e) => void watchNow(a, e.currentTarget)}
                       >
-                        {t("catalog.watchNow")}
+                        <Icon name="play" /> {t("catalog.watchNow")}
                       </button>
                     }
                     selected={selected.has(a.id)}
