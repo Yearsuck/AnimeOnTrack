@@ -4,6 +4,7 @@ import { PendingBlock, type PendingTile } from "../../components/PendingBlock";
 import { UndoToast } from "../../components/UndoToast";
 import { useT } from "../../i18n";
 import { novelDone, novelProgressText } from "../../lib/mangaNovel";
+import { chapterHeading } from "../../lib/novelChapters";
 import { useNovelChapters } from "../../lib/useNovelChapters";
 import { ChapterDownloadTag, ChapterTileActions, type Download, type TitleChapters } from "./ChapterDownloads";
 import { useNovelToast } from "./NovelProgress";
@@ -58,16 +59,16 @@ function NovelBlock({
         </button>
       ),
     },
-    ...unread.map(({ number }) => ({
-      key: number,
-      label: t("reader.chapter", { number }),
-      tag: <ChapterDownloadTag mangaId={manga.id} number={number} language={language} />,
+    ...unread.map((entry) => ({
+      key: entry.number,
+      label: chapterHeading(entry) ?? t("reader.chapter", { number: entry.number }),
+      tag: <ChapterDownloadTag mangaId={manga.id} number={entry.number} language={language} />,
       actions: (
         <ChapterTileActions
           manga={manga}
-          number={number}
+          number={entry.number}
           language={language}
-          onRead={() => onRead(manga, number)}
+          onRead={() => onRead(manga, entry.number)}
           onDownload={onDownload}
         />
       ),

@@ -7,7 +7,7 @@ import {
 } from "../api";
 import { useT } from "../i18n";
 import { useBackLayer } from "../lib/backStack";
-import { entryAfter, entryBefore, markedThrough, novelEntries, novelSourceName } from "../lib/novelChapters";
+import { chapterHeading, entryAfter, entryBefore, markedThrough, novelEntries, novelSourceName } from "../lib/novelChapters";
 import {
   NOVEL_LIMITS,
   DEFAULT_NOVEL_PREFS,
@@ -353,7 +353,9 @@ export function NovelReader({
         </button>
         <div className="reader-heading">
           <h2 className="reader-title">{manga.title}</h2>
-          <span className="reader-chapter">{t("reader.chapter", { number: current })}</span>
+          <span className="reader-chapter">
+            {(entry && chapterHeading(entry)) ?? t("reader.chapter", { number: current })}
+          </span>
         </div>
         <button type="button" className="btn btn-ghost reader-button" disabled={!text || isRead} onClick={() => markRead(current)}>
           {t(isRead ? "novel.markedRead" : "novel.markRead")}

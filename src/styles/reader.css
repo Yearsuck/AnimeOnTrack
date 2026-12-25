@@ -63,6 +63,13 @@
   line-height: var(--lh-tight);
 }
 
+.reader-heading .reader-chapter {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .reader-chapter,
 .reader-counter {
   font-size: var(--fs-sm);

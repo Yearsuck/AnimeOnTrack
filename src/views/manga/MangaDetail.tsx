@@ -25,8 +25,7 @@ import {
 import { useT, type MessageKey } from "../../i18n";
 import { useWebCacheRefresh } from "../../lib/useWebCacheRefresh";
 import { ChapterDownloadBar, ChapterDownloadControl, ChapterDownloadPanel, useDownloadMessage } from "./ChapterDownloads";
-import { NovelChapters } from "./NovelChapters";
-import { NovelProgressPanel } from "./NovelProgress";
+import { NovelSection } from "./NovelSection";
 import { chapterList, nextUnread, parseLanguages, sourceName, type ChapterEntry } from "../../lib/mangaChapters";
 import { sourceLabel } from "../../lib/mangaSources";
 import { CheckMark } from "../../components/CheckMark";
@@ -470,7 +469,19 @@ export function MangaDetail({
         </div>
       </header>
 
-      <RelatedRow items={related} />
+      {manga && novel ? (
+        <NovelSection
+          manga={manga}
+          version={version}
+          onComplete={() => changeStatus("completed")}
+          onChanged={onChanged}
+          onOpen={(number) => onRead(manga, number)}
+        >
+          <RelatedRow items={related} />
+        </NovelSection>
+      ) : (
+        <RelatedRow items={related} />
+      )}
       {animeSheet.element}
 
       {manga && !novel && list.length > 0 && (
@@ -588,15 +599,6 @@ export function MangaDetail({
         </section>
       )}
 
-      {manga && novel && (
-        <NovelProgressPanel
-          key={version}
-          manga={manga}
-          onComplete={() => changeStatus("completed")}
-          onChanged={onChanged}
-        />
-      )}
-      {manga && novel && <NovelChapters manga={manga} version={version} onOpen={(number) => onRead(manga, number)} />}
       {manga &&
         !novel &&
         (list.length === 0 ? (
