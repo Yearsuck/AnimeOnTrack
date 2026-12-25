@@ -1684,4 +1684,5 @@ export const ca: Messages = {
   "manga.unmarkedMany": "{count} {count|capítol torna|capítols tornen} a estar per llegir.",
   "manga.sources.noChapters": "Sense capítols",
   "manga.sources.count": "{count} {count|capítol|capítols}",
+  "download.retryFailed": "Torna a provar les fallides ({count})",
 };

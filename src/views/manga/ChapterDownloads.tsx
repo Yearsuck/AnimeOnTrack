@@ -4,6 +4,8 @@ import {
   mangaGetLanguages,
   readingDownload,
   readingDownloadDelete,
+  readingDownloadRetry,
+  readingDownloadStop,
   type Chapter,
   type Manga,
 } from "../../api";
@@ -75,7 +77,7 @@ export function useDownloadMessage() {
       setMessage(said.filter(Boolean).join(" ") || null);
     } catch (err) {
       console.error("reading download failed", err);
-      setMessage(t(String(err).includes("METERED_DATA_DISABLED") ? "download.meteredBlocked" : "download.batchError"));
+      setMessage(t(batchError(err)));
     }
   };
   return { message, setMessage, download };
@@ -85,6 +87,9 @@ const remove = (mangaId: number, numbers: string[] | null, language?: string) =>
   readingDownloadDelete(mangaId, numbers, language ?? null).catch((err) =>
     console.error("reading download not removed", err)
   );
+
+/** What could not be queued, in the user's words. */
+const batchError = (err: unknown) => (String(err).includes("METERED_DATA_DISABLED") ? "download.meteredBlocked" : "download.batchError");
 
 /** The download state of a chapter as its row shows it. */
 function useChapterDownload(mangaId: number, number: string, language?: string) {
@@ -147,6 +152,19 @@ export function ChapterDownloadPanel({ manga, numbers, language }: TitleChapters
       hint={t("download.keepReadHint")}
       message={message}
       onDeleteAll={() => remove(manga.id, null).then(() => setMessage(null))}
+      onStop={() => {
+        setMessage(null);
+        readingDownloadStop(manga.id).catch((err) => console.error("reading downloads not stopped", err));
+      }}
+      onRetry={() => {
+        setMessage(null);
+        readingDownloadRetry(manga.id)
+          .then(reloadReadingDownloads)
+          .catch((err) => {
+            console.error("reading downloads not retried", err);
+            setMessage(t(batchError(err)));
+          });
+      }}
     >
       {left.length === 0 ? (
         <button type="button" className="btn btn-primary" disabled title={t("download.nothingLeft")}>

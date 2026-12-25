@@ -1681,4 +1681,5 @@ export const es = {
   "manga.unmarkedMany": "{count} {count|capítulo vuelve|capítulos vuelven} a estar por leer.",
   "manga.sources.noChapters": "Sin capítulos",
   "manga.sources.count": "{count} {count|capítulo|capítulos}",
+  "download.retryFailed": "Reintentar las fallidas ({count})",
 } as const;

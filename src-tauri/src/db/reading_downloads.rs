@@ -6,7 +6,8 @@ use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 use super::manga::Chapter;
-use super::Db;
+use super::{parse_ep_number, Db};
+use std::collections::HashSet;
 
 /// `language` is the list the number belongs to: every language of a novel numbers its chapters
 /// its own way. It is '' for manga, whose numbers mean the same everywhere.
@@ -61,6 +62,15 @@ impl Db {
         Ok(())
     }
 
+    /// The number the screens know a row by. The stored one can be a prologue's, kept from before
+    /// its title had a chapter 0; a novel's numbers are its own.
+    pub fn shown_reading_number(&self, row: &ReadingDownload) -> Result<String> {
+        if !row.language.is_empty() {
+            return Ok(row.number.clone());
+        }
+        self.canonical_chapter(row.manga_id, &row.number)
+    }
+
     /// Put a chapter in the queue. False when it is already there or on disk; a failed one
     /// goes to the end of the queue.
     pub fn queue_reading_download(
@@ -70,6 +80,19 @@ impl Db {
         language: &str,
         preferred: Option<&str>,
     ) -> Result<bool> {
+        // A row already under another spelling of this chapter is the one to queue.
+        let mut stored = number.to_string();
+        if language.is_empty() && parse_ep_number(number).is_some_and(|v| v < 0.1) {
+            for row in self.reading_downloads(Some(manga_id))? {
+                if row.language.is_empty() && self.shown_reading_number(&row)? == number {
+                    stored = row.number;
+                    if row.status != "failed" {
+                        break;
+                    }
+                }
+            }
+        }
+        let number = stored.as_str();
         self.conn.execute(
             "DELETE FROM reading_downloads WHERE manga_id=?1 AND number=?2 AND language=?3 AND status='failed'",
             params![manga_id, number, language],
@@ -80,6 +103,25 @@ impl Db {
             params![manga_id, number, language, preferred],
         )?;
         Ok(added > 0)
+    }
+
+    /// Remove what a title has in the queue and return it.
+    pub fn take_queued_reading(&self, manga_id: i64) -> Result<Vec<ReadingDownload>> {
+        let mut rows = self.reading_downloads(Some(manga_id))?;
+        rows.retain(|r| r.status == "queued");
+        self.conn.execute("DELETE FROM reading_downloads WHERE manga_id=?1 AND status='queued'", [manga_id])?;
+        Ok(rows)
+    }
+
+    /// Every failed chapter of a title goes to the end of the queue again.
+    pub fn retry_failed_reading(&self, manga_id: i64) -> Result<usize> {
+        let mut queued = 0;
+        for row in self.reading_downloads(Some(manga_id))?.into_iter().filter(|r| r.status == "failed") {
+            if self.queue_reading_download(manga_id, &row.number, &row.language, row.source.as_deref())? {
+                queued += 1;
+            }
+        }
+        Ok(queued)
     }
 
     /// Put a removed row back as it was, unless the chapter was asked for again.
@@ -120,7 +162,7 @@ impl Db {
             match chapters.iter_mut().find(|c| c.source == source && c.source_chapter_id == id) {
                 Some(chapter) => chapter.downloaded = true,
                 None => chapters.push(Chapter {
-                    number: row.number,
+                    number: self.canonical_chapter(manga_id, &row.number)?,
                     language: row.copy_language.unwrap_or_default(),
                     source,
                     source_chapter_id: id,
@@ -189,8 +231,16 @@ impl Db {
                 WHERE d.language<>'' AND n.manga_id=d.manga_id AND n.number=d.number
              ) ORDER BY id"
         ))?;
-        let rows = stmt.query_map([manga_id], from_row)?.collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
+        let mut rows: Vec<ReadingDownload> = stmt.query_map([manga_id], from_row)?.collect::<rusqlite::Result<_>>()?;
+        // A prologue's row is read when its chapter 0 is.
+        let read: HashSet<String> = self.read_manga_numbers(manga_id)?.into_iter().collect();
+        let mut unread = Vec::with_capacity(rows.len());
+        for row in rows.drain(..) {
+            if !row.language.is_empty() || !read.contains(&self.shown_reading_number(&row)?) {
+                unread.push(row);
+            }
+        }
+        Ok(unread)
     }
 }
 
@@ -199,7 +249,7 @@ mod tests {
     use super::*;
     use crate::db::manga::NewManga;
 
-    fn db_with_title() -> (Db, i64) {
+    pub(super) fn db_with_title() -> (Db, i64) {
         let db = Db::open(":memory:").unwrap();
         let id = db
             .upsert_manga(&NewManga {
@@ -257,5 +307,60 @@ mod tests {
         let left: Vec<_> =
             db.unread_reading_downloads(id).unwrap().into_iter().map(|d| (d.number, d.language)).collect();
         assert_eq!(left, [("2".to_string(), String::new()), ("1".to_string(), "es".to_string())]);
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::tests::db_with_title;
+    use crate::db::manga::NewChapter;
+
+    #[test]
+    fn a_prologue_row_is_its_titles_chapter_zero() {
+        let (db, id) = db_with_title();
+        db.queue_reading_download(id, "0.01", "", None).unwrap();
+        let chapter = NewChapter {
+            number: "0".into(),
+            language: "es".into(),
+            source: "mangadex".into(),
+            source_chapter_id: "zero".into(),
+            group_name: None,
+            external_url: None,
+            published_at: None,
+        };
+        db.upsert_manga_chapters(id, &[chapter]).unwrap();
+        let row = db.reading_downloads(Some(id)).unwrap().remove(0);
+        assert_eq!((row.number.as_str(), db.shown_reading_number(&row).unwrap().as_str()), ("0.01", "0"));
+        assert!(!db.queue_reading_download(id, "0", "", None).unwrap(), "already queued");
+        assert_eq!(db.unread_reading_downloads(id).unwrap().len(), 1);
+        db.set_manga_read_cascade(id, "0", true).unwrap();
+        assert!(db.unread_reading_downloads(id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn stopping_takes_the_queue_only_and_retrying_queues_the_failed_ones() {
+        let (db, id) = db_with_title();
+        for number in ["1", "2", "3"] {
+            db.queue_reading_download(id, number, "", None).unwrap();
+        }
+        let mut rows = db.reading_downloads(Some(id)).unwrap();
+        rows[0].status = "downloaded".into();
+        rows[1].status = "failed".into();
+        db.finish_reading_download(&rows[0]).unwrap();
+        db.finish_reading_download(&rows[1]).unwrap();
+
+        let stopped = db.take_queued_reading(id).unwrap();
+        assert_eq!(stopped.iter().map(|r| r.number.as_str()).collect::<Vec<_>>(), ["3"]);
+        assert_eq!(db.reading_downloads(Some(id)).unwrap().len(), 2);
+
+        assert_eq!(db.retry_failed_reading(id).unwrap(), 1);
+        assert_eq!(db.reading_download(id, "2", "").unwrap().unwrap().status, "queued");
+
+        // A removed row comes back as it was, and never over a newer one.
+        db.remove_reading_download(id, "1", "").unwrap();
+        db.restore_reading_download(&rows[0]).unwrap();
+        assert_eq!(db.reading_download(id, "1", "").unwrap().unwrap().status, "downloaded");
+        db.restore_reading_download(&rows[1]).unwrap();
+        assert_eq!(db.reading_download(id, "2", "").unwrap().unwrap().status, "queued");
     }
 }

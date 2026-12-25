@@ -1660,4 +1660,5 @@ export const en: Messages = {
   "manga.unmarkedMany": "{count} {count|chapter is|chapters are} unread again.",
   "manga.sources.noChapters": "No chapters",
   "manga.sources.count": "{count} {count|chapter|chapters}",
+  "download.retryFailed": "Retry the failed ones ({count})",
 };

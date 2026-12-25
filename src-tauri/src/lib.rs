@@ -483,6 +483,8 @@ pub fn run() {
             commands::reading_download,
             commands::reading_downloads,
             commands::reading_download_delete,
+            commands::reading_download_stop,
+            commands::reading_download_retry,
             commands::manga_sources,
             commands::manga_set_source,
             commands::manga_source_search,

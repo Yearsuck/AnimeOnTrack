@@ -398,6 +398,16 @@ impl Db {
         Ok(rows)
     }
 
+    /// How `number` of a title is read. Cheap for any that is not a prologue's.
+    pub(crate) fn canonical_chapter(&self, manga_id: i64, number: &str) -> Result<String> {
+        if !is_prologue(number) {
+            return Ok(number.to_string());
+        }
+        let rows = self.chapter_rows(manga_id)?;
+        let numbering = Numbering::of(rows.iter().map(|r| (r.0.as_str(), r.1.as_str())), None);
+        Ok(numbering.canonical(number).to_string())
+    }
+
     /// Every chapter number of a title, as it is read.
     fn chapter_numbers(&self, manga_id: i64) -> Result<BTreeSet<String>> {
         let rows = self.chapter_rows(manga_id)?;
@@ -540,7 +550,7 @@ impl Db {
 mod marks;
 pub use marks::MangaMarks;
 mod numbering;
-pub(crate) use numbering::{shown_numbers, Numbering};
+pub(crate) use numbering::{is_prologue, shown_numbers, Numbering};
 
 #[cfg(test)]
 mod tests;

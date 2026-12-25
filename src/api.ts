@@ -770,9 +770,15 @@ export const readingDownload = (
 export const readingDownloads = (mangaId: number | null = null) =>
   invoke<ReadingDownload[]>("reading_downloads", { mangaId });
 
-/** Cancel or delete those `numbers` of a title, or everything it has. */
+/** Cancel or delete those `numbers` of a title, or everything it has outside the queue. */
 export const readingDownloadDelete = (mangaId: number, numbers: string[] | null = null, language: string | null = null) =>
   invoke<void>("reading_download_delete", { mangaId, numbers, language });
+
+/** Empties the queue of a title; finished chapters stay. */
+export const readingDownloadStop = (mangaId: number) => invoke<void>("reading_download_stop", { mangaId });
+
+/** Queues the failed chapters of a title again. */
+export const readingDownloadRetry = (mangaId: number) => invoke<number>("reading_download_retry", { mangaId });
 
 export interface MangaSourceState {
   source: string;
