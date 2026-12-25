@@ -726,6 +726,8 @@ export function SwipeView() {
         undo();
         return;
       }
+      // Alt+Left goes back: it must not discard the card on the way.
+      if (e.altKey) return;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         decide("Discard", "discard");
