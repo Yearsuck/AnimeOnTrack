@@ -63,10 +63,12 @@ export const Stats = memo(function Stats({
       fill={backfillGenres}
       fillLabels={{ idle: t("stats.backfillButton"), busy: t("stats.backfilling") }}
       summary={(d) => (
-        <>
-          <StatsInsights insights={d.insights} summary={d.summary} popularityBias={d.popularityBias} />
-          <ScoreStatsCard title={t("score.stats.titleAnime")} fetchStats={animeScoreStats} reloadKey={active} />
-        </>
+        <StatsInsights
+          insights={d.insights}
+          summary={d.summary}
+          popularityBias={d.popularityBias}
+          scores={<ScoreStatsCard fetchStats={animeScoreStats} reloadKey={active} />}
+        />
       )}
       graph={(d, visible) => (
         <AnimeGraph series={d.graph} library={d.library} active={visible} onOpenSeries={onOpenSeries} />

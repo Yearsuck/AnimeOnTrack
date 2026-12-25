@@ -16,7 +16,9 @@ export type Datum = { name: string; count: number };
 // directly comparable; the value lives in its own right-aligned column so it
 // never sits on top of the bar. Fills grow in from 0 (CSS transition, which the
 // global prefers-reduced-motion rule already neutralizes).
-export function BarChart({ data }: { data: Datum[] }) {
+// `coloured`: the names are genres or types, whose colour is the same all over the
+// statistics. A studio or a decade has none, and a random one would look like it meant something.
+export function BarChart({ data, coloured = true }: { data: Datum[]; coloured?: boolean }) {
   const [grown, setGrown] = useState(false);
   useEffect(() => {
     const id = requestAnimationFrame(() => setGrown(true));
@@ -42,7 +44,10 @@ export function BarChart({ data }: { data: Datum[] }) {
             >
               <div
                 className="bar-fill"
-                style={{ transform: `scaleX(${grown ? pct / 100 : 0})`, background: categoryColor(d.name) }}
+                style={{
+                  transform: `scaleX(${grown ? pct / 100 : 0})`,
+                  background: coloured ? categoryColor(d.name) : undefined,
+                }}
               />
             </div>
             <div className="bar-val">{d.count}</div>
@@ -116,16 +121,18 @@ export function CategoryBlock({
   data,
   shape,
   emptyMessage,
+  coloured,
 }: {
   data: Datum[];
   shape: Shape;
   emptyMessage: string;
+  coloured?: boolean;
 }) {
   if (data.length === 0) {
     return <div className="empty">{emptyMessage}</div>;
   }
   return shape === "bars" ? (
-    <BarChart key="bars" data={data} />
+    <BarChart key="bars" data={data} coloured={coloured} />
   ) : (
     <RingGrid key="rings" data={data} />
   );

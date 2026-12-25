@@ -30,10 +30,10 @@ export const MangaStatsView = memo(function MangaStatsView({
       fill={fillMangaFacts}
       fillLabels={{ idle: t("mangaStats.fill"), busy: t("stats.backfilling") }}
       summary={(s) => (
-        <>
-          <MangaInsights stats={s} />
-          <ScoreStatsCard title={t("score.stats.titleManga")} fetchStats={mangaScoreStats} reloadKey={s} />
-        </>
+        <MangaInsights
+          stats={s}
+          scores={<ScoreStatsCard fetchStats={mangaScoreStats} reloadKey={s} />}
+        />
       )}
       graph={(s, visible) => <MangaGraph titles={s.graph} active={visible} onOpen={onOpen} />}
       genres={(s) => (

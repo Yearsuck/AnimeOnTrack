@@ -2281,6 +2281,7 @@ body:has(.update-banner) .scan-widget {
   top: 0;
   height: 100%;
   width: 100%;
+  background: var(--accent);
   transform-origin: left center;
   transition: transform var(--dur-slow) var(--ease-out);
 }
@@ -2538,15 +2539,20 @@ body:has(.update-banner) .scan-widget {
   outline-offset: 2px;
   z-index: 2;
 }
-.hourly-tick {
-  position: absolute;
-  bottom: -18px;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
+/* One cell per column, or per stretch of them: a label starts where its columns do. */
+.hourly-axis {
+  display: flex;
+  gap: 2px;
+  margin-top: var(--sp-1);
   font-size: var(--fs-xs);
   color: var(--muted-2);
   font-variant-numeric: tabular-nums;
+}
+.hourly-axis > span {
+  flex: 1 1 0;
+}
+.score-hist .hourly-axis > span {
+  text-align: center;
 }
 .hourly-label {
   margin-top: var(--sp-3);
