@@ -451,14 +451,22 @@ Both statistics pages are one UI: `views/stats/StatsShell.tsx` (title, sub-tabs,
 **Anime and manga screens are built from the same components; only the data and the words differ.** Library:
 `components/library/` (`LibraryFilterBar`, `GenreFilter`) and `BatchBar`. Pending: `PendingBlock`. Catalogue:
 `components/catalog/` (`HeroBanner`, `Shelf`, `FilterDrawer`, `Results`, `useCatalogFilters`). Title page:
-`components/detail/` (`DetailFacts`, `DetailGenres`, `StatusChips`, `RelatedRow`) and `SeriesAbout`. Also `SearchField` and
-`Skeletons`. Change the shared component, never one mode's screen; `styles/parity-*.css` holds only what one mode has and
+`components/detail/` (`DetailFacts`, `DetailGenres`, `StatusChips`, `RelatedRow`), `ScoreSteps` and `SeriesAbout`; both
+pages keep one order: state, what to do first, progress, facts, score. Also `SearchField`, `Skeletons`, `LoadFailed` (a
+screen that could not be read says so and offers to try again: never an empty state) and `Icon` (`<Icon name>` for every
+symbol: a character like ↻ or ▶ changes with the fonts of the computer). Change the shared component, never one mode's screen; `styles/parity-*.css` holds only what one mode has and
 the other lacks. The manga catalogue's results are AniList requests (`manga_catalog_page`, `anilist/manga_filter.rs`, kept in
 `web_cache`): filters picked in a row are sent as one, and `manga_follow` takes the card's data (`known`) instead of asking again.
+In a grid a click opens the title. Selecting is a mode of its own (`lib/useSelection.ts` and `SelectToggle`), with its `BatchBar`
+pinned under the grid inside a `.select-stack` (no poster moves). `catalog/catalogView.ts` says what to show while the answer to new
+filters is on its way: what was there, dimmed, never as if it were the new results.
 
 **Long lists mount gradually** (`lib/useGradual.ts`, `components/GradualGrid.tsx`): the first rows at once, the rest over the next
 frames, sliced from one array of elements so React skips what it already has. Give it a `resetKey` that changes with the tab, sort
 and filters. Pending slides its blocks to their new place with `useFlipList` (transform only) after `fadeAway` removes one.
+Never call the setter of the gradual count while rendering to start it over: it is worked out from the key. A list read again
+goes through `keepSame` (`lib/keepSame.ts`), which gives back the old object for every row that did not change, and the cards
+are `memo`: one episode marked draws one card.
 `lib/intl.ts` keeps `Intl` formatters: never build one per cell or call `toLocaleDateString` in a list. Quick search (Ctrl+K,
 `views/QuickSearch.tsx`, ranking in `lib/quickSearch.ts`) reads the library, the manga library and the local catalogue only.
 Measure frames on a production build: React's dev runtime alone makes a big list look 5 times slower.
@@ -481,6 +489,9 @@ Every screen panel in `App.tsx` sits inside `components/ErrorBoundary.tsx`: a re
 **Guided tour** (`views/Tutorial.tsx`, steps in `lib/tutorial.ts`): `TOURS.anime` and `TOURS.manga`, drawn over the app without blocking it. A step rings the first selector found on screen (`data-tour`, `data-series`, `data-item`, class names of Pending and the detail hero: renaming one breaks a step silently, so walk the tour in the sandbox with `--empty` after touching them) and completes on what the user really does: `api.ts` wrappers call `announce` (`lib/userActions.ts`) once the backend accepts the action, or `doneWhen` watches the app state. Each tour is shown once by itself (anime after onboarding or an update, manga on the first switch to that mode).
 
 **Episodes right after following**: `set_followed(true)` spawns a read of that one series page (`spawn_series_episodes`) and emits `series-episodes {series_id, episodes|null}`; `load_series_episodes` does the same on demand for a series page never scanned. `find_episode_sources(episode_id)` asks every other site that lacks this episode at once (25 s each; a site with a list read in the last 30 minutes is skipped) and emits `episode-sources` as rows are linked.
+
+**Opening a title** (`lib/viewTransition.ts`): the picture of the new page is taken when it calls `pageSettled()`, or after
+140 ms. A page that opens through it must call that once its first data is on screen, or it appears half drawn and jumps.
 
 **View transitions on Linux**: with `WEBKIT_DISABLE_DMABUF_RENDERER` or `WEBKIT_DISABLE_COMPOSITING_MODE` set (common on VMs and some NVIDIA setups, and in the headless sandbox) WebKitGTK's web process segfaults in a view transition, so `lib.rs` removes the API there and `viewTransition.ts` falls back. Set `WEBKIT_DISABLE_DMABUF_RENDERER=0` to see the transitions in the sandbox.
 
