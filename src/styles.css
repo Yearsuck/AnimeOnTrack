@@ -202,6 +202,14 @@ body {
   font-feature-settings: "cv05" 1, "cv11" 1, "ss01" 1;
 }
 
+/* A control does not take the font of the page by itself. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 /* Anything that is fundamentally a number in a column — episode counts, stat
    tiles, chart values — gets fixed-width digits so figures line up and don't
    jitter as they update. */
