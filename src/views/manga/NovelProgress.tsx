@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   mangaNovelProgress,
   mangaNovelSetRead,
@@ -36,11 +36,17 @@ export function NovelProgressPanel({
   manga,
   onComplete,
   onChanged,
+  action,
+  version,
 }: {
   manga: Pick<Manga, "id" | "title" | "reading_status">;
   /** Marks the title Completed; offered, never done on its own. */
   onComplete: () => void;
   onChanged?: () => void;
+  /** First among the controls: going on reading. */
+  action?: ReactNode;
+  /** Moves when the counter may have changed elsewhere; what is shown stays meanwhile. */
+  version: number;
 }) {
   const t = useT();
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -57,7 +63,7 @@ export function NovelProgressPanel({
     return () => {
       cancelled = true;
     };
-  }, [manga.id]);
+  }, [manga.id, version]);
 
   const write = useCallback(
     async (value: number, withUndo: boolean) => {
@@ -122,9 +128,10 @@ export function NovelProgressPanel({
         />
       )}
       <div className="novel-controls">
+        {action}
         <button
           type="button"
-          className="btn btn-primary"
+          className={action ? "btn" : "btn btn-primary"}
           disabled={busy}
           aria-label={t(`manga.novel.plus${unitName}`)}
           onClick={() => void write(progress.read + 1, true)}

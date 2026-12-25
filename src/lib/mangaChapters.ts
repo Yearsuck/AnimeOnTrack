@@ -6,6 +6,8 @@ export interface ChapterEntry {
   number: string;
   value: number;
   read: boolean;
+  /** Not left to read: see `Chapter.extra`. */
+  extra: boolean;
   /** The row to open. */
   chapter: Chapter;
 }
@@ -70,20 +72,20 @@ export function chapterList(chapters: Chapter[], read: string[], languages: stri
   }
   const done = new Set(read);
   return [...best.values()]
-    .map((chapter) => ({ number: chapter.number, value: chapterValue(chapter.number), read: done.has(chapter.number), chapter }))
+    .map((chapter) => ({ number: chapter.number, value: chapterValue(chapter.number), read: done.has(chapter.number), extra: chapter.extra, chapter }))
     .sort((a, b) => b.value - a.value);
 }
 
-/** The lowest unread chapter. */
+/** The lowest unread chapter; extras are not waited for. */
 export function nextUnread(list: ChapterEntry[]): ChapterEntry | undefined {
-  for (let i = list.length - 1; i >= 0; i--) if (!list[i].read) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (!list[i].read && !list[i].extra) return list[i];
   return undefined;
 }
 
-/** The chapter that follows `number`, whether read or not. */
+/** The chapter that follows `number`, whether read or not; an extra only if read before. */
 export function chapterAfter(list: ChapterEntry[], number: string): ChapterEntry | undefined {
   const value = chapterValue(number);
-  for (let i = list.length - 1; i >= 0; i--) if (list[i].value > value) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].value > value && (list[i].read || !list[i].extra)) return list[i];
   return undefined;
 }
 

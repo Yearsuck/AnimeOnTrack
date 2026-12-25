@@ -2,10 +2,10 @@
 //!
 //! The DB lock is only taken before and after the network calls, never across them.
 
+use super::manga_undo::{keep_for_undo, Before};
 use super::*;
 use super::manga::{complete_details, parse_languages, LANGUAGES_SETTING, SOURCE_TIMEOUT};
 use crate::db::manga::Manga;
-use crate::db::manga_novels::NovelProgress;
 use crate::db::novel_reading::{merge_chapters, NovelChapterRow};
 use crate::db::SourceLink;
 use crate::novel::cache::{self, NOVEL_CACHE_SUBDIR, NOVEL_DOWNLOADS_SUBDIR};
@@ -531,18 +531,22 @@ pub async fn novel_mark_read(
     manga_id: i64,
     chapter_number: String,
     language: Option<String>,
-) -> Result<NovelProgress, String> {
+) -> Result<Marked, String> {
     let number = clean(&chapter_number, 20, "chapter number")?;
     load_novel(&state, manga_id)?;
-    super::reading_downloads::releasing_read(&app, manga_id, |db| {
+    let ((before, after, changed), released) = super::reading_downloads::releasing_read(&app, manga_id, |db| {
         let mut languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
         if let Some(language) = language {
             languages.retain(|l| *l != language);
             languages.insert(0, language);
         }
         let order: Vec<&str> = NovelKind::ALL.iter().map(|k| k.id()).collect();
-        db.mark_novel_chapter_read(manga_id, &number, &order, &languages)
-    })
+        let before = db.novel_marks(manga_id)?;
+        db.mark_novel_chapter_read(manga_id, &number, &order, &languages)?;
+        let changed = db.novel_chapters_changed(&before)?;
+        Ok((before, db.novel_marks(manga_id)?, changed))
+    })?;
+    Ok(Marked { changed, undo: keep_for_undo(Before::Novel(before), Before::Novel(after), released) })
 }
 
 /// Search one source for a typed `query`: the entries to pick the title from.

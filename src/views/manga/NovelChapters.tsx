@@ -10,9 +10,9 @@ import {
 } from "../../api";
 import { CheckMark } from "../../components/CheckMark";
 import { useT } from "../../i18n";
-import { firstUnread, groupByVolume, novelSourceName } from "../../lib/novelChapters";
+import { groupByVolume, novelSourceName } from "../../lib/novelChapters";
 import { novelSourceLabel } from "../../lib/novelSources";
-import { useNovelChapters } from "../../lib/useNovelChapters";
+import type { useNovelChapters } from "../../lib/useNovelChapters";
 import { ChapterDownloadBar, ChapterDownloadControl, ChapterDownloadPanel, useDownloadMessage } from "./ChapterDownloads";
 import "../../styles/novel-reader.css";
 
@@ -22,15 +22,18 @@ const FIRST_CHAPTERS = 60;
 export function NovelChapters({
   manga,
   version,
+  novel,
   onOpen,
 }: {
   manga: Pick<Manga, "id" | "anilist_id" | "title">;
   /** Bumped when something outside (the reader) changed read marks. */
   version: number;
+  /** The title's list, shared with the controls above. */
+  novel: ReturnType<typeof useNovelChapters>;
   onOpen: (number: string) => void;
 }) {
   const t = useT();
-  const { list: data, failed, load: loadList, entries, languages, language, setLanguage } = useNovelChapters(manga.id);
+  const { list: data, failed, load: loadList, entries, languages, language, setLanguage } = novel;
   const [sources, setSources] = useState<NovelSourceState[]>([]);
   const [saving, setSaving] = useState(false);
   const [all, setAll] = useState(false);
@@ -65,7 +68,6 @@ export function NovelChapters({
     };
   }, [manga.id, data]);
 
-  const next = firstUnread(entries);
   const unread = useMemo(() => entries.filter((e) => !e.read).map((e) => e.number), [entries]);
   const { message: downloadMessage, download } = useDownloadMessage();
   const visible = all ? entries : entries.slice(0, FIRST_CHAPTERS);
@@ -125,11 +127,6 @@ export function NovelChapters({
   return (
     <section className="md-panel novel-chapters" aria-label={t("novel.chapters")}>
       <div className="novel-chapters-bar">
-        {next && (
-          <button type="button" className="btn btn-primary" onClick={() => onOpen(next.number)}>
-            {t(entries.some((e) => e.read) ? "novel.continue" : "novel.readChapter", { number: next.number })}
-          </button>
-        )}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void load()}>
           {t(busy ? "novel.refreshing" : "novel.refresh")}
         </button>

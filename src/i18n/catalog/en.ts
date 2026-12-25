@@ -1355,7 +1355,6 @@ export const en: Messages = {
   "reader.fellBack": "The chosen site is not answering. You are seeing {name}.",
   "reader.missing":
     "Chapter {number} is no longer on any site. Refresh the title and open it again.",
-  "reader.badImage": "The image is damaged.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
   "manga.kindAria": "Anime or manga",
@@ -1657,4 +1656,9 @@ export const en: Messages = {
   "genre.detective": "Detectives",
   "genre.survival": "Survival",
   "genre.videoGames": "Video games",
+  "manga.markedMany": "{count} {count|chapter|chapters} marked as read.",
+  "manga.unmarkedMany": "{count} {count|chapter is|chapters are} unread again.",
+  "manga.sources.noChapters": "No chapters",
+  "manga.sources.count": "{count} {count|chapter|chapters}",
+  "download.retryFailed": "Retry the failed ones ({count})",
 };

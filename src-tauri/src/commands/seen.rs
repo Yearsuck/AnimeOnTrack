@@ -429,10 +429,10 @@ pub async fn set_seen_cascade(
 /// What `set_seen_cascade` did.
 #[derive(serde::Serialize)]
 pub struct Marked {
-    /// How many episodes changed.
-    changed: usize,
-    /// For `undo_seen`.
-    undo: u64,
+    /// How many episodes or chapters changed.
+    pub(super) changed: usize,
+    /// For `undo_seen` or `manga_undo_read`.
+    pub(super) undo: u64,
 }
 
 /// The marks of each show as they were before the last clicks, dates included: an un-marking leaves

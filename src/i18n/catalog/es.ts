@@ -1375,7 +1375,6 @@ export const es = {
   "reader.fellBack": "La web elegida no responde. Lo ves en {name}.",
   "reader.missing":
     "El capítulo {number} ya no está en ninguna web. Actualiza el título y vuelve a abrirlo.",
-  "reader.badImage": "La imagen está dañada.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
   "manga.kindAria": "Anime o manga",
@@ -1678,4 +1677,9 @@ export const es = {
   "genre.detective": "Detectives",
   "genre.survival": "Supervivencia",
   "genre.videoGames": "Videojuegos",
+  "manga.markedMany": "{count} {count|capítulo marcado como leído|capítulos marcados como leídos}.",
+  "manga.unmarkedMany": "{count} {count|capítulo vuelve|capítulos vuelven} a estar por leer.",
+  "manga.sources.noChapters": "Sin capítulos",
+  "manga.sources.count": "{count} {count|capítulo|capítulos}",
+  "download.retryFailed": "Reintentar las fallidas ({count})",
 } as const;

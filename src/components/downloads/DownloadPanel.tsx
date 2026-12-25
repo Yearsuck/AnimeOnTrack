@@ -10,6 +10,8 @@ export function DownloadPanel({
   hint,
   message,
   onDeleteAll,
+  onStop,
+  onRetry,
 }: {
   downloaded: number;
   active: number;
@@ -19,6 +21,9 @@ export function DownloadPanel({
   hint: string;
   message?: string | null;
   onDeleteAll: () => Promise<unknown>;
+  /** With it, the queue is stopped apart and deleting is only about what is finished. */
+  onStop?: () => void;
+  onRetry?: () => void;
 }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
@@ -28,6 +33,8 @@ export function DownloadPanel({
     active > 0 && t("download.statusActive", { count: active }),
     failed > 0 && t("download.statusFailed", { count: failed }),
   ].filter(Boolean);
+
+  const deletable = downloaded + failed + (onStop ? 0 : active);
 
   async function deleteAll() {
     setDeleting(true);
@@ -47,7 +54,17 @@ export function DownloadPanel({
       </div>
       <div className="dl-panel-actions">
         {children}
-        {downloaded + active + failed > 0 &&
+        {onStop && active > 0 && (
+          <button type="button" className="btn" onClick={onStop}>
+            {t("download.stopAll", { count: active })}
+          </button>
+        )}
+        {onRetry && failed > 0 && (
+          <button type="button" className="btn" onClick={onRetry}>
+            {t("download.retryFailed", { count: failed })}
+          </button>
+        )}
+        {deletable > 0 &&
           (confirming ? (
             <>
               <button type="button" className="btn btn-danger" disabled={deleting} onClick={() => void deleteAll()}>
@@ -59,7 +76,7 @@ export function DownloadPanel({
             </>
           ) : (
             <button type="button" className="btn" onClick={() => setConfirming(true)}>
-              {t("download.deleteAll", { count: downloaded + active + failed })}
+              {t("download.deleteAll", { count: deletable })}
             </button>
           ))}
       </div>

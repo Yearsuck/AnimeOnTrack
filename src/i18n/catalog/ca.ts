@@ -1379,7 +1379,6 @@ export const ca: Messages = {
   "reader.fellBack": "La web triada no respon. Ho veus a {name}.",
   "reader.missing":
     "El capítol {number} ja no és a cap web. Actualitza el títol i torna a obrir-lo.",
-  "reader.badImage": "La imatge està malmesa.",
   "manga.kindAnime": "Anime",
   "manga.kindManga": "Manga",
   "manga.kindAria": "Anime o manga",
@@ -1681,4 +1680,9 @@ export const ca: Messages = {
   "genre.detective": "Detectius",
   "genre.survival": "Supervivència",
   "genre.videoGames": "Videojocs",
+  "manga.markedMany": "{count} {count|capítol marcat com a llegit|capítols marcats com a llegits}.",
+  "manga.unmarkedMany": "{count} {count|capítol torna|capítols tornen} a estar per llegir.",
+  "manga.sources.noChapters": "Sense capítols",
+  "manga.sources.count": "{count} {count|capítol|capítols}",
+  "download.retryFailed": "Torna a provar les fallides ({count})",
 };

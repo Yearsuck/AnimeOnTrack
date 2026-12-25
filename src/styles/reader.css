@@ -63,6 +63,13 @@
   line-height: var(--lh-tight);
 }
 
+.reader-heading .reader-chapter {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .reader-chapter,
 .reader-counter {
   font-size: var(--fs-sm);
@@ -212,12 +219,6 @@
   min-height: 44px;
   padding: 0 var(--sp-3);
   border: 1px solid var(--border-strong);
-}
-
-.reader-detail {
-  max-width: 60ch;
-  font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
 }
 
 .reader-notice {
