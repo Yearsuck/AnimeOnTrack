@@ -10,7 +10,7 @@ fn escaped(text: &str) -> String {
 
 /// The page, which tries again by itself when the connection is back. `None` for an address that
 /// is not a site's, or before the app has handed over its words.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn page(address: &str, labels: &ErrorLabels) -> Option<String> {
     let url = url::Url::parse(address).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
     let host = url.host_str()?.trim_start_matches("www.");
@@ -83,8 +83,23 @@ pub fn show_on_failure(win: &tauri::WebviewWindow) {
     }
 }
 
-#[cfg(not(windows))]
-pub fn show_on_failure(_win: &tauri::WebviewWindow) {}
+/// The page takes the address of the one that failed, so that reloading the window tries it again
+/// too. Set it while the window is being built: on Linux it is already on its way to the page.
+#[cfg(target_os = "linux")]
+pub fn show_on_failure(win: &tauri::WebviewWindow) {
+    use webkit2gtk::WebViewExt;
+
+    let done = crate::page_failure::on_page_failure(win, |view, address, _| {
+        let Some(html) = crate::skip_times::error_labels().and_then(|l| page(address, &l)) else {
+            return false;
+        };
+        view.load_alternate_html(&html, address, None);
+        true
+    });
+    if let Err(e) = done {
+        crate::file_log::warn(&format!("viewer error page not set: {e}"));
+    }
+}
 
 #[cfg(test)]
 mod tests {

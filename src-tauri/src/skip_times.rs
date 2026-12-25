@@ -104,7 +104,7 @@ pub fn set_labels(labels: SkipLabels) {
     *LABELS.lock().unwrap_or_else(|e| e.into_inner()) = Some(labels);
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub fn error_labels() -> Option<ErrorLabels> {
     LABELS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.error.clone())
 }

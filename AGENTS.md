@@ -195,8 +195,9 @@ autoplay (`viewer_guard.rs`, Windows). `watch_progress` takes no notice of a pag
 window shows.
 
 A page that does not open (no connection, the site down) is replaced by `viewer_error.html` with a button to try again, which
-it also does by itself when the connection is back (Windows). A page that does answer with an error is left alone: it may be
-the challenge of Cloudflare.
+it also does by itself when the connection is back (`viewer_error.rs`: `NavigationCompleted` on Windows, `page_failure.rs` on
+Linux, where a bad certificate counts too). A page that does answer with an error is left alone: it may be the challenge of
+Cloudflare.
 
 ### Clean player and click hijacking
 
