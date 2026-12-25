@@ -411,25 +411,9 @@ export function MangaDetail({
               value={status}
               onChange={changeStatus}
             />
-            <DetailFacts facts={facts} />
-            <DetailGenres genres={genres} />
-            {manga && list.length > 0 && (
-              <div className="detail-progress">
-                <div className="muted detail-progress-label">{progressLabel}</div>
-                <ProgressTrack label={progressLabel} value={readCount} max={total} />
-              </div>
-            )}
-            {manga && (
-              <ScoreNote
-                key={manga.id}
-                load={() => getMangaReview(manga.id)}
-                saveScore={(score) => setMangaScore(manga.id, score)}
-                saveNote={(note) => setMangaNote(manga.id, note)}
-                onSaved={onChanged}
-              />
-            )}
             {manga ? (
               <div className="detail-actions">
+                {!libraryRead && !novel && <span className="skeleton detail-action-wait" />}
                 {next && (
                   <button
                     type="button"
@@ -448,6 +432,11 @@ export function MangaDetail({
                 <button type="button" className="btn btn-ghost" data-tour="unfollow" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
                   {t("manga.unfollow")}
                 </button>
+              </div>
+            ) : !libraryRead ? (
+              // Not known yet whether it is followed: "Follow" would show on a title that is.
+              <div className="detail-actions">
+                <span className="skeleton detail-action-wait" />
               </div>
             ) : asking ? (
               <form
@@ -481,16 +470,36 @@ export function MangaDetail({
                 </button>
               </div>
             )}
+            {manga && !libraryRead && !novel && <div className="skeleton detail-progress-wait" />}
+            {manga && list.length > 0 && (
+              <div className="detail-progress">
+                <div className="muted detail-progress-label">{progressLabel}</div>
+                <ProgressTrack label={progressLabel} value={readCount} max={total} />
+              </div>
+            )}
+            <DetailFacts facts={facts} />
+            <DetailGenres genres={genres} />
+            {manga && (
+              <ScoreNote
+                key={manga.id}
+                load={() => getMangaReview(manga.id)}
+                saveScore={(score) => setMangaScore(manga.id, score)}
+                saveNote={(note) => setMangaNote(manga.id, note)}
+                onSaved={onChanged}
+              />
+            )}
           </div>
-          <SeriesAbout
-            siteSynopsis={null}
-            siteName={null}
-            anilistDescription={detail?.description ?? null}
-            anilistLoading={!detail && !detailFailed}
-            tags={detail?.tags ?? []}
-            anilistUnavailable={detailFailed && !detail}
-            onRetry={() => setDetailAttempt((n) => n + 1)}
-          />
+          <div className="detail-side">
+            <SeriesAbout
+              siteSynopsis={null}
+              siteName={null}
+              anilistDescription={detail?.description ?? null}
+              anilistLoading={!detail && !detailFailed}
+              tags={detail?.tags ?? []}
+              anilistUnavailable={detailFailed && !detail}
+              onRetry={() => setDetailAttempt((n) => n + 1)}
+            />
+          </div>
         </div>
       </header>
 
