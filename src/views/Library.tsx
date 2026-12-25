@@ -420,8 +420,7 @@ export function Library({
     try {
       const ids = [...selected.keys()];
       for (const id of ids) {
-        // "Want" also puts it in the backlog list, as the card's own menu does.
-        await (status === "planned" ? reclassifySeries(id, "Want") : setWatchStatus(id, status));
+        await setWatchStatus(id, status);
       }
     } catch (e) {
       console.error("Bulk status change failed:", e);
