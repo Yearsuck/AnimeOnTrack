@@ -9,7 +9,7 @@ export const textIsCurrent = (loadedNumber: string | null, current: string): boo
 export interface AutoMarkInput {
   loadedNumber: string | null;
   current: string;
-  /** Time of the reader's last wheel, touch or scroll key; null when none since the last reset. */
+  /** Time of the reader's last wheel, touch, scroll key or drag of the scroll bar; null when none since the last reset. */
   lastInputAt: number | null;
   now: number;
   /** The chapter is already read: re-reading it to the end must not mark it again. */
@@ -26,6 +26,15 @@ export interface AutoMarkInput {
 export const INPUT_WINDOW_MS = 300;
 export const inputIsRecent = (at: number | null, now: number): boolean =>
   at !== null && now - at >= 0 && now - at <= INPUT_WINDOW_MS;
+
+/**
+ * Dragging the scroll bar is scrolling by hand; a press on its track is not, since it jumps to the
+ * end at once like the End key. A jump scrolls once, a drag many times while the button is down.
+ */
+export const barIsDragged = (scrollsWhileHeld: number): boolean => scrollsWhileHeld > 1;
+
+/** A press lands on the bar when it is past the content of the scroller. */
+export const onScrollBar = (x: number, left: number, contentWidth: number): boolean => x >= left + contentWidth;
 
 /**
  * Reaching the end marks the chapter read only when it is the chapter on screen, the reader

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handledKey, inputIsRecent, scrollKeyCounts, lookupState, mayRemember, shouldAutoMark, textIsCurrent, type AutoMarkInput } from "./novelReaderGate";
+import { barIsDragged, onScrollBar, handledKey, inputIsRecent, scrollKeyCounts, lookupState, mayRemember, shouldAutoMark, textIsCurrent, type AutoMarkInput } from "./novelReaderGate";
 
 const atEnd: AutoMarkInput = {
   loadedNumber: "5",
@@ -73,6 +73,13 @@ describe("input window and keys", () => {
     expect(inputIsRecent(100, 400)).toBe(true);
     expect(inputIsRecent(100, 401)).toBe(false);
     expect(inputIsRecent(100, 50)).toBe(false);
+  });
+  it("a drag of the scroll bar counts, a press on its track does not", () => {
+    expect(barIsDragged(0)).toBe(false);
+    expect(barIsDragged(1)).toBe(false);
+    expect(barIsDragged(2)).toBe(true);
+    expect(onScrollBar(989, 0, 990)).toBe(false);
+    expect(onScrollBar(990, 0, 990)).toBe(true);
   });
   it("scroll keys count only with the sheet closed and focus in the stage", () => {
     expect(scrollKeyCounts("ArrowDown", false, true)).toBe(true);
