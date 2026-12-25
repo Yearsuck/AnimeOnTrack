@@ -18,9 +18,28 @@
   min-width: 220px;
 }
 .cat-filter-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+}
+/* On the corner: a count coming or going must not move the search box beside it. */
+.cat-filter-btn .filter-active-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+}
+/* Sort and select, at the end of the row of active filters. */
+.cat-active-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+/* Rows that answer the previous filters. Late on purpose: a quick answer never flickers. */
+.cat-stale {
+  opacity: 0.5;
+  transition: opacity var(--dur-fast) var(--ease) var(--dur);
 }
 .cat-filter-btn.active {
   border-color: var(--accent);

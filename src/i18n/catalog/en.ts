@@ -624,7 +624,6 @@ export const en: Messages = {
     "The catalog is empty. Press “Update the whole catalog” to download it from AniList.",
   "catalog.episodesCount": "{count} {count|episode|episodes}",
   "catalog.loadMore": "Show more",
-  "catalog.infoTitle": "More information and trailer",
   "catalog.selectedCount": "{count} selected",
   "catalog.batchWant": "Want to watch",
   "catalog.batchSeen": "Already seen",

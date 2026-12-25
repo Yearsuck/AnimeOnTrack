@@ -640,7 +640,6 @@ export const es = {
     "El catálogo está vacío. Pulsa «Actualizar todo el catálogo» para descargarlo de AniList.",
   "catalog.episodesCount": "{count} {count|episodio|episodios}",
   "catalog.loadMore": "Mostrar más",
-  "catalog.infoTitle": "Más información y tráiler",
   "catalog.selectedCount": "{count} {count|seleccionado|seleccionados}",
   "catalog.batchWant": "Quiero ver",
   "catalog.batchSeen": "Ya los he visto",

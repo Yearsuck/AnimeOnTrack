@@ -25,6 +25,7 @@ export function Menu({
   trigger,
   note,
   onOpen,
+  disabled,
 }: {
   label: string;
   items: MenuItem[];
@@ -35,6 +36,7 @@ export function Menu({
   note?: string;
   /** Called each time the user opens the menu, to load lazy items. */
   onOpen?: () => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // `mounted` outlives `open` by the exit animation, so the list can scale
@@ -144,6 +146,7 @@ export function Menu({
         type="button"
         className={trigger ? className : `card-menu-btn ${className}`.trim()}
         aria-label={label}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {

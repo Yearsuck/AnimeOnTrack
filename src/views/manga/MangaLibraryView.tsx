@@ -20,6 +20,8 @@ import { Menu } from "../../components/Menu";
 import { PosterGridSkeleton } from "../../components/Skeletons";
 import { UndoToast, type ToastContent } from "../../components/UndoToast";
 import { useT } from "../../i18n";
+import { useSelection } from "../../lib/useSelection";
+import { SelectToggle } from "../../components/SelectToggle";
 import { createFilterCache } from "../../lib/createFilterCache";
 import { genreFilterCount, genreKey } from "../../lib/genreFilter";
 import type { MangaFormat } from "../../lib/mangaFormat";
@@ -92,9 +94,10 @@ export function MangaLibraryView({
   const [sort, setSort] = useState<MangaSort>(() => parseStored(readStored(SORT_KEY), MANGA_SORTS, "recent"));
   const [filters, setFilters] = useState<MangaLibraryFilters>(() => filterCache.current ?? NO_FILTERS);
   const [query, setQuery] = useState(filters.query);
-  const [selectMode, setSelectMode] = useState(false);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [batching, setBatching] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const selection = useSelection<true>(batching, pageRef);
+  const { selecting: selectMode, selected, clear: clearSelected, end: endSelection } = selection;
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
   const latest = useRef(0);
@@ -103,7 +106,7 @@ export function MangaLibraryView({
   useEffect(() => writeStored(SORT_KEY, sort), [sort]);
   useEffect(() => filterCache.write(filters), [filters]);
   // A selection belongs to the set it was made in: any change that can hide cards drops it.
-  useEffect(() => setSelected((prev) => (prev.size ? new Set() : prev)), [filters, tab]);
+  useEffect(clearSelected, [clearSelected, filters, tab]);
 
   // Typing is debounced; clearing applies at once.
   useEffect(() => {
@@ -187,24 +190,11 @@ export function MangaLibraryView({
     );
   }
 
-  function toggleSelect(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-
-  function endSelection() {
-    setSelected(new Set());
-    setSelectMode(false);
-  }
-
   /** One call per title: whatever fails, the list is read again so it shows the real state. */
   async function forSelected(action: (id: number) => Promise<void>) {
     setBatching(true);
     try {
-      for (const id of selected) await action(id);
+      for (const id of selected.keys()) await action(id);
     } catch (err) {
       console.error("manga batch failed", err);
       setToast({
@@ -241,20 +231,12 @@ export function MangaLibraryView({
   }
 
   return (
-    <div className="page">
+    <div className="page" ref={pageRef}>
       <div className="page-head">
         <h2 className="page-title">{t("nav.library")}</h2>
         <div className="spacer" />
         <span className="muted">{t("common.titleCount", { count: visible.length })}</span>
-        {all.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => (selectMode ? endSelection() : setSelectMode(true))}
-          >
-            {t(selectMode ? "library.cancelSelect" : "library.selectMode")}
-          </button>
-        )}
+        {(selectMode || visible.length > 0) && <SelectToggle selection={selection} busy={batching} />}
       </div>
 
       {!items ? (
@@ -355,59 +337,65 @@ export function MangaLibraryView({
             </div>
           ) : (
             <>
-              {selected.size > 0 && (
-                <BatchBar label={t("library.selectedCount", { count: selected.size })}>
-                  {!batching && (
+              <div className="select-stack">
+                {selectMode && (
+                  <BatchBar label={t("library.selectedCount", { count: selected.size })}>
                     <Menu
                       label={t("library.batchMove")}
                       className="btn btn-ghost"
                       trigger={t("library.batchMove")}
+                      disabled={batching || selected.size === 0}
                       items={MANGA_STATUSES.map((s) => ({
                         label: t(`manga.status.${s}`),
                         onSelect: () => void forSelected((id) => mangaSetStatus(id, s)),
                       }))}
                     />
-                  )}
-                  <ConfirmButton
-                    label={t("library.bulkRemove")}
-                    question={t("mlib.bulkRemoveConfirm", { count: selected.size })}
-                    className="btn btn-ghost"
-                    disabled={batching || selected.size === 0}
-                    onConfirm={() => void forSelected(mangaUnfollow)}
-                  />
-                  <button type="button" className="btn btn-ghost" disabled={batching} onClick={endSelection}>
-                    {t("library.deselectAll")}
-                  </button>
-                </BatchBar>
-              )}
-              <GradualGrid resetKey={[tab, sort, JSON.stringify(filters), genreKey(filters.genres)].join("|")}>
-                {visible.map((item) => {
-                  const { manga } = item;
-                  return (
-                    <MangaPosterCard
-                      key={manga.id}
-                      item={item}
-                      novel={novels.get(manga.id)}
-                      selectable={selectMode}
-                      selected={selected.has(manga.id)}
-                      onOpen={() => (selectMode ? toggleSelect(manga.id) : onOpen(manga.anilist_id))}
-                      onRead={onRead}
-                      menu={
-                        <Menu
-                          label={t("library.cardMenuAria")}
-                          items={[
-                            ...MANGA_STATUSES.filter((s) => s !== statusOf(item)).map((s) => ({
-                              label: t("watch.moveTo", { status: t(`manga.status.${s}`) }),
-                              onSelect: () => changeStatus(item, s),
-                            })),
-                            { label: t("library.unfollow"), onSelect: () => unfollow(item), danger: true },
-                          ]}
-                        />
-                      }
+                    <ConfirmButton
+                      label={t("library.bulkRemove")}
+                      question={t("mlib.bulkRemoveConfirm", { count: selected.size })}
+                      className="btn btn-ghost"
+                      disabled={batching || selected.size === 0}
+                      onConfirm={() => void forSelected(mangaUnfollow)}
                     />
-                  );
-                })}
-              </GradualGrid>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={batching || selected.size === 0}
+                      onClick={endSelection}
+                    >
+                      {t("library.deselectAll")}
+                    </button>
+                  </BatchBar>
+                )}
+                <GradualGrid resetKey={[tab, sort, JSON.stringify(filters), genreKey(filters.genres)].join("|")}>
+                  {visible.map((item) => {
+                    const { manga } = item;
+                    return (
+                      <MangaPosterCard
+                        key={manga.id}
+                        item={item}
+                        novel={novels.get(manga.id)}
+                        selectable={selectMode}
+                        selected={selected.has(manga.id)}
+                        onOpen={() => (selectMode ? selection.toggle(manga.id, true) : onOpen(manga.anilist_id))}
+                        onRead={onRead}
+                        menu={
+                          <Menu
+                            label={t("library.cardMenuAria")}
+                            items={[
+                              ...MANGA_STATUSES.filter((s) => s !== statusOf(item)).map((s) => ({
+                                label: t("watch.moveTo", { status: t(`manga.status.${s}`) }),
+                                onSelect: () => changeStatus(item, s),
+                              })),
+                              { label: t("library.unfollow"), onSelect: () => unfollow(item), danger: true },
+                            ]}
+                          />
+                        }
+                      />
+                    );
+                  })}
+                </GradualGrid>
+              </div>
             </>
           )}
         </>

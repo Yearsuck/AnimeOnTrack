@@ -60,9 +60,7 @@
 
   --radius: 12px;
   --radius-sm: 8px;
-  /* Was referenced (.batch-bar) but never defined, so border-radius computed
-     to 0. Defined as 0 to keep the rendered look; raise it deliberately. */
-  --radius-md: 0;
+  --radius-md: var(--radius);
   --radius-round: 999px;
 
   /* Elevation scale */
@@ -1172,34 +1170,9 @@ html:not([data-platform="mobile"]) .topbar .tab {
   outline: 2px solid var(--accent);
   outline-offset: 0;
 }
-.card-info-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-round);
-  border: none;
-  background: var(--overlay-strong);
-  color: var(--text);
-  font-size: var(--fs-md);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    transform var(--dur-xfast) var(--ease-spring);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2;
-}
-@media (hover: hover) and (pointer: fine) {
-  .card-info-btn:hover {
-    background: var(--accent-solid);
-    color: var(--on-accent);
-  }
-}
 .card-select-check {
   position: absolute;
-  bottom: 6px;
+  top: 6px;
   right: 6px;
   width: 26px;
   height: 26px;
@@ -1211,6 +1184,60 @@ html:not([data-platform="mobile"]) .topbar .tab {
   align-items: center;
   justify-content: center;
   z-index: 2;
+}
+/* As a button (catalogue): an empty ring until picked, out of the way until the card is
+   pointed at, focused, or cards are being picked. */
+button.card-select-check {
+  padding: 0;
+  border: 2px solid var(--text);
+  background: var(--overlay-strong);
+  color: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring);
+}
+.poster-card:focus-within button.card-select-check,
+.card-selectable button.card-select-check {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .poster-card:hover button.card-select-check {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .poster-card button.card-select-check {
+    opacity: 1;
+  }
+}
+.card.selected button.card-select-check {
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+/* The bar of a selection is written before its grid and drawn under it, pinned to the
+   bottom of the screen: showing it moves no poster. */
+.select-stack {
+  display: flex;
+  flex-direction: column;
+}
+.batch-bar.batch-bar-bottom {
+  order: 1;
+  flex-wrap: wrap;
+  top: auto;
+  bottom: var(--sp-3);
+  margin: 14px 0 0;
+}
+/* Narrow screens give `.page` `overflow-x: hidden`, which makes it a scroll box of its own and
+   unpins the bar (it would sit after the last card). `clip` cuts the same without that. */
+.page.page:has(.batch-bar-bottom) {
+  overflow: clip visible;
+}
+/* What floats in the bottom corner steps over the bar, not onto its buttons. */
+body:has(.batch-bar-bottom) .scan-widget,
+body:has(.batch-bar-bottom) .update-banner {
+  translate: 0 -72px;
 }
 
 
@@ -4437,7 +4464,7 @@ html:not([data-platform="mobile"]) .topbar .tabs::before {
 }
 .card:active,
 .poster-card:active,
-.card-info-btn:active,
+button.card-select-check:active,
 .card-menu-btn:active,
 .spotlight-nav:active,
 .spotlight-dot:active,
@@ -4522,7 +4549,7 @@ html:not([data-platform="mobile"]) .topbar .tabs::before {
   }
   .card:active,
   .poster-card:active,
-  .card-info-btn:active,
+  button.card-select-check:active,
   .card-menu-btn:active,
   .spotlight-nav:active,
   .spotlight-dot:active,

@@ -636,7 +636,6 @@ export const ca: Messages = {
     "El catàleg és buit. Prem «Actualitza tot el catàleg» per descarregar-lo d'AniList.",
   "catalog.episodesCount": "{count} {count|episodi|episodis}",
   "catalog.loadMore": "Mostra'n més",
-  "catalog.infoTitle": "Més informació i tràiler",
   "catalog.selectedCount": "{count} {count|seleccionat|seleccionats}",
   "catalog.batchWant": "Vull veure",
   "catalog.batchSeen": "Ja els he vist",
