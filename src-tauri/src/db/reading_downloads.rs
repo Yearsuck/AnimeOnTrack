@@ -109,6 +109,7 @@ impl Db {
                     external_url: None,
                     published_at: None,
                     downloaded: true,
+                    extra: false,
                 }),
             }
         }

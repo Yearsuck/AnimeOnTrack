@@ -16,6 +16,7 @@
 //! `read_at` is UTC (`datetime('now')`), so every bucket converts to 'localtime' first; the
 //! day spines are built with calendar-date arithmetic, so DST cannot skip or repeat a day.
 
+use crate::db::manga::Numbering;
 use super::manga_novels::effective_unit;
 use super::stats::{rank_cards, CardShow};
 use super::{parse_ep_number, Db};
@@ -309,23 +310,32 @@ impl Db {
     }
 
     /// Distinct chapter numbers per title in the chosen languages, as the library counts them.
-    fn stats_known_chapters(&self) -> Result<HashMap<i64, Vec<String>>> {
+    /// With each title's numbering, for its read marks.
+    fn stats_known_chapters(&self) -> Result<HashMap<i64, (Vec<String>, Numbering)>> {
         let setting = self.get_setting("manga_languages")?.unwrap_or_else(|| "es,en".into());
-        let languages = serde_json::to_string(&setting.split(',').collect::<Vec<_>>())?;
-        // Repeats (one per language, group and source) are dropped here: SQLite's DISTINCT
-        // sorts the whole table to do it.
-        let mut stmt = self.conn.prepare(
-            "SELECT manga_id, number FROM manga_chapters WHERE language IN (SELECT value FROM json_each(?1))",
-        )?;
-        let mut known: HashMap<i64, Vec<String>> = HashMap::new();
-        for row in stmt.query_map([languages], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
-            let (id, number) = row?;
-            known.entry(id).or_default().push(number);
+        let languages: Vec<String> = setting.split(',').map(str::to_string).collect();
+        let totals: HashMap<i64, i64> = self
+            .conn
+            .prepare("SELECT id, chapters_total FROM manga WHERE status='FINISHED' AND chapters_total > 0")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self.conn.prepare("SELECT manga_id, number, source, language FROM manga_chapters")?;
+        let mut rows: HashMap<i64, Vec<(String, String, String)>> = HashMap::new();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))? {
+            let (id, row) = row?;
+            rows.entry(id).or_default().push(row);
         }
-        for numbers in known.values_mut() {
-            numbers.sort_unstable();
-            numbers.dedup();
-        }
+        // Extras are left out: what was read of them counts through its mark.
+        let known = rows
+            .into_iter()
+            .map(|(id, rows)| {
+                let shown = super::manga::shown_numbers(&rows, totals.get(&id).copied(), &languages);
+                let mut numbers: Vec<String> = shown.into_iter().filter(|(_, extra)| !extra).map(|(n, _)| n).collect();
+                numbers.sort_unstable();
+                let numbering = Numbering::of(rows.iter().map(|r| (r.0.as_str(), r.1.as_str())), None);
+                (id, (numbers, numbering))
+            })
+            .collect();
         Ok(known)
     }
 
@@ -360,7 +370,8 @@ impl Db {
                 let value = parse_ep_number(&number).unwrap_or(0.0);
                 m.watermark = Some(m.watermark.map_or(value, |w| w.max(value)));
                 m.last_day = m.last_day.max(day);
-                m.numbers.insert(number, user);
+                let number = known.get(&id).map_or(number.as_str(), |(_, n)| n.canonical(&number));
+                *m.numbers.entry(number.to_string()).or_default() |= user;
                 let Some(day) = day.filter(|_| user) else { continue };
                 m.first_user_day = Some(m.first_user_day.map_or(day, |d| d.min(day)));
                 m.last_user_day = m.last_user_day.max(Some(day));
@@ -436,7 +447,7 @@ impl Db {
 
         for t in &titles {
             let m = marks.get(&t.id);
-            let c = credit(t, m, known.get(&t.id).map_or(&[], Vec::as_slice));
+            let c = credit(t, m, known.get(&t.id).map_or(&[], |k| k.0.as_slice()));
             let planned = t.reading_status == "planned";
             if t.followed {
                 s.library_size += 1;
@@ -720,6 +731,17 @@ mod tests {
         assert!(s.kinds.is_empty(), "an unknown country is not guessed");
         assert_eq!((s.graph[0].id, s.graph[0].kind, s.graph[0].chapters), (1, None, 0));
         assert_eq!((s.genres[0].card.show_count, s.genres[0].card.count, s.genres[0].card.share), (1, 0, 0.0));
+    }
+
+    #[test]
+    fn old_marks_of_a_zero_and_its_prologue_count_once() {
+        let db = Db::open(":memory:").unwrap();
+        let a = mk(&db, 1, "A", Some("JP"));
+        chapters(&db, a, &["0", "0.01", "1"]);
+        read(&db, a, "0", "2026-06-10 12:00:00", Some("user"));
+        read(&db, a, "0.01", "2026-06-10 12:05:00", Some("backfill"));
+        let s = db.manga_stats().unwrap();
+        assert_eq!((s.chapters_read, s.chapters_before, s.chapters_total), (1, 0, 2));
     }
 
     #[test]

@@ -535,6 +535,7 @@ mod tests {
             external_url: external.then(|| "https://example.com".into()),
             published_at: None,
             downloaded: false,
+            extra: false,
         }
     }
 

@@ -194,8 +194,9 @@ export function MangaDetail({
   const novel = mangaFormat(country, format) === "novel";
   const next = nextUnread(list);
   const readCount = list.filter((c) => c.read).length;
+  const total = list.filter((c) => c.read || !c.extra).length;
   const unread = useMemo(
-    () => list.filter((c) => !c.read && !c.chapter.external_url).map((c) => c.number).reverse(),
+    () => list.filter((c) => !c.read && !c.extra && !c.chapter.external_url).map((c) => c.number).reverse(),
     [list]
   );
   const visible = all ? list : list.slice(0, FIRST_CHAPTERS);
@@ -315,7 +316,7 @@ export function MangaDetail({
     });
   }
 
-  const progressLabel = t("manga.progress", { read: readCount, total: list.length });
+  const progressLabel = t("manga.progress", { read: readCount, total });
   const openLink = (e: React.MouseEvent, url: string) => {
     e.preventDefault();
     openEpisode(url).catch((err) => setError(String(err)));
@@ -381,7 +382,7 @@ export function MangaDetail({
             {manga && list.length > 0 && (
               <div className="detail-progress">
                 <div className="muted detail-progress-label">{progressLabel}</div>
-                <ProgressTrack label={progressLabel} value={readCount} max={list.length} />
+                <ProgressTrack label={progressLabel} value={readCount} max={total} />
               </div>
             )}
             {manga && (

@@ -79,6 +79,8 @@ pub struct Chapter {
     pub published_at: Option<i64>,
     /// This copy is on disk.
     pub downloaded: bool,
+    /// Past the end of a finished title on one site only: listed, never pending.
+    pub extra: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -117,20 +119,42 @@ fn manga_from_row(r: &rusqlite::Row) -> rusqlite::Result<Manga> {
     })
 }
 
-/// One row per followed manga, with its chapter and read numbers joined by U+001F.
-/// `?1` is the JSON array of chapter languages.
+/// One row per followed manga, with its chapter rows (number, source and language, split by
+/// U+001E) and read numbers joined by U+001F.
 fn library_sql() -> String {
     format!(
             "SELECT {cols},
                     (SELECT MAX(read_at) FROM manga_progress p WHERE p.manga_id=manga.id AND p.read_at IS NOT NULL),
-                    (SELECT group_concat(number, char(31)) FROM
-                        (SELECT DISTINCT number FROM manga_chapters c WHERE c.manga_id=manga.id
-                            AND c.language IN (SELECT value FROM json_each(?1)))),
+                    (SELECT group_concat(number || char(30) || source || char(30) || language, char(31))
+                        FROM manga_chapters c WHERE c.manga_id=manga.id),
                     (SELECT group_concat(number, char(31)) FROM manga_progress p
-                        WHERE p.manga_id=manga.id AND p.read_at IS NOT NULL)
+                        WHERE p.manga_id=manga.id AND p.read_at IS NOT NULL),
+                    CASE WHEN status='FINISHED' THEN chapters_total END
              FROM manga WHERE followed=1 ORDER BY title COLLATE NOCASE",
             cols = MANGA_COLUMNS
     )
+}
+
+/// The shown numbers of a title split at the highest one read. An unread extra is in neither part.
+struct Unread {
+    /// Lowest first.
+    numbers: Vec<String>,
+    read: usize,
+}
+
+impl Unread {
+    fn of(shown: Vec<(String, bool)>, watermark: Option<f64>) -> Self {
+        let (mut numbers, mut read) = (Vec::new(), 0);
+        for (number, extra) in shown {
+            if watermark.is_some_and(|w| order(&number) <= w) {
+                read += 1;
+            } else if !extra {
+                numbers.push(number);
+            }
+        }
+        numbers.sort_by(|a, b| order(a).total_cmp(&order(b)));
+        Unread { numbers, read }
+    }
 }
 
 /// Reading order. A number with no leading digits sorts first, as a oneshot would.
@@ -220,25 +244,31 @@ impl Db {
             s.map(|s| s.split('\u{1f}').map(str::to_string).collect()).unwrap_or_default()
         };
         let mut stmt = self.conn.prepare(&sql)?;
-        let languages = serde_json::to_string(languages)?;
         let rows = stmt
-            .query_map([languages], |r| Ok((manga_from_row(r)?, r.get::<_, Option<String>>(16)?, r.get(17)?, r.get(18)?)))?
+            .query_map([], |r| {
+                let lists = (r.get::<_, Option<String>>(16)?, r.get(17)?, r.get(18)?, r.get(19)?);
+                Ok((manga_from_row(r)?, lists))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows
             .into_iter()
-            .map(|(manga, last_read_at, chapters, read)| {
-                let chapters = split(chapters);
+            .map(|(manga, (last_read_at, chapters, read, total))| {
+                let chapters: Vec<(String, String, String)> = split(chapters)
+                    .iter()
+                    .filter_map(|row| {
+                        let mut parts = row.split('\u{1e}').map(str::to_string);
+                        Some((parts.next()?, parts.next()?, parts.next()?))
+                    })
+                    .collect();
                 let read = split(read);
                 let watermark = read.iter().map(|n| order(n)).reduce(f64::max);
-                let mut unread: Vec<&String> =
-                    chapters.iter().filter(|n| watermark.is_none_or(|w| order(n) > w)).collect();
-                unread.sort_by(|a, b| order(a).total_cmp(&order(b)));
+                let left = Unread::of(shown_numbers(&chapters, total, languages), watermark);
                 MangaLibraryItem {
                     // Not `read.len()`: marks in other languages would exceed `total`.
-                    read_count: (chapters.len() - unread.len()) as i64,
-                    total: chapters.len() as i64,
-                    unread: unread.len() as i64,
-                    next_number: unread.first().map(|n| (*n).clone()),
+                    read_count: left.read as i64,
+                    total: (left.read + left.numbers.len()) as i64,
+                    unread: left.numbers.len() as i64,
+                    next_number: left.numbers.first().cloned(),
                     last_read_at,
                     manga,
                 }
@@ -271,12 +301,11 @@ impl Db {
     /// Store fetched chapters and return how many chapter numbers are new.
     pub fn upsert_manga_chapters(&self, manga_id: i64, chapters: &[NewChapter]) -> Result<usize> {
         let tx = self.conn.unchecked_transaction()?;
-        let mut known: HashSet<String> = self
+        let known: Vec<String> = self
             .conn
             .prepare("SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1")?
             .query_map([manga_id], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut added = 0;
         {
             let mut insert = self.conn.prepare(
                 "INSERT INTO manga_chapters
@@ -290,11 +319,21 @@ impl Db {
                     manga_id, c.number, c.language, c.source, c.source_chapter_id, c.group_name,
                     c.external_url, c.published_at
                 ])?;
-                if known.insert(c.number.clone()) {
-                    added += 1;
-                }
             }
         }
+        // Counted as they are read: a prologue of a known chapter 0 or an extra is not news.
+        let rows = self.chapter_rows(manga_id)?;
+        let numbering = Numbering::of(
+            rows.iter().map(|r| (r.0.as_str(), r.1.as_str())),
+            self.finished_chapters_total(manga_id)?,
+        );
+        let known: HashSet<&str> = known.iter().map(|n| numbering.canonical(n)).collect();
+        let added = chapters
+            .iter()
+            .map(|c| numbering.canonical(&c.number))
+            .filter(|n| !known.contains(n) && !numbering.is_extra(n))
+            .collect::<HashSet<_>>()
+            .len();
         self.read_up_to_watermark(manga_id)?;
         tx.commit()?;
         Ok(added)
@@ -327,11 +366,7 @@ impl Db {
             params![manga_id, top],
             |r| r.get(0),
         )?;
-        let numbers: Vec<String> = self
-            .conn
-            .prepare("SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1")?
-            .query_map([manga_id], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let numbers = self.chapter_numbers(manga_id)?;
         for n in numbers.iter().filter(|n| order(n) <= order(&top)) {
             self.conn.execute(
                 "INSERT INTO manga_progress (manga_id, number, read_at, via) VALUES (?1, ?2, ?3, 'backfill')
@@ -342,6 +377,32 @@ impl Db {
             )?;
         }
         Ok(())
+    }
+
+    /// AniList's chapter count, only once the title is finished.
+    fn finished_chapters_total(&self, manga_id: i64) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT chapters_total FROM manga WHERE id=?1 AND status='FINISHED'", [manga_id], |r| r.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// (number, source, language) of every stored chapter row.
+    fn chapter_rows(&self, manga_id: i64) -> Result<Vec<(String, String, String)>> {
+        let rows = self
+            .conn
+            .prepare("SELECT number, source, language FROM manga_chapters WHERE manga_id=?1")?
+            .query_map([manga_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Every chapter number of a title, as it is read.
+    fn chapter_numbers(&self, manga_id: i64) -> Result<BTreeSet<String>> {
+        let rows = self.chapter_rows(manga_id)?;
+        let numbering = Numbering::of(rows.iter().map(|r| (r.0.as_str(), r.1.as_str())), None);
+        Ok(rows.iter().map(|r| numbering.canonical(&r.0).to_string()).collect())
     }
 
     /// Every stored chapter row, in reading order.
@@ -361,9 +422,18 @@ impl Db {
                     external_url: r.get(5)?,
                     published_at: r.get(6)?,
                     downloaded: false,
+                    extra: false,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let numbering = Numbering::of(
+            rows.iter().map(|c| (c.number.as_str(), c.source.as_str())),
+            self.finished_chapters_total(manga_id)?,
+        );
+        for row in &mut rows {
+            row.number = numbering.canonical(&row.number).to_string();
+            row.extra = numbering.is_extra(&row.number);
+        }
         rows.sort_by(|a, b| order(&a.number).total_cmp(&order(&b.number)));
         Ok(rows)
     }
@@ -391,12 +461,14 @@ impl Db {
     pub fn set_manga_read_cascade_via(&self, manga_id: i64, number: &str, read: bool, via: &str) -> Result<()> {
         let target = order(number);
         let tx = self.conn.unchecked_transaction()?;
-        let table = if read { "manga_chapters" } else { "manga_progress" };
-        let mut numbers: BTreeSet<String> = self
-            .conn
-            .prepare(&format!("SELECT DISTINCT number FROM {table} WHERE manga_id=?1"))?
-            .query_map([manga_id], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let mut numbers: BTreeSet<String> = if read {
+            self.chapter_numbers(manga_id)?
+        } else {
+            self.conn
+                .prepare("SELECT number FROM manga_progress WHERE manga_id=?1")?
+                .query_map([manga_id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
         // The clicked number counts even when no chapter row exists for it yet.
         numbers.insert(number.to_string());
         for n in numbers {
@@ -444,30 +516,19 @@ impl Db {
     /// Followed manga being read (status 'reading') with unread chapters.
     /// Every figure follows [`Db::manga_library`]: only chapters in `languages`.
     pub fn pending_manga(&self, languages: &[String]) -> Result<Vec<PendingManga>> {
-        let languages = serde_json::to_string(languages)?;
         let mut pending = Vec::new();
         for manga in self.followed_manga()?.into_iter().filter(|m| m.reading_status == "reading") {
             let watermark = self.read_manga_numbers(manga.id)?.last().map(|n| order(n));
-            let numbers: Vec<String> = self
-                .conn
-                .prepare(
-                    "SELECT DISTINCT number FROM manga_chapters WHERE manga_id=?1
-                     AND language IN (SELECT value FROM json_each(?2))",
-                )?
-                .query_map(params![manga.id, languages], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let mut unread = numbers.clone();
-            unread.retain(|n| watermark.is_none_or(|w| order(n) > w));
-            unread.sort_by(|a, b| order(a).total_cmp(&order(b)));
-            if let Some(next) = unread.first() {
-                let total = numbers.len() as i64;
-                let read_count = numbers.iter().filter(|n| watermark.is_some_and(|w| order(n) <= w)).count() as i64;
+            let rows = self.chapter_rows(manga.id)?;
+            let total = self.finished_chapters_total(manga.id)?;
+            let left = Unread::of(shown_numbers(&rows, total, languages), watermark);
+            if let Some(next) = left.numbers.first() {
                 pending.push(PendingManga {
                     next_number: next.clone(),
-                    unread: unread.len() as i64,
-                    numbers: unread,
-                    read_count,
-                    total,
+                    unread: left.numbers.len() as i64,
+                    read_count: left.read as i64,
+                    total: (left.read + left.numbers.len()) as i64,
+                    numbers: left.numbers,
                     manga,
                 });
             }
@@ -475,6 +536,9 @@ impl Db {
         Ok(pending)
     }
 }
+
+mod numbering;
+pub(crate) use numbering::{shown_numbers, Numbering};
 
 #[cfg(test)]
 mod tests;

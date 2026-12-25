@@ -610,6 +610,8 @@ export interface Chapter {
   published_at: number | null;
   /** This copy is on disk. */
   downloaded: boolean;
+  /** Past the end of a finished title on one site only: listed, never pending. */
+  extra: boolean;
 }
 
 export interface PendingManga {
