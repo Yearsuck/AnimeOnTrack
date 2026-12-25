@@ -38,5 +38,24 @@ pub fn deny_permissions(win: &tauri::WebviewWindow) {
     }
 }
 
+/// WebKitGTK refuses all of them already when nobody answers the request.
 #[cfg(not(windows))]
 pub fn deny_permissions(_win: &tauri::WebviewWindow) {}
+
+/// Cancels every download a page starts, in any window. WebKitGTK saves them in the user's
+/// downloads folder without asking, also from the hidden windows that read the sites. The handler
+/// belongs to the context all windows share, so it is set once, on the main one; the app itself
+/// never downloads through a page.
+#[cfg(target_os = "linux")]
+pub fn deny_downloads(main: &tauri::WebviewWindow) {
+    use webkit2gtk::{DownloadExt, WebContextExt, WebViewExt};
+
+    let done = main.with_webview(|webview| {
+        if let Some(context) = webview.inner().context() {
+            context.connect_download_started(|_, download| download.cancel());
+        }
+    });
+    if let Err(e) = done {
+        crate::file_log::warn(&format!("downloads of the pages not guarded: {e}"));
+    }
+}
