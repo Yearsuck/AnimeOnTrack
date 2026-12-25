@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useBackLayer } from "../lib/backStack";
 import { setSeriesScore } from "../api";
 import { useT } from "../i18n";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
@@ -48,6 +49,8 @@ export default function FinishedShowCard({
     const timer = setTimeout(() => setOpen(false), scored ? SCORED_MS : STAYS_MS);
     return () => clearTimeout(timer);
   }, [open, held, scored, score]);
+
+  useBackLayer(open, () => setOpen(false));
 
   const gone = presence === "hidden";
   const close = useRef(onClose);

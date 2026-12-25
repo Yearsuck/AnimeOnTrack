@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useBackLayer } from "./backStack";
 
 /** Anything Escape has to close before it gets to the screen itself. The filters docked beside a grid
  *  are not one: they take their own Escape while the focus is in them. */
@@ -56,6 +57,8 @@ export function useSelection<T>(busy: boolean, page: RefObject<HTMLElement | nul
     page.current?.querySelector<HTMLElement>("[data-select-toggle]")?.focus();
   }, [selecting, busy, page]);
 
+  // Back on a phone does what Escape does.
+  useBackLayer(selecting && !busy, end);
   useEffect(() => {
     if (!selecting || busy) return;
     function onKey(e: KeyboardEvent) {

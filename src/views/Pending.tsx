@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { cancelAllDownloads, cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listPending, setSeenCascade, undoSeen } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { playLocal, playLocalError } from "../lib/playLocal";
+import { useBackLayer } from "../lib/backStack";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
@@ -72,6 +73,10 @@ export function Pending({
       .catch(() => setActiveSiteId(null));
   }, []);
   const [planning, setPlanning] = useState(hasWatchPlan);
+  useBackLayer(planning && groups.length > 0, () => {
+    dropWatchPlan();
+    setPlanning(false);
+  });
   // Nothing left to plan, and an old plan must not come back with the next episode.
   useEffect(() => {
     if (!loaded || failed || groups.length > 0) return;
