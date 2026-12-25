@@ -240,7 +240,7 @@ impl EpisodePlayer for AppWindowPlayer {
             // `viewer_guard::deny_downloads` does it for every window.
             #[cfg(not(target_os = "linux"))]
             let builder = builder.on_download(|_webview, _event| false);
-            Ok(builder
+            let win = builder
                 .title("AnimeOnTrack")
                 .inner_size(1280.0, 800.0)
                 .resizable(true)
@@ -261,10 +261,15 @@ impl EpisodePlayer for AppWindowPlayer {
                     crate::scraper_engine::navigation_allowed(to.as_str())
                         && !crate::ad_block::is_blocked_navigation(to, Some(&page))
                 })
-                .build()?)
+                .build()?;
+            #[cfg(target_os = "linux")]
+            crate::viewer_error::show_on_failure(&win);
+            Ok(win)
         })?;
-        // Before `install`, which is what sends the window to the page.
+        // Before `install`, which is what sends the window to the page on Windows.
         crate::viewer_guard::deny_permissions(&win);
+        #[cfg(windows)]
+        crate::viewer_error::show_on_failure(&win);
         crate::ad_block::install(&win, &url);
         store_blocked_count_on_close(&win);
         if watched {

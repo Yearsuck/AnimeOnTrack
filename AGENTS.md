@@ -194,6 +194,11 @@ calls commands goes in `may_call`. Viewer windows go only to public web addresse
 autoplay (`viewer_guard.rs`, Windows). `watch_progress` takes no notice of a page that reports an address other than the one its
 window shows.
 
+A page that does not open (no connection, the site down) is replaced by `viewer_error.html` with a button to try again, which
+it also does by itself when the connection is back (`viewer_error.rs`: `NavigationCompleted` on Windows, `page_failure.rs` on
+Linux, where a bad certificate counts too). A page that does answer with an error is left alone: it may be the challenge of
+Cloudflare.
+
 ### Clean player and click hijacking
 
 Ad scripts listen on `window` in the capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go, so the docked server buttons did nothing (seen on Linux with TioAnime). `clean_player::GUARD_SCRIPT` is injected before any page script and keeps such listeners away from events on `.aot-sw`. Test a change with real clicks (`xdotool` on the sandbox display), `element.click()` alone proves less.

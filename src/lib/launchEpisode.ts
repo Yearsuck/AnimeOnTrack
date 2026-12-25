@@ -71,6 +71,12 @@ export function viewerLabels() {
       seen: translate("player.endSeen"),
       no: translate("watch.notYet"),
     },
+    // `{site}` is filled in by the window.
+    error: {
+      title: translate("player.errorTitle"),
+      text: translate("player.errorText"),
+      retry: translate("reader.retry"),
+    },
   };
 }
 

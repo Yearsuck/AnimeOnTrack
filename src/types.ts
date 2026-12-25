@@ -545,6 +545,13 @@ export interface EndLabels {
   no: string;
 }
 
+/** Words of the page a viewer window shows when its site does not open. */
+export interface ErrorLabels {
+  title: string;
+  text: string;
+  retry: string;
+}
+
 export interface RecapShow {
   title: string;
   cover_url: string | null;

@@ -314,6 +314,9 @@ export const en: Messages = {
   "player.endTitle": "End of episode {number}",
   "player.endNext": "Next episode",
   "player.endSeen": "Mark as watched",
+  "player.errorTitle": "{site} is not responding",
+  "player.errorText":
+    "There may be no connection, or the site may be down. It will try again as soon as the connection is back.",
   "player.play": "Play",
   "player.pause": "Pause",
   "player.next": "Next episode: {number}",

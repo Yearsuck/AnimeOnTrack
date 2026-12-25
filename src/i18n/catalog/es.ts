@@ -327,6 +327,9 @@ export const es = {
   "player.endTitle": "Fin del episodio {number}",
   "player.endNext": "Siguiente episodio",
   "player.endSeen": "Marcar como visto",
+  "player.errorTitle": "{site} no responde",
+  "player.errorText":
+    "Puede que no haya conexión o que la web esté caída. Se volverá a intentar en cuanto vuelva la conexión.",
   "player.play": "Reproducir",
   "player.pause": "Pausa",
   "player.next": "Siguiente episodio: {number}",
