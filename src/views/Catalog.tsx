@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   decideCatalogCard,
@@ -79,6 +79,63 @@ let airingCache: CatalogAnime[] | null = null;
 const catalogFilterCache = createFilterCache<CatalogFilterMemory>();
 // How far the results had been paged, for the same trip.
 let pageCache = 1;
+
+/** Memoized: a page more, a selection or a tick of the countdowns redrew every card shown. */
+const ResultCard = memo(function ResultCard({
+  anime: a,
+  selected,
+  busy,
+  onToggle,
+  onWatch,
+  onInfo,
+}: {
+  anime: CatalogAnime;
+  selected: boolean;
+  busy: boolean;
+  onToggle: (a: CatalogAnime) => void;
+  onWatch: (a: CatalogAnime, origin: Element) => void;
+  onInfo: (a: CatalogAnime, origin: Element) => void;
+}) {
+  const t = useT();
+  return (
+    <PosterCard
+      title={a.title}
+      coverUrl={a.cover_url}
+      format={a.format}
+      genres={a.genres}
+      meta={posterMetaLine(t, { episodes: a.episodes, score: a.average_score })}
+      selectable
+      actionWhileSelectable
+      action={
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={busy}
+          onClick={(e) => onWatch(a, e.currentTarget)}
+        >
+          <Icon name="play" /> {t("catalog.watchNow")}
+        </button>
+      }
+      selected={selected}
+      onActivate={() => onToggle(a)}
+      corner={
+        <button
+          type="button"
+          className="card-info-btn"
+          title={t("catalog.infoTitle")}
+          aria-label={t("catalog.infoTitle")}
+          onClick={(e) => {
+            e.stopPropagation();
+            onInfo(a, e.currentTarget);
+          }}
+          onKeyDown={stopCardEvent}
+        >
+          ℹ
+        </button>
+      }
+    />
+  );
+});
 
 export function Catalog({
   onChanged,
@@ -270,6 +327,10 @@ export function Catalog({
       setBatching(false);
     }
   }
+
+  const watchRef = useRef(watchNow);
+  watchRef.current = watchNow;
+  const watch = useCallback((a: CatalogAnime, origin: Element) => void watchRef.current(a, origin), []);
 
   async function batchStart() {
     await runStartWatching([...selected.values()], true);
@@ -668,42 +729,14 @@ export function Catalog({
               )}
               <div className="grid">
                 {items.map((a) => (
-                  <PosterCard
+                  <ResultCard
                     key={a.id}
-                    title={a.title}
-                    coverUrl={a.cover_url}
-                    format={a.format}
-                    genres={a.genres}
-                    meta={posterMetaLine(t, { episodes: a.episodes, score: a.average_score })}
-                    selectable
-                    actionWhileSelectable
-                    action={
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={batching}
-                        onClick={(e) => void watchNow(a, e.currentTarget)}
-                      >
-                        <Icon name="play" /> {t("catalog.watchNow")}
-                      </button>
-                    }
+                    anime={a}
                     selected={selected.has(a.id)}
-                    onActivate={() => toggleSelect(a)}
-                    corner={
-                      <button
-                        type="button"
-                        className="card-info-btn"
-                        title={t("catalog.infoTitle")}
-                        aria-label={t("catalog.infoTitle")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          info(a, e.currentTarget);
-                        }}
-                        onKeyDown={stopCardEvent}
-                      >
-                        ℹ
-                      </button>
-                    }
+                    busy={batching}
+                    onToggle={toggleSelect}
+                    onWatch={watch}
+                    onInfo={info}
                   />
                 ))}
               </div>

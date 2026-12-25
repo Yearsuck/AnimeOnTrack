@@ -20,6 +20,7 @@ import { sheetForAnilistId, useAnimeSheet } from "./AnimeSheet";
 import { byScore } from "../lib/userScore";
 import { Icon } from "../components/Icon";
 import { LoadFailed } from "../components/LoadFailed";
+import { keepSame } from "../lib/keepSame";
 
 type Status = "completed" | "watching" | "plan" | "paused" | "dropped";
 // Airing / finished filter (lives under "Más filtros"; applies to every tab).
@@ -307,6 +308,8 @@ const libraryFilterCache = createFilterCache<{
   genres: GenreFilterState;
   studioFilter: string;
 }>();
+// The last list read, shown at once on the way back to this tab while it is read again.
+let lastItems: LibraryItem[] | null = null;
 
 export function Library({
   refreshSignal,
@@ -322,7 +325,7 @@ export function Library({
   onAddSeen?: () => void;
 }) {
   const t = useT();
-  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [items, setItems] = useState<LibraryItem[]>(() => lastItems ?? []);
   // The "new season airing" chip opens the sequel in the app's sheet, not on AniList.
   const newSeasonSheet = useAnimeSheet();
   const openSheet = newSeasonSheet.open;
@@ -335,7 +338,7 @@ export function Library({
   );
   // False until the first listLibrary settles: skeleton cards hold the grid's
   // space instead of flashing the empty state.
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(lastItems !== null && lastItems.length > 0);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState(() => libraryFilterCache.current?.query ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState(query);
@@ -450,8 +453,10 @@ export function Library({
 
   const load = useCallback(() => {
     listLibrary()
-      .then((fresh) => {
-        setItems(fresh);
+      .then((read) => {
+        const next = keepSame(lastItems ?? [], read, (it) => it.series.id);
+        lastItems = next;
+        setItems(next);
         setFailed(false);
       })
       .catch((e) => {

@@ -858,7 +858,9 @@ textarea.input {
   overflow: hidden;
   transition: transform var(--dur-xfast) var(--ease-spring), border-color var(--dur-fast) var(--ease);
   content-visibility: auto;
-  contain-intrinsic-size: 150px 300px;
+  /* Close to a real card, and the last real size once drawn: with 300px the scrollbar and a
+     remembered position moved as the rows came in. */
+  contain-intrinsic-size: auto 150px auto 350px;
 }
 @media (hover: hover) and (pointer: fine) {
   .card:hover {
@@ -1021,6 +1023,12 @@ textarea.input {
 }
 .ep-row:last-child {
   border-bottom: none;
+}
+/* A long series has over a thousand rows: the ones off screen are not laid out. The size is that
+   of the content, without the padding. */
+.series-block > .ep-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
 }
 @media (hover: hover) and (pointer: fine) {
   .ep-row:hover {
