@@ -130,10 +130,14 @@ function HourlyDistributionChart({
               title={hourLabel}
             >
               <div className="hourly-fill" style={{ transform: `scaleY(${pct / 100})` }} />
-              <span className="hourly-tick">{d.hour}</span>
             </div>
           );
         })}
+      </div>
+      <div className="hourly-axis" aria-hidden="true">
+        {[0, 6, 12, 18].map((hour) => (
+          <span key={hour}>{hour}:00</span>
+        ))}
       </div>
       <div className="hourly-label">{label}</div>
     </div>
@@ -144,13 +148,22 @@ function RankSection({ block }: { block: RankBlock }) {
   return (
     <section className="stats-block">
       <h3 className="stats-block-title">{block.title}</h3>
-      {block.data.length > 0 ? <BarChart data={block.data} /> : <div className="empty">{block.empty}</div>}
+      {block.data.length > 0 ? <BarChart data={block.data} coloured={false} /> : <div className="empty">{block.empty}</div>}
     </section>
   );
 }
 
 /** The summary tab of a statistics page, the same for anime and manga. */
-export function InsightsLayout({ model, medium }: { model: InsightsModel; medium: StatsMedium }) {
+export function InsightsLayout({
+  model,
+  medium,
+  scores,
+}: {
+  model: InsightsModel;
+  medium: StatsMedium;
+  /** The block of the user's own scores. */
+  scores: ReactNode;
+}) {
   const t = useT();
   const { lang } = useLang();
   const [shape, setShape] = useStatsShape();
@@ -271,7 +284,7 @@ export function InsightsLayout({ model, medium }: { model: InsightsModel; medium
                   <h3 className="stats-block-title">{block.title}</h3>
                   {i === 0 && <ShapeToggle shape={shape} onChange={setShape} />}
                 </div>
-                <CategoryBlock data={block.data} shape={shape} emptyMessage={block.empty} />
+                <CategoryBlock data={block.data} shape={shape} emptyMessage={block.empty} coloured={false} />
               </section>
             ))}
           </div>
@@ -303,6 +316,8 @@ export function InsightsLayout({ model, medium }: { model: InsightsModel; medium
               <div className="empty">{t("stats.hourlyEmpty")}</div>
             )}
           </section>
+
+          {scores}
 
           {popularity && (
             <section className="stats-block">
@@ -340,7 +355,9 @@ export function InsightsLayout({ model, medium }: { model: InsightsModel; medium
                 {model.dusty.map((entry) => (
                   <li key={entry.title} className="dusty-item">
                     <span className="dusty-title">{entry.title}</span>
-                    <span className="dusty-date">{t("stats.dustyLastSeen", { date: entry.last_seen_at })}</span>
+                    <span className="dusty-date">{t("stats.dustyLastSeen", {
+                        date: formatDay(entry.last_seen_at, lang, { day: "numeric", month: "short", year: "numeric" }),
+                      })}</span>
                   </li>
                 ))}
               </ul>

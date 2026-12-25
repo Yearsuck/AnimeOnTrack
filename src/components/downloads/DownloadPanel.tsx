@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { Icon } from "../Icon";
 
 /** "Descargas offline" of a title, anime or manga: what there is, what to add, and clear it all. */
 export function DownloadPanel({
@@ -18,7 +19,8 @@ export function DownloadPanel({
   failed: number;
   /** The buttons that download. */
   children: ReactNode;
-  hint: string;
+  /** What deleting does, once there is something to delete. */
+  hint?: string;
   message?: string | null;
   onDeleteAll: () => Promise<unknown>;
   /** With it, the queue is stopped apart and deleting is only about what is finished. */
@@ -76,11 +78,11 @@ export function DownloadPanel({
             </>
           ) : (
             <button type="button" className="btn" onClick={() => setConfirming(true)}>
-              {t("download.deleteAll", { count: deletable })}
+              <Icon name="trash" /> {t("download.deleteAll", { count: deletable })}
             </button>
           ))}
       </div>
-      <p className="dl-panel-hint">{hint}</p>
+      {hint && <p className="dl-panel-hint">{hint}</p>}
       {message && (
         <p className="dl-panel-msg" role="status">
           {message}

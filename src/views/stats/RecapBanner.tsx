@@ -4,6 +4,7 @@ import { useT } from "../../i18n";
 import { resolveCoverUrl, useCoverFailure } from "../../lib/posterFallback";
 import { recapYear, worthARecap } from "../../lib/recap";
 import type { YearRecap } from "../../types";
+import { Icon } from "../../components/Icon";
 import "../../styles/recap-banner.css";
 
 const YearRecapStory = lazy(() => import("./YearRecapStory").then((m) => ({ default: m.YearRecapStory })));
@@ -45,7 +46,7 @@ export function RecapBanner({ active }: { active: boolean }) {
           ))}
         </span>
         <span className="recap-banner-go" aria-hidden="true">
-          ›
+          <Icon name="right" />
         </span>
       </button>
       {earlier.length > 0 && (

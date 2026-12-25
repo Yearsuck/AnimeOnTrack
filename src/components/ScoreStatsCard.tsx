@@ -2,15 +2,12 @@ import { useEffect, useState } from "react";
 import type { ScoreStats } from "../api";
 import { useT } from "../i18n";
 import { formatScore } from "../lib/userScore";
-import "../styles/score.css";
 
-/** "Your average score" plus a bar per whole point, for one kind of title. */
+/** "Your average score" and a column per whole point, for one kind of title. */
 export function ScoreStatsCard({
-  title,
   fetchStats,
   reloadKey,
 }: {
-  title: string;
   fetchStats: () => Promise<ScoreStats>;
   /** Changes when the data may have changed (tab shown again, library refreshed). */
   reloadKey?: unknown;
@@ -34,35 +31,31 @@ export function ScoreStatsCard({
   if (!stats) return null;
   const max = Math.max(1, ...stats.distribution);
   return (
-    <section className="score-stats stats-card" aria-label={title}>
-      <h3 className="section-title">{title}</h3>
+    <section className="stats-block">
+      <h3 className="stats-block-title">{t("score.stats.title")}</h3>
       {stats.count === 0 || stats.average == null ? (
-        <p className="muted">{t("score.stats.none")}</p>
+        <p className="empty">{t("score.stats.none")}</p>
       ) : (
-        <>
-          <p className="score-stats-avg">
-            {t("score.stats.average", { avg: formatScore(Math.round(stats.average * 10) / 10) })}
-            <span className="muted"> · {t("score.stats.count", { count: stats.count })}</span>
-          </p>
-          <div className="score-bars" role="img" aria-label={t("score.stats.distribution")}>
-            {stats.distribution.map((n, i) => (
-              <ScoreBar key={i} point={i} count={n} fraction={n / max} />
+        <div className="hourly-dist score-hist">
+          <div className="hourly-dist-bars" role="img" aria-label={t("score.stats.distribution")}>
+            {stats.distribution.map((n, point) => (
+              <div className={`hourly-col${n > 0 ? " has" : ""}`} key={point} title={`${point}: ${n}`}>
+                <div className="hourly-fill" style={{ transform: `scaleY(${n / max})` }} />
+              </div>
             ))}
           </div>
-        </>
+          <div className="hourly-axis" aria-hidden="true">
+            {stats.distribution.map((_, point) => (
+              <span key={point}>{point}</span>
+            ))}
+          </div>
+          <div className="hourly-label">
+            {t("score.stats.average", { avg: formatScore(Math.round(stats.average * 10) / 10) })}
+            {" · "}
+            {t("score.stats.count", { count: stats.count })}
+          </div>
+        </div>
       )}
     </section>
-  );
-}
-
-function ScoreBar({ point, count, fraction }: { point: number; count: number; fraction: number }) {
-  return (
-    <>
-      <span>{point}</span>
-      <span className="score-bar-track">
-        <span className="score-bar-fill" style={{ transform: `scaleX(${fraction})` }} />
-      </span>
-      <span className="muted">{count}</span>
-    </>
   );
 }

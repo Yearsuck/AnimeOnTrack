@@ -26,6 +26,7 @@ import {
   type Picks,
   type StarterMode,
 } from "../lib/starter";
+import { Icon } from "../components/Icon";
 import "../styles/starter.css";
 
 const MODES: StarterMode[] = ["seen", "watching", "want"];
@@ -354,7 +355,7 @@ export function Starter({
           </div>
           <div className="search starter-search">
             <span className="icon" aria-hidden="true">
-              ⌕
+              <Icon name="search" />
             </span>
             <input
               type="search"

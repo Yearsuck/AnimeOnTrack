@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   cancelDownload,
   deleteDownload,
@@ -45,7 +45,7 @@ import { episodeTarget } from "../lib/episodeTarget";
 import { launchEpisode } from "../lib/launchEpisode";
 import { playLocal, playLocalError } from "../lib/playLocal";
 import { resolveCoverUrl } from "../lib/posterFallback";
-import { arrivedViaMorph } from "../lib/viewTransition";
+import { arrivedViaMorph, pageSettled } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
 import { CheckMark } from "../components/CheckMark";
 import { CoverGlow, DetailFacts, DetailGenres } from "../components/detail/DetailParts";
@@ -54,6 +54,11 @@ import { ProgressTrack } from "../components/ProgressTrack";
 import { TrailerBox } from "../components/TrailerBox";
 import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
 import { relatedToSheet, useAnimeSheet } from "./AnimeSheet";
+import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
+import { Chip } from "../components/Chip";
+import { DetailFactsSkeleton, EpisodesSkeleton, RelatedRowSkeleton } from "../components/Skeletons";
+import { useGradual } from "../lib/useGradual";
 
 const STATUS_KEYS: Record<string, MessageKey> = {
   RELEASING: "seriesDetail.status.RELEASING",
@@ -171,14 +176,30 @@ export function SeriesDetail({
   };
 
 
+  // The title on screen: another one can open in this same page, and what was asked for the one
+  // before can still arrive.
+  const shownId = useRef(series.id);
+  shownId.current = series.id;
+  /** The episodes could not be read, which is not "no episodes". */
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   async function load(): Promise<Episode[]> {
+    const shown = () => shownId.current === series.id;
     setLoading(true);
     try {
       const eps = await listEpisodes(series.id);
-      setEpisodes(eps);
+      if (shown()) {
+        setEpisodes(eps);
+        setFailed(false);
+      }
       return eps;
+    } catch (err) {
+      console.error("listEpisodes failed for", series.id, err);
+      if (shown()) setFailed(true);
+      throw err;
     } finally {
-      setLoading(false);
+      if (shown()) setLoading(false);
     }
   }
   // Marked from the question at the end of an episode, with this screen open.
@@ -186,8 +207,9 @@ export function SeriesDetail({
     () =>
       onUserAction((action) => {
         if (action.media === "anime" && action.kind === "seen")
-          listEpisodes(series.id).then(setEpisodes, (e) => console.error("listEpisodes failed", e));
+          void load().catch(() => {});
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [series.id],
   );
   // `catalogLoaded` gates the AniList link: until the lookup answers there is
@@ -298,8 +320,13 @@ export function SeriesDetail({
   useEffect(() => {
     linkTriedRef.current = null;
     let left = false;
+    // Another title opened in this same page: its episodes are not these.
+    setEpisodes([]);
+    setLinking(false);
+    setReading(false);
     (async () => {
       const eps = await load();
+      if (left) return;
       // Opening the detail view of an unlinked catalog row (synthetic
       // `anilist-{id}` slug, no episodes yet) is one of the three explicit
       // link triggers in the design spec: the user asked to see episode
@@ -314,21 +341,23 @@ export function SeriesDetail({
         } catch (err) {
           console.error("linkCatalogSeries failed for", series.id, err);
         } finally {
-          setLinking(false);
+          if (!left) setLinking(false);
         }
-        await load();
         onChanged();
+        if (!left) await load();
       } else if (eps.length === 0 && !isUnlinkedCatalogRow(series) && linkTriedRef.current !== series.id) {
         // Never scanned (not followed yet): read its page now.
         linkTriedRef.current = series.id;
         setReading(true);
         try {
           await loadSeriesEpisodes(series.id);
-          await load();
+          if (!left) await load();
         } catch (err) {
           console.error("loadSeriesEpisodes failed for", series.id, err);
+          // "No episodes" would be a statement about the show, and nobody has read its page.
+          if (!left) setFailed(true);
         } finally {
-          setReading(false);
+          if (!left) setReading(false);
         }
       } else if (startsLate(eps) && !isUnlinkedCatalogRow(series)) {
         // The first episodes are not here: until 1.2.0 only the last ones of AnimeYT were read.
@@ -342,12 +371,12 @@ export function SeriesDetail({
           console.error("loadSeriesEpisodes failed for", series.id, err);
         }
       }
-    })();
+    })().catch(() => {});
     return () => {
       left = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series.id]);
+  }, [series.id, attempt]);
 
   // Cascading + optimistic: update local state immediately (no reload, so
   // scroll position never jumps), then persist in the background. Marking an
@@ -373,9 +402,7 @@ export function SeriesDetail({
     });
   }
 
-  // Another title can open in this same page: the message of the one before goes with it.
-  const shownId = useRef(series.id);
-  shownId.current = series.id;
+  // The message of the title before goes with it.
   useEffect(() => setToast(null), [series.id]);
 
   function offerUndo(seen: boolean, count: number, undo: number) {
@@ -445,10 +472,23 @@ export function SeriesDetail({
   function jumpToCurrent() {
     const firstUnseen = episodes.find((e) => !e.seen);
     const target = firstUnseen ?? episodes[episodes.length - 1];
-    if (target) {
-      rowRefs.current.get(target.id)?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    if (!target) return;
+    // A long list is still being mounted for some frames after opening.
+    const go = (tries: number) => {
+      const row = rowRefs.current.get(target.id);
+      if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+      else if (tries > 0) requestAnimationFrame(() => go(tries - 1));
+    };
+    go(60);
   }
+
+  /** Nothing read yet, which is not the same as nothing to show. */
+  const firstLoad = loading && episodes.length === 0;
+  // The page is as it will stay: the transition that opens it can show it.
+  const settled = !loading && catalogLoaded && (extras !== null || !catalogInfo);
+  useLayoutEffect(() => {
+    if (settled) pageSettled();
+  }, [settled]);
 
   const seenCount = episodes.filter((e) => e.seen).length;
   const nextUp = episodes.find((e) => !e.seen);
@@ -511,6 +551,19 @@ export function SeriesDetail({
 
   const summary = useMemo(() => summarizeDownloads(episodes), [episodes]);
 
+  function download(ep: Episode) {
+    setPanelMsg(null);
+    downloadEpisode(ep.id)
+      .then(() => load())
+      .catch(sayDownloadError);
+  }
+
+  function removeDownload(ep: Episode) {
+    deleteDownload(ep.id)
+      .then(() => load())
+      .catch((err) => console.error("deleteDownload failed", err));
+  }
+
   async function handleDownloadPending() {
     setBatchRunning(true);
     setPanelMsg(null);
@@ -535,10 +588,71 @@ export function SeriesDetail({
     }
   }
 
+  // What a row does, always with the latest state: the rows themselves are kept between two draws.
+  const act = useRef({ watchEpisode, playOffline, toggleSeen, download, removeDownload });
+  act.current = { watchEpisode, playOffline, toggleSeen, download, removeDownload };
+  const rows = useMemo(
+    () =>
+      episodes.map((ep) => (
+        <EpisodeRow
+          key={ep.id}
+          episode={ep}
+          refer={(el) => {
+            if (el) rowRefs.current.set(ep.id, el);
+            else rowRefs.current.delete(ep.id);
+          }}
+        >
+          <span className="ep-num">{ep.number}</span>
+          <div className="ep-main">
+            <button
+              type="button"
+              className="ep-title"
+              onClick={(e) => act.current.watchEpisode(ep, e.currentTarget)}
+            >
+              {t("common.episodeNumber", { number: ep.number })}
+            </button>
+            <WatchedUpTo episodeId={ep.id} />
+          </div>
+          <div className="ep-actions">
+            {ep.download_status === "downloaded" && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                title={t("download.downloaded")}
+                onClick={() => act.current.playOffline(ep)}
+              >
+                <Icon name="play" /> {t("download.playOffline")}
+              </button>
+            )}
+            <EpisodeDownload
+              episode={ep}
+              onDownload={() => act.current.download(ep)}
+              onDelete={() => act.current.removeDownload(ep)}
+            />
+            <button type="button" className="btn" onClick={(e) => act.current.watchEpisode(ep, e.currentTarget)}>
+              <Icon name="play" /> {t("common.watch")}
+            </button>
+            <button
+              type="button"
+              className={`check ${ep.seen ? "on" : ""}`}
+              title={ep.seen ? t("common.markUnseen") : t("common.markSeen")}
+              onClick={() => act.current.toggleSeen(ep)}
+            >
+              <CheckMark />
+            </button>
+            <EpisodeDownloadBar episode={ep} />
+          </div>
+        </EpisodeRow>
+      )),
+    [episodes, t]
+  );
+  // One Piece has over a thousand.
+  const mounted = useGradual(rows.length, String(series.id), 60, 120);
+
   return (
     <div className="page" ref={topRef}>
       <button className="btn btn-ghost detail-back" onClick={onBack}>
-        {t("common.back")}
+        <Icon name="back" /> {t("common.back")}
       </button>
 
       <header className={`detail-hero${banner ? " has-banner" : ""}`}>
@@ -564,7 +678,7 @@ export function SeriesDetail({
                   catalog lookup is still running. */}
               {aniList.kind === "open" && (
                 <a href={aniList.url} onClick={(e) => openExternal(e, aniList.url)}>
-                  {t("seriesDetail.openPage")}
+                  {t("seriesDetail.openPage")} <Icon name="external" />
                 </a>
               )}
               {aniList.kind === "search" && (
@@ -573,14 +687,15 @@ export function SeriesDetail({
                   title={t("seriesDetail.searchAniListHint")}
                   onClick={(e) => openExternal(e, aniList.url)}
                 >
-                  {t("seriesDetail.searchAniList")}
+                  {t("seriesDetail.searchAniList")} <Icon name="external" />
                 </a>
               )}
               {sitePage && (
                 <a className="detail-site-link" href={sitePage} onClick={(e) => openExternal(e, sitePage)}>
                   {siteInfo?.site_name
                     ? t("seriesDetail.openSite", { site: siteInfo.site_name })
-                    : t("seriesDetail.openSiteGeneric")}
+                    : t("seriesDetail.openSiteGeneric")}{" "}
+                  <Icon name="external" />
                 </a>
               )}
             </div>
@@ -594,21 +709,36 @@ export function SeriesDetail({
                 onChanged();
               }}
             />
-            {catalogInfo ? (
-              <DetailFacts facts={facts} />
-            ) : (
-              catalogLoaded && <div className="muted detail-meta">{t("seriesDetail.info.notSynced")}</div>
-            )}
-            {nextAir && when && (
-              <p
-                className="detail-next-air"
-                title={nextAir.estimated ? t("airing.estimatedTooltip") : undefined}
-              >
-                {t("seriesDetail.nextAir", { episode: nextAir.episode, when })}
-              </p>
-            )}
-            <DetailGenres genres={catalogInfo?.genres ?? []} />
-            <div className="detail-progress">
+            <div className="detail-actions">
+              {!followed && !isUnlinkedCatalogRow(series) && (
+                <button className="btn btn-primary" onClick={() => void follow()}>
+                  {t("airing.followBtn")}
+                </button>
+              )}
+              {firstLoad && <span className="skeleton detail-action-wait" />}
+              {nextUp && (
+                <button
+                  className={`btn ${followed ? "btn-primary" : ""}`}
+                  onClick={(e) =>
+                    // The error is written in the episode's row, further down: show it.
+                    nextUp.download_status === "downloaded" ? playOffline(nextUp, jumpToCurrent) : watchEpisode(nextUp, e.currentTarget)
+                  }
+                >
+                  <Icon name="play" /> {t("library.playNext", { number: nextUp.number })}
+                </button>
+              )}
+              {episodes.length > 0 && (
+                <button className="btn btn-ghost" onClick={jumpToCurrent}>
+                  <Icon name="down" /> {t("seriesDetail.jumpToCurrent")}
+                </button>
+              )}
+              {followed && (
+                <button className="btn btn-ghost" data-tour="unfollow" onClick={unfollow}>
+                  {t("seriesDetail.unfollow")}
+                </button>
+              )}
+            </div>
+            {firstLoad ? <div className="skeleton detail-progress-wait" /> : episodes.length > 0 && <div className="detail-progress">
               <div className="muted detail-progress-label">
                 {t("seriesDetail.seenCount", {
                   seen: seenCount,
@@ -623,7 +753,21 @@ export function SeriesDetail({
                 value={seenCount}
                 max={episodes.length}
               />
-            </div>
+            </div>}
+            {nextAir && when && (
+              <p
+                className="detail-next-air"
+                title={nextAir.estimated ? t("airing.estimatedTooltip") : undefined}
+              >
+                {t("seriesDetail.nextAir", { episode: nextAir.episode, when })}
+              </p>
+            )}
+            {catalogInfo ? (
+              <DetailFacts facts={facts} />
+            ) : (
+              catalogLoaded ? <div className="muted detail-meta">{t("seriesDetail.info.notSynced")}</div> : <DetailFactsSkeleton />
+            )}
+            <DetailGenres genres={catalogInfo?.genres ?? []} />
             <ScoreNote
               key={`${series.id}:${scoredElsewhere}`}
               load={() => getSeriesReview(series.id)}
@@ -631,70 +775,24 @@ export function SeriesDetail({
               saveNote={(note) => setSeriesNote(series.id, note)}
               onSaved={onChanged}
             />
-            <div className="detail-actions">
-              {!followed && !isUnlinkedCatalogRow(series) && (
-                <button className="btn btn-primary" onClick={() => void follow()}>
-                  {t("airing.followBtn")}
-                </button>
-              )}
-              {nextUp && (
-                <button
-                  className={`btn ${followed ? "btn-primary" : ""}`}
-                  onClick={(e) =>
-                    // The error is written in the episode's row, further down: show it.
-                    nextUp.download_status === "downloaded" ? playOffline(nextUp, jumpToCurrent) : watchEpisode(nextUp, e.currentTarget)
-                  }
-                >
-                  {t("library.playNext", { number: nextUp.number })}
-                </button>
-              )}
-              {episodes.length > 0 && (
-                <button className="btn" onClick={jumpToCurrent}>
-                  {t("seriesDetail.jumpToCurrent")}
-                </button>
-              )}
-              {/* Window and player mode only exist on desktop: a phone opens the system browser. */}
-              {showDesktopOnlySettings() && episodes.length > 0 && (
-                <button
-                  className={`btn ${playerFullscreen ? "btn-toggle-on" : "btn-ghost"}`}
-                  onClick={togglePlayerFullscreen}
-                  title={t("settings.playerHelp")}
-                >
-                  {playerFullscreen ? `⛶ ${t("settings.playerFullscreen")}` : `🗗 ${t("settings.playerWindowed")}`}
-                </button>
-              )}
-              {showDesktopOnlySettings() && episodes.length > 0 && (
-                <button
-                  className={`btn ${playerClean ? "btn-toggle-on" : "btn-ghost"}`}
-                  onClick={togglePlayerClean}
-                  aria-pressed={playerClean}
-                  title={t("settings.playerCleanHelp")}
-                >
-                  {t("settings.playerClean")}
-                </button>
-              )}
-              {followed && (
-                <button className="btn btn-ghost" data-tour="unfollow" onClick={unfollow}>
-                  {t("seriesDetail.unfollow")}
-                </button>
-              )}
-            </div>
           </div>
-          <SeriesAbout
-            key={series.id}
-            siteSynopsis={siteInfo?.synopsis ?? null}
-            siteName={siteInfo?.site_name ?? null}
-            anilistDescription={extras?.description ?? null}
-            anilistLoading={!catalogLoaded || (catalogInfo != null && extras == null)}
-            tags={catalogInfo?.tags ?? []}
-            anilistUnavailable={extras?.unavailable ?? false}
-            onRetry={() => catalogInfo && setExtrasRetry({ id: catalogInfo.id })}
-          />
+          <div className="detail-side">
+            <SeriesAbout
+              key={series.id}
+              siteSynopsis={siteInfo?.synopsis ?? null}
+              siteName={siteInfo?.site_name ?? null}
+              anilistDescription={extras?.description ?? null}
+              anilistLoading={!catalogLoaded || (catalogInfo != null && extras == null)}
+              tags={catalogInfo?.tags ?? []}
+              anilistUnavailable={extras?.unavailable ?? false}
+              onRetry={() => catalogInfo && setExtrasRetry({ id: catalogInfo.id })}
+            />
+            {extras?.trailer && <TrailerBox key={extras.trailer.id} trailer={extras.trailer} title={series.title} />}
+          </div>
         </div>
       </header>
 
-      {extras?.trailer && <TrailerBox trailer={extras.trailer} title={series.title} />}
-
+      {!extras && (catalogInfo || !catalogLoaded) && <RelatedRowSkeleton />}
       <SagaRow
         saga={extras?.saga ?? []}
         currentId={catalogInfo?.id}
@@ -716,13 +814,13 @@ export function SeriesDetail({
           downloaded={summary.downloaded}
           active={summary.active}
           failed={summary.failed}
-          hint={t("download.keepWatchedHint")}
+          hint={summary.downloaded > 0 ? t("download.keepWatchedHint") : undefined}
           message={panelMsg}
           onDeleteAll={handleDeleteAll}
         >
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn"
             disabled={batchRunning || summary.pending === 0}
             title={summary.pending === 0 ? t("download.nothingPending") : undefined}
             onClick={handleDownloadPending}
@@ -738,71 +836,34 @@ export function SeriesDetail({
         <div className="empty" role="status">
           {t("seriesDetail.readingEpisodes")}
         </div>
-      ) : loading ? (
-        <div className="empty">{t("seriesDetail.loadingEpisodes")}</div>
+      ) : firstLoad ? (
+        <EpisodesSkeleton />
       ) : episodes.length === 0 ? (
-        <div className="empty">{t("seriesDetail.noEpisodes")}</div>
+        failed ? (
+          <LoadFailed onRetry={() => setAttempt((n) => n + 1)} />
+        ) : (
+          <div className="empty">{t("seriesDetail.noEpisodes")}</div>
+        )
       ) : (
-        <div className="series-block">
-          {episodes.map((ep) => {
-            return (
-              <EpisodeRow
-                key={ep.id}
-                episode={ep}
-                refer={(el) => {
-                  if (el) rowRefs.current.set(ep.id, el);
-                  else rowRefs.current.delete(ep.id);
-                }}
-              >
-                <span className="ep-num">{ep.number}</span>
-                <div className="ep-main">
-                  <button
-                    type="button"
-                    className="ep-title"
-                    onClick={(e) => watchEpisode(ep, e.currentTarget)}
-                  >
-                    {t("common.episodeNumber", { number: ep.number })}
-                  </button>
-                  <WatchedUpTo episodeId={ep.id} />
-                </div>
-                <div className="ep-actions">
-                  {ep.download_status === "downloaded" && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      title={t("download.downloaded")}
-                      onClick={() => playOffline(ep)}
-                    >
-                      {t("download.playOffline")}
-                    </button>
-                  )}
-                  <EpisodeDownload
-                    episode={ep}
-                    onDownload={() => {
-                      setPanelMsg(null);
-                      downloadEpisode(ep.id)
-                        .then(() => load())
-                        .catch(sayDownloadError);
-                    }}
-                    onDelete={() => deleteDownload(ep.id).then(() => load()).catch(console.error)}
-                  />
-                  <button type="button" className="btn" onClick={(e) => watchEpisode(ep, e.currentTarget)}>
-                    {t("common.watch")}
-                  </button>
-                  <button
-                    type="button"
-                    className={`check ${ep.seen ? "on" : ""}`}
-                    title={ep.seen ? t("common.markUnseen") : t("common.markSeen")}
-                    onClick={() => toggleSeen(ep)}
-                  >
-                    <CheckMark />
-                  </button>
-                  <EpisodeDownloadBar episode={ep} />
-                </div>
-              </EpisodeRow>
-            );
-          })}
-        </div>
+        <section aria-labelledby="detail-episodes-title">
+          <div className="detail-eps-head">
+            <h3 id="detail-episodes-title" className="section-title">
+              {t("seriesDetail.info.episodes")}
+            </h3>
+            {/* Window and player mode only exist on desktop: a phone opens the system browser. */}
+            {showDesktopOnlySettings() && (
+              <div className="detail-eps-tools">
+                <Chip active={playerFullscreen} aria-pressed={playerFullscreen} onClick={togglePlayerFullscreen} title={t("settings.playerHelp")}>
+                  <Icon name="fullscreen" /> {t("settings.playerFullscreen")}
+                </Chip>
+                <Chip active={playerClean} aria-pressed={playerClean} onClick={togglePlayerClean} title={t("settings.playerCleanHelp")}>
+                  <Icon name="window" /> {t("settings.playerClean")}
+                </Chip>
+              </div>
+            )}
+          </div>
+          <div className="series-block">{rows.slice(0, mounted)}</div>
+        </section>
       )}
       <UndoToast toast={toast} duration={10_000} onClose={() => setToast(null)} />
     </div>

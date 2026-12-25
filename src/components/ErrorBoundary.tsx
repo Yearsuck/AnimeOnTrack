@@ -1,6 +1,7 @@
 import { Component, Fragment, type ErrorInfo, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { formatErrorDetails, isChunkLoadError, markHandled } from "../lib/errorReport";
+import { Icon } from "./Icon";
 
 interface Props {
   /** Screen name, shown in the copied details. */
@@ -45,7 +46,7 @@ function Fallback({
       <div className="error-card-actions">
         {onBack && (
           <button className="btn" onClick={onBack}>
-            {backLabel ?? t("common.back")}
+            <Icon name="back" /> {backLabel ?? t("common.back")}
           </button>
         )}
         <button className="btn btn-primary" onClick={onReload}>

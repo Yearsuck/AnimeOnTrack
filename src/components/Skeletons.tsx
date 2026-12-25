@@ -30,3 +30,47 @@ export function PendingSkeleton() {
     </div>
   );
 }
+
+/** The facts of a title page, in the size they will have. */
+export function DetailFactsSkeleton() {
+  return (
+    <div className="detail-facts" aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div className="detail-fact" key={i}>
+          <div className="skeleton detail-fact-wait" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The row of related titles: what is under it does not move when it comes. */
+export function RelatedRowSkeleton() {
+  return (
+    <div className="detail-related" aria-hidden="true">
+      <div className="skeleton detail-related-title-wait" />
+      <div className="related-row">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div className="related-card" key={i}>
+            <div className="skeleton related-cover" />
+            <div className="skeleton related-lines-wait" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The first episodes of a list still being read. */
+export function EpisodesSkeleton() {
+  const t = useT();
+  return (
+    <div className="series-block" role="status" aria-label={t("seriesDetail.loadingEpisodes")} aria-busy="true">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <div className="ep-row" key={i} aria-hidden="true">
+          <div className="skeleton ep-row-wait" />
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -3,9 +3,10 @@ import { setSeriesScore } from "../api";
 import { useT } from "../i18n";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { usePresence } from "../lib/usePresence";
-import { formatScore } from "../lib/userScore";
+import { ScoreSteps } from "./ScoreSteps";
 import { announce } from "../lib/userActions";
 import type { FinishedShow } from "../types";
+import { Icon } from "./Icon";
 import "../styles/finished-show.css";
 
 const EXIT_MS = 200;
@@ -14,7 +15,6 @@ const STAYS_MS = 14_000;
 const SCORED_MS = 4000;
 /** The arrows walk through the scores: only the one they stop at is saved. */
 const SAVE_AFTER_MS = 400;
-const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 /** The end of a show: what it was, the score while it is fresh, and the season after it. */
 export default function FinishedShowCard({
@@ -129,31 +129,14 @@ export default function FinishedShowCard({
             <p className="fshow-facts">
               {facts.join(" · ")}
             </p>
-            <fieldset className="fshow-score">
-              <legend>
-                {t("score.label")}
-                {score != null && <strong>{formatScore(score)}</strong>}
-              </legend>
-              <div className="fshow-steps">
-                {SCORES.map((n) => (
-                  <label key={n} title={String(n)} className={score != null && n <= Math.floor(score) ? "on" : undefined}>
-                    <input
-                      type="radio"
-                      name="fshow-score"
-                      aria-label={String(n)}
-                      checked={score === n}
-                      onChange={() => rate(n)}
-                    />
-                    <span />
-                  </label>
-                ))}
-              </div>
+            <div className="fshow-score">
+              <ScoreSteps name="fshow-score" value={score} onChange={rate} />
               {failed && (
                 <p className="fshow-error" role="alert">
                   {t("score.error")}
                 </p>
               )}
-            </fieldset>
+            </div>
             {show.sequel && (
               <button
                 type="button"
@@ -166,7 +149,7 @@ export default function FinishedShowCard({
             )}
           </div>
           <button type="button" className="fshow-close" aria-label={t("common.close")} onClick={() => setOpen(false)}>
-            ✕
+            <Icon name="close" />
           </button>
         </section>
       )}

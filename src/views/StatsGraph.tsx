@@ -39,6 +39,7 @@ import {
   type Vec3,
 } from "./stats/graphModel";
 import { STATS_TEXTS, type StatsMedium } from "./stats/texts";
+import { Icon } from "../components/Icon";
 import "../styles/statsgraph.css";
 import { genreLabel } from "../lib/genreLabel";
 
@@ -913,7 +914,7 @@ export function StatsGraph({
       if (n.type === "hub") {
         const count = countsRef.current.get(n.key!) ?? 0;
         return `<span class="graph-tip"><strong>${escapeHtml(hubLabel(n.key!))}</strong> ${escapeHtml(
-          t("stats.graphSeriesCount", { count })
+          t(texts.graphCount, { count })
         )}</span>`;
       }
       const s = showById.get(n.showId!);
@@ -1109,11 +1110,11 @@ export function StatsGraph({
                   onClick={() => setSelection(null)}
                   aria-label={t("stats.graphClose")}
                 >
-                  ✕
+                  <Icon name="close" />
                 </button>
               </header>
               <p className="graph-card-meta">
-                {t("stats.graphSeriesCount", { count: counts.get(selectedHub.key) ?? 0 })},{" "}
+                {t(texts.graphCount, { count: counts.get(selectedHub.key) ?? 0 })},{" "}
                 {describe(atlas.shows.filter((s) => s.hubs.includes(selectedHub.key)))}
               </p>
               {selectedHub.folded.length > 0 && (
@@ -1171,7 +1172,7 @@ function ShowCard({
         {cover && !failed && <img className="graph-card-cover" src={cover} alt="" width={56} height={80} loading="lazy" decoding="async" onError={markFailed} />}
         <h3 className="graph-card-title">{show.title}</h3>
         <button type="button" className="graph-card-close" onClick={onClose} aria-label={t("stats.graphClose")}>
-          ✕
+          <Icon name="close" />
         </button>
       </header>
       <p className="graph-card-meta">

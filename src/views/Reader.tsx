@@ -21,6 +21,7 @@ import {
   type PageStep,
 } from "../lib/reader";
 import { loadPrefs, resolveDirection, resolveMode, savePrefs, type ReaderPrefs } from "../lib/readerPrefs";
+import { Icon } from "../components/Icon";
 import "../styles/reader.css";
 
 export interface ReaderProps {
@@ -612,7 +613,7 @@ function ChapterReader(props: ReaderProps) {
     >
       <header className={`reader-bar reader-top${bars ? "" : " reader-hidden"}`}>
         <button type="button" className="btn btn-ghost reader-button" onClick={onClose} aria-label={t("reader.close")}>
-          ‹
+          <Icon name="left" />
         </button>
         <div className="reader-heading">
           <h2 className="reader-title">{title}</h2>

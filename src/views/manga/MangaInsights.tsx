@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { mangaActivityYears, mangaYearlyActivity, type MangaStats } from "../../api";
 import { useLang, useT } from "../../i18n";
 import { useFormatDecimal, useFormatNumber } from "../../lib/formatNumber";
@@ -10,7 +10,7 @@ const HEATMAP = { years: mangaActivityYears, activity: mangaYearlyActivity };
 const STATUSES = ["reading", "planned", "completed", "paused", "dropped"] as const;
 
 /** The manga data in the shape of the shared summary tab. */
-export function MangaInsights({ stats: s }: { stats: MangaStats }) {
+export function MangaInsights({ stats: s, scores }: { stats: MangaStats; scores: ReactNode }) {
   const t = useT();
   const n = useFormatNumber();
   const fd = useFormatDecimal();
@@ -178,5 +178,5 @@ export function MangaInsights({ stats: s }: { stats: MangaStats }) {
     };
   }, [s, t, n, fd, lang]);
 
-  return <InsightsLayout model={model} medium="manga" />;
+  return <InsightsLayout model={model} medium="manga" scores={scores} />;
 }

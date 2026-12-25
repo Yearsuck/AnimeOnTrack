@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   mangaChapters,
   mangaDetail,
@@ -40,11 +40,12 @@ import { MANGA_STATUSES, normalizeStatus } from "../../lib/mangaHome";
 import { mangaFormat } from "../../lib/mangaFormat";
 import { mangaFormatText } from "../../lib/mangaCard";
 import { initials, resolveCoverUrl } from "../../lib/posterFallback";
-import { arrivedViaMorph } from "../../lib/viewTransition";
+import { arrivedViaMorph, pageSettled } from "../../lib/viewTransition";
 import { warmOnIntent } from "../../lib/warmChapter";
 import "../../styles/manga-home.css";
 import { sheetForAnilistId, useAnimeSheet } from "../AnimeSheet";
 import { SeriesAbout } from "../SeriesInfo";
+import { Icon } from "../../components/Icon";
 // Last, so its rules follow the sheets the imports above pull in.
 import "../../styles/parity-detail.css";
 
@@ -105,6 +106,12 @@ export function MangaDetail({
   // Arrived through the poster morph: the cover skips its own entrance.
   const [viaMorph] = useState(arrivedViaMorph);
   const latest = useRef(0);
+  const [libraryRead, setLibraryRead] = useState(false);
+  // The page is as it will stay: the transition that opens it can show it.
+  const settled = libraryRead && (detail !== null || detailFailed);
+  useLayoutEffect(() => {
+    if (settled) pageSettled();
+  }, [settled]);
   const { message: downloadMessage, download } = useDownloadMessage();
 
   // Only the newest reload counts: an older one must not restore a previous status or read list.
@@ -144,7 +151,9 @@ export function MangaDetail({
   }, [anilistId]);
 
   useEffect(() => {
-    reload().catch((err) => setError(String(err)));
+    reload()
+      .catch((err) => setError(String(err)))
+      .finally(() => setLibraryRead(true));
   }, [reload, version]);
 
   const [detailAttempt, setDetailAttempt] = useState(0);
@@ -350,7 +359,7 @@ export function MangaDetail({
   return (
     <div className="page manga-detail-page">
       <button type="button" className="btn btn-ghost detail-back" onClick={onBack}>
-        {t("common.back")}
+        <Icon name="back" /> {t("common.back")}
       </button>
       {error && (
         <p className="settings-error" role="alert">
@@ -387,12 +396,12 @@ export function MangaDetail({
                 href={`https://anilist.co/manga/${anilistId}`}
                 onClick={(e) => openLink(e, `https://anilist.co/manga/${anilistId}`)}
               >
-                {t("seriesDetail.openPage")}
+                {t("seriesDetail.openPage")} <Icon name="external" />
               </a>
               {links.map((link) => (
                 <a key={link.url} className="detail-site-link" href={link.url} onClick={(e) => openLink(e, link.url)}>
                   {link.site}
-                  {link.language ? ` (${link.language})` : ""} ↗
+                  {link.language ? ` (${link.language})` : ""} <Icon name="external" />
                 </a>
               ))}
             </div>
@@ -402,25 +411,9 @@ export function MangaDetail({
               value={status}
               onChange={changeStatus}
             />
-            <DetailFacts facts={facts} />
-            <DetailGenres genres={genres} />
-            {manga && list.length > 0 && (
-              <div className="detail-progress">
-                <div className="muted detail-progress-label">{progressLabel}</div>
-                <ProgressTrack label={progressLabel} value={readCount} max={total} />
-              </div>
-            )}
-            {manga && (
-              <ScoreNote
-                key={manga.id}
-                load={() => getMangaReview(manga.id)}
-                saveScore={(score) => setMangaScore(manga.id, score)}
-                saveNote={(note) => setMangaNote(manga.id, note)}
-                onSaved={onChanged}
-              />
-            )}
             {manga ? (
               <div className="detail-actions">
+                {!libraryRead && !novel && <span className="skeleton detail-action-wait" />}
                 {next && (
                   <button
                     type="button"
@@ -433,12 +426,17 @@ export function MangaDetail({
                 )}
                 {!novel && (
                   <button type="button" className="btn" disabled={busy} onClick={() => run(() => mangaRefresh(manga.id))}>
-                    {t("common.refresh")}
+                    <Icon name="refresh" /> {t("common.refresh")}
                   </button>
                 )}
                 <button type="button" className="btn btn-ghost" data-tour="unfollow" disabled={busy} onClick={() => run(() => mangaUnfollow(manga.id))}>
                   {t("manga.unfollow")}
                 </button>
+              </div>
+            ) : !libraryRead ? (
+              // Not known yet whether it is followed: "Follow" would show on a title that is.
+              <div className="detail-actions">
+                <span className="skeleton detail-action-wait" />
               </div>
             ) : asking ? (
               <form
@@ -472,16 +470,36 @@ export function MangaDetail({
                 </button>
               </div>
             )}
+            {manga && !libraryRead && !novel && <div className="skeleton detail-progress-wait" />}
+            {manga && list.length > 0 && (
+              <div className="detail-progress">
+                <div className="muted detail-progress-label">{progressLabel}</div>
+                <ProgressTrack label={progressLabel} value={readCount} max={total} />
+              </div>
+            )}
+            <DetailFacts facts={facts} />
+            <DetailGenres genres={genres} />
+            {manga && (
+              <ScoreNote
+                key={manga.id}
+                load={() => getMangaReview(manga.id)}
+                saveScore={(score) => setMangaScore(manga.id, score)}
+                saveNote={(note) => setMangaNote(manga.id, note)}
+                onSaved={onChanged}
+              />
+            )}
           </div>
-          <SeriesAbout
-            siteSynopsis={null}
-            siteName={null}
-            anilistDescription={detail?.description ?? null}
-            anilistLoading={!detail && !detailFailed}
-            tags={detail?.tags ?? []}
-            anilistUnavailable={detailFailed && !detail}
-            onRetry={() => setDetailAttempt((n) => n + 1)}
-          />
+          <div className="detail-side">
+            <SeriesAbout
+              siteSynopsis={null}
+              siteName={null}
+              anilistDescription={detail?.description ?? null}
+              anilistLoading={!detail && !detailFailed}
+              tags={detail?.tags ?? []}
+              anilistUnavailable={detailFailed && !detail}
+              onRetry={() => setDetailAttempt((n) => n + 1)}
+            />
+          </div>
         </div>
       </header>
 

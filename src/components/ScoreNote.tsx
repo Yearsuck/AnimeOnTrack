@@ -1,14 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { UserReview } from "../api";
 import { useT } from "../i18n";
-import {
-  NOTE_COUNTER_FROM,
-  NOTE_MAX,
-  formatScore,
-  noteLength,
-  noteToSave,
-  parseScoreInput,
-} from "../lib/userScore";
+import { inOrder } from "../lib/inOrder";
+import { NOTE_COUNTER_FROM, NOTE_MAX, noteLength, noteToSave } from "../lib/userScore";
+import { Icon } from "./Icon";
+import { ScoreSteps } from "./ScoreSteps";
 import "../styles/score.css";
 
 type Save = "idle" | "saving" | "saved" | "error";
@@ -17,8 +13,9 @@ const SCORE_DEBOUNCE_MS = 500;
 const NOTE_DEBOUNCE_MS = 800;
 
 /**
- * The user's own score (0-10, half steps) and note for one title. Loads the stored
+ * The user's own score (half steps) and note for one title. Loads the stored
  * values itself; the parent keys it by title id so a different title remounts it.
+ * The box of the note only shows when there is one, or once asked for.
  */
 export function ScoreNote({
   load,
@@ -33,13 +30,16 @@ export function ScoreNote({
   onSaved?: () => void;
 }) {
   const t = useT();
-  const [scoreText, setScoreText] = useState("");
+  const id = useId();
+  const [score, setScore] = useState<number | null>(null);
   const [note, setNote] = useState("");
+  const [writing, setWriting] = useState(false);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [scoreState, setScoreState] = useState<Save>("idle");
   const [noteState, setNoteState] = useState<Save>("idle");
-  // Latest text, so a flush on unmount sees what the user typed last.
-  const scoreTextRef = useRef("");
+  // The latest of each, so a flush on unmount sees what the user did last.
+  const scoreRef = useRef<number | null>(null);
   const noteRef = useRef("");
   // `want` is what the database should hold (set before the call); `saved` what it is known to hold.
   const wantScore = useRef<number | null>(null);
@@ -54,34 +54,31 @@ export function ScoreNote({
   const fns = useRef({ saveScore, saveNote, onSaved });
   fns.current = { saveScore, saveNote, onSaved };
 
-  const commitScore = useCallback((text: string, final: boolean) => {
+  const commitScore = useCallback((next: number | null) => {
     if (scoreTimer.current) window.clearTimeout(scoreTimer.current);
     scoreTimer.current = null;
-    const parsed = parseScoreInput(text);
-    if (parsed === "invalid") {
-      // Partial text ("8.") is never "clear": wait for more, and only complain once the user is done.
-      if (final && alive.current) setScoreState("error");
-      return;
-    }
-    if (parsed === wantScore.current) {
+    if (next === wantScore.current) {
       if (alive.current) setScoreState((s) => (s === "error" ? "idle" : s));
       return;
     }
-    wantScore.current = parsed;
+    wantScore.current = next;
     const seq = ++scoreSeq.current;
     if (alive.current) setScoreState("saving");
-    fns.current
-      .saveScore(parsed)
+    inOrder(() => fns.current.saveScore(next))
       .then(() => {
         if (seq !== scoreSeq.current) return;
-        savedScore.current = parsed;
+        savedScore.current = next;
         if (alive.current) setScoreState("saved");
         fns.current.onSaved?.();
       })
       .catch(() => {
         if (seq !== scoreSeq.current) return;
         wantScore.current = savedScore.current;
-        if (alive.current) setScoreState("error");
+        // Another one is already being picked: it says how it goes.
+        if (!alive.current || scoreTimer.current) return;
+        scoreRef.current = savedScore.current;
+        setScore(savedScore.current);
+        setScoreState("error");
       });
   }, []);
 
@@ -100,12 +97,15 @@ export function ScoreNote({
     wantNote.current = value;
     const seq = ++noteSeq.current;
     if (alive.current) setNoteState("saving");
-    fns.current
-      .saveNote(value)
+    inOrder(() => fns.current.saveNote(value))
       .then(() => {
         if (seq !== noteSeq.current) return;
         savedNote.current = value;
-        if (alive.current) setNoteState("saved");
+        if (alive.current) {
+          setNoteState("saved");
+          // Emptied, and the user is somewhere else by now.
+          if (value === null && document.activeElement !== boxRef.current) setWriting(false);
+        }
         fns.current.onSaved?.();
       })
       .catch(() => {
@@ -117,16 +117,17 @@ export function ScoreNote({
 
   useEffect(() => {
     alive.current = true;
-    load()
+    // After what the page of before may have left saving.
+    inOrder(load)
       .then((r) => {
         if (!alive.current) return;
         wantScore.current = savedScore.current = r.user_score;
         wantNote.current = savedNote.current = r.user_note;
-        const text = r.user_score == null ? "" : formatScore(r.user_score);
-        scoreTextRef.current = text;
+        scoreRef.current = r.user_score;
         noteRef.current = r.user_note ?? "";
-        setScoreText(text);
+        setScore(r.user_score);
         setNote(noteRef.current);
+        setWriting(noteRef.current !== "");
         setLoaded(true);
       })
       .catch(() => alive.current && setLoaded(true));
@@ -135,20 +136,20 @@ export function ScoreNote({
       const scorePending = scoreTimer.current != null;
       const notePending = noteTimer.current != null;
       alive.current = false;
-      if (scorePending) commitScore(scoreTextRef.current, true);
+      if (scorePending) commitScore(scoreRef.current);
       if (notePending) commitNote(noteRef.current);
     };
     // Loaded once per mount: the parent remounts it for another title.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const onScoreChange = (text: string) => {
-    scoreTextRef.current = text;
-    setScoreText(text);
+  const rate = (next: number | null) => {
+    scoreRef.current = next;
+    setScore(next);
     setScoreState("idle");
     if (scoreTimer.current) window.clearTimeout(scoreTimer.current);
-    // Typing "8" on the way to "8.5" must not save the 8 at once.
-    scoreTimer.current = window.setTimeout(() => commitScore(text, false), SCORE_DEBOUNCE_MS);
+    // The arrows walk through the scores: only the one they stop at is saved.
+    scoreTimer.current = window.setTimeout(() => commitScore(next), SCORE_DEBOUNCE_MS);
   };
 
   const onNoteChange = (text: string) => {
@@ -159,12 +160,6 @@ export function ScoreNote({
     noteTimer.current = window.setTimeout(() => commitNote(text), NOTE_DEBOUNCE_MS);
   };
 
-  const clearScore = () => {
-    scoreTextRef.current = "";
-    setScoreText("");
-    commitScore("", true);
-  };
-
   const used = noteLength(note);
   const statusText = (s: Save) =>
     s === "saving" ? t("score.saving") : s === "saved" ? t("score.saved") : s === "error" ? t("score.error") : "";
@@ -172,59 +167,57 @@ export function ScoreNote({
   return (
     <section className="score-note" aria-label={t("score.title")}>
       <div className="score-row">
-        <label className="score-label" htmlFor="score-input">
-          {t("score.label")}
-        </label>
-        <input
-          id="score-input"
-          className="input score-input"
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          value={scoreText}
-          disabled={!loaded}
-          placeholder={t("score.none")}
-          aria-invalid={scoreState === "error"}
-          onChange={(e) => onScoreChange(e.target.value)}
-          onBlur={() => commitScore(scoreText, true)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commitScore(scoreText, true);
-          }}
-        />
-        <span className="score-out-of">{t("score.outOf")}</span>
-        {scoreText !== "" && (
-          <button type="button" className="btn btn-ghost score-clear" onClick={clearScore}>
+        <ScoreSteps name={`${id}-score`} value={score} onChange={rate} halves disabled={!loaded} />
+        {score !== null && (
+          <button type="button" className="btn-text score-clear" onClick={() => rate(null)}>
             {t("score.clear")}
           </button>
         )}
         <span className={`score-status${scoreState === "error" ? " is-error" : ""}`} role="status" aria-live="polite">
-          {scoreState === "error" ? t("score.invalid") : statusText(scoreState)}
+          {statusText(scoreState)}
         </span>
       </div>
-      <label className="score-label" htmlFor="note-input">
-        {t("score.noteLabel")}
-      </label>
-      <textarea
-        id="note-input"
-        className="input score-note-box"
-        rows={3}
-        value={note}
-        disabled={!loaded}
-        placeholder={t("score.notePlaceholder")}
-        aria-invalid={noteState === "error"}
-        onChange={(e) => onNoteChange(e.target.value)}
-        onBlur={() => commitNote(note)}
-      />
-      <div className="score-foot">
-        <span className={`score-status${noteState === "error" ? " is-error" : ""}`} role="status" aria-live="polite">
-          {statusText(noteState)}
-        </span>
-        {used >= NOTE_COUNTER_FROM && (
-          <span className={`score-counter${used > NOTE_MAX ? " is-error" : ""}`}>
-            {t("score.counter", { used, max: NOTE_MAX })}
-          </span>
-        )}
-      </div>
+      {!writing && loaded && (
+        <button type="button" className="btn-text score-write" onClick={() => setWriting(true)}>
+          <Icon name="comment" /> {t("score.noteAdd")}
+        </button>
+      )}
+      {writing && (
+        <>
+          <label className="score-label" htmlFor={`${id}-note`}>
+            {t("score.noteLabel")}
+          </label>
+          <textarea
+            id={`${id}-note`}
+            ref={boxRef}
+            className="input score-note-box"
+            rows={2}
+            // Asked for with the button, and still empty: it is where the user goes on.
+            autoFocus={note === ""}
+            value={note}
+            placeholder={t("score.notePlaceholder")}
+            aria-invalid={noteState === "error"}
+            onChange={(e) => onNoteChange(e.target.value)}
+            onBlur={() => {
+              commitNote(note);
+              // One that had something stays until that is gone for good: it says how the saving goes.
+              if (note.trim() === "" && savedNote.current === null) setWriting(false);
+            }}
+          />
+          {(noteState !== "idle" || used >= NOTE_COUNTER_FROM) && (
+            <div className="score-foot">
+              <span className={`score-status${noteState === "error" ? " is-error" : ""}`} role="status" aria-live="polite">
+                {statusText(noteState)}
+              </span>
+              {used >= NOTE_COUNTER_FROM && (
+                <span className={`score-counter${used > NOTE_MAX ? " is-error" : ""}`}>
+                  {t("score.counter", { used, max: NOTE_MAX })}
+                </span>
+              )}
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }

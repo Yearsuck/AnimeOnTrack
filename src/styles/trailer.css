@@ -1,3 +1,10 @@
+/* A thumbnail until it plays: at full width the still is a blur, and what is under it is far away. */
+.detail-side .sheet-trailer {
+  max-width: 360px;
+}
+.detail-side .sheet-trailer.playing {
+  max-width: none;
+}
 .sheet-trailer-head {
   display: flex;
   align-items: center;

@@ -6,6 +6,7 @@ import { launchEpisode } from "../lib/launchEpisode";
 import { resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { usePresence } from "../lib/usePresence";
 import type { EndAnswer, FinishedEpisode } from "../types";
+import { Icon } from "./Icon";
 import "../styles/watched.css";
 
 const EXIT_MS = 200;
@@ -141,7 +142,7 @@ export function FinishedPrompt({ onChanged }: { onChanged: () => void | Promise<
             title={t("watch.notYet")}
             onClick={() => episode && answered(episode)}
           >
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       </div>

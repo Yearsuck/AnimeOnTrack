@@ -246,8 +246,17 @@
   overflow: hidden;
   min-height: calc(1.6em * 2);
 }
-.disc-synopsis.loading {
-  color: var(--muted-2);
+.disc-synopsis-wait {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  min-height: calc(var(--fs-md) * 3.2);
+}
+.disc-synopsis-wait .skeleton {
+  height: 11px;
+}
+.disc-synopsis-wait .skeleton:last-child {
+  width: 60%;
 }
 .disc-more {
   align-self: flex-start;

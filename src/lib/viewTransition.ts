@@ -96,7 +96,16 @@ type VT = {
   updateCallbackDone: Promise<void>;
   skipTransition(): void;
 };
-type VTDocument = Document & { startViewTransition?: (cb: () => void) => VT };
+type VTDocument = Document & { startViewTransition?: (cb: () => void | Promise<void>) => VT };
+
+/** How long opening waits for the page to have its data. A read of the database takes a few ms. */
+const SETTLE_MS = 140;
+let settle: (() => void) | null = null;
+
+/** The title page just opened has what it shows: the transition need not wait any more. */
+export function pageSettled(): void {
+  settle?.();
+}
 
 let active: VT | null = null;
 let viaMorph = false;
@@ -132,7 +141,8 @@ function setName(el: Element | null | undefined, on: boolean, owner: object) {
  * - `from`: element that morphs into the incoming `.detail-cover` (opening).
  * - `findTo`: called after the update commits; element the outgoing cover
  *   morphs into (closing). Null/off-screen -> plain crossfade.
- * - `opens`: this transition mounts a detail.
+ * - `opens`: this transition mounts a detail. The new picture is taken once the page says that it
+ *   has its data (`pageSettled`), or it would open empty and jump into place a moment later.
  */
 export function transitionTo(
   update: () => void,
@@ -154,10 +164,17 @@ export function transitionTo(
   root.dataset.vt = "1";
   setName(from, true, owner);
   let to: Element | null = null;
-  const t = doc.startViewTransition!(() => {
+  const t = doc.startViewTransition!(async () => {
     // The old snapshot is taken; drop the name so the new tree has one owner.
     setName(from, false, owner);
+    const settled = opts.opens
+      ? new Promise<void>((done) => {
+          settle = done;
+          setTimeout(done, SETTLE_MS);
+        })
+      : null;
     flushSync(update);
+    await settled;
     const cand = opts.findTo?.() ?? null;
     if (usable(cand)) {
       to = cand;

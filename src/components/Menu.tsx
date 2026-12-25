@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { computeMenuPosition, nextMenuIndex } from "../lib/menuPlacement";
 import { useBackLayer } from "../lib/backStack";
@@ -25,6 +25,7 @@ export function Menu({
   trigger,
   note,
   onOpen,
+  disabled,
 }: {
   label: string;
   items: MenuItem[];
@@ -35,6 +36,7 @@ export function Menu({
   note?: string;
   /** Called each time the user opens the menu, to load lazy items. */
   onOpen?: () => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // `mounted` outlives `open` by the exit animation, so the list can scale
@@ -144,6 +146,7 @@ export function Menu({
         type="button"
         className={trigger ? className : `card-menu-btn ${className}`.trim()}
         aria-label={label}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {
@@ -152,7 +155,8 @@ export function Menu({
           else show();
         }}
         onKeyDown={(e) => {
-          e.stopPropagation();
+          // A closed menu has no use for Escape: it belongs to whatever is around.
+          if (e.key !== "Escape" || open) e.stopPropagation();
           if (e.key === "ArrowDown" && !open) {
             e.preventDefault();
             show();
@@ -191,23 +195,26 @@ export function Menu({
             onKeyDown={onListKeyDown}
           >
             {items.map((it, i) => (
-              <button
-                key={i}
-                type="button"
-                role="menuitem"
-                data-item={it.id}
-                tabIndex={-1}
-                className={`menu-item${it.danger ? " danger" : ""}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  close(true);
-                  it.onSelect();
-                }}
-              >
-                {it.icon && <span className="menu-item-icon">{it.icon}</span>}
-                {it.label}
-                {it.hint && <span className="menu-item-hint">{it.hint}</span>}
-              </button>
+              <Fragment key={i}>
+                {/* What destroys sits apart from the rest. */}
+                {it.danger && i > 0 && !items[i - 1].danger && <div className="menu-sep" role="separator" />}
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-item={it.id}
+                  tabIndex={-1}
+                  className={`menu-item${it.danger ? " danger" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    close(true);
+                    it.onSelect();
+                  }}
+                >
+                  {it.icon && <span className="menu-item-icon">{it.icon}</span>}
+                  {it.label}
+                  {it.hint && <span className="menu-item-hint">{it.hint}</span>}
+                </button>
+              </Fragment>
             ))}
             {note && (
               <div className="menu-note" role="status">

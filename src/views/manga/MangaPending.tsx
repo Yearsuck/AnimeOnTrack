@@ -9,6 +9,7 @@ import { useT } from "../../i18n";
 import { fadeAway } from "../../lib/fadeAway";
 import { ChapterDownloadTag, ChapterTileActions, DownloadEachMenu, useDownloadMessage, type TitleChapters } from "./ChapterDownloads";
 import { NovelPendingList } from "./NovelPending";
+import { LoadFailed } from "../../components/LoadFailed";
 import "../../styles/manga-home.css";
 import "../../styles/parity-pending.css";
 
@@ -138,14 +139,7 @@ export function MangaPendingList({
       {!items ? (
         <PendingSkeleton />
       ) : failed && !items.length ? (
-        <div className="empty" role="alert">
-          {t("manga.loadFailed")}
-          <div className="empty-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
-              {t("reader.retry")}
-            </button>
-          </div>
-        </div>
+        <LoadFailed onRetry={() => setAttempt((n) => n + 1)} />
       ) : !items.length && novelCount === 0 ? (
         <div className="empty">
           {t("manga.nothingPending")}

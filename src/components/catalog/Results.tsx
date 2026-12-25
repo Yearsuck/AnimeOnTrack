@@ -1,13 +1,18 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { genreLabel, genresByLabel } from "../../lib/genreLabel";
+import { useFormatNumber } from "../../lib/formatNumber";
+import { Icon } from "../Icon";
 
 /** What narrows the results: a count (when known), one removable chip per filter, "clear all". */
 export function ActiveFilters({
   count,
   chips,
   onClear,
+  children,
 }: {
+  /** What orders or picks from the results, at the end of the row. */
+  children?: ReactNode;
   count?: string | null;
   chips: { id: string; label: string; onRemove: () => void }[];
   onClear: () => void;
@@ -26,13 +31,14 @@ export function ActiveFilters({
         >
           {c.label}
           <span aria-hidden="true" className="cat-chip-x">
-            ✕
+            <Icon name="close" />
           </span>
         </button>
       ))}
       <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>
         {t("catalog.backToBrowse")}
       </button>
+      {children && <div className="cat-active-tools">{children}</div>}
     </div>
   );
 }
@@ -56,6 +62,7 @@ export function LoadMore({
   onMore: () => void;
 }) {
   const t = useT();
+  const formatNumber = useFormatNumber();
   const sentinelRef = useRef<HTMLDivElement>(null);
   const more = useRef(onMore);
   more.current = onMore;
@@ -79,7 +86,7 @@ export function LoadMore({
           </button>
         </div>
       ) : (
-        <p className="muted cat-end">{t("catalog.allLoaded", { count: shown })}</p>
+        <p className="muted cat-end">{t("catalog.allLoaded", { count: formatNumber(shown) })}</p>
       )}
     </>
   );

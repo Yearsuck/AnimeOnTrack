@@ -47,6 +47,10 @@
      the alpha differences were subtle enough not to be worth a 4th token. */
   --overlay-bg: rgba(11, 21, 33, 0.85);
   --overlay-strong: rgba(5, 18, 31, 0.8);
+  /* Text over a picture darkened by its own scrim: the same in both themes, the picture is the
+     ground and not the page. */
+  --media-ink: #ffffff;
+  --media-ground: rgba(8, 14, 22, 0.92);
   --border-soft: rgba(36, 56, 74, 0.5);
 
   /* 4px spacing scale */
@@ -60,9 +64,7 @@
 
   --radius: 12px;
   --radius-sm: 8px;
-  /* Was referenced (.batch-bar) but never defined, so border-radius computed
-     to 0. Defined as 0 to keep the rendered look; raise it deliberately. */
-  --radius-md: 0;
+  --radius-md: var(--radius);
   --radius-round: 999px;
 
   /* Elevation scale */
@@ -200,6 +202,14 @@ body {
      in italics read better at UI sizes than the defaults, and disambiguating
      l/1/I matters in a list of episode numbers. */
   font-feature-settings: "cv05" 1, "cv11" 1, "ss01" 1;
+}
+
+/* A control does not take the font of the page by itself. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 /* Anything that is fundamentally a number in a column — episode counts, stat
@@ -602,6 +612,13 @@ textarea.input {
 .airing-toolbar .search {
   min-width: 220px;
 }
+/* As narrow as its placeholder: any wider and "More filters" is left alone on a second row at 1280px. */
+.lib-filters .search {
+  min-width: 172px;
+}
+.lib-filters .filter-row {
+  gap: var(--sp-2);
+}
 .search .icon {
   position: absolute;
   left: 11px;
@@ -843,7 +860,9 @@ textarea.input {
   overflow: hidden;
   transition: transform var(--dur-xfast) var(--ease-spring), border-color var(--dur-fast) var(--ease);
   content-visibility: auto;
-  contain-intrinsic-size: 150px 300px;
+  /* Close to a real card, and the last real size once drawn: with 300px the scrollbar and a
+     remembered position moved as the rows came in. */
+  contain-intrinsic-size: auto 150px auto 350px;
 }
 @media (hover: hover) and (pointer: fine) {
   .card:hover {
@@ -1007,6 +1026,12 @@ textarea.input {
 .ep-row:last-child {
   border-bottom: none;
 }
+/* A long series has over a thousand rows: the ones off screen are not laid out. The size is that
+   of the content, without the padding. */
+.series-block > .ep-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}
 @media (hover: hover) and (pointer: fine) {
   .ep-row:hover {
     background: var(--surface-2);
@@ -1029,6 +1054,10 @@ textarea.input {
   align-items: center;
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
+}
+/* The margin is for when it has a line of its own. */
+.page-head .lib-filter-bar {
+  margin-bottom: 0;
 }
 .seg {
   display: inline-flex;
@@ -1145,34 +1174,9 @@ html:not([data-platform="mobile"]) .topbar .tab {
   outline: 2px solid var(--accent);
   outline-offset: 0;
 }
-.card-info-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-round);
-  border: none;
-  background: var(--overlay-strong);
-  color: var(--text);
-  font-size: var(--fs-md);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    transform var(--dur-xfast) var(--ease-spring);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2;
-}
-@media (hover: hover) and (pointer: fine) {
-  .card-info-btn:hover {
-    background: var(--accent-solid);
-    color: var(--on-accent);
-  }
-}
 .card-select-check {
   position: absolute;
-  bottom: 6px;
+  top: 6px;
   right: 6px;
   width: 26px;
   height: 26px;
@@ -1184,6 +1188,60 @@ html:not([data-platform="mobile"]) .topbar .tab {
   align-items: center;
   justify-content: center;
   z-index: 2;
+}
+/* As a button (catalogue): an empty ring until picked, out of the way until the card is
+   pointed at, focused, or cards are being picked. */
+button.card-select-check {
+  padding: 0;
+  border: 2px solid var(--text);
+  background: var(--overlay-strong);
+  color: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring);
+}
+.poster-card:focus-within button.card-select-check,
+.card-selectable button.card-select-check {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .poster-card:hover button.card-select-check {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .poster-card button.card-select-check {
+    opacity: 1;
+  }
+}
+.card.selected button.card-select-check {
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+/* The bar of a selection is written before its grid and drawn under it, pinned to the
+   bottom of the screen: showing it moves no poster. */
+.select-stack {
+  display: flex;
+  flex-direction: column;
+}
+.batch-bar.batch-bar-bottom {
+  order: 1;
+  flex-wrap: wrap;
+  top: auto;
+  bottom: var(--sp-3);
+  margin: 14px 0 0;
+}
+/* Narrow screens give `.page` `overflow-x: hidden`, which makes it a scroll box of its own and
+   unpins the bar (it would sit after the last card). `clip` cuts the same without that. */
+.page.page:has(.batch-bar-bottom) {
+  overflow: clip visible;
+}
+/* What floats in the bottom corner steps over the bar, not onto its buttons. */
+body:has(.batch-bar-bottom) .scan-widget,
+body:has(.batch-bar-bottom) .update-banner {
+  translate: 0 -72px;
 }
 
 
@@ -1293,16 +1351,6 @@ html:not([data-platform="mobile"]) .topbar .tab {
   box-shadow: var(--shadow-lg);
   animation: menu-in var(--dur-fast) var(--ease-out);
   transform-origin: top right;
-}
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
 }
 .menu-item {
   display: flex;
@@ -2264,6 +2312,7 @@ body:has(.update-banner) .scan-widget {
   top: 0;
   height: 100%;
   width: 100%;
+  background: var(--accent);
   transform-origin: left center;
   transition: transform var(--dur-slow) var(--ease-out);
 }
@@ -2521,15 +2570,20 @@ body:has(.update-banner) .scan-widget {
   outline-offset: 2px;
   z-index: 2;
 }
-.hourly-tick {
-  position: absolute;
-  bottom: -18px;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
+/* One cell per column, or per stretch of them: a label starts where its columns do. */
+.hourly-axis {
+  display: flex;
+  gap: 2px;
+  margin-top: var(--sp-1);
   font-size: var(--fs-xs);
   color: var(--muted-2);
   font-variant-numeric: tabular-nums;
+}
+.hourly-axis > span {
+  flex: 1 1 0;
+}
+.score-hist .hourly-axis > span {
+  text-align: center;
 }
 .hourly-label {
   margin-top: var(--sp-3);
@@ -2598,12 +2652,11 @@ body:has(.update-banner) .scan-widget {
     }
   }
 }
+/* The same room on top with a banner or without: it arrives after the page. */
 .detail-hero {
   position: relative;
   margin-bottom: var(--sp-5);
-}
-.detail-hero.has-banner {
-  padding-top: var(--sp-8);
+  padding-top: var(--sp-6);
 }
 /* Drawn at a quarter of its size and enlarged, so that the blur costs little. */
 .detail-glow {
@@ -2659,6 +2712,10 @@ body:has(.update-banner) .scan-widget {
   pointer-events: none;
   user-select: none;
 }
+/* Dark lines weigh more on a white page. */
+[data-theme="light"] .detail-banner {
+  opacity: 0.2;
+}
 .detail-hero-grid {
   position: relative;
   display: grid;
@@ -2695,6 +2752,11 @@ body:has(.update-banner) .scan-widget {
 }
 .detail-links .detail-site-link {
   color: var(--muted);
+}
+/* Grey is lost over the picture. */
+.has-banner .detail-alt-title,
+.has-banner .detail-links .detail-site-link {
+  color: var(--text);
 }
 @media (hover: hover) and (pointer: fine) {
   .detail-links .detail-site-link:hover {
@@ -2751,6 +2813,63 @@ body:has(.update-banner) .scan-widget {
   flex-wrap: wrap;
   gap: var(--sp-2);
   margin-top: var(--sp-4);
+}
+/* What the page is for: a size above the rest. */
+.detail-actions .btn-primary {
+  min-height: 38px;
+  padding: 0 var(--sp-5);
+  font-size: var(--fs-md);
+}
+.detail-actions .btn {
+  min-height: 38px;
+}
+.detail-action-wait {
+  width: 128px;
+  height: 38px;
+}
+.detail-progress-wait {
+  width: min(420px, 100%);
+  height: 25px;
+  margin-top: var(--sp-3);
+}
+.detail-fact-wait {
+  height: 33px;
+}
+.detail-related-title-wait {
+  width: 180px;
+  height: 20px;
+  margin-bottom: var(--sp-3);
+}
+.related-lines-wait {
+  height: 44px;
+  margin-top: 6px;
+}
+.ep-row-wait {
+  width: 100%;
+  height: 32px;
+}
+.detail-eps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+.detail-eps-head .section-title {
+  margin: 0;
+}
+.detail-eps-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+/* Synopsis and trailer. */
+.detail-side {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-4);
 }
 
 /* Synopsis panel */
@@ -2851,7 +2970,8 @@ body:has(.update-banner) .scan-widget {
   .detail-hero-grid {
     grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
   }
-  .detail-about {
+  .detail-about,
+  .detail-side {
     grid-column: auto;
   }
 }
@@ -3109,6 +3229,10 @@ select.filter-select {
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   font-variant-numeric: tabular-nums;
+}
+/* Not read yet: it keeps its place without saying "0". */
+.seg-count.waiting {
+  visibility: hidden;
 }
 .seg-btn:focus-visible {
   outline: 2px solid var(--accent);
@@ -3438,6 +3562,11 @@ select.settings-select {
   font-size: 11px;
   font-weight: var(--fw-semibold);
 }
+.menu-sep {
+  height: 1px;
+  margin: var(--sp-1) 0;
+  background: var(--border);
+}
 .menu-note {
   max-width: 240px;
   padding: var(--sp-2) var(--sp-3);
@@ -3561,6 +3690,8 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   flex: 0 0 calc(100% / var(--slides, 4));
   position: relative;
   height: 100%;
+  /* The blurred backdrop is larger than its slide and showed on the edge of the one beside it. */
+  overflow: hidden;
 }
 .spotlight-bg {
   width: 100%;
@@ -3574,7 +3705,7 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   width: calc(100% + 40px);
   height: calc(100% + 40px);
   object-fit: cover;
-  filter: blur(28px) brightness(0.35);
+  filter: blur(28px) brightness(0.6);
   transform: scale(1.05);
   display: block;
   pointer-events: none;
@@ -3582,13 +3713,9 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
 .spotlight-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.1) 0%,
-    transparent 40%,
-    var(--surface) 85%,
-    var(--surface) 100%
-  );
+  background:
+    linear-gradient(90deg, var(--media-ground) -30%, transparent 60%),
+    linear-gradient(180deg, transparent 30%, var(--media-ground) 100%);
   pointer-events: none;
 }
 .spotlight-content {
@@ -3654,8 +3781,7 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   font-weight: var(--fw-bold);
   line-height: var(--lh-tight);
   margin: 0;
-  color: var(--text);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  color: var(--media-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -3715,13 +3841,13 @@ html:not([data-platform="mobile"]) .airing-toolbar .search {
   height: 10px;
   border-radius: var(--radius-round);
   border: none;
-  background: var(--border);
+  background: color-mix(in srgb, var(--media-ink) 45%, transparent);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), transform var(--dur-xfast) var(--ease-spring);
 }
 @media (hover: hover) and (pointer: fine) {
   .spotlight-dot:hover {
-    background: var(--muted);
+    background: var(--media-ink);
   }
 }
 .spotlight-dot.active {
@@ -4348,7 +4474,7 @@ html:not([data-platform="mobile"]) .topbar .tabs::before {
 }
 .card:active,
 .poster-card:active,
-.card-info-btn:active,
+button.card-select-check:active,
 .card-menu-btn:active,
 .spotlight-nav:active,
 .spotlight-dot:active,
@@ -4433,7 +4559,7 @@ html:not([data-platform="mobile"]) .topbar .tabs::before {
   }
   .card:active,
   .poster-card:active,
-  .card-info-btn:active,
+  button.card-select-check:active,
   .card-menu-btn:active,
   .spotlight-nav:active,
   .spotlight-dot:active,

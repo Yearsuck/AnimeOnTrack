@@ -429,7 +429,7 @@ fn source_configured(source_id: &std::sync::Mutex<Option<i64>>) -> Result<bool, 
 }
 
 #[tauri::command]
-pub fn has_source(state: State<'_, AppState>) -> Result<bool, String> {
+pub async fn has_source(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(source_configured(&state.source_id)?)
 }
 

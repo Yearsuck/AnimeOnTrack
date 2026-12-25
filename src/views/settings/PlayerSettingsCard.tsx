@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import { useSettingSave } from "../../lib/useSettingSave";
 import type { MonitorOption, SkipMode } from "../../types";
 import type { MessageKey } from "../../i18n";
+import { Icon } from "../../components/Icon";
 
 type PlayerPrefs = { monitor: string; fullscreen: boolean; clean: boolean; adblock: boolean; skip: SkipMode; next: SkipMode };
 
@@ -113,14 +114,14 @@ export function PlayerSettingsCard() {
             active={!fullscreen}
             onClick={() => handleFullscreenChange(false)}
           >
-            🗗 {t("settings.playerWindowed")}
+            <Icon name="window" /> {t("settings.playerWindowed")}
           </Chip>
           <Chip
             disabled={disabled}
             active={fullscreen}
             onClick={() => handleFullscreenChange(true)}
           >
-            ⛶ {t("settings.playerFullscreen")}
+            <Icon name="fullscreen" /> {t("settings.playerFullscreen")}
           </Chip>
         </div>
       </SettingsRow>
@@ -134,7 +135,7 @@ export function PlayerSettingsCard() {
             aria-pressed={clean}
             onClick={() => handleCleanChange(!clean)}
           >
-            {clean ? "✓ " : ""}
+            {clean && <Icon name="check" />}
             {t("settings.playerClean")}
           </Chip>
         </div>
@@ -183,7 +184,7 @@ export function PlayerSettingsCard() {
             aria-pressed={adblock}
             onClick={() => handleAdblockChange(!adblock)}
           >
-            {adblock ? "✓ " : ""}
+            {adblock && <Icon name="check" />}
             {t("settings.playerAdblock")}
           </Chip>
           {adsBlocked > 0 && (

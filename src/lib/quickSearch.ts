@@ -36,6 +36,19 @@ export function bestMatches<T>(items: readonly T[], titleOf: (item: T) => string
     .map((r) => r.item);
 }
 
+/**
+ * What the catalog answered, which is by popularity, with the titles that match best first: "another" is
+ * Another before the well-known ones that only have the word. By its best name; nothing is dropped.
+ */
+export function byMatch<T>(items: readonly T[], titlesOf: (item: T) => (string | null | undefined)[], query: string): T[] {
+  const wanted = fold(query);
+  const score = (item: T) => Math.max(...titlesOf(item).map((title) => (title ? matchScore(fold(title), wanted) : 0)));
+  return items
+    .map((item) => ({ item, score: score(item) }))
+    .sort((a, b) => b.score - a.score)
+    .map((r) => r.item);
+}
+
 /** Moves the highlighted row, wrapping at both ends. */
 export function moveActive(active: number, delta: 1 | -1, count: number): number {
   return count === 0 ? 0 : (active + delta + count) % count;

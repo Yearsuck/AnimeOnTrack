@@ -4,6 +4,7 @@ import { useBackLayer } from "../../../lib/backStack";
 import { useT } from "../../../i18n";
 import { formatLabel } from "../../../lib/formatLabel";
 import { MIN_SCORE_OPTIONS, type ListasFilterState, type SortKey, type StatusFilter } from "./types";
+import { Icon } from "../../../components/Icon";
 import "../../../styles/filters.css";
 import "../../../styles/catalog.css";
 import { genreLabel, genresByLabel } from "../../../lib/genreLabel";
@@ -20,7 +21,8 @@ export interface ListasToolbarProps {
   onYearToChange: (yr: number | null) => void;
   onClearFilters: () => void;
   activeFilterCount: number;
-  resultCount: number;
+  /** Null until the lists are read. */
+  resultCount: number | null;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
   /** Quick-filter chips (Quiero ver only), first in the chips row. */
@@ -106,7 +108,7 @@ export function ListasToolbar({
       <div className="listas-toolbar-row">
         <div className="search listas-search">
           <span className="icon" aria-hidden="true">
-            ⌕
+            <Icon name="search" />
           </span>
           <input
             ref={searchInputRef}
@@ -145,7 +147,7 @@ export function ListasToolbar({
       </div>
 
       <div className="cat-active listas-active">
-        <span className="cat-count">{t("catalog.resultsCount", { count: resultCount })}</span>
+        <span className="cat-count">{resultCount === null ? "" : t("catalog.resultsCount", { count: resultCount })}</span>
         {quickFilters}
         {chips.map((c) => (
           <button
@@ -157,7 +159,7 @@ export function ListasToolbar({
           >
             {c.label}
             <span aria-hidden="true" className="cat-chip-x">
-              ✕
+              <Icon name="close" />
             </span>
           </button>
         ))}
@@ -216,7 +218,7 @@ export function ListasFilterDrawer({
         <h2 className="cat-drawer-title">{t("catalog.filters")}</h2>
         <div className="spacer" />
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label={t("catalog.filtersClose")}>
-          ✕
+          <Icon name="close" />
         </button>
       </div>
 

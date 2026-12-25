@@ -24,6 +24,7 @@ import {
 import { handledKey, lookupState, mayRemember, scrollKeyCounts, shouldAutoMark } from "../lib/novelReaderGate";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { useNovelChapters } from "../lib/useNovelChapters";
+import { Icon } from "../components/Icon";
 import "../styles/reader.css";
 import "../styles/novel-reader.css";
 
@@ -369,7 +370,7 @@ export function NovelReader({
       {overlay}
       <header className={`reader-bar reader-top${chrome || settings || !text ? "" : " reader-hidden"}`}>
         <button type="button" className="btn btn-ghost reader-button" onClick={close} aria-label={t("reader.close")}>
-          ‹
+          <Icon name="left" />
         </button>
         <div className="reader-heading">
           <h2 className="reader-title">{manga.title}</h2>
@@ -410,13 +411,13 @@ export function NovelReader({
       </div>
       <footer className={`reader-bar reader-bottom${chrome || settings || !text ? "" : " reader-hidden"}`}>
         <button type="button" className="btn btn-ghost reader-button" disabled={!prev} aria-label={t("novel.prevAria")} onClick={() => go(prev?.number)}>
-          ‹ {t("novel.prev")}
+          <Icon name="left" /> {t("novel.prev")}
         </button>
         <span className="reader-counter tabular" aria-live="polite">
           {t("reader.chapter", { number: current })}
         </span>
         <button type="button" className="btn btn-ghost reader-button" disabled={!next} aria-label={t("novel.nextAria")} onClick={() => go(next?.number)}>
-          {t("novel.next")} ›
+          {t("novel.next")} <Icon name="right" />
         </button>
       </footer>
       {settings && (

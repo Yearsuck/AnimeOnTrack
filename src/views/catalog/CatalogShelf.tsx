@@ -43,6 +43,7 @@ export function CatalogShelf({
   const [near, setNear] = useState(false);
   const [fetched, setFetched] = useState<CatalogAnime[] | null>(() => shelfCache.get(filterKey) ?? null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -76,7 +77,7 @@ export function CatalogShelf({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey, near, given]);
+  }, [filterKey, near, given, attempt]);
 
   const items = given !== undefined ? given : fetched;
 
@@ -88,7 +89,16 @@ export function CatalogShelf({
       title={title}
       hint={hint}
       onSeeAll={onSeeAll}
-      error={failed && t("catalog.shelfError")}
+      error={
+        failed && (
+          <>
+            {t("catalog.shelfError")}{" "}
+            <button type="button" className="btn btn-sm" onClick={() => setAttempt((n) => n + 1)}>
+              {t("common.retry")}
+            </button>
+          </>
+        )
+      }
     >
       {items
         ? items.map((a) => (

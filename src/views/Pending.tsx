@@ -24,6 +24,8 @@ import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downlo
 import { fadeAway } from "../lib/fadeAway";
 import { catchUp } from "../lib/catchUp";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
+import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
 
 const REMOVE_MS = 220;
 type PendingSort = "remaining_asc" | "remaining_desc";
@@ -56,6 +58,7 @@ export function Pending({
   // False until the first listPending settles, so the empty state (and its
   // CTA) never flashes before data arrives.
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [removing, setRemoving] = useState<Set<number>>(new Set());
   const [sort, setSort] = useState<PendingSort>("remaining_asc");
   const [sourcesCache, setSourcesCache] = useState<Map<number, EpisodeSource[]>>(new Map());
@@ -71,10 +74,10 @@ export function Pending({
   const [planning, setPlanning] = useState(hasWatchPlan);
   // Nothing left to plan, and an old plan must not come back with the next episode.
   useEffect(() => {
-    if (!loaded || groups.length > 0) return;
+    if (!loaded || failed || groups.length > 0) return;
     dropWatchPlan();
     setPlanning(false);
-  }, [loaded, groups]);
+  }, [loaded, failed, groups]);
   const [queueing, setQueueing] = useState(false);
   const [queueMsg, setQueueMsg] = useState<string | null>(null);
 
@@ -188,14 +191,18 @@ export function Pending({
       });
       const [fresh] = await Promise.all([list, readWatchPositions()]);
       setGroups(fresh);
+      setFailed(false);
       return fresh;
+    } catch (e) {
+      setFailed(true);
+      throw e;
     } finally {
       setLoaded(true);
     }
   }, [sort, onCount]);
 
   useEffect(() => {
-    load();
+    load().catch((e) => console.error("listPending failed:", e));
     // `refreshSignal` isn't read in the body — it's a bump counter whose only
     // job is to be a dependency, same as in AiringGrid.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -366,7 +373,7 @@ export function Pending({
       <>
         <div className="split">
           <button type="button" className="btn btn-sm split-main" data-ep={episode.id} onClick={(e) => watch(series, episode, e.currentTarget)}>
-            {t("common.watch")}
+            <Icon name="play" /> {t("common.watch")}
           </button>
           <Menu
             className="btn btn-sm split-toggle"
@@ -391,7 +398,7 @@ export function Pending({
                     {
                       id: "download",
                       label: t("download.cancel"),
-                      icon: <DownloadMark>✕</DownloadMark>,
+                      icon: <DownloadMark name="close" />,
                       onSelect: () => void cancelDownload(episode.id).catch((e) => console.error("cancelDownload failed", e)),
                     },
                   ]
@@ -400,7 +407,7 @@ export function Pending({
                     {
                       id: "download",
                       label: t("download.delete"),
-                      icon: <DownloadMark>✕</DownloadMark>,
+                      icon: <DownloadMark name="close" />,
                       onSelect: () => void removeDownload(episode),
                     },
                   ]
@@ -450,7 +457,7 @@ export function Pending({
     <div className="page">
       <div className="page-head pending-page-head">
         <h2 className="page-title">{t("nav.pending")}</h2>
-        <span className="muted pending-head-count">{loaded ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
+        <span className="muted pending-head-count">{loaded && !(failed && groups.length === 0) ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
         <div className="spacer" />
         {groups.length > 0 && (
           <button
@@ -501,6 +508,13 @@ export function Pending({
 
       {!loaded ? (
         <PendingSkeleton />
+      ) : failed && groups.length === 0 ? (
+        <LoadFailed
+          onRetry={() => {
+            setLoaded(false);
+            load().catch((e) => console.error("listPending failed:", e));
+          }}
+        />
       ) : groups.length === 0 ? (
         <div className="empty">
           {t("pending.empty")}

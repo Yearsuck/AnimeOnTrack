@@ -1,0 +1,16 @@
+/* components/Icon.tsx: the size and the colour of the text it goes with. */
+.ico {
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
+  vertical-align: -0.22em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ico-filled {
+  fill: currentColor;
+  stroke-width: 0;
+}

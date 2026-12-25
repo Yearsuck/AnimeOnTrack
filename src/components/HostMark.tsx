@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { Icon, type IconName } from "./Icon";
 
 /** Hue per supported site, spaced around the wheel so two hosts never look alike. */
 const SITE_HUES: Record<string, number> = {
@@ -40,10 +41,10 @@ export function HostMark({ id, name }: { id: string; name: string }) {
 }
 
 /** Its counterpart for the entries that act on the file. */
-export function DownloadMark({ children = "⬇" }: { children?: string }) {
+export function DownloadMark({ name = "down" }: { name?: IconName }) {
   return (
     <span className="ep-host-mark ep-download-mark" aria-hidden="true">
-      {children}
+      <Icon name={name} />
     </span>
   );
 }
