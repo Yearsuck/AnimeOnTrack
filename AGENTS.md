@@ -170,6 +170,9 @@ Windows on 2026-12-24 with `cdb`: the main thread runs what is queued also while
 process (full screen, maximise, focus); a WebView2 created in there waits for that process, which waits for the answer. With
 hidden windows being built, toggling full screen hung the app in every run. The build is put off while `InSendMessageEx` says so.
 
+On GTK a window has no real outer size or place before its first layout: `outer_size()` answers where it is (0x0). In `setup` use
+`inner_size()`, which is the size it was asked for (`window_fit.rs`).
+
 **Confirmed cause of the 0.5.20 refresh freeze (2026-10-02, found with `cdb` on a hung sandbox):** `Db::stale_status_ids` correlated on `series.anilist_id` once per catalog row with no index (22k x 6k, twice = ~220 s) while holding the `state.db` mutex, and the UI's synchronous commands wait on that mutex on the main thread. `idx_series_anilist_id` fixes it and a test pins the plan and the time at real size. Rule: nothing may hold `state.db` for more than a moment, so index every column a per-row subquery touches and test heavy queries at real data size; probe with a DB-backed sync command (`pending_count`), not one that skips the mutex.
 
 ### Ad blocker (viewer windows)
