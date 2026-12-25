@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerTimes, SkipSegment } from "../types";
-import { actionOf, endOf, nextIn, rateAfter, resumeAt, skipAt, spanOf } from "./logic";
+import { actionOf, endOf, lacksDecoders, nextIn, rateAfter, resumeAt, skipAt, spanOf } from "./logic";
 
 const seg = (kind: SkipSegment["kind"], start: number, end: number, length = 1420, mixed = false): SkipSegment => ({
   kind, start, end, length, mixed,
@@ -21,6 +21,15 @@ describe("nextIn", () => {
     expect(nextIn({ next_downloaded: true, next_outside: false })).toBe("here");
     expect(nextIn({ next_downloaded: true, next_outside: true })).toBe("outside");
     expect(nextIn({ next_downloaded: false, next_outside: false })).toBe("site");
+  });
+});
+
+describe("lacksDecoders", () => {
+  it("wants both the picture and the sound", () => {
+    // What WebKitGTK answers: "" also when only one of the two is missing.
+    expect(lacksDecoders((type) => (type.includes("avc1") && type.includes("mp4a") ? "probably" : ""))).toBe(false);
+    expect(lacksDecoders((type) => (type.includes("avc1") ? "" : "probably"))).toBe(true);
+    expect(lacksDecoders(() => "")).toBe(true);
   });
 });
 

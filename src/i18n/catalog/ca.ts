@@ -338,6 +338,7 @@ export const ca: Messages = {
   "player.seek": "Moment del vídeo",
   "player.external": "Obre'l amb el reproductor de l'ordinador",
   "player.cantPlay": "No s'ha pogut reproduir aquest vídeo aquí.",
+  "player.noDecoders": "A aquest ordinador li falten els components de GStreamer per veure vídeos. A Ubuntu i Debian són els paquets {packages}. Instal·la'ls i torna a obrir l'aplicació.",
   "player.onSite": "Mira'l a la web",
   "player.resumed": "Continua des del {at}",
   "player.opening": "S'està obrint l'episodi {number}…",

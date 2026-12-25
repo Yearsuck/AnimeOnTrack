@@ -5,10 +5,12 @@ import { useT } from "../i18n";
 import { episodeTarget } from "../lib/episodeTarget";
 import { viewerLabels } from "../lib/launchEpisode";
 import type { PlayerEpisode } from "../types";
-import { nextIn } from "./logic";
+import { lacksDecoders, nextIn } from "./logic";
 import { Screen } from "./Screen";
 
 const PREFS = "aot.player";
+/** Where Debian and Ubuntu keep the decoders. */
+const PACKAGES = "gstreamer1.0-plugins-good, gstreamer1.0-libav";
 export interface Prefs {
   volume: number;
   muted: boolean;
@@ -54,14 +56,15 @@ export function Player({ first }: { first: number }) {
   // With its id: until the next one is read, the one before is not it.
   const [read, setRead] = useState<{ id: number; info: PlayerEpisode } | null>(null);
   const info = read?.id === id ? read.info : null;
-  const [broken, setBroken] = useState(false);
+  const [undecodable] = useState(() => lacksDecoders((type) => document.createElement("video").canPlayType(type)));
+  const [broken, setBroken] = useState(undecodable);
   const [failed, setFailed] = useState<string | null>(null);
   const [prefs, setPrefs] = useState(storedPrefs);
   const [full, setFull] = useFullScreen();
 
   useEffect(() => {
     let left = false;
-    setBroken(false);
+    setBroken(undecodable);
     setFailed(null);
     playerEpisode(id).then(
       (found) => {
@@ -112,7 +115,7 @@ export function Player({ first }: { first: number }) {
     const report = (e: unknown) => setFailed(e instanceof Error ? e.message : String(e));
     return (
       <main className="pl pl-broken">
-        <p role="alert">{t("player.cantPlay")}</p>
+        <p role="alert">{undecodable ? t("player.noDecoders", { packages: PACKAGES }) : t("player.cantPlay")}</p>
         <div className="pl-broken-actions">
           <button type="button" className="btn btn-primary" autoFocus onClick={() => playDownload(id).catch(report)}>
             {t("player.external")}
