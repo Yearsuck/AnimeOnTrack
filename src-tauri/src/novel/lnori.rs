@@ -234,10 +234,12 @@ fn part_drop_capitals(chapters: &mut [(String, ChapterText)], capitals: &HashSet
     }
     for p in chapters.iter_mut().flat_map(|(_, t)| &mut t.paragraphs) {
         let Some(joined) = start(p) else { continue };
-        let word = joined.trim_start_matches(OPENING).to_lowercase();
-        // The capital is one of I, A, O: one byte.
+        let word = joined.trim_start_matches(OPENING);
+        // The capital is one of I, A, O: one byte. Counted before lowering the case, which can change the length.
+        let after_capital = joined.len() - word.len() + 1;
+        let word = word.to_lowercase();
         if !words.contains(&word) && words.contains(&word[1..]) {
-            p.insert(joined.len() - word.len() + 1, ' ');
+            p.insert(after_capital, ' ');
         }
     }
 }
