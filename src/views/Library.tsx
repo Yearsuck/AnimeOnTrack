@@ -222,6 +222,8 @@ const LibraryCard = memo(function LibraryCard({
   }));
   const next = item.next_episode;
   const noEpisodes = item.watched_externally && item.total_episodes === 0;
+  // Nothing out yet: "0 / 0" and an empty bar would look like something not started.
+  const nothingYet = !noEpisodes && effectiveTotal(item) === 0 && item.seen_episodes === 0;
 
   // The play button sits in PosterCard's action slot, which already stops
   // click/keys from reaching the card, so Enter on it never also opens the
@@ -237,7 +239,13 @@ const LibraryCard = memo(function LibraryCard({
       title={item.series.title}
       coverUrl={item.series.cover_url}
       genres={item.genres}
-      meta={noEpisodes ? t("library.watchedExternally") : formatProgress(item.seen_episodes, effectiveTotal(item))}
+      meta={
+        noEpisodes
+          ? t("library.watchedExternally")
+          : nothingYet
+            ? t("library.noEpisodesYet")
+            : formatProgress(item.seen_episodes, effectiveTotal(item))
+      }
       selectable={selectMode}
       selected={selectMode && selected}
       onActivate={() => (selectMode ? onToggleSelect(item.series.id) : onOpenSeries(item.series))}
@@ -400,8 +408,7 @@ export function Library({
   // seleccionadas" — and kept acting on all 5 — for rows the user could no
   // longer see under the new filter. Search-then-select is one search, so
   // any filter change drops the selection rather than silently carrying it
-  // across. `selectMode` deliberately survives (the user is still picking);
-  // the batch bar only renders while something is selected. Returning the
+  // across. `selectMode` deliberately survives (the user is still picking). Returning the
   // previous set when it's already empty keeps this from re-rendering on
   // every keystroke in the search box.
   useEffect(() => {

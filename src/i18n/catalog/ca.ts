@@ -381,6 +381,7 @@ export const ca: Messages = {
   "library.moveToWant": "Mou a: llista «Vull veure»",
   "library.batchMove": "Mou a…",
   "library.watchedExternally": "Ja l'he vist",
+  "library.noEpisodesYet": "Sense episodis",
   "library.markNotWatched": "Marca com a no vist",
   "library.filterStatus": "Estat",
   "library.statusAll": "Totes",

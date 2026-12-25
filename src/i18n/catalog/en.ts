@@ -371,6 +371,7 @@ export const en: Messages = {
   "library.moveToWant": "Move to: “Want to watch” list",
   "library.batchMove": "Move to…",
   "library.watchedExternally": "Already seen",
+  "library.noEpisodesYet": "No episodes",
   "library.markNotWatched": "Mark as unwatched",
   "library.filterStatus": "Status",
   "library.statusAll": "All",

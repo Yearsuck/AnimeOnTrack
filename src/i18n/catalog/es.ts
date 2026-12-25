@@ -385,6 +385,7 @@ export const es = {
   "library.moveToWant": "Mover a: lista «Quiero ver»",
   "library.batchMove": "Mover a…",
   "library.watchedExternally": "Ya lo vi",
+  "library.noEpisodesYet": "Sin episodios",
   "library.markNotWatched": "Marcar como no visto",
   "library.filterStatus": "Estado",
   "library.statusAll": "Todas",
