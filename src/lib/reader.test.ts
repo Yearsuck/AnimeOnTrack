@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  keepPlace,
   clampPage,
   clampPan,
   createFinishTracker,
@@ -83,6 +84,19 @@ describe("pages that are strips", () => {
     expect(isStripPage(720, 4000)).toBe(true);
     expect(isStripPage(800, 1200)).toBe(false);
     expect(isStripPage(0, 0)).toBe(false);
+  });
+});
+
+describe("keepPlace", () => {
+  it("holds what is on screen while the pages above load", () => {
+    // Opened at the third page, all of them still empty; then the first one arrives.
+    expect(keepPlace([0, 600, 1200], [0, 3000, 3600], 1200)).toBe(3600);
+    expect(keepPlace([0, 600, 1200], [0, 3000, 3600], 1450)).toBe(3850);
+  });
+  it("does not move for the pages below, nor without a measure from before", () => {
+    expect(keepPlace([0, 600, 1200], [0, 600, 3600], 700)).toBe(700);
+    expect(keepPlace([], [], 700)).toBe(700);
+    expect(keepPlace([40, 600], [40, 900], 10)).toBe(10);
   });
 });
 

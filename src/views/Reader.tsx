@@ -12,6 +12,7 @@ import {
   READ_ON_PX,
   createPageCache,
   isStripPage,
+  keepPlace,
   keyStep,
   nearPages,
   preloadIndices,
@@ -62,6 +63,9 @@ export interface ReaderProps {
 
 /** From this many pages before the end, the next chapter is fetched. */
 const NEAR_END = 5;
+
+/** Chromium holds the place by itself when what is above grows; WebKit does not. */
+const KEEPS_PLACE = typeof CSS !== "undefined" && CSS.supports("overflow-anchor", "auto");
 
 /** Pages kept ready ahead of the one being read. */
 const PRELOAD = 6;
@@ -117,6 +121,8 @@ function ChapterReader(props: ReaderProps) {
   const nearEnd = useRef(false);
   const pointer = useRef<{ x: number; y: number; at: number; panX: number; panY: number } | null>(null);
   const suppressClick = useRef(false);
+  /** The tops of the pages of the strip when they were last measured. */
+  const stripTops = useRef<number[]>([]);
   /** Where the finger touched the strip. */
   const touchY = useRef(0);
   /** The highest place of the strip since its scrollbar was pressed; null once something else moves it. */
@@ -271,6 +277,7 @@ function ChapterReader(props: ReaderProps) {
     const boxes = pageRefs.current
       .slice(0, count)
       .map((el) => ({ top: el?.offsetTop ?? 0, height: el?.offsetHeight ?? 0 }));
+    stripTops.current = boxes.map((box) => box.top);
     for (const i of nearPages(boxes, stage.scrollTop, stage.clientHeight)) request(i);
     setCurrent(visiblePage(boxes, stage.scrollTop, stage.clientHeight, stage.scrollHeight));
   }, [count, request]);
@@ -284,7 +291,16 @@ function ChapterReader(props: ReaderProps) {
 
   // Strip: measure again whenever page heights or the window change.
   useLayoutEffect(() => {
-    if (mode !== "strip") return;
+    if (mode !== "strip") {
+      stripTops.current = [];
+      return;
+    }
+    const stage = stageRef.current;
+    if (stage && !KEEPS_PLACE) {
+      const tops = pageRefs.current.slice(0, stripTops.current.length).map((el) => el?.offsetTop ?? 0);
+      const top = keepPlace(stripTops.current, tops, stage.scrollTop);
+      if (top !== stage.scrollTop) stage.scrollTop = top;
+    }
     syncStrip();
     window.addEventListener("resize", syncStrip);
     return () => window.removeEventListener("resize", syncStrip);
