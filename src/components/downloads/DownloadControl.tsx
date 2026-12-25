@@ -1,6 +1,7 @@
 import { useT } from "../../i18n";
 import type { Episode } from "../../types";
 import { useEpisodeDownload } from "../../lib/episodeDownloads";
+import { Icon } from "../Icon";
 
 export type DownloadState = "none" | "queued" | "searching" | "downloading" | "downloaded" | "failed";
 
@@ -47,7 +48,7 @@ export function DownloadControl({
   if (state === "downloaded") {
     return (
       <button type="button" className="btn btn-sm btn-ghost" title={deleteHint} aria-label={t("download.delete")} onClick={onDelete}>
-        🗑
+        <Icon name="trash" />
       </button>
     );
   }
@@ -56,7 +57,7 @@ export function DownloadControl({
       <>
         <span className={state === "queued" ? "dl-badge" : "dl-badge dl-active"}>{progressText(state, percent)}</span>
         <button type="button" className="btn btn-sm" title={t("download.cancel")} aria-label={t("download.cancel")} onClick={onCancel}>
-          ✕
+          <Icon name="close" />
         </button>
       </>
     );

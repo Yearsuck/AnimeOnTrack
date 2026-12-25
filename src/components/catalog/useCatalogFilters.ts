@@ -9,6 +9,7 @@ import {
 } from "../../views/catalog/browse";
 import { useT } from "../../i18n";
 import type { createFilterCache } from "../../lib/createFilterCache";
+import { useReturnFocus } from "../../lib/useReturnFocus";
 
 export interface CatalogFilterMemory {
   searchInput: string;
@@ -31,6 +32,8 @@ export function useCatalogFilters(
   // Focus moves into the drawer only when the user opens it, not when it is
   // restored open on returning to the tab.
   const [drawerFocus, setDrawerFocus] = useState(false);
+  // Closing the drawer gives the focus back to what opened it.
+  useReturnFocus(drawerOpen);
 
   useEffect(() => cache.write({ searchInput, filters, drawerOpen }), [cache, searchInput, filters, drawerOpen]);
 

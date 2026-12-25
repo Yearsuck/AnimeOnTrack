@@ -1,7 +1,21 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.3.1; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-25 (publicada: v1.4.0; `develop` = publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## Lo que trae la v1.4.0 (2026-12-25, #344-#372)
+- **Visores**: el reproductor de cada web encaja en la ventana, menos anuncios, y un mensaje claro si la web no abre.
+- **Al acabar una serie**: una tarjeta para puntuarla y con lo que viene después.
+- **Pantallas**: un fallo de lectura se dice y se puede reintentar, el mismo gesto en todas las rejillas, iconos dibujados.
+- **Manga**: deshacer marcas, cola de descargas que se puede parar, flechas entre capítulos, numeración.
+- **Seguridad**: las webs abiertas no llegan a la app, a direcciones privadas, a descargas ni a permisos.
+- **Linux**: tamaño de la ventana, listas de anuncios, aviso si faltan componentes de GStreamer, Alt+Izquierda, la tira de manga
+  donde se dejó.
+- Probado en Linux (`docs/superpowers/plans/2026-12-25-linux-validation.md`), 28 pruebas de punta a punta incluidas, y en Windows
+  con el ejecutable de release y una copia de los datos: Alt+Izquierda en Descubrir y en la selección, mover varias series a la vez,
+  AnimeYT reproduciendo con el servidor OK, el lector de manga con una web caída y todas las pantallas.
+- Sin verificar: el actualizador, el MSI, el `.rpm`, un teléfono de verdad y la barra de novelas (#365) en Windows.
+- Plan de la tanda y lo que se dejó así: `docs/superpowers/plans/2026-12-24-experience-pass.md`.
 
 ## Lo que trae la v1.3.1 (2026-12-24)
 - **Mega**: con «Pasar al siguiente», el episodio nuevo se abría pero se quedaba parado (desde la 1.1.0). El guion del visor no
@@ -46,6 +60,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   Biblioteca y estadísticas no cambian.
 
 ## Abierto
+- **Anuncios en Windows, marcos dentro de marcos**: el filtro de WebView2 no informa de las peticiones de un reproductor que va en el
+  marco de otro marco, así que nada se bloquea ahí. Visto en AnimeYT, servidor Epsilon (`peeplayer.com`): tarjeta para adultos sobre
+  el vídeo. El filtro se registra igual que en la 1.3.1.
 - Una temporada nueva en una web sin fechas, si su título no se enlaza con AniList, no sale en «En emisión» hasta que se enlaza o
   se sigue. Enseñarla antes traería de vuelta las series que acabaron hace años.
 - Las estadísticas se mueven un poco al añadir webs (la franquicia sale del título de cada web). Usar un título único por serie
@@ -68,7 +85,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   una web real.
 
 ## Publicado
-- Última versión: **v1.3.1** (2026-12-24), descrita arriba. Antes, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
+- Última versión: **v1.4.0** (2026-12-25), descrita arriba. Antes, **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la

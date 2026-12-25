@@ -260,6 +260,24 @@ impl Db {
         Ok(cards.into_iter().map(|(card, _)| card).collect())
     }
 
+    /// The next title of the story that is out and has not been watched, a season before a film.
+    pub fn unwatched_sequel(&self, anilist_id: i64) -> Result<Option<RelatedAnime>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT related_id FROM anilist_catalog_relations WHERE anilist_id = ?1 AND relation_type = 'SEQUEL'
+             UNION SELECT anilist_id FROM anilist_catalog_relations WHERE related_id = ?1 AND relation_type = 'PREQUEL'",
+        )?;
+        let ids: Vec<i64> = stmt.query_map([anilist_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for id in ids {
+            let mut rows = self.conn.prepare_cached("SELECT id FROM series WHERE anilist_id = ?1")?;
+            let sids: Vec<i64> = rows.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let card = self.related_card(unfetched(id, "SEQUEL"), &HashMap::from([(id, sids)]))?;
+            out.extend(card.filter(|(c, _)| c.released && !c.watched));
+        }
+        out.sort_by_key(|(c, start)| (c.format.as_deref() != Some("TV"), start.unwrap_or(i64::MAX), c.anilist_id));
+        Ok(out.into_iter().next().map(|(card, _)| card))
+    }
+
     /// A related title joined to the catalog and to the user's own rows, with the day it came out.
     /// `None` for a stored edge to a title neither synced nor fetched.
     fn related_card(

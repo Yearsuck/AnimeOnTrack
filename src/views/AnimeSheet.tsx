@@ -14,6 +14,7 @@ import type { AnimeExtras, CatalogAnime, RelatedAnime, Series } from "../types";
 import { TrailerBox } from "../components/TrailerBox";
 import { RelatedRow } from "../components/detail/RelatedRow";
 import { relatedAnimeItems, SagaRow, SeriesAbout } from "./SeriesInfo";
+import { Icon } from "../components/Icon";
 import "../styles/animesheet.css";
 import "../styles/related-nav.css";
 import { genreLabel } from "../lib/genreLabel";
@@ -290,12 +291,13 @@ function AnimeSheet({
     return () => window.removeEventListener("keydown", onWindowKey, true);
   }, [escape]);
 
-  // Focus moves into the dialog and goes back to the opener on close.
+  // Focus moves into the dialog and goes back to the opener on close. The opener is read while
+  // rendering: by the time effects run again (StrictMode) the focus is already in the dialog.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     dialogRef.current?.querySelector<HTMLElement>(".sheet-close")?.focus();
     return () => opener?.focus?.();
-  }, []);
+  }, [opener]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     // Keep the host view's window-level shortcuts (the swipe deck's arrows)
@@ -398,11 +400,11 @@ function AnimeSheet({
         ))}
         {!atRoot && (
           <button type="button" className="sheet-back" onClick={goBack} aria-label={t("animeSheet.back")}>
-            ‹
+            <Icon name="left" />
           </button>
         )}
         <button type="button" className="sheet-close" onClick={onClose} aria-label={t("animeSheet.close")}>
-          ✕
+          <Icon name="close" />
         </button>
         <div className="sheet-scroll" ref={scrollRef}>
           {banner ? (
@@ -496,7 +498,7 @@ function AnimeSheet({
             className={hasActions ? "btn btn-ghost" : "btn"}
             onClick={() => openEpisode(anime.url).catch((err) => console.error("openEpisode failed for", anime.url, err))}
           >
-            {t("seriesDetail.openPage")}
+            {t("seriesDetail.openPage")} <Icon name="external" />
           </button>
         </div>
       </div>

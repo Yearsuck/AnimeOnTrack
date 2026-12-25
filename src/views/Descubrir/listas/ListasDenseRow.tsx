@@ -16,6 +16,7 @@ import type { Series } from "../../../types";
 import { OverflowMenu } from "../components";
 import type { ListTab, ListasEntry } from "./types";
 import { genreLine } from "../../../lib/genreLabel";
+import { Icon } from "../../../components/Icon";
 
 export interface ListasDenseRowProps {
   entry: ListasEntry;
@@ -96,7 +97,7 @@ export function ListasDenseRow({
           aria-label={t("discover.listas.selectItemAria", { title: series.title })}
           aria-pressed={isSelected}
         >
-          {isSelected ? "✓" : ""}
+          {isSelected && <Icon name="check" />}
         </button>
       )}
 
@@ -214,28 +215,6 @@ export function ListasDenseRow({
         <OverflowMenu
           label={t("discover.moreActions")}
           items={[
-            ...(activeTab === "want"
-              ? [
-                  {
-                    label: t("discover.removeFromList"),
-                    onClick: async () => {
-                      await reclassifySeries(series.id, "None");
-                      onChanged();
-                    },
-                  },
-                ]
-              : []),
-            ...(activeTab === "discarded"
-              ? [
-                  {
-                    label: t("discover.deleteCompletely"),
-                    onClick: async () => {
-                      await deleteSeries(series.id);
-                      onChanged();
-                    },
-                  },
-                ]
-              : []),
             ...(activeTab === "watched"
               ? [
                   {
@@ -259,6 +238,30 @@ export function ListasDenseRow({
               label: t("discover.viewDetails"),
               onClick: () => onOpenSeries(series),
             },
+            ...(activeTab === "want"
+              ? [
+                  {
+                    label: t("discover.removeFromList"),
+                    danger: true,
+                    onClick: async () => {
+                      await reclassifySeries(series.id, "None");
+                      onChanged();
+                    },
+                  },
+                ]
+              : []),
+            ...(activeTab === "discarded"
+              ? [
+                  {
+                    label: t("discover.deleteCompletely"),
+                    danger: true,
+                    onClick: async () => {
+                      await deleteSeries(series.id);
+                      onChanged();
+                    },
+                  },
+                ]
+              : []),
           ]}
         />
       </div>

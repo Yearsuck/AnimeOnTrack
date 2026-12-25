@@ -138,6 +138,27 @@
     transform: translateY(14px) scale(0.97);
   }
 }
+/* An undone one comes back from the side it left by. */
+.disc-card.back-from-discard,
+.disc-card.back-from-want,
+.disc-card.back-from-seen {
+  animation: disc-card-back var(--dur-slow) var(--ease-out);
+}
+.disc-card.back-from-discard {
+  --from: translateX(-80px) rotate(-8deg);
+}
+.disc-card.back-from-want {
+  --from: translateX(80px) rotate(8deg);
+}
+.disc-card.back-from-seen {
+  --from: translateY(-70px) scale(0.96);
+}
+@keyframes disc-card-back {
+  from {
+    opacity: 0;
+    transform: var(--from);
+  }
+}
 /* Each decision leaves the way its key points: ← discard, → want, ↑ seen. */
 .disc-card.swipe-out-discard {
   opacity: 0;
@@ -225,8 +246,17 @@
   overflow: hidden;
   min-height: calc(1.6em * 2);
 }
-.disc-synopsis.loading {
-  color: var(--muted-2);
+.disc-synopsis-wait {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  min-height: calc(var(--fs-md) * 3.2);
+}
+.disc-synopsis-wait .skeleton {
+  height: 11px;
+}
+.disc-synopsis-wait .skeleton:last-child {
+  width: 60%;
 }
 .disc-more {
   align-self: flex-start;
@@ -418,6 +448,27 @@
     max-height: none;
   }
 }
+/* A low window: the three decisions stay in sight without scrolling. */
+@media (max-height: 760px) and (min-width: 721px) {
+  .disc-main {
+    gap: var(--sp-4);
+  }
+  .disc-deck {
+    width: 240px;
+  }
+  .disc-info {
+    gap: var(--sp-2);
+  }
+  .disc-title {
+    font-size: var(--fs-2xl);
+  }
+  .disc-synopsis {
+    -webkit-line-clamp: 3;
+  }
+  .disc-actions {
+    margin-top: var(--sp-2);
+  }
+}
 @media (hover: hover) and (pointer: fine) {
   .disc-card:not(.disc-card-loading) {
     cursor: grab;
@@ -430,6 +481,11 @@
   .disc-card {
     animation: none;
     transition: opacity var(--dur-fast) linear;
+  }
+  .disc-card.back-from-discard,
+  .disc-card.back-from-want,
+  .disc-card.back-from-seen {
+    --from: none;
   }
   .disc-swipe-tint {
     transition: none;

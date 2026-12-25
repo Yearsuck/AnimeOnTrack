@@ -407,6 +407,15 @@ pub async fn cancel_download(app: AppHandle, state: State<'_, AppState>, episode
     })?)
 }
 
+/// Cancel everything that is queued or running. Answers how many there were.
+#[tauri::command]
+pub async fn cancel_all_downloads(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    let ids: Vec<i64> = ACTIVE.lock_or_recover().keys().copied().collect();
+    stop(&app, &ids);
+    state.with_db(|db| Ok(db.clear_unfinished_downloads(&ids)?))?;
+    Ok(ids.len())
+}
+
 /// Delete a downloaded episode's file and clear its DB state.
 #[tauri::command]
 pub async fn delete_download(

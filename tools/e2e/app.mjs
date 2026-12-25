@@ -65,6 +65,9 @@ export class App {
       no_proxy: '127.0.0.1,localhost', NO_PROXY: '127.0.0.1,localhost',
     };
     delete env.WAYLAND_DISPLAY;
+    // On GNOME WebKit asks the desktop for its proxy and ignores the ones above.
+    delete env.XDG_CURRENT_DESKTOP;
+    delete env.DESKTOP_SESSION;
     delete env.XDG_CONFIG_HOME;
     delete env.XDG_CACHE_HOME;
     const log = openSync(join(this.home, 'app.log'), 'a');

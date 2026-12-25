@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useT } from "../../i18n";
+import { Icon } from "../Icon";
 
 /**
  * One titled horizontal row of the catalogue: head with hint, "Ver todo" and arrows, then
@@ -60,7 +61,7 @@ export function Shelf({
             disabled={idle || edges.start}
             aria-label={t("catalog.scrollPrev")}
           >
-            ‹
+            <Icon name="left" />
           </button>
           <button
             type="button"
@@ -69,7 +70,7 @@ export function Shelf({
             disabled={idle || edges.end}
             aria-label={t("catalog.scrollNext")}
           >
-            ›
+            <Icon name="right" />
           </button>
         </div>
       </div>

@@ -222,9 +222,20 @@ mod tests {
         };
         assert!(blocks("https://ui.eruptcapone.com/rcH87lwBrdMvW/128512", "script"));
         assert!(blocks("https://vn.shottervills.com/abcdefghij12/116810", "script"));
+        // The same loader with letters where the zone number was, and on a domain seen before.
+        assert!(blocks("https://ui.eruptcapone.com/sYU1RjVEP3y/wgmRB", "script"));
+        assert!(blocks("https://vn.shottervills.com/other", "xhr"));
         assert!(blocks("https://riotrywharves.cfd/s/d4/fe/x.js", "script"));
         assert!(blocks("https://mfyppiohvcpo.de/jwoag/alr", "script"));
         assert!(blocks("https://adbomvzulxz.in/ovkl/qurxa/husxca", "script"));
+        // The same cards, loaded from a single word.
+        assert!(blocks("https://twesirrukxa.de/ltagidj", "script"));
+        // The rules look at the case of the letters: those addresses are lowercase, or mixed at random.
+        assert!(!blocks("https://vidplayer.net/EmbedJS", "script"));
+        assert!(!blocks("https://js.somecdn.com/javascripts/player", "script"));
+        assert!(!blocks("https://unpkg.com/vue", "script"));
+        assert!(!blocks("https://cdn.somelibrary.com/bundle", "script"));
+        assert!(!blocks("https://somelibrary.com/player.js", "script"));
         assert!(!blocks("https://openlib.example/npm/player.js", "script"));
         assert!(!blocks("https://player-api.example/embed/api", "script"));
         // Players keep video, previews and their own scripts on domains of that kind.

@@ -13,7 +13,7 @@ use crate::novel::source::SourceNovelChapter;
 use anyhow::Result;
 use rusqlite::params;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// One cached chapter of one source.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -422,6 +422,71 @@ impl Db {
     }
 }
 
+/// What a novel had read before a mark: chapter numbers, the counter and its log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NovelMarks {
+    pub manga_id: i64,
+    /// Number to the moment it was read.
+    read: BTreeMap<String, String>,
+    counter: i64,
+    unit: Option<String>,
+    last_log: i64,
+}
+
+impl Db {
+    pub fn novel_marks(&self, manga_id: i64) -> Result<NovelMarks> {
+        let (counter, unit) =
+            self.conn.query_row("SELECT novel_read, novel_unit FROM manga WHERE id=?1", [manga_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+        let last_log = self.conn.query_row("SELECT COALESCE(MAX(rowid), 0) FROM manga_novel_log", [], |r| r.get(0))?;
+        let read = self
+            .conn
+            .prepare("SELECT number, read_at FROM novel_chapter_read WHERE manga_id=?1")?
+            .query_map([manga_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(NovelMarks { manga_id, read, counter, unit, last_log })
+    }
+
+    /// How many chapters one mark took: what the counter moved when it counts chapters (the
+    /// chapters below it may have had no mark of their own), else the new marks.
+    pub fn novel_chapters_changed(&self, before: &NovelMarks) -> Result<usize> {
+        let after = self.novel_marks(before.manga_id)?;
+        let by_counter = self.novel_progress(before.manga_id)?.is_some_and(|p| p.unit == "chapter");
+        if by_counter && after.counter > before.counter {
+            return Ok((after.counter - before.counter) as usize);
+        }
+        let read = |m: &NovelMarks| m.read.keys().cloned().collect::<BTreeSet<_>>();
+        Ok(read(before).symmetric_difference(&read(&after)).count())
+    }
+
+    /// Whether the title still stands as `marks` found it. The log's end is every novel's.
+    pub fn novel_marks_stand(&self, marks: &NovelMarks) -> Result<bool> {
+        let now = self.novel_marks(marks.manga_id)?;
+        Ok((&now.read, now.counter, &now.unit) == (&marks.read, marks.counter, &marks.unit))
+    }
+
+    pub fn restore_novel_marks(&self, marks: &NovelMarks) -> Result<()> {
+        let id = marks.manga_id;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM novel_chapter_read WHERE manga_id=?1", [id])?;
+        for (number, read_at) in &marks.read {
+            tx.execute(
+                "INSERT INTO novel_chapter_read (manga_id, number, read_at) VALUES (?1, ?2, ?3)",
+                params![id, number, read_at],
+            )?;
+        }
+        tx.execute(
+            "UPDATE manga SET novel_read=?2, novel_unit=?3 WHERE id=?1",
+            params![id, marks.counter, marks.unit],
+        )?;
+        // The log is the day's reading in the statistics: what is undone was not read.
+        tx.execute("DELETE FROM manga_novel_log WHERE manga_id=?1 AND rowid>?2", params![id, marks.last_log])?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,6 +619,26 @@ mod tests {
             .unwrap();
         assert_eq!(deltas, [3, 2]);
         assert!(db.mark_novel_chapter_read(id, "x", ORDER, &en()).is_err());
+    }
+
+    #[test]
+    fn undo_gives_back_the_marks_the_counter_and_its_log() {
+        let (db, ids) = db_with_novels(1);
+        let id = ids[0];
+        let chapters: Vec<_> = (1..=5).map(|n| chapter(&format!("c{n}"), &n.to_string(), None)).collect();
+        db.replace_novel_chapters(id, "a", "en", &chapters).unwrap();
+        db.mark_novel_chapter_read(id, "1", ORDER, &en()).unwrap();
+        db.conn.execute("UPDATE novel_chapter_read SET read_at='2026-01-01 00:00:00' WHERE manga_id=?1", [id]).unwrap();
+        let before = db.novel_marks(id).unwrap();
+
+        db.mark_novel_chapter_read(id, "4", ORDER, &en()).unwrap();
+        assert_eq!(db.novel_chapters_changed(&before).unwrap(), 3);
+        db.restore_novel_marks(&before).unwrap();
+
+        // Dates included.
+        assert_eq!(db.novel_marks(id).unwrap(), before);
+        assert_eq!(db.novel_read_numbers(id).unwrap(), ["1"]);
+        assert_eq!(db.novel_progress(id).unwrap().unwrap().read, 1);
     }
 
     #[test]

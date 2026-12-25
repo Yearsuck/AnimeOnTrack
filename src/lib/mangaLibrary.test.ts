@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Manga, MangaLibraryItem } from "../api";
+import type { Manga, MangaLibraryItem, NovelProgress } from "../api";
 import { cycleGenre, NO_GENRES } from "./genreFilter";
 import {
   applyFilters,
@@ -10,6 +10,7 @@ import {
   statusOf,
   tabCounts,
   visibleItems,
+  withNovelCounts,
 } from "./mangaLibrary";
 
 let n = 0;
@@ -39,6 +40,20 @@ describe("mangaLibrary helpers", () => {
     expect(statusOf(item({ reading_status: "weird" }))).toBe("reading");
     expect(statusOf(item({ reading_status: undefined }))).toBe("reading");
     expect(statusOf(item({ reading_status: "dropped" }))).toBe("dropped");
+  });
+
+  it("treats a light novel by the chapters read", () => {
+    const manhwa = item({}, { read_count: 1, total: 209, unread: 208 });
+    const novel = item({}, { total: 0 });
+    const read: NovelProgress = {
+      manga_id: novel.manga.id, read: 5, unit: "chapter", unit_chosen: false, volumes: null, chapters: 334, total: 334,
+    };
+    const all = withNovelCounts([manhwa, novel], new Map([[novel.manga.id, read]]));
+    const titles = (list: MangaLibraryItem[]) => list.map((it) => it.manga.title);
+    expect(titles(applyFilters(all, { ...NO_FILTERS, onlyNew: true }))).toEqual(titles([manhwa, novel]));
+    expect(titles(sortItems(all, "progress"))).toEqual(titles([novel, manhwa]));
+    const done = withNovelCounts([novel], new Map([[novel.manga.id, { ...read, read: 334 }]]));
+    expect(applyFilters(done, { ...NO_FILTERS, onlyNew: true })).toEqual([]);
   });
 
   it("counts per tab", () => {

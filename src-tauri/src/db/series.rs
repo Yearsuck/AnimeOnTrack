@@ -1711,7 +1711,21 @@ impl Db {
             let placeholders = vec!["?"; chunk.len()].join(",");
             let sql = format!(
                 "SELECT s.id, s.anilist_id, c.average_score, c.format, c.status,
-                        c.episodes, c.start_date, c.studio, c.popularity, c.cover_url
+                        c.episodes, c.start_date, c.studio, c.popularity, c.cover_url,
+                        (
+                            SELECT COALESCE(NOT MAX(EXISTS (
+                                SELECT 1 FROM series w WHERE w.anilist_id = before.id
+                                   AND (w.watched_externally = 1 OR w.watch_status = 'completed'
+                                        OR EXISTS (SELECT 1 FROM episodes e WHERE e.series_id = w.id AND e.seen = 1))
+                            )), 0)
+                            FROM (
+                                SELECT related_id AS id FROM anilist_catalog_relations
+                                 WHERE anilist_id = s.anilist_id AND relation_type = 'PREQUEL'
+                                UNION
+                                SELECT anilist_id FROM anilist_catalog_relations
+                                 WHERE related_id = s.anilist_id AND relation_type = 'SEQUEL'
+                            ) before JOIN anilist_catalog b ON b.id = before.id AND b.format IN ('TV', 'ONA')
+                        )
                  FROM series s
                  LEFT JOIN anilist_catalog c ON s.anilist_id = c.id
                  WHERE s.id IN ({placeholders})"
@@ -1730,6 +1744,7 @@ impl Db {
                 studio: Option<String>,
                 popularity: Option<i64>,
                 cover_url: Option<String>,
+                after_unwatched: bool,
             }
 
             let rows = stmt
@@ -1745,6 +1760,7 @@ impl Db {
                         studio: r.get(7)?,
                         popularity: r.get(8)?,
                         cover_url: r.get(9)?,
+                        after_unwatched: r.get(10)?,
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1836,6 +1852,7 @@ impl Db {
                         popularity: row.popularity,
                         genres,
                         cover_url: row.cover_url,
+                        after_unwatched: row.after_unwatched,
                     },
                 );
             }

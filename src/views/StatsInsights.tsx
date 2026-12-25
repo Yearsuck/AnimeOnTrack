@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLang, useT } from "../i18n";
 import type { WatchInsights, WatchSummary, DustyEntry, BingeRecord, HourCount, PopularityBias } from "../types";
 import { useFormatNumber, useFormatDecimal } from "../lib/formatNumber";
@@ -58,7 +58,9 @@ export function StatsInsights({
   insights,
   summary,
   popularityBias,
+  scores,
 }: {
+  scores: ReactNode;
   insights: WatchInsights;
   summary: WatchSummary;
   popularityBias: PopularityBias | null;
@@ -235,5 +237,5 @@ export function StatsInsights({
     };
   }, [insights, summary, popularityBias, dusty, bingeRecord, hourlyDist, avgDays, t, n, fd, lang]);
 
-  return <InsightsLayout model={model} medium="anime" />;
+  return <InsightsLayout model={model} medium="anime" scores={scores} />;
 }

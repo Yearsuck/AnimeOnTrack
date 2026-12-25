@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import type { PlayerEpisode } from "../types";
+import { Icon } from "../components/Icon";
 
 /** The outline of the box fills in as long: `pl-ring` in player.css. */
 const COUNTDOWN_MS = 5000;
@@ -48,7 +49,7 @@ export function EndCard({ info, counts, playing, onAnswer }: Props) {
         title={t("watch.notYet")}
         onClick={() => onAnswer("no")}
       >
-        ✕
+        <Icon name="close" />
       </button>
       <svg className="pl-ring" aria-hidden="true">
         <rect width="100%" height="100%" rx="9" pathLength={100} />

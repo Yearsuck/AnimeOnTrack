@@ -1,6 +1,6 @@
 [package]
 name = "aot-scaffold"
-version = "1.3.1"
+version = "1.4.0"
 description = "Tracks currently-airing anime across multiple streaming sites and tells you when new episodes drop."
 authors = ["Yearsuck"]
 license = "GPL-3.0-or-later"

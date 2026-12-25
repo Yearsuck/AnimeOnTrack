@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Chapter } from "../api";
-import { chapterAfter, chapterList, nextUnread, readableRows } from "./mangaChapters";
+import { chapterAfter, chapterBefore, chapterList, nextUnread, readableRows } from "./mangaChapters";
 
 const row = (number: string, language: string, id: string, external: string | null = null): Chapter => ({
   number,
@@ -10,7 +10,7 @@ const row = (number: string, language: string, id: string, external: string | nu
   group_name: null,
   external_url: external,
   published_at: null,
-  downloaded: false,
+  downloaded: false, extra: false,
 });
 
 describe("chapter list", () => {
@@ -34,6 +34,8 @@ describe("chapter list", () => {
     expect(nextUnread(list)?.number).toBe("2");
     expect(chapterAfter(list, "2")?.number).toBe("10.5");
     expect(chapterAfter(list, "10.5")).toBeUndefined();
+    expect(chapterBefore(list, "10.5")?.number).toBe("2");
+    expect(chapterBefore(list, "1")).toBeUndefined();
     expect(nextUnread([])).toBeUndefined();
   });
 });
@@ -83,5 +85,26 @@ describe("rows of one chapter from several sources", () => {
     expect(ids()).toEqual(["mangaoni-es", "atsumaru-en", "weebcentral-en"]);
     expect(ids("weebcentral:en")).toEqual(["weebcentral-en", "mangaoni-es", "atsumaru-en"]);
     expect(readableRows(rows, "2", ["es"])).toEqual([]);
+  });
+});
+
+describe("extras", () => {
+  const rows = (read: string[]) =>
+    chapterList(
+      [
+        { number: "1", extra: false },
+        { number: "2", extra: true },
+        { number: "3", extra: false },
+      ].map((c) => ({ ...c, language: "es", source: "mangadex", source_chapter_id: c.number, group_name: null, external_url: null, published_at: null, downloaded: false })),
+      read,
+      ["es"]
+    );
+
+  it("are never the next one to read, unless read before", () => {
+    expect(nextUnread(rows(["1"]))?.number).toBe("3");
+    expect(chapterAfter(rows([]), "1")?.number).toBe("3");
+    expect(chapterAfter(rows(["2"]), "1")?.number).toBe("2");
+    expect(chapterBefore(rows([]), "3")?.number).toBe("1");
+    expect(chapterBefore(rows(["2"]), "3")?.number).toBe("2");
   });
 });

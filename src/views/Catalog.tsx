@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   decideCatalogCard,
@@ -12,7 +12,7 @@ import { createFilterCache } from "../lib/createFilterCache";
 import { genreLabel } from "../lib/genreLabel";
 import { formatLabel, sortFormats } from "../lib/formatLabel";
 import { useFormatNumber } from "../lib/formatNumber";
-import { PosterCard, posterMetaLine, stopCardEvent } from "../components/PosterCard";
+import { PosterCard, posterMetaLine } from "../components/PosterCard";
 import { Menu } from "../components/Menu";
 import { ProgressTrack } from "../components/ProgressTrack";
 import { usePresence } from "../lib/usePresence";
@@ -32,6 +32,11 @@ import { isBrowseFilter, pickThisWeek } from "./catalog/browse";
 import { CatalogHero, useCountdownText, useNowSecs } from "./catalog/CatalogHero";
 import { CatalogShelf, clearShelfCache } from "./catalog/CatalogShelf";
 import { useAnimeSheet } from "./AnimeSheet";
+import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
+import { catalogView, type Answered } from "../components/catalog/catalogView";
+import { useSelection } from "../lib/useSelection";
+import { SelectToggle } from "../components/SelectToggle";
 import "../styles/filters.css";
 import "../styles/catalog.css";
 
@@ -79,6 +84,51 @@ const catalogFilterCache = createFilterCache<CatalogFilterMemory>();
 // How far the results had been paged, for the same trip.
 let pageCache = 1;
 
+/** Memoized: a page more, a selection or a tick of the countdowns redrew every card shown. */
+const ResultCard = memo(function ResultCard({
+  anime: a,
+  selecting,
+  selected,
+  busy,
+  onToggle,
+  onWatch,
+  onInfo,
+}: {
+  anime: CatalogAnime;
+  /** Cards are being picked: a click selects instead of opening the sheet. */
+  selecting: boolean;
+  selected: boolean;
+  busy: boolean;
+  onToggle: (a: CatalogAnime) => void;
+  onWatch: (a: CatalogAnime, origin: Element) => void;
+  onInfo: (a: CatalogAnime, origin?: Element | null) => void;
+}) {
+  const t = useT();
+  return (
+    <PosterCard
+      title={a.title}
+      coverUrl={a.cover_url}
+      format={a.format}
+      genres={a.genres}
+      meta={posterMetaLine(t, { episodes: a.episodes, score: a.average_score })}
+      selectable={selecting}
+      action={
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={busy}
+          onClick={(e) => onWatch(a, e.currentTarget)}
+        >
+          <Icon name="play" /> {t("catalog.watchNow")}
+        </button>
+      }
+      selected={selected}
+      onActivate={(poster) => (selecting ? onToggle(a) : onInfo(a, poster))}
+      onCheck={() => onToggle(a)}
+    />
+  );
+});
+
 export function Catalog({
   onChanged,
   headExtra,
@@ -107,7 +157,10 @@ export function Catalog({
   const [totalSynced, setTotalSynced] = useState<number | null>(null);
   const [totalMatching, setTotalMatching] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The filters the answer on screen was asked with, and those whose request failed.
+  const [answered, setAnswered] = useState<CatalogFilter | null>(null);
+  const [failedFor, setFailedFor] = useState<CatalogFilter | null>(null);
+  const [syncFailed, setSyncFailed] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState<CatalogSyncProgress | null>(null);
   const syncingRef = useRef(false);
@@ -143,21 +196,23 @@ export function Catalog({
 
   // Multi-select + batch actions. The selected map holds the full card object
   // (not just the id) so a selection survives pagination / scroll-out.
-  const [selected, setSelected] = useState<Map<number, CatalogAnime>>(new Map());
   const [batching, setBatching] = useState(false);
+  const viewTopRef = useRef<HTMLDivElement>(null);
+  const selection = useSelection<CatalogAnime>(batching, viewTopRef);
+  const { selecting: selectMode, selected, toggle, clear: clearSelected, end: endSelection } = selection;
   const [batchMsg, setBatchMsg] = useState<string | null>(null);
   /** Goes with the message: the first episode of the one title just started. */
   const [next, setNext] = useState<NextUp | null>(null);
 
-  const toggleSelect = useCallback((a: CatalogAnime) => {
-    setSelected((prev) => {
-      const next = new Map(prev);
-      if (next.has(a.id)) next.delete(a.id);
-      else next.set(a.id, a);
-      return next;
-    });
-    setBatchMsg(null);
-  }, []);
+  const batchingRef = useRef(false);
+  batchingRef.current = batching;
+  const toggleSelect = useCallback(
+    (a: CatalogAnime) => {
+      toggle(a.id, a);
+      if (!batchingRef.current) setBatchMsg(null);
+    },
+    [toggle]
+  );
 
   // "Quiero ver" is fully local (decide_catalog_card never scrapes), so the
   // decides may run concurrently.
@@ -167,7 +222,7 @@ export function Catalog({
     try {
       const cards = [...selected.values()];
       await Promise.all(cards.map((a) => decideCatalogCard(decideArgs(a, "Want"))));
-      setSelected(new Map());
+      endSelection();
       setBatchMsg(t("catalog.batchWantDone", { count: cards.length }));
     } catch (e) {
       setBatchMsg(t("errors.generic", { detail: String(e) }));
@@ -186,7 +241,7 @@ export function Catalog({
     try {
       const cards = [...selected.values()];
       const ids = await Promise.all(cards.map((a) => decideCatalogCard(decideArgs(a, "Seen"))));
-      setSelected(new Map());
+      endSelection();
       for (let i = 0; i < ids.length; i++) {
         setBatchMsg(t("catalog.linking", { current: i + 1, total: ids.length }));
         try {
@@ -228,7 +283,7 @@ export function Catalog({
       );
 
       if (clearSelection) {
-        setSelected(new Map());
+        endSelection();
       }
 
       // Started series show up in Pendientes: refresh its badge now, not at the next refresh.
@@ -269,6 +324,10 @@ export function Catalog({
       setBatching(false);
     }
   }
+
+  const watchRef = useRef(watchNow);
+  watchRef.current = watchNow;
+  const watch = useCallback((a: CatalogAnime, origin: Element) => void watchRef.current(a, origin), []);
 
   async function batchStart() {
     await runStartWatching([...selected.values()], true);
@@ -319,7 +378,7 @@ export function Catalog({
     async (lastPage: number) => {
       const seq = ++loadSeq.current;
       setLoading(true);
-      setError(null);
+      setFailedFor(null);
       setMoreFailed(false);
       try {
         const acc: CatalogAnime[] = [];
@@ -344,9 +403,11 @@ export function Catalog({
         setTotalSynced(synced);
         setTotalMatching(matching);
         setPage(reached);
+        setAnswered(filter);
       } catch (e) {
         if (seq !== loadSeq.current) return;
-        setError(t("errors.generic", { detail: String(e) }));
+        console.error("catalog load failed", e);
+        setFailedFor(filter);
       } finally {
         if (seq === loadSeq.current) setLoading(false);
       }
@@ -354,12 +415,14 @@ export function Catalog({
     [filter]
   );
 
+  const loadRef = useRef(loadThrough);
+  loadRef.current = loadThrough;
+
   // "Cargar más": append the next page onto what's already shown.
   const loadMore = useCallback(async () => {
     const targetPage = page + 1;
     const seq = ++loadSeq.current;
     setLoading(true);
-    setError(null);
     setMoreFailed(false);
     try {
       const result = await getAnimeCatalog(targetPage, filter);
@@ -371,7 +434,7 @@ export function Catalog({
       setPage(targetPage);
     } catch (e) {
       if (seq !== loadSeq.current) return;
-      setError(t("errors.generic", { detail: String(e) }));
+      console.error("catalog page failed", e);
       // Stops the infinite-scroll sentinel from retrying in a loop; the
       // "Cargar más" button is the manual retry.
       setMoreFailed(true);
@@ -432,6 +495,7 @@ export function Catalog({
   const runSync = useCallback(async () => {
     if (syncingRef.current) return;
     syncingRef.current = true;
+    setSyncFailed(false);
     setSyncing(true);
     setSyncProgress(null);
     try {
@@ -446,14 +510,16 @@ export function Catalog({
       clearShelfCache();
       setAiring(null);
       setAiringFailed(false);
-      await loadThrough(1);
+      // The filters may have changed while it synced: reload what they ask for now.
+      await loadRef.current(1);
     } catch (e) {
-      setError(t("errors.generic", { detail: String(e) }));
+      console.error("catalog sync failed", e);
+      setSyncFailed(true);
     } finally {
       setSyncing(false);
       syncingRef.current = false;
     }
-  }, [loadThrough, t]);
+  }, []);
 
   // One read for the hero and the first shelf, only while browse is on screen.
   const hasCatalog = (totalSynced ?? 0) > 0;
@@ -477,11 +543,13 @@ export function Catalog({
   const nowSecs = useNowSecs();
   const thisWeek = useMemo(() => (airing ? pickThisWeek(airing, nowSecs) : []), [airing, nowSecs]);
 
-  // The batch bar lives in results mode only: a selection must not linger
-  // invisibly while browsing and come back on the next search.
+  // Selecting lives in results mode only: a selection must not linger
+  // invisibly while browsing and come back on the next search. Other filters
+  // hide what was picked: as in the library, it is let go.
   useEffect(() => {
-    if (browse) setSelected(new Map());
-  }, [browse]);
+    if (browse) endSelection();
+    else clearSelected();
+  }, [browse, filter, endSelection, clearSelected]);
   const countdownText = useCountdownText();
 
   async function wantOne(a: CatalogAnime) {
@@ -496,7 +564,15 @@ export function Catalog({
     }
   }
 
-  const viewTopRef = useRef<HTMLDivElement>(null);
+  const answeredKind: Answered = answered === null ? null : isBrowseFilter(answered) ? "browse" : "results";
+  const view = catalogView({
+    browse,
+    answered: answeredKind,
+    current: answered === filter,
+    failed: failedFor === filter,
+  });
+  // Old results with nothing in them would read as "nothing found" for the new query.
+  const skeleton = view.show === "skeleton" || (view.stale && view.show === "results" && items.length === 0);
   function seeAll(apply: () => void) {
     apply();
     viewTopRef.current?.scrollIntoView({ block: "start" });
@@ -534,7 +610,6 @@ export function Catalog({
             value={tools.searchInput}
             onChange={tools.setSearchInput}
           />
-          {!browse && <SortSelect value={filters.sort} onChange={(sort) => patch({ sort })} />}
           <FiltersButton open={tools.drawerOpen} count={chips.length} onToggle={tools.toggleDrawer} />
           <Menu
             label={t("catalog.moreActions")}
@@ -560,20 +635,30 @@ export function Catalog({
         </div>
       )}
 
-      {error && (
-        <div className="empty">
-          {t("catalog.loadError")} {error}
-        </div>
+      {syncFailed && (
+        <p className="muted catalog-count" role="alert">
+          {t("catalog.loadError")}
+        </p>
       )}
 
       <div className={`cat-layout${tools.drawerOpen ? " with-drawer" : ""}`}>
         <div className="cat-main">
-          {!browse && (
+          {/* Not over the browse screen kept while the first answer comes: nothing there is a result. */}
+          {!browse && !(view.stale && view.show === "browse") && (
             <ActiveFilters
-              count={totalMatching !== null ? t("catalog.resultsCount", { count: totalMatching }) : null}
+              count={
+                !view.stale && view.show === "results" && totalMatching !== null
+                  ? t("catalog.resultsCount", { count: formatNumber(totalMatching) })
+                  : null
+              }
               chips={chips}
               onClear={clearFilters}
-            />
+            >
+              <SortSelect value={filters.sort} onChange={(sort) => patch({ sort })} />
+              {(selectMode || (view.show === "results" && items.length > 0)) && (
+                <SelectToggle selection={selection} busy={batching} className="btn btn-ghost btn-sm" />
+              )}
+            </ActiveFilters>
           )}
 
           {batchMsg && (
@@ -587,7 +672,14 @@ export function Catalog({
             </p>
           )}
 
-          {items.length === 0 && loading ? (
+          {view.show === "failed" ? (
+            <LoadFailed
+              onRetry={() => {
+                setAiringFailed(false);
+                void loadThrough(1);
+              }}
+            />
+          ) : skeleton ? (
             <PosterGridSkeleton />
           ) : totalSynced === 0 ? (
             <div className="empty">
@@ -598,8 +690,8 @@ export function Catalog({
                 </button>
               </div>
             </div>
-          ) : browse ? (
-            <div className="cat-browse">
+          ) : view.show === "browse" ? (
+            <div className={`cat-browse${view.stale ? " cat-stale" : ""}`} aria-busy={view.stale || undefined}>
               {thisWeek.length > 0 && (
                 <CatalogHero
                   items={thisWeek}
@@ -648,73 +740,56 @@ export function Catalog({
           ) : items.length === 0 ? (
             <div className="empty">{t("catalog.noResultsFiltered")}</div>
           ) : (
-            <>
-              {selected.size > 0 && (
-                <BatchBar label={t("catalog.selectedCount", { count: selected.size })}>
-                  <button className="btn btn-primary" onClick={batchStart} disabled={batching}>
-                    {t("catalog.batchStart")}
-                  </button>
-                  <button className="btn" onClick={batchWant} disabled={batching}>
-                    {t("catalog.batchWant")}
-                  </button>
-                  <button className="btn" onClick={batchSeen} disabled={batching}>
-                    {t("catalog.batchSeen")}
-                  </button>
-                  <button className="btn btn-ghost" onClick={() => setSelected(new Map())} disabled={batching}>
-                    {t("catalog.deselectAll")}
-                  </button>
-                </BatchBar>
-              )}
-              <div className="grid">
-                {items.map((a) => (
-                  <PosterCard
-                    key={a.id}
-                    title={a.title}
-                    coverUrl={a.cover_url}
-                    format={a.format}
-                    genres={a.genres}
-                    meta={posterMetaLine(t, { episodes: a.episodes, score: a.average_score })}
-                    selectable
-                    actionWhileSelectable
-                    action={
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={batching}
-                        onClick={(e) => void watchNow(a, e.currentTarget)}
-                      >
-                        {t("catalog.watchNow")}
-                      </button>
-                    }
-                    selected={selected.has(a.id)}
-                    onActivate={() => toggleSelect(a)}
-                    corner={
-                      <button
-                        type="button"
-                        className="card-info-btn"
-                        title={t("catalog.infoTitle")}
-                        aria-label={t("catalog.infoTitle")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          info(a, e.currentTarget);
-                        }}
-                        onKeyDown={stopCardEvent}
-                      >
-                        ℹ
-                      </button>
-                    }
-                  />
-                ))}
+            <div className={view.stale ? "cat-stale" : undefined} aria-busy={view.stale || undefined}>
+              <div className="select-stack">
+                {selectMode && (
+                  <BatchBar label={t("catalog.selectedCount", { count: selected.size })}>
+                    <button className="btn btn-primary" onClick={batchStart} disabled={batching || selected.size === 0}>
+                      {t("catalog.batchStart")}
+                    </button>
+                    <button className="btn" onClick={batchWant} disabled={batching || selected.size === 0}>
+                      {t("catalog.batchWant")}
+                    </button>
+                    <button className="btn" onClick={batchSeen} disabled={batching || selected.size === 0}>
+                      {t("catalog.batchSeen")}
+                    </button>
+                    <button className="btn btn-ghost" onClick={endSelection} disabled={batching || selected.size === 0}>
+                      {t("catalog.deselectAll")}
+                    </button>
+                  </BatchBar>
+                )}
+                <div className="grid">
+                  {items.map((a) => (
+                    <ResultCard
+                      key={a.id}
+                      anime={a}
+                      selecting={selectMode}
+                      selected={selected.has(a.id)}
+                      busy={batching}
+                      onToggle={toggleSelect}
+                      onWatch={watch}
+                      onInfo={info}
+                    />
+                  ))}
+                </div>
               </div>
 
-              <LoadMore
-                hasMore={hasNextPage}
-                loading={loading}
-                failed={moreFailed}
-                shown={items.length}
-                onMore={loadMore}
-              />
-            </>
+              {moreFailed && (
+                <p className="muted cat-shelf-note" role="alert">
+                  {t("catalog.loadError")}
+                </p>
+              )}
+              {/* A page more of old rows would be appended to them. */}
+              {!view.stale && (
+                <LoadMore
+                  hasMore={hasNextPage}
+                  loading={loading}
+                  failed={moreFailed}
+                  shown={items.length}
+                  onMore={loadMore}
+                />
+              )}
+            </div>
           )}
         </div>
 

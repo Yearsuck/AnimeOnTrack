@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { listen } from "@tauri-apps/api/event";
 import { BackLevel, useBackLayer } from "./lib/backStack";
 import { UndoToast, type ToastContent } from "./components/UndoToast";
+import { UNDO_MS, useMarkUndo } from "./components/useMarkUndo";
 import { Onboarding } from "./views/Onboarding";
 import { AiringGrid } from "./views/AiringGrid";
 import { Pending } from "./views/Pending";
@@ -16,6 +17,7 @@ import { ShortcutsOverlay } from "./views/ShortcutsOverlay";
 import { UpdateBanner } from "./views/UpdateBanner";
 import { Tutorial } from "./views/Tutorial";
 import { FinishedPrompt } from "./components/FinishedPrompt";
+import { FinishedShow } from "./components/FinishedShow";
 import { LaunchHost } from "./components/LaunchOverlay";
 import {
   TUTORIAL_AFTER_SPLASH_MS,
@@ -56,7 +58,8 @@ import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
 import { runCatalogMaintenance, type MaintenanceSteps } from "./lib/catalogMaintenance";
 import { useIdlePreload } from "./lib/useIdlePreload";
-import type { LibraryImportReport, Manga } from "./api";
+import type { LibraryImportReport, Manga, Marked } from "./api";
+import { useReturnFocus } from "./lib/useReturnFocus";
 import { addedMessage } from "./lib/starter";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
@@ -65,6 +68,7 @@ import { MangaLibraryView } from "./views/manga/MangaLibraryView";
 import { MangaCatalogView } from "./views/manga/MangaCatalogView";
 import { MangaReader } from "./views/manga/MangaReader";
 import { mangaFormat } from "./lib/mangaFormat";
+import { Icon } from "./components/Icon";
 import "./styles/manga.css";
 
 const loadLibrary = () => import("./views/Library");
@@ -283,6 +287,14 @@ export default function App() {
   const [mangaVersion, setMangaVersion] = useState(0);
   const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
   const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
+  // Here and not in the reader: closing it must not take the Undo away.
+  const readerUndo = useMarkUndo(mangaChanged);
+  const offerReaderUndo = readerUndo.offer;
+  const onReaderMark = useCallback((marked: Marked) => offerReaderUndo(marked, true), [offerReaderUndo]);
+  // The screen under a title page or the reader is still there, but neither Tab nor a screen reader
+  // may reach its buttons.
+  const covered = selected !== null || mangaId !== null || reading !== null;
+  useReturnFocus(covered);
   const readingRef = useRef(false);
   readingRef.current = reading !== null;
   const closeReader = useCallback(() => {
@@ -837,7 +849,7 @@ export default function App() {
     ),
   };
 
-  const refreshWord = t("common.refresh").replace(/^↻\s*/, "");
+  const refreshWord = t("common.refresh");
   const quickActions: QuickAction[] = [
     { id: "pending", label: t("nav.pending"), keys: "1", run: () => navigate("pending") },
     { id: "airing", label: t("nav.airing"), keys: "2", run: () => navigate("airing") },
@@ -882,11 +894,14 @@ export default function App() {
       {short && <span className="tab-label tab-short">{short}</span>}
       {id === "pending" && pending > 0 && (
         <span className="badge" ref={badgeRef}>
-          {pending}
+          {/* The bar has no room for more digits in a small window. */}
+          {pending > 999 ? "999+" : pending}
         </span>
       )}
     </button>
   );
+
+  const readerToast = <UndoToast toast={readerUndo.toast} duration={UNDO_MS} onClose={readerUndo.close} />;
 
   return (
     <div className="app-shell">
@@ -895,7 +910,7 @@ export default function App() {
           drag the window; double-clicking them maximizes, same as a native bar.
           Interactive children (tabs, buttons) don't carry the attribute, so
           clicks on them never start a drag. */}
-      <div className="topbar" data-tauri-drag-region={dragProp}>
+      <div className="topbar" data-tauri-drag-region={dragProp} inert={reading !== null}>
         <div className="brand" data-tauri-drag-region={dragProp}>
           <img className="brand-logo" src="/app-icon.png" alt="" width={26} height={26} />
           <span className="brand-name">AnimeOnTrack</span>
@@ -911,7 +926,7 @@ export default function App() {
         <div className="spacer" data-tauri-drag-region={dragProp} />
         {!isMobile && (
           <button type="button" className="btn btn-ghost topbar-quick" onClick={() => setQuickOpen(true)} disabled={tutorial !== null} aria-label={t("quick.title")}>
-            <span aria-hidden="true">⌕</span>
+            <Icon name="search" />
             <kbd className="shortcuts-key">Ctrl K</kbd>
           </button>
         )}
@@ -933,7 +948,7 @@ export default function App() {
             busy={refreshing}
             idle={
               <>
-                <span aria-hidden="true">↻</span>
+                <Icon name="refresh" />
                 <span className="topbar-word"> {refreshWord}</span>
               </>
             }
@@ -951,7 +966,7 @@ export default function App() {
         data-sdir={sectionDir ?? undefined}
       >
         {view === "pending" && (
-          <div className="view-panel view-enter" ref={panelRef}>
+          <div className="view-panel view-enter" ref={panelRef} inert={covered}>
             <ErrorBoundary name="pending" resetKey={kind}>
             {kind === "manga" ? (
               <MangaPendingList
@@ -975,7 +990,7 @@ export default function App() {
           </div>
         )}
         {view === "airing" && (
-          <div className="view-panel view-enter" ref={panelRef}>
+          <div className="view-panel view-enter" ref={panelRef} inert={covered}>
             <ErrorBoundary name="airing">
             <AiringGrid
               onOpenSeries={openSeries}
@@ -987,7 +1002,7 @@ export default function App() {
           </div>
         )}
         {view === "library" && (
-          <div className="view-panel view-enter" ref={panelRef}>
+          <div className="view-panel view-enter" ref={panelRef} inert={covered}>
             <ErrorBoundary name="library" resetKey={kind}>
             {kind === "manga" ? (
               <MangaLibraryView
@@ -1012,7 +1027,7 @@ export default function App() {
           </div>
         )}
         {view === "catalog" && (
-          <div className="view-panel view-enter" ref={panelRef}>
+          <div className="view-panel view-enter" ref={panelRef} inert={covered}>
             <ErrorBoundary name="catalog" resetKey={kind}>
             {kind === "manga" ? (
               <MangaCatalogView version={mangaVersion} onOpen={openManga} onChanged={mangaChanged} />
@@ -1043,7 +1058,7 @@ export default function App() {
           </div>
         )}
         {statsVisited.manga && (
-          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "manga"}>
+          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "manga"} inert={covered}>
             <ErrorBoundary name="manga-stats">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <MangaStatsView
@@ -1056,7 +1071,7 @@ export default function App() {
           </div>
         )}
         {statsVisited.anime && (
-          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "anime"}>
+          <div className="view-panel view-enter" hidden={view !== "stats" || kind !== "anime"} inert={covered}>
             <ErrorBoundary name="stats">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Stats
@@ -1069,7 +1084,7 @@ export default function App() {
           </div>
         )}
         {view === "settings" && (
-          <div className="view-panel view-enter" ref={panelRef}>
+          <div className="view-panel view-enter" ref={panelRef} inert={covered}>
             <ErrorBoundary name="settings">
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <Settings onSiteChanged={onSiteChanged} onReplayTutorial={startTutorial} onAddSeen={openStarter} />
@@ -1079,7 +1094,7 @@ export default function App() {
         )}
 
         {mangaId !== null && (
-          <div className="view-panel view-enter">
+          <div className="view-panel view-enter" inert={selected !== null || reading !== null}>
             {mangaTrail.map((_, i) => (
               <MangaBackStep key={i} onBack={mangaBack} />
             ))}
@@ -1104,12 +1119,13 @@ export default function App() {
                 including Pendientes, whose list it can invalidate by marking
                 episodes seen. `onPendingDataChanged` reloads that list
                 underneath, so closing the overlay reveals the real state
-                instead of the rows it just cleared. */}
+                instead of the rows it just cleared, and the library and the
+                season grid with them. */}
             <Suspense fallback={<ViewSkeleton label={t("common.loading")} />}>
               <DetailView
                 series={selected}
                 onBack={closeSeries}
-                onChanged={onPendingDataChanged}
+                onChanged={onQuickChanged}
                 onOpenSeries={openSeries}
               />
             </Suspense>
@@ -1121,6 +1137,7 @@ export default function App() {
         <Suspense fallback={null}>
           <QuickSearch
             open={quickOpen}
+            kind={kind}
             actions={quickActions}
             onClose={closeQuick}
             onOpenSeries={openQuickSeries}
@@ -1141,18 +1158,20 @@ export default function App() {
         </Suspense>
       )}
       <UndoToast toast={toast} onClose={() => setToast(null)} />
+      {!reading && readerToast}
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <UpdateBanner />
       <FinishedPrompt onChanged={onQuickChanged} />
+      <FinishedShow onOpenSeries={openQuickSeries} onChanged={onQuickChanged} />
       <LaunchHost />
       {reading && (
         <ErrorBoundary name="manga-reader" fixed onBack={closeReader} backLabel={t("common.close")} resetKey={`${reading.manga.anilist_id}:${reading.number}`}>
           {mangaFormat(reading.manga.country, reading.manga.format) === "novel" ? (
             <Suspense fallback={null}>
-              <NovelReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+              <NovelReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} onMarked={onReaderMark} overlay={readerToast} version={mangaVersion} />
             </Suspense>
           ) : (
-            <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} />
+            <MangaReader manga={reading.manga} number={reading.number} onClose={closeReader} onChanged={mangaChanged} onMarked={onReaderMark} overlay={readerToast} />
           )}
         </ErrorBoundary>
       )}

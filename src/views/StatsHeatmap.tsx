@@ -9,6 +9,7 @@ import {
   getMonthBoundaries,
   getHeatmapYearStats,
 } from "./stats/heatmapLayout";
+import { Icon } from "../components/Icon";
 
 const SHORT_DAY = { day: "numeric", month: "short" } as const;
 const FULL_DAY = { weekday: "long", year: "numeric", month: "long", day: "numeric" } as const;
@@ -246,7 +247,7 @@ export function StatsHeatmap({
             aria-label={t("stats.heatmapPrevYear")}
             title={t("stats.heatmapPrevYear")}
           >
-            ‹
+            <Icon name="left" />
           </button>
           <select
             id="heatmap-year"
@@ -269,7 +270,7 @@ export function StatsHeatmap({
             aria-label={t("stats.heatmapNextYear")}
             title={t("stats.heatmapNextYear")}
           >
-            ›
+            <Icon name="right" />
           </button>
         </div>
       </div>

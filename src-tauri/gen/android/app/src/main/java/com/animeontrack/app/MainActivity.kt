@@ -60,6 +60,11 @@ class MainActivity : TauriActivity() {
       val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
       val bottom = maxOf(bars.bottom, ime.bottom)
       v.setPadding(bars.left, bars.top, bars.right, bottom)
+      // The page hides its tab bar while typing (mobile.css).
+      appWebView?.evaluateJavascript(
+        "document.documentElement.toggleAttribute('data-ime', ${ime.bottom > 0})",
+        null
+      )
       WindowInsetsCompat.CONSUMED
     }
   }

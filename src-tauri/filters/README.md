@@ -14,7 +14,7 @@
 
 On Windows the app downloads the same lists again every four days (`src/ad_block/lists.rs`) and keeps them in `<app data>/filters`. The copy here covers the first run, a failed download and Linux.
 
-Rules written as a full regular expression (`/.../`), three of `aot.txt` among them, do nothing on Linux: WebKit content filters cannot express them and the conversion leaves them out.
+Rules written as a full regular expression (`/.../`), four of `aot.txt` among them, do nothing on Linux: WebKit content filters cannot express them and the conversion leaves them out.
 
 To refresh the copy before a release, run this and set `BUNDLED_AT` in `src/ad_block/lists.rs` to the day:
 

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { Icon } from "../Icon";
 
 /** "Descargas offline" of a title, anime or manga: what there is, what to add, and clear it all. */
 export function DownloadPanel({
@@ -10,15 +11,21 @@ export function DownloadPanel({
   hint,
   message,
   onDeleteAll,
+  onStop,
+  onRetry,
 }: {
   downloaded: number;
   active: number;
   failed: number;
   /** The buttons that download. */
   children: ReactNode;
-  hint: string;
+  /** What deleting does, once there is something to delete. */
+  hint?: string;
   message?: string | null;
   onDeleteAll: () => Promise<unknown>;
+  /** With it, the queue is stopped apart and deleting is only about what is finished. */
+  onStop?: () => void;
+  onRetry?: () => void;
 }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
@@ -28,6 +35,8 @@ export function DownloadPanel({
     active > 0 && t("download.statusActive", { count: active }),
     failed > 0 && t("download.statusFailed", { count: failed }),
   ].filter(Boolean);
+
+  const deletable = downloaded + failed + (onStop ? 0 : active);
 
   async function deleteAll() {
     setDeleting(true);
@@ -47,7 +56,17 @@ export function DownloadPanel({
       </div>
       <div className="dl-panel-actions">
         {children}
-        {downloaded + active + failed > 0 &&
+        {onStop && active > 0 && (
+          <button type="button" className="btn" onClick={onStop}>
+            {t("download.stopAll", { count: active })}
+          </button>
+        )}
+        {onRetry && failed > 0 && (
+          <button type="button" className="btn" onClick={onRetry}>
+            {t("download.retryFailed", { count: failed })}
+          </button>
+        )}
+        {deletable > 0 &&
           (confirming ? (
             <>
               <button type="button" className="btn btn-danger" disabled={deleting} onClick={() => void deleteAll()}>
@@ -59,11 +78,11 @@ export function DownloadPanel({
             </>
           ) : (
             <button type="button" className="btn" onClick={() => setConfirming(true)}>
-              {t("download.deleteAll", { count: downloaded + active + failed })}
+              <Icon name="trash" /> {t("download.deleteAll", { count: deletable })}
             </button>
           ))}
       </div>
-      <p className="dl-panel-hint">{hint}</p>
+      {hint && <p className="dl-panel-hint">{hint}</p>}
       {message && (
         <p className="dl-panel-msg" role="status">
           {message}

@@ -247,7 +247,8 @@ html[data-platform="mobile"] .starter-onboard {
     top: calc(-1 * var(--sp-4));
   }
   .starter-grid {
-    grid-template-columns: repeat(3, 1fr);
+    /* 0, not auto: each card declares a 270px intrinsic width (content-visibility). */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .starter-foot {
     padding-inline: var(--sp-3);

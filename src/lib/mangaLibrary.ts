@@ -1,4 +1,4 @@
-import type { MangaLibraryItem } from "../api";
+import type { MangaLibraryItem, NovelProgress } from "../api";
 import { mangaFormat, type MangaFormat } from "./mangaFormat";
 import { MANGA_STATUSES, normalizeStatus, type MangaStatus } from "./mangaHome";
 import { matchesGenres, genreFilterCount, NO_GENRES, type GenreFilterState } from "./genreFilter";
@@ -44,6 +44,20 @@ export function filtersActive(f: MangaLibraryFilters): boolean {
     f.onlyNew ||
     genreFilterCount(f.genres) > 0
   );
+}
+
+/**
+ * Light novels have no chapter list, so their counts come as zero: this puts the volumes or chapters
+ * read in their place, for the filters and the order to treat them like the rest.
+ */
+export function withNovelCounts(items: MangaLibraryItem[], novels: ReadonlyMap<number, NovelProgress>): MangaLibraryItem[] {
+  if (novels.size === 0) return items;
+  return items.map((it) => {
+    const novel = novels.get(it.manga.id);
+    if (!novel) return it;
+    const total = novel.total ?? 0;
+    return { ...it, read_count: novel.read, total, unread: Math.max(0, total - novel.read) };
+  });
 }
 
 /** Everything except the status tab, so tab counts never promise rows the grid will not show. */

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BASELINE = 36; // frozen after the PR 6 token migration
+const BASELINE = 34; // frozen after the PR 6 token migration
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const files = [

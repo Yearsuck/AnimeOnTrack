@@ -13,13 +13,17 @@ import { FilterDrawer } from "../../components/catalog/FilterDrawer";
 import { HeroBanner } from "../../components/catalog/HeroBanner";
 import { genreLabel } from "../../lib/genreLabel";
 import { ActiveFilters, FiltersButton, GenreTiles, LoadMore } from "../../components/catalog/Results";
+import { LoadFailed } from "../../components/LoadFailed";
 import { Shelf } from "../../components/catalog/Shelf";
 import { useCatalogFilters, type CatalogFilterMemory } from "../../components/catalog/useCatalogFilters";
 import { SortSelect } from "../../components/filters";
-import { PosterCard, stopCardEvent } from "../../components/PosterCard";
+import { PosterCard } from "../../components/PosterCard";
 import { SearchField } from "../../components/SearchField";
 import { PosterGridSkeleton } from "../../components/Skeletons";
 import { useT } from "../../i18n";
+import { catalogView } from "../../components/catalog/catalogView";
+import { useSelection } from "../../lib/useSelection";
+import { SelectToggle } from "../../components/SelectToggle";
 import { BackLevel, useBackLayer } from "../../lib/backStack";
 import { createFilterCache } from "../../lib/createFilterCache";
 import { fuzzyDate, mangaFormatText, mangaMetaLine } from "../../lib/mangaCard";
@@ -112,8 +116,10 @@ export function MangaCatalogView({
   const [rails, setRails] = useState<Partial<Record<RailId, CatalogManga[] | "error">>>({});
   // Null until known: following again would reset a title's reading status.
   const [followed, setFollowed] = useState<Set<number> | null>(null);
-  const [selected, setSelected] = useState<Map<number, CatalogManga>>(new Map());
   const [busy, setBusy] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const selection = useSelection<CatalogManga>(busy, pageRef);
+  const { selecting: selectMode, selected, clear: clearSelected, end: endSelection } = selection;
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -137,11 +143,13 @@ export function MangaCatalogView({
       }
     );
   }, []);
+  const noRails = RAILS.every((rail) => rails[rail] === "error");
   // Stored rails come at once; missing ones share a single AniList request in the backend.
-  useEffect(() => {
+  const loadHome = useCallback(() => {
     RAILS.forEach(loadRail);
     mangaGenres().then(setGenres, (err) => console.error("manga genres failed", err));
   }, [loadRail]);
+  useEffect(loadHome, [loadHome]);
   // An old rail is shown first and refreshed behind: swap it in when the new one arrives.
   useWebCacheRefresh((key) => {
     const rail = RAILS.find((r) => key === `manga:rail2:${r}::1`);
@@ -150,6 +158,9 @@ export function MangaCatalogView({
 
   // ---- results ----
   const [items, setItems] = useState<CatalogManga[]>([]);
+  // The request the rows on screen answer ("" for the browse screen).
+  const [answered, setAnswered] = useState<string | null>(null);
+  const [failedFor, setFailedFor] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -162,11 +173,13 @@ export function MangaCatalogView({
       const mine = ++run.current;
       setLoading(true);
       setError(null);
+      if (next === 1) setFailedFor(null);
       mangaCatalogPage(JSON.parse(requestKey) as MangaCatalogFilter, next).then(
         (res) => {
           if (mine !== run.current) return;
           setItems((prev) => mergePage(next === 1 ? [] : prev, res.items));
           setPage(next);
+          setAnswered(requestKey);
           setHasMore(res.has_next_page && res.items.length > 0);
           setLoading(false);
         },
@@ -174,6 +187,7 @@ export function MangaCatalogView({
           if (mine !== run.current) return;
           console.error("manga results failed", err);
           setError(t(/rate-limited/i.test(String(err)) ? "manga.busy" : "manga.searchFailed"));
+          if (next === 1) setFailedFor(requestKey);
           setLoading(false);
         }
       );
@@ -182,11 +196,13 @@ export function MangaCatalogView({
   );
   useEffect(() => {
     if (browse) {
-      setSelected(new Map());
+      endSelection();
+      setAnswered("");
       return;
     }
-    setItems([]);
-    setHasMore(false);
+    clearSelected();
+    setFailedFor(null);
+    setError(null);
     setLoading(true);
     // Every answer is a request to AniList, which limits them: a few filters picked in a row are one.
     const timer = setTimeout(() => load(1), FILTER_WAIT_MS);
@@ -194,7 +210,13 @@ export function MangaCatalogView({
       clearTimeout(timer);
       run.current++;
     };
-  }, [browse, load]);
+  }, [browse, load, clearSelected, endSelection]);
+  const view = catalogView({
+    browse,
+    answered: answered === null ? null : answered === "" ? "browse" : "results",
+    current: browse || answered === requestKey,
+    failed: failedFor === requestKey,
+  });
   const shown = filters.hideWatched ? items.filter((m) => !followed?.has(m.id)) : items;
 
   // Back leaves the results; the detail screen's overlay layer stays above this one.
@@ -218,7 +240,7 @@ export function MangaCatalogView({
         },
         (current, total) => setMessage(t("mangaCat.adding", { current, total }))
       );
-      setSelected(new Map());
+      endSelection();
       const { started, problems } = summarizeStart(counts);
       setMessage(
         problems
@@ -234,24 +256,19 @@ export function MangaCatalogView({
   }
 
   function toggleSelect(m: CatalogManga) {
-    setSelected((prev) => {
-      const next = new Map(prev);
-      if (!next.delete(m.id)) next.set(m.id, m);
-      return next;
-    });
-    setMessage(null);
+    selection.toggle(m.id, m);
+    if (!busy) setMessage(null);
   }
 
-  const topRef = useRef<HTMLDivElement>(null);
   function seeAll(next: Partial<CatalogFilterState>) {
     patch(next);
-    topRef.current?.scrollIntoView({ block: "start" });
+    pageRef.current?.scrollIntoView({ block: "start" });
   }
 
   const trending = Array.isArray(rails.trending) ? rails.trending.slice(0, HERO_SIZE) : [];
 
   return (
-    <div className="page cat-page" ref={topRef}>
+    <div className="page cat-page" ref={pageRef}>
       <div className="page-head cat-head">
         <h2 className="page-title">{t("nav.catalog")}</h2>
         <div className="cat-head-tools">
@@ -263,28 +280,32 @@ export function MangaCatalogView({
             value={filter.searchInput}
             onChange={filter.setSearchInput}
           />
-          {!browse && (
-            <SortSelect
-              value={filters.sort === "popular_all" ? "popularity" : filters.sort}
-              onChange={(sort) => patch({ sort })}
-              options={sortOptions}
-            />
-          )}
           <FiltersButton open={filter.drawerOpen} count={filter.chips.length} onToggle={filter.toggleDrawer} />
         </div>
       </div>
 
       <div className={`cat-layout${filter.drawerOpen ? " with-drawer" : ""}`}>
         <div className="cat-main">
-          {!browse && <ActiveFilters chips={filter.chips} onClear={filter.clear} />}
+          {!browse && !(view.stale && view.show === "browse") && (
+            <ActiveFilters chips={filter.chips} onClear={filter.clear}>
+              <SortSelect
+                value={filters.sort === "popular_all" ? "popularity" : filters.sort}
+                onChange={(sort) => patch({ sort })}
+                options={sortOptions}
+              />
+              {(selectMode || (view.show === "results" && shown.length > 0)) && (
+                <SelectToggle selection={selection} busy={busy} className="btn btn-ghost btn-sm" />
+              )}
+            </ActiveFilters>
+          )}
           {message && (
             <p className="muted catalog-count" role="status">
               {message}
             </p>
           )}
 
-          {browse ? (
-            <div className="cat-browse">
+          {view.show === "browse" ? (
+            <div className={`cat-browse${view.stale ? " cat-stale" : ""}`} aria-busy={view.stale || undefined}>
               {trending.length > 0 && (
                 <HeroBanner
                   label={t("mangaCat.featured")}
@@ -332,7 +353,9 @@ export function MangaCatalogView({
                   }}
                 />
               )}
-              {RAILS.map((rail) => {
+              {/* They share one request: when it fails they all do, and once is enough to say it. */}
+              {noRails && <LoadFailed onRetry={loadHome} />}
+              {!noRails && RAILS.map((rail) => {
                 const state = rails[rail];
                 if (Array.isArray(state) && !state.length) return null;
                 const title = t(`mangaCat.rail.${rail}`);
@@ -370,9 +393,9 @@ export function MangaCatalogView({
               })}
               <GenreTiles genres={genres} onPick={(g) => seeAll({ selectedGenres: [g] })} />
             </div>
-          ) : items.length === 0 && loading ? (
+          ) : view.show === "skeleton" || (view.stale && items.length === 0) ? (
             <PosterGridSkeleton />
-          ) : error && items.length === 0 ? (
+          ) : view.show === "failed" ? (
             <div className="empty" role="alert">
               {error}
               <div className="empty-actions">
@@ -381,66 +404,64 @@ export function MangaCatalogView({
                 </button>
               </div>
             </div>
-          ) : items.length === 0 ? (
+          ) : items.length === 0 || (shown.length === 0 && !hasMore) ? (
             <div className="empty">{t("catalog.noResultsFiltered")}</div>
           ) : (
-            <>
-              {selected.size > 0 && (
-                <BatchBar label={t("catalog.selectedCount", { count: selected.size })}>
-                  <button className="btn btn-primary" onClick={() => follow([...selected.values()], "reading")} disabled={busy}>
-                    {t("mangaCat.startReading")}
-                  </button>
-                  <button className="btn" onClick={() => follow([...selected.values()], "planned")} disabled={busy}>
-                    {t("mangaCat.want")}
-                  </button>
-                  <button className="btn btn-ghost" onClick={() => setSelected(new Map())} disabled={busy}>
-                    {t("catalog.deselectAll")}
-                  </button>
-                </BatchBar>
-              )}
-              <div className="grid">
-                {shown.map((m) => (
-                  <PosterCard
-                    key={m.id}
-                    title={m.title}
-                    coverUrl={m.cover_url}
-                    formatText={mangaFormatText(t, m)}
-                    genres={m.genres ?? []}
-                    meta={mangaMetaLine(t, m)}
-                    selectable
-                    selected={selected.has(m.id)}
-                    onActivate={() => toggleSelect(m)}
-                    corner={
-                      <button
-                        type="button"
-                        className="card-info-btn"
-                        title={t("mangaCat.openDetail")}
-                        aria-label={t("mangaCat.openDetail")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpen(m.id);
-                        }}
-                        onKeyDown={stopCardEvent}
-                      >
-                        ℹ
-                      </button>
-                    }
-                  />
-                ))}
+            <div className={view.stale ? "cat-stale" : undefined} aria-busy={view.stale || undefined}>
+              <div className="select-stack">
+                {selectMode && (
+                  <BatchBar label={t("catalog.selectedCount", { count: selected.size })}>
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => follow([...selected.values()], "reading")}
+                      disabled={busy || selected.size === 0}
+                    >
+                      {t("mangaCat.startReading")}
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => follow([...selected.values()], "planned")}
+                      disabled={busy || selected.size === 0}
+                    >
+                      {t("mangaCat.want")}
+                    </button>
+                    <button className="btn btn-ghost" onClick={endSelection} disabled={busy || selected.size === 0}>
+                      {t("catalog.deselectAll")}
+                    </button>
+                  </BatchBar>
+                )}
+                <div className="grid">
+                  {shown.map((m) => (
+                    <PosterCard
+                      key={m.id}
+                      title={m.title}
+                      coverUrl={m.cover_url}
+                      formatText={mangaFormatText(t, m)}
+                      genres={m.genres ?? []}
+                      meta={mangaMetaLine(t, m)}
+                      selectable={selectMode}
+                      selected={selected.has(m.id)}
+                      onActivate={() => (selectMode ? toggleSelect(m) : onOpen(m.id))}
+                      onCheck={() => toggleSelect(m)}
+                    />
+                  ))}
+                </div>
               </div>
-              {error && (
+              {error && !view.stale && (
                 <p className="muted cat-shelf-note" role="alert">
                   {error}
                 </p>
               )}
-              <LoadMore
-                hasMore={hasMore}
-                loading={loading}
-                failed={error !== null}
-                shown={shown.length}
-                onMore={() => load(page + 1)}
-              />
-            </>
+              {!view.stale && (
+                <LoadMore
+                  hasMore={hasMore}
+                  loading={loading}
+                  failed={error !== null}
+                  shown={shown.length}
+                  onMore={() => load(page + 1)}
+                />
+              )}
+            </div>
           )}
         </div>
 

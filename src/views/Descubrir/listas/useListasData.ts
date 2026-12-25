@@ -57,11 +57,11 @@ export function useListasData(): UseListasDataReturn {
       } else {
         setMetaMap(new Map());
       }
+      loadedOnceRef.current = true;
     } catch (err) {
       console.error("Failed to load Discover lists", err);
       setError(String(err));
     } finally {
-      loadedOnceRef.current = true;
       setLoading(false);
     }
   }, []);

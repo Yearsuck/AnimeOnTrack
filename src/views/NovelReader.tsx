@@ -1,13 +1,14 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   novelChapterText,
   novelMarkRead,
   type Manga,
+  type Marked,
   type NovelChapterText,
 } from "../api";
 import { useT } from "../i18n";
 import { useBackLayer } from "../lib/backStack";
-import { entryAfter, entryBefore, markedThrough, novelEntries, novelSourceName } from "../lib/novelChapters";
+import { chapterHeading, entryAfter, entryBefore, markedThrough, novelEntries, novelSourceName } from "../lib/novelChapters";
 import {
   NOVEL_LIMITS,
   DEFAULT_NOVEL_PREFS,
@@ -20,9 +21,10 @@ import {
   scrollFraction,
   type NovelPrefs,
 } from "../lib/novelReaderPrefs";
-import { handledKey, lookupState, mayRemember, scrollKeyCounts, shouldAutoMark } from "../lib/novelReaderGate";
+import { barIsDragged, handledKey, lookupState, mayRemember, onScrollBar, scrollKeyCounts, shouldAutoMark } from "../lib/novelReaderGate";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { useNovelChapters } from "../lib/useNovelChapters";
+import { Icon } from "../components/Icon";
 import "../styles/reader.css";
 import "../styles/novel-reader.css";
 
@@ -34,11 +36,19 @@ export function NovelReader({
   number,
   onClose,
   onChanged,
+  onMarked,
+  overlay,
+  version,
 }: {
   manga: Pick<Manga, "id" | "title">;
   number: string;
   onClose: () => void;
   onChanged: () => void;
+  onMarked: (marked: Marked) => void;
+  /** Shown over the reader, inside its focus: the Undo of a mark. */
+  overlay?: ReactNode;
+  /** Moves when marks change, also by an Undo. */
+  version: number;
 }) {
   const t = useT();
   const { list, setList, failed: listFailed, load: reloadList, entries, language } = useNovelChapters(manga.id);
@@ -72,6 +82,15 @@ export function NovelReader({
   // Not found only once every source has answered.
   const lookup = lookupState(listLoaded && (!!entry || !list.refreshing), listFailed, !!entry);
 
+  const seenVersion = useRef(version);
+  useEffect(() => {
+    if (seenVersion.current === version) return;
+    seenVersion.current = version;
+    // What was taken back can be marked again.
+    sent.current.clear();
+    void reloadList();
+  }, [version, reloadList]);
+
   // Depends on the chapter, not on the list object: marking read replaces the list.
   useEffect(() => {
     if (!listLoaded || !chapterId) return;
@@ -99,6 +118,8 @@ export function NovelReader({
   readyRef.current = ready;
   /** The reader scrolled since the text was placed; a restored position is not that. */
   const lastInput = useRef<number | null>(null);
+  /** Scrolls since the button went down on the scroll bar; null while it is not held. */
+  const barScrolls = useRef<number | null>(null);
   const pendingSave = useRef<{ chapter: string; fraction: number } | null>(null);
 
   // Resume where this chapter was left, once its text is on screen.
@@ -145,7 +166,8 @@ export function NovelReader({
       if (sent.current.has(chapterNumber)) return;
       sent.current.add(chapterNumber);
       novelMarkRead(manga.id, chapterNumber, language).then(
-        () => {
+        (marked) => {
+          onMarked(marked);
           setList((l) => (l ? { ...l, read: markedThrough(novelEntries(l, language), chapterNumber).filter((e) => e.read).map((e) => e.number) } : l));
           setMarkErrorFor((f) => (f === chapterNumber ? null : f));
           onChangedRef.current();
@@ -157,12 +179,13 @@ export function NovelReader({
         }
       );
     },
-    [manga.id, language, setList]
+    [manga.id, language, setList, onMarked]
   );
 
   function onScroll() {
     const stage = stageRef.current;
     if (!stage || !readyRef.current) return;
+    if (barScrolls.current !== null && barIsDragged(++barScrolls.current)) lastInput.current = performance.now();
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(remember, 250);
     pendingSave.current = {
@@ -225,6 +248,18 @@ export function NovelReader({
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // The bar may be let go anywhere, and not every engine tells: a key or a move without the button ends it too.
+  useEffect(() => {
+    const letGo = (e: Event) => {
+      if (e.type !== "pointermove" || !(e as PointerEvent).buttons) barScrolls.current = null;
+    };
+    const events = ["pointerup", "pointercancel", "pointermove", "keydown", "blur"];
+    for (const name of events) window.addEventListener(name, letGo, true);
+    return () => {
+      for (const name of events) window.removeEventListener(name, letGo, true);
+    };
   }, []);
 
   function change(key: keyof NovelPrefs, value: number) {
@@ -347,13 +382,16 @@ export function NovelReader({
 
   return (
     <div ref={rootRef} className="reader novel-reader" role="dialog" aria-modal="true" aria-label={manga.title} style={style}>
+      {overlay}
       <header className={`reader-bar reader-top${chrome || settings || !text ? "" : " reader-hidden"}`}>
         <button type="button" className="btn btn-ghost reader-button" onClick={close} aria-label={t("reader.close")}>
-          ‹
+          <Icon name="left" />
         </button>
         <div className="reader-heading">
           <h2 className="reader-title">{manga.title}</h2>
-          <span className="reader-chapter">{t("reader.chapter", { number: current })}</span>
+          <span className="reader-chapter">
+            {(entry && chapterHeading(entry)) ?? t("reader.chapter", { number: current })}
+          </span>
         </div>
         <button type="button" className="btn btn-ghost reader-button" disabled={!text || isRead} onClick={() => markRead(current)}>
           {t(isRead ? "novel.markedRead" : "novel.markRead")}
@@ -372,6 +410,11 @@ export function NovelReader({
         className="reader-stage novel-stage"
         tabIndex={-1}
         onScroll={onScroll}
+        onPointerDown={(e) => {
+          const stage = e.currentTarget;
+          const bar = onScrollBar(e.clientX, stage.getBoundingClientRect().left, stage.clientWidth);
+          barScrolls.current = bar && e.button === 0 ? 0 : null;
+        }}
         onTouchMove={() => {
           lastInput.current = performance.now();
           setChrome(false);
@@ -388,13 +431,13 @@ export function NovelReader({
       </div>
       <footer className={`reader-bar reader-bottom${chrome || settings || !text ? "" : " reader-hidden"}`}>
         <button type="button" className="btn btn-ghost reader-button" disabled={!prev} aria-label={t("novel.prevAria")} onClick={() => go(prev?.number)}>
-          ‹ {t("novel.prev")}
+          <Icon name="left" /> {t("novel.prev")}
         </button>
         <span className="reader-counter tabular" aria-live="polite">
           {t("reader.chapter", { number: current })}
         </span>
         <button type="button" className="btn btn-ghost reader-button" disabled={!next} aria-label={t("novel.nextAria")} onClick={() => go(next?.number)}>
-          {t("novel.next")} ›
+          {t("novel.next")} <Icon name="right" />
         </button>
       </footer>
       {settings && (

@@ -13,6 +13,9 @@ export function readerMode(country: string | null): ReaderMode {
   return country === "KR" || country === "CN" ? "strip" : "paged-rtl";
 }
 
+/** A finger moving up this far is reading on; less is the drift of a tap. */
+export const READ_ON_PX = 20;
+
 /** A page this much taller than wide is a slice of a vertical strip: fitted to the screen it is unreadable. */
 const STRIP_RATIO = 2.4;
 
@@ -65,11 +68,21 @@ export function samePlace(page: number, count: number, otherCount: number): numb
   return clampPage(Math.round((page / (count - 1)) * (otherCount - 1)), otherCount);
 }
 
-/** Returns true once: the first time the last page of a non-empty chapter is shown. */
-export function createFinishTracker(): (index: number, count: number) => boolean {
+/**
+ * Whether the chapter counts as read. Showing the last page is not enough when it was not reached by
+ * reading (scrubber, or opened there) or is the only one: then the reader has to go on past it.
+ * `readFrom` is the lowest page a reading gesture started from, null before the first one.
+ */
+export function reachedEnd(index: number, count: number, how: { readFrom: number | null; beyond: boolean }): boolean {
+  if (count <= 0 || index !== count - 1) return false;
+  return how.beyond || (how.readFrom !== null && how.readFrom < index);
+}
+
+/** Returns true once: the first time the chapter has ended (`reachedEnd`). */
+export function createFinishTracker(): (ended: boolean) => boolean {
   let done = false;
-  return (index, count) => {
-    if (done || count <= 0 || index !== count - 1) return false;
+  return (ended) => {
+    if (done || !ended) return false;
     done = true;
     return true;
   };
@@ -127,4 +140,14 @@ export function clampPan(x: number, y: number, scale: number, width: number, hei
     return Math.max(-max, Math.min(max, value));
   };
   return { x: limit(x, width), y: limit(y, height) };
+}
+
+/**
+ * Where the strip has to be scrolled to so that what is at the top of the screen stays there after
+ * the pages above changed height. `before` and `after` are the tops of the pages.
+ */
+export function keepPlace(before: number[], after: number[], scrollTop: number): number {
+  let at = -1;
+  while (at + 1 < before.length && before[at + 1] <= scrollTop) at++;
+  return at < 0 || at >= after.length ? scrollTop : scrollTop + after[at] - before[at];
 }

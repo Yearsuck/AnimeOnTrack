@@ -336,6 +336,19 @@ export interface RelatedAnime {
   watched: boolean;
 }
 
+/** A show seen to its end (event `show-finished`; null takes it back). */
+export interface FinishedShow {
+  series_id: number;
+  title: string;
+  cover_url: string | null;
+  episodes: number;
+  /** Since the first episode marked; null when it was all on one day. */
+  days: number | null;
+  user_score: number | null;
+  /** Out and not watched yet. */
+  sequel: RelatedAnime | null;
+}
+
 export interface AnimeExtras {
   /** Raw AniList markup — always go through parseDescription. */
   description: string | null;
@@ -451,6 +464,8 @@ export interface ListEntryMeta {
   popularity: number | null;
   genres: string[];
   cover_url: string | null;
+  /** It continues a story of which nothing has been watched. */
+  after_unwatched: boolean;
 }
 
 export interface NextAir {
@@ -528,6 +543,13 @@ export interface EndLabels {
   next: string;
   seen: string;
   no: string;
+}
+
+/** Words of the page a viewer window shows when its site does not open. */
+export interface ErrorLabels {
+  title: string;
+  text: string;
+  retry: string;
 }
 
 export interface RecapShow {

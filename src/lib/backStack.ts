@@ -163,10 +163,25 @@ function sharedStack(): BackStack | null {
   return shared;
 }
 
+/** Alt+Left where the webview does not have it: WebKitGTK. WebView2 goes back by
+ *  itself, and doing it here too would go back twice. */
+export function isBackKey(
+  e: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "defaultPrevented">,
+  userAgent: string
+): boolean {
+  if (e.key !== "ArrowLeft" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return false;
+  return /Linux/.test(userAgent) && !/Android/.test(userAgent);
+}
+
 /** Starts listening at app start, so entries left by a reload are dropped even
  *  before any layer opens (the stack is otherwise created on first use). */
 export function initBackStack(): void {
   sharedStack();
+  window.addEventListener("keydown", (e) => {
+    if (!isBackKey(e, navigator.userAgent)) return;
+    e.preventDefault();
+    window.history.back();
+  });
 }
 
 /**

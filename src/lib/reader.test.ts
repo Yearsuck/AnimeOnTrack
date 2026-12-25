@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  keepPlace,
   clampPage,
   clampPan,
   createFinishTracker,
+  reachedEnd,
   createPageCache,
   isStripPage,
   samePlace,
@@ -85,6 +87,19 @@ describe("pages that are strips", () => {
   });
 });
 
+describe("keepPlace", () => {
+  it("holds what is on screen while the pages above load", () => {
+    // Opened at the third page, all of them still empty; then the first one arrives.
+    expect(keepPlace([0, 600, 1200], [0, 3000, 3600], 1200)).toBe(3600);
+    expect(keepPlace([0, 600, 1200], [0, 3000, 3600], 1450)).toBe(3850);
+  });
+  it("does not move for the pages below, nor without a measure from before", () => {
+    expect(keepPlace([0, 600, 1200], [0, 600, 3600], 700)).toBe(700);
+    expect(keepPlace([], [], 700)).toBe(700);
+    expect(keepPlace([40, 600], [40, 900], 10)).toBe(10);
+  });
+});
+
 describe("samePlace", () => {
   it("keeps about the same distance into the chapter", () => {
     expect(samePlace(0, 20, 40)).toBe(0);
@@ -102,21 +117,50 @@ describe("preloadIndices", () => {
   });
 });
 
+describe("reachedEnd", () => {
+  const read = { readFrom: 0, beyond: false };
+
+  it("counts the last page when it was reached by reading", () => {
+    expect(reachedEnd(8, 10, read)).toBe(false);
+    expect(reachedEnd(9, 10, read)).toBe(true);
+  });
+
+  it("does not count a last page reached by the scrubber or opened on", () => {
+    expect(reachedEnd(9, 10, { readFrom: null, beyond: false })).toBe(false);
+  });
+
+  it("does not count it for a gesture made on the last page itself", () => {
+    expect(reachedEnd(9, 10, { readFrom: 9, beyond: false })).toBe(false);
+  });
+
+  it("counts reading back and forward to it again", () => {
+    expect(reachedEnd(9, 10, { readFrom: 8, beyond: false })).toBe(true);
+  });
+
+  it("does not count a one-page chapter just because it is shown", () => {
+    expect(reachedEnd(0, 1, read)).toBe(false);
+  });
+
+  it("counts anything once the reader goes past the end", () => {
+    expect(reachedEnd(0, 1, { readFrom: null, beyond: true })).toBe(true);
+    expect(reachedEnd(9, 10, { readFrom: null, beyond: true })).toBe(true);
+  });
+
+  it("counts only while the last page is the one on screen", () => {
+    expect(reachedEnd(3, 10, { readFrom: 0, beyond: true })).toBe(false);
+  });
+
+  it("never counts an empty chapter", () => {
+    expect(reachedEnd(0, 0, { readFrom: 0, beyond: true })).toBe(false);
+  });
+});
+
 describe("createFinishTracker", () => {
-  it("reports the last page only the first time", () => {
+  it("reports the end only the first time", () => {
     const finished = createFinishTracker();
-    expect(finished(8, 10)).toBe(false);
-    expect(finished(9, 10)).toBe(true);
-    expect(finished(8, 10)).toBe(false);
-    expect(finished(9, 10)).toBe(false);
-  });
-
-  it("never reports an empty chapter", () => {
-    expect(createFinishTracker()(0, 0)).toBe(false);
-  });
-
-  it("reports a one-page chapter immediately", () => {
-    expect(createFinishTracker()(0, 1)).toBe(true);
+    expect(finished(false)).toBe(false);
+    expect(finished(true)).toBe(true);
+    expect(finished(true)).toBe(false);
   });
 });
 

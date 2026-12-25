@@ -4,6 +4,7 @@ import { useBackLayer } from "../../lib/backStack";
 import { useT, type MessageKey } from "../../i18n";
 import { DateRangeControl, ScoreRangeControl } from "../filters";
 import { genreLabel, genresByLabel } from "../../lib/genreLabel";
+import { Icon } from "../Icon";
 
 export interface SelectField {
   label: string;
@@ -105,7 +106,7 @@ export function FilterDrawer({
           onClick={onClose}
           aria-label={t("catalog.filtersClose")}
         >
-          ✕
+          <Icon name="close" />
         </button>
       </div>
 
@@ -173,7 +174,7 @@ export function FilterDrawer({
         aria-pressed={hide.value}
         title={hide.title}
       >
-        {hide.value ? "✓ " : ""}
+        {hide.value && <Icon name="check" />}
         {hide.label}
       </Chip>
     </aside>

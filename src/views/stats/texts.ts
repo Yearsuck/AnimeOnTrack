@@ -24,6 +24,7 @@ export const STATS_TEXTS = {
     graphLegendHelp: "stats.graphLegendHelp",
     graphTop: "stats.graphTopShows",
     graphOpen: "stats.graphOpenSeries",
+    graphCount: "stats.graphSeriesCount",
   },
   manga: {
     activity: "mangaStats.activity",
@@ -44,5 +45,6 @@ export const STATS_TEXTS = {
     graphLegendHelp: "mangaStats.graphLegendHelp",
     graphTop: "mangaStats.graphTop",
     graphOpen: "mangaStats.graphOpen",
+    graphCount: "common.titleCount",
   },
 } as const satisfies Record<StatsMedium, Record<string, MessageKey>>;

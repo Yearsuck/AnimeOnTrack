@@ -1,3 +1,5 @@
+import { Icon } from "./Icon";
+
 /** The search box every screen uses: icon, hidden label, "/" shortcut target. */
 export function SearchField({
   id,
@@ -17,7 +19,7 @@ export function SearchField({
   return (
     <div className={`search ${className}`.trim()}>
       <span className="icon" aria-hidden="true">
-        ⌕
+        <Icon name="search" />
       </span>
       <label htmlFor={id} className="sr-only">
         {label}

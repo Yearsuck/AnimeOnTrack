@@ -83,6 +83,14 @@ fn same_page(a: &str, b: &str) -> bool {
     page(a).is_some_and(|p| page(b) == Some(p))
 }
 
+/// Whether the address a page reports is the one its window really shows. Without this a page
+/// could name an episode of any site, and answer "watched" for it. (One of its own it still can,
+/// with `pushState`, which is how some sites change episode.)
+fn is_shown_by(reported: &str, window: &str) -> bool {
+    let origin = |u: &str| url::Url::parse(u).ok().map(|u| u.origin().ascii_serialization());
+    same_page(reported, window) && origin(reported) == origin(window)
+}
+
 /// Notes a position: a finished episode starts from the beginning next time.
 fn note(positions: &mut HashMap<String, Position>, url: &str, position: Position, finished: bool) {
     if finished {
@@ -353,6 +361,10 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
                 }
                 continue;
             };
+            // The page speaks for itself only: the window's address is the app's to read.
+            if !win.url().is_ok_and(|u| is_shown_by(&shown, u.as_str())) {
+                continue;
+            }
             // A mirror that moved the window to another domain still shows the episode opened.
             let url = if same_page(&shown, &opened) { key_of(&opened).to_string() } else { shown.clone() };
             // A player that is still loading changes its mind about the length by a few tenths.
@@ -465,6 +477,15 @@ mod tests {
         assert!(!same_page("https://a.example/ver/x-2", "https://a.example/ver/x-1"));
         assert!(!same_page("https://a.example/ver?id=2", "https://a.example/ver?id=1"));
         assert!(!same_page("not an address", "not an address"));
+    }
+
+    #[test]
+    fn a_page_cannot_speak_for_another_address() {
+        let window = "https://a.example/ver/x-1";
+        assert!(is_shown_by("https://a.example/ver/x-1/#t", window));
+        for other in ["https://a.example/ver/x-2", "https://b.example/ver/x-1", "http://a.example/ver/x-1", "x"] {
+            assert!(!is_shown_by(other, window), "{other}");
+        }
     }
 
     #[test]

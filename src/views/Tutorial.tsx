@@ -18,6 +18,7 @@ import {
 } from "../lib/tutorial";
 import { onUserAction, type Media } from "../lib/userActions";
 import { watchStatusKey } from "../lib/watchStatus";
+import { Icon } from "../components/Icon";
 import "../styles/tutorial.css";
 
 const PAD = 6;
@@ -312,7 +313,7 @@ export function Tutorial(props: TutorialProps) {
             <span style={{ transform: `scaleX(${(index + 1) / total})` }} />
           </span>
           <button type="button" className="tour-exit" onClick={onClose} aria-label={t("tutorial.exit")} title={t("tutorial.exit")}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         <div className="tutorial-step" key={step.id} aria-live="polite">

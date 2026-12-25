@@ -49,6 +49,7 @@ import type {
   PlayerSettings,
   SkipMode,
   EndLabels,
+  ErrorLabels,
   ListEntryMeta,
   NextAir,
   DownloadBatch,
@@ -99,7 +100,7 @@ export const openEpisode = (
     fullscreen?: boolean | null;
     replaces?: string | null;
     /** Words of the skip button, which the page of the viewer window draws. */
-    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string; end: EndLabels };
+    skipLabels?: { op: string; recap: string; ed: string; back: string; jump: string; end: EndLabels; error: ErrorLabels };
   }
 ) =>
   invoke<void>("open_episode", {
@@ -143,8 +144,19 @@ export const setAllowMeteredData = (allowed: boolean) =>
 export const setSeen = (episodeId: number, seen: boolean) =>
   invoke<void>("set_seen", { episodeId, seen });
 
-export const setSeenCascade = (seriesId: number, number: string, seen: boolean, fromPending = false) =>
-  announce(invoke<void>("set_seen_cascade", { seriesId, number, seen, fromPending }), { media: "anime", kind: "seen", id: seriesId, seen });
+/** What a mark took, and the number that undoes it. */
+export interface Marked {
+  changed: number;
+  undo: number;
+}
+
+/** `changed` episodes: marking one takes the earlier ones, un-marking the later ones. `undo` is for `undoSeen`;
+ *  passed as `joins` to a second mark of the same show, one undo takes both back. */
+export const setSeenCascade = (seriesId: number, number: string, seen: boolean, fromPending = false, joins?: number) =>
+  announce(invoke<Marked>("set_seen_cascade", { seriesId, number, seen, fromPending, joins }), { media: "anime", kind: "seen", id: seriesId, seen });
+
+/** Undoes one `setSeenCascade`, dates included. Fails if the show was marked again since. */
+export const undoSeen = (undo: number) => invoke<void>("undo_seen", { undo });
 
 export const listEpisodes = (seriesId: number) =>
   invoke<Episode[]>("list_episodes", { seriesId });
@@ -414,6 +426,9 @@ export const savePlayerPosition = (
   position: { seconds: number; duration: number; finished: boolean; ask: boolean },
 ) => invoke<void>("save_player_position", { episodeId, ...position });
 
+/** Empties the queue: the running ones too. Answers how many there were. */
+export const cancelAllDownloads = () => invoke<number>("cancel_all_downloads");
+
 export const cancelDownload = (episodeId: number) =>
   invoke<void>("cancel_download", { episodeId });
 
@@ -602,6 +617,8 @@ export interface Chapter {
   published_at: number | null;
   /** This copy is on disk. */
   downloaded: boolean;
+  /** Past the end of a finished title on one site only: listed, never pending. */
+  extra: boolean;
 }
 
 export interface PendingManga {
@@ -697,7 +714,10 @@ export const mangaRefresh = (mangaId: number) =>
   invoke<number>("manga_refresh", { mangaId });
 
 export const mangaSetRead = (mangaId: number, number: string, read: boolean) =>
-  announce(invoke<void>("manga_set_read", { mangaId, number, read }), { media: "manga", kind: "seen", id: mangaId, seen: read });
+  announce(invoke<Marked>("manga_set_read", { mangaId, number, read }), { media: "manga", kind: "seen", id: mangaId, seen: read });
+
+/** Undoes one `mangaSetRead` or `novelMarkRead`. Fails if the title was marked again since. */
+export const mangaUndoRead = (undo: number) => invoke<void>("manga_undo_read", { undo });
 
 export const mangaSetPage = (mangaId: number, number: string, page: number) =>
   invoke<void>("manga_set_page", { mangaId, number, page });
@@ -751,9 +771,15 @@ export const readingDownload = (
 export const readingDownloads = (mangaId: number | null = null) =>
   invoke<ReadingDownload[]>("reading_downloads", { mangaId });
 
-/** Cancel or delete those `numbers` of a title, or everything it has. */
+/** Cancel or delete those `numbers` of a title, or everything it has outside the queue. */
 export const readingDownloadDelete = (mangaId: number, numbers: string[] | null = null, language: string | null = null) =>
   invoke<void>("reading_download_delete", { mangaId, numbers, language });
+
+/** Empties the queue of a title; finished chapters stay. */
+export const readingDownloadStop = (mangaId: number) => invoke<void>("reading_download_stop", { mangaId });
+
+/** Queues the failed chapters of a title again. */
+export const readingDownloadRetry = (mangaId: number) => invoke<number>("reading_download_retry", { mangaId });
 
 export interface MangaSourceState {
   source: string;
@@ -1001,7 +1027,7 @@ export const novelChapterText = (mangaId: number, chapterId: string) =>
 
 /** Marks the chapter and every earlier one read and raises the novel counter. */
 export const novelMarkRead = (mangaId: number, chapterNumber: string, language?: string) =>
-  invoke<NovelProgress>("novel_mark_read", { mangaId, chapterNumber, language });
+  invoke<Marked>("novel_mark_read", { mangaId, chapterNumber, language });
 
 export const novelSourceSearch = (source: string, query: string) =>
   invoke<NovelCandidate[]>("novel_source_search", { source, query });

@@ -10,6 +10,7 @@ export type UserAction = { media: Media } & (
   | { kind: "follow"; id: number; followed: boolean; manga?: Manga }
   | { kind: "status"; id: number; status: string | null }
   | { kind: "seen"; id: number; seen: boolean }
+  | { kind: "score"; id: number }
   | { kind: "download"; id: number }
 );
 

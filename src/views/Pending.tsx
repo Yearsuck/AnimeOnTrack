@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listEpisodes, listPending, setSeenCascade } from "../api";
+import { cancelAllDownloads, cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listPending, setSeenCascade, undoSeen } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
 import { playLocal, playLocalError } from "../lib/playLocal";
+import { useBackLayer } from "../lib/backStack";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
 import { resolveCoverUrl } from "../lib/posterFallback";
-import { useDownloadsLeft } from "../lib/episodeDownloads";
+import { useDownloadsActive, useDownloadsLeft } from "../lib/episodeDownloads";
 import { episodeTarget } from "../lib/episodeTarget";
 import { DownloadIcon, EpisodeDownloadTag } from "../components/downloads/DownloadControl";
 import { ChevronIcon, DownloadMark, HostMark } from "../components/HostMark";
@@ -22,8 +23,10 @@ import { readWatchPositions } from "../lib/watchPositions";
 import { watchTarget } from "../lib/watchTarget";
 import { isDownloadOver, isDownloading, type DownloadEvent } from "../lib/downloadEvents";
 import { fadeAway } from "../lib/fadeAway";
-import { catchUp, undoCatchUp } from "../lib/catchUp";
+import { catchUp } from "../lib/catchUp";
 import { UndoToast, type ToastContent } from "../components/UndoToast";
+import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
 
 const REMOVE_MS = 220;
 type PendingSort = "remaining_asc" | "remaining_desc";
@@ -56,6 +59,7 @@ export function Pending({
   // False until the first listPending settles, so the empty state (and its
   // CTA) never flashes before data arrives.
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [removing, setRemoving] = useState<Set<number>>(new Set());
   const [sort, setSort] = useState<PendingSort>("remaining_asc");
   const [sourcesCache, setSourcesCache] = useState<Map<number, EpisodeSource[]>>(new Map());
@@ -69,14 +73,29 @@ export function Pending({
       .catch(() => setActiveSiteId(null));
   }, []);
   const [planning, setPlanning] = useState(hasWatchPlan);
-  // Nothing left to plan, and an old plan must not come back with the next episode.
-  useEffect(() => {
-    if (!loaded || groups.length > 0) return;
+  useBackLayer(planning && groups.length > 0, () => {
     dropWatchPlan();
     setPlanning(false);
-  }, [loaded, groups]);
+  });
+  // Nothing left to plan, and an old plan must not come back with the next episode.
+  useEffect(() => {
+    if (!loaded || failed || groups.length > 0) return;
+    dropWatchPlan();
+    setPlanning(false);
+  }, [loaded, failed, groups]);
   const [queueing, setQueueing] = useState(false);
   const [queueMsg, setQueueMsg] = useState<string | null>(null);
+
+  async function stopDownloads() {
+    try {
+      await cancelAllDownloads();
+      setQueueMsg(null);
+      await load();
+    } catch (e) {
+      console.error("cancelAllDownloads failed", e);
+      setQueueMsg(t("errors.generic", { detail: String(e) }));
+    }
+  }
 
   async function downloadAll() {
     setQueueing(true);
@@ -95,6 +114,8 @@ export function Pending({
   const catchingUp = useRef(new Set<number>());
   const [toast, setToast] = useState<ToastContent | null>(null);
   const toastId = useRef(0);
+  // The show the Undo on screen is about.
+  const toastFor = useRef<number | null>(null);
   const [failedSources, setFailedSources] = useState<Set<number>>(new Set());
   // Episodes whose show is being looked up on the other sites.
   const [searching, setSearching] = useState<Set<number>>(new Set());
@@ -175,14 +196,18 @@ export function Pending({
       });
       const [fresh] = await Promise.all([list, readWatchPositions()]);
       setGroups(fresh);
+      setFailed(false);
       return fresh;
+    } catch (e) {
+      setFailed(true);
+      throw e;
     } finally {
       setLoaded(true);
     }
   }, [sort, onCount]);
 
   useEffect(() => {
-    load();
+    load().catch((e) => console.error("listPending failed:", e));
     // `refreshSignal` isn't read in the body — it's a bump counter whose only
     // job is to be a dependency, same as in AiringGrid.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,16 +217,22 @@ export function Pending({
   // reported by the backend, not by anything done on this screen.
   useEffect(() => {
     let cancelled = false;
-    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
-      if (cancelled || !isDownloadOver(payload)) return;
-      load()
+    // Stopping everything ends a hundred downloads at once: one reading is enough for them.
+    let timer: number | undefined;
+    const reload = () =>
+      void load()
         .then((fresh) => {
           if (!cancelled && !isDownloading(fresh)) setQueueMsg(null);
         })
         .catch((e) => console.error("listPending failed after a download:", e));
+    const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
+      if (cancelled || !isDownloadOver(payload)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reload, 150);
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       void unlisten.then((off) => off()).catch(() => {});
     };
   }, [load]);
@@ -242,12 +273,34 @@ export function Pending({
     try {
       // Start the write immediately; keep the row mounted until its collapse
       // finishes, then reload the persisted list.
-      await Promise.all([
+      const [{ changed, undo }] = await Promise.all([
         setSeenCascade(episode.series_id, episode.number, true, true),
         new Promise((resolve) => setTimeout(resolve, REMOVE_MS)),
       ]);
       await load();
       onChanged();
+      if (changed <= 1) {
+        // An Undo of this same show would fail now; one of another show still holds.
+        if (toastFor.current === episode.series_id) setToast(null);
+      } else {
+        toastFor.current = episode.series_id;
+        setToast({
+          id: ++toastId.current,
+          message: t("common.markedMany", { count: changed }),
+          actionLabel: t("pending.undo"),
+          onAction: () => {
+            undoSeen(undo)
+              .catch((e) => {
+                console.error("undoSeen failed:", e);
+                setToast({ id: ++toastId.current, message: t("watch.markFailed") });
+              })
+              .finally(() => {
+                void load();
+                onChanged();
+              });
+          },
+        });
+      }
       // A refresh may have added an episode meanwhile: the block then stays and
       // must be unfolded, after React has committed the new list.
       if (fold) requestAnimationFrame(() => requestAnimationFrame(() => fold.cancel()));
@@ -265,32 +318,31 @@ export function Pending({
     }
   }
 
-  // Marks every pending episode of a series seen in one go; Undo restores the
-  // previous highest-seen episode.
+  // Marks every pending episode of a series seen in one go; Undo leaves each one as it was.
   async function catchUpSeries(series: Series, eps: Episode[]) {
     if (eps.length < 2 || catchingUp.current.has(series.id)) return;
     catchingUp.current.add(series.id);
     try {
-      await catchUp(eps, setSeenCascade);
+      const undo = await catchUp(eps, setSeenCascade, undoSeen);
+      if (undo === null) return;
       await load();
       onChanged();
+      toastFor.current = series.id;
       setToast({
         id: ++toastId.current,
         message: t("pending.caughtUp", { title: series.title, count: eps.length }),
         actionLabel: t("pending.undo"),
         onAction: () => {
-          undoCatchUp(eps, setSeenCascade, listEpisodes)
-            .then((done) => {
-              if (!done) {
-                setToast({
-                  id: ++toastId.current,
-                  message: t("pending.undoUnavailable", { title: series.title }),
-                  actionLabel: t("pending.dismiss"),
-                  onAction: () => {},
-                });
-              }
+          undoSeen(undo)
+            .catch((e) => {
+              console.error("catch-up undo failed:", e);
+              setToast({
+                id: ++toastId.current,
+                message: t("pending.undoUnavailable", { title: series.title }),
+                actionLabel: t("pending.dismiss"),
+                onAction: () => {},
+              });
             })
-            .catch((e) => console.error("catch-up undo failed:", e))
             .finally(() => {
               void load();
               onChanged();
@@ -326,7 +378,7 @@ export function Pending({
       <>
         <div className="split">
           <button type="button" className="btn btn-sm split-main" data-ep={episode.id} onClick={(e) => watch(series, episode, e.currentTarget)}>
-            {t("common.watch")}
+            <Icon name="play" /> {t("common.watch")}
           </button>
           <Menu
             className="btn btn-sm split-toggle"
@@ -351,7 +403,7 @@ export function Pending({
                     {
                       id: "download",
                       label: t("download.cancel"),
-                      icon: <DownloadMark>✕</DownloadMark>,
+                      icon: <DownloadMark name="close" />,
                       onSelect: () => void cancelDownload(episode.id).catch((e) => console.error("cancelDownload failed", e)),
                     },
                   ]
@@ -360,7 +412,7 @@ export function Pending({
                     {
                       id: "download",
                       label: t("download.delete"),
-                      icon: <DownloadMark>✕</DownloadMark>,
+                      icon: <DownloadMark name="close" />,
                       onSelect: () => void removeDownload(episode),
                     },
                   ]
@@ -403,13 +455,14 @@ export function Pending({
   }
 
   const toDownload = useDownloadsLeft(groups);
+  const downloading = useDownloadsActive();
   const episodeCount = groups.reduce((n, g) => n + g.episodes.length, 0);
 
   return (
     <div className="page">
       <div className="page-head pending-page-head">
         <h2 className="page-title">{t("nav.pending")}</h2>
-        <span className="muted pending-head-count">{loaded ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
+        <span className="muted pending-head-count">{loaded && !(failed && groups.length === 0) ? t("pending.episodesToWatch", { count: episodeCount }) : ""}</span>
         <div className="spacer" />
         {groups.length > 0 && (
           <button
@@ -422,6 +475,11 @@ export function Pending({
             }}
           >
             {t(planning ? "plan.close" : "plan.open")}
+          </button>
+        )}
+        {downloading > 1 && (
+          <button type="button" className="btn" onClick={() => void stopDownloads()}>
+            {t("download.stopAll", { count: downloading })}
           </button>
         )}
         {toDownload > 0 && (
@@ -455,6 +513,13 @@ export function Pending({
 
       {!loaded ? (
         <PendingSkeleton />
+      ) : failed && groups.length === 0 ? (
+        <LoadFailed
+          onRetry={() => {
+            setLoaded(false);
+            load().catch((e) => console.error("listPending failed:", e));
+          }}
+        />
       ) : groups.length === 0 ? (
         <div className="empty">
           {t("pending.empty")}
@@ -516,7 +581,7 @@ export function Pending({
         </PendingList>
         </>
       )}
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
+      <UndoToast toast={toast} duration={10_000} onClose={() => setToast(null)} />
     </div>
   );
 }

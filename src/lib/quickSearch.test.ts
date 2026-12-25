@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestMatches, fold, matchScore, moveActive } from "./quickSearch";
+import { bestMatches, byMatch, fold, matchScore, moveActive } from "./quickSearch";
 
 const titles = ["Is It Wrong to Try", "Re:ZERO -Starting Life-", "Zero no Tsukaima", "Pokémon", "Horizon Zero"];
 const search = (q: string, limit = 9) => bestMatches(titles, (t) => t, q, limit);
@@ -26,6 +26,18 @@ describe("quick search", () => {
   it("returns nothing for an empty text and respects the limit", () => {
     expect(search("  ")).toEqual([]);
     expect(search("zero", 1)).toHaveLength(1);
+  });
+
+  it("orders what the catalog found by its best name, and keeps the rest as it came", () => {
+    const found = [
+      { title: "Isekai, Another World", en: null },
+      { title: "Kuroi Another", en: null },
+      { title: "Anaza", en: "Another" },
+      { title: "Found by a synonym", en: null },
+    ];
+    expect(byMatch(found, (a) => [a.title, a.en], "another").map((a) => a.title)).toEqual([
+      "Anaza", "Isekai, Another World", "Kuroi Another", "Found by a synonym",
+    ]);
   });
 
   it("wraps the highlighted row", () => {

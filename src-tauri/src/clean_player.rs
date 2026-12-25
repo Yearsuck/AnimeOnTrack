@@ -304,6 +304,35 @@ impl PollState {
 /// switcher (`.aot-sw`), which then reach the site's own handlers.
 pub const GUARD_SCRIPT: &str = r####"(function(){
   if(window.__aotGuard) return; window.__aotGuard=true;
+  // Black with a ring while the page loads, so that the raw site is not seen before the clean
+  // player. It only paints: the page is laid out and clickable under it. Gone on a challenge, which
+  // the viewer has to see, and after a few seconds whatever happens.
+  (function veil(){
+    if(window!==window.top||/(^|\.)anilist\.co$/i.test(location.hostname)) return;
+    var css='html{scrollbar-width:none}'
+      +'html::before{content:"";position:fixed;inset:0;background:#000;z-index:2147483646;pointer-events:none}'
+      +'html::after{content:"";position:fixed;left:50%;top:50%;width:34px;height:34px;margin:-20px 0 0 -20px;border:3px solid #333;border-top-color:#c62f3b;border-radius:50%;z-index:2147483647;pointer-events:none;animation:aot-turn .9s linear infinite}'
+      +'@keyframes aot-turn{to{transform:rotate(360deg)}}';
+    // The blank page a window starts on waits for the site, however long it takes.
+    var blank=location.protocol==='about:', style=null, started=Date.now(), loaded=0, early=null;
+    window.__aotUnveil=function(){ clearInterval(timer); if(early) early.disconnect(); if(style&&style.parentNode) style.parentNode.removeChild(style); style=null; };
+    var timer=setInterval(look,50);
+    // As soon as there is a root to hang it on, before a first light frame.
+    if(window.MutationObserver&&!document.documentElement){
+      early=new MutationObserver(function(){ if(document.documentElement){ early.disconnect(); look(); } });
+      early.observe(document,{childList:true});
+    }
+    function look(){
+      var root=document.documentElement;
+      if(!root) return;
+      if(!style){ style=document.createElement('style'); style.textContent=css; }
+      if(!style.parentNode) root.appendChild(style);
+      if(!loaded&&document.readyState!=='loading') loaded=Date.now();
+      if(/just a moment|un momento|attention required|checking your browser/i.test(document.title||'')
+        ||(!blank&&(Date.now()-started>7000||(loaded&&Date.now()-loaded>3500)))) window.__aotUnveil();
+    }
+    look();
+  })();
   var types=/^(click|auxclick|mousedown|mouseup|pointerdown|pointerup|touchstart|touchend)$/;
   var proto=EventTarget.prototype, add=proto.addEventListener, remove=proto.removeEventListener, wrapped=new WeakMap();
   function onSwitcher(e){ var t=e&&e.target; if(t&&t.nodeType===3) t=t.parentNode; return !!(t&&t.closest&&t.closest('.aot-sw')); }
@@ -324,272 +353,7 @@ pub const GUARD_SCRIPT: &str = r####"(function(){
 
 /// Page script. A function expression taking the config object. Synchronous
 /// and ES5-ish on purpose (ExecuteScript does not await promises).
-const CLEAN_SCRIPT: &str = r####"function(cfg){
-var undoRef=null;
-try{
-  if(/just a moment|un momento|attention required|checking your browser/i.test(document.title||'')) return 'challenge';
-  var W=window, BAR=34;
-  undoRef=function(){ if(typeof undo==='function') undo(); };
-  if(W.__aotClean){
-    if(W.__aotClean.apply()) return 'already';
-    W.__aotClean.undo(); return 'noplayer';
-  }
-  if(!document.body) return 'noplayer';
-  // Half a page may show an ad before the player, and the pick stays. A page that goes on
-  // loading its ads for long is not waited for.
-  if(document.readyState==='loading'&&performance.now()<1500) return 'noplayer';
-
-  function q(sel){
-    sel=String(sel).replace(/^\s+|\s+$/g,'');
-    var parent=false;
-    if(sel.charAt(sel.length-1)==='<'){parent=true;sel=sel.slice(0,-1).replace(/\s+$/,'');}
-    var e=null; try{e=document.querySelector(sel);}catch(x){}
-    return parent&&e?e.parentElement:e;
-  }
-  function qa(sel){
-    sel=String(sel).replace(/^\s+|\s+$/g,'');
-    var parent=false;
-    if(sel.charAt(sel.length-1)==='<'){parent=true;sel=sel.slice(0,-1).replace(/\s+$/,'');}
-    var l;
-    try{l=document.querySelectorAll(sel);}catch(x){return [];}
-    if(!parent) return Array.prototype.slice.call(l);
-    var res=[],i;
-    for(i=0;i<l.length;i++){
-      var p=l[i].parentElement;
-      if(p&&res.indexOf(p)<0) res.push(p);
-    }
-    return res;
-  }
-  function big(e){ if(!e||e===document.body||e===document.documentElement) return false;
-    var r=e.getBoundingClientRect(); return r.width>=150&&r.height>=80; }
-  function area(e){ var r=e.getBoundingClientRect(); return r.width*r.height; }
-
-  var S={player:null,media:null,title:'',sw:[]};
-
-  function findPlayer(){
-    var i,e;
-    for(i=0;i<cfg.players.length;i++){ e=q(cfg.players[i]); if(big(e)) return e; }
-    var best=null,ba=0,m=document.querySelectorAll('iframe,video');
-    for(i=0;i<m.length;i++){
-      var s=m[i].getAttribute('src')||'';
-      if(/^(javascript:|about:blank|blob:)/i.test(s)) continue;
-      var r=m[i].getBoundingClientRect(), a=r.width*r.height;
-      if(a>ba&&r.width>=200&&r.height>=110){ba=a;best=m[i];}
-    }
-    return best;
-  }
-  function pickTitle(){
-    var h=document.querySelector('h1'), t=h&&(h.textContent||'').replace(/\s+/g,' ').replace(/^\s+|\s+$/g,'');
-    if(t&&t.length<160) return t;
-    t=(document.title||'').replace(/\s+/g,' ');
-    var parts=t.split(/\s+[-|–—·]\s+/);
-    if(parts.length>1) parts.pop();
-    return parts.join(' - ')||t;
-  }
-  function markChain(el,cls){
-    for(var n=el;n&&n!==document.documentElement;n=n.parentElement) n.classList.add(cls);
-  }
-  function undo(){
-    var i,l;
-    var st=document.getElementById('aot-style'); if(st) st.parentNode.removeChild(st);
-    var bar=document.getElementById('aot-bar'); if(bar) bar.parentNode.removeChild(bar);
-    l=document.querySelectorAll('.aot-keep,.aot-player,.aot-sw,.aot-main,.aot-wrap,[data-aot-hide],[data-aot-sw]');
-    for(i=0;i<l.length;i++){
-      l[i].classList.remove('aot-keep','aot-player','aot-sw','aot-main','aot-wrap'); l[i].removeAttribute('data-aot-hide');
-      if(l[i].getAttribute('data-aot-sw')){ l[i].style.cssText=l[i].getAttribute('data-aot-css')||''; l[i].removeAttribute('data-aot-sw'); l[i].removeAttribute('data-aot-css'); }
-    }
-    document.documentElement.style.removeProperty('--aot-sw');
-  }
-  function css(){
-    return 'html,body{margin:0!important;padding:0!important;overflow:hidden!important;background:#000!important;height:100%!important}'
-    +'[data-aot-hide]{display:none!important}'
-    +'.aot-keep{transform:none!important;filter:none!important;backdrop-filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important}'
-    +'.aot-player{position:fixed!important;top:'+BAR+'px!important;left:0!important;right:0!important;bottom:var(--aot-sw,0px)!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;float:none!important;aspect-ratio:auto!important;display:block!important;overflow:hidden!important;background:#000!important;z-index:2147483000!important;transform:none!important}'
-    +'.aot-wrap{position:static!important;transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important}'
-    +'.aot-sw,.aot-sw *{pointer-events:auto!important}'
-    // TioAnime writes "OPCION 1" and keeps the name of the server in a title.
-    +'.aot-sw a[data-original-title]:not([data-original-title=""])>span{display:none!important}'
-    +'.aot-sw a[data-original-title]::after{content:attr(data-original-title)}'
-    // AnimeFLV, "OPCION 1" too, with the name in a box that shows on hover.
-    +'.aot-sw .button-container{position:relative!important}'
-    +'.aot-sw .tooltip-text:not(:empty)+button{font-size:0!important}'
-    +'.aot-sw .button-container>.tooltip-text{all:unset!important;position:absolute!important;inset:0!important;display:flex!important;align-items:center!important;justify-content:center!important;color:#fff!important;font:700 13px system-ui,Segoe UI,sans-serif!important;pointer-events:none!important;z-index:1!important}'
-    +'.aot-sw:has(>button.srv){padding:4px 14px!important}'
-    +'.aot-main:not(.aot-player){position:absolute!important;top:0!important;left:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border:0!important;display:block!important}'
-    +'#aot-bar{position:fixed;top:0;left:0;right:0;height:'+BAR+'px;box-sizing:border-box;padding:0 14px;background:#0d0d10;color:#e8e8ee;font:600 13px/'+BAR+'px system-ui,Segoe UI,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2147483647;border-bottom:1px solid #26262c;pointer-events:none}';
-  }
-  function dockSwitchers(player){
-    var i,j,els=[],all=[],off=0,cap=Math.floor(window.innerHeight*0.22);
-    for(i=0;i<cfg.switchers.length;i++){ all=all.concat(qa(cfg.switchers[i])); }
-    for(i=0;i<all.length;i++){
-      var e=all[i], ok=e!==player&&!player.contains(e)&&!e.contains(player);
-      for(j=0;ok&&j<all.length;j++){ if(all[j]!==e&&all[j].contains(e)) ok=false; }
-      if(ok&&els.indexOf(e)<0) els.push(e);
-    }
-    for(i=0;i<els.length;i++){
-      var el=els[i];
-      markChain(el.parentElement,'aot-keep');
-      if(!el.getAttribute('data-aot-sw')){
-        el.setAttribute('data-aot-sw','1'); el.setAttribute('data-aot-css',el.style.cssText||'');
-        el.classList.add('aot-sw');
-        el.style.setProperty('position','fixed','important');
-        el.style.setProperty('left','0','important');
-        el.style.setProperty('right','0','important');
-        el.style.setProperty('margin','0','important');
-        el.style.setProperty('overflow','auto','important');
-        el.style.setProperty('max-height',cap+'px','important');
-        el.style.setProperty('background','#111','important');
-        el.style.setProperty('z-index','2147483600','important');
-        el.style.setProperty('box-sizing','border-box','important');
-        if(getComputedStyle(el).display==='none') el.style.setProperty('display','block','important');
-      }
-      el.style.setProperty('bottom',off+'px','important');
-      off+=Math.min(el.getBoundingClientRect().height,cap);
-    }
-    document.documentElement.style.setProperty('--aot-sw',Math.min(off,cap*2)+'px');
-    S.sw=els;
-  }
-  function hideSiblings(){
-    var keep=document.querySelectorAll('.aot-keep'),i,j,c,skip=/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE|HEAD|TITLE)$/;
-    for(i=0;i<keep.length;i++){
-      var k=keep[i].children;
-      for(j=0;j<k.length;j++){ c=k[j];
-        if(c.classList.contains('aot-keep')||c.classList.contains('aot-player')||c.classList.contains('aot-sw')||c.id==='aot-bar'||skip.test(c.tagName)) continue;
-        c.setAttribute('data-aot-hide','1');
-      }
-    }
-  }
-  function killOverlays(player){
-    var pr=player.getBoundingClientRect(), pa=pr.width*pr.height, l=player.querySelectorAll('div,a,section,span'),i,n=Math.min(l.length,400);
-    for(i=0;i<n;i++){
-      var e=l[i]; if(e.hasAttribute('data-aot-hide')||e.closest('.aot-sw')) continue;
-      var cs=getComputedStyle(e), pos=cs.position; if(pos!=='absolute'&&pos!=='fixed') continue;
-      var z=parseInt(cs.zIndex,10)||0, id=(e.id||'')+' '+(typeof e.className==='string'?e.className:'');
-      if(pos==='absolute'&&z<100&&!/adang|adsco|popunder|popup|clickunder|hijack/i.test(id)) continue;
-      var r=e.getBoundingClientRect(); if(r.width*r.height<0.8*pa) continue;
-      if(/poster|play|load|ctrl|control|sug|ifplay|server|cover|spinner|pause|error|loader|cf-|turnstile/i.test(id)) continue;
-      if(e.querySelector('iframe,video,button,input,svg,img,canvas')) continue;
-      if((e.textContent||'').replace(/\s+/g,'').length>0) continue;
-      var bg=cs.backgroundColor; if(!(parseFloat(cs.opacity)<0.05||bg==='transparent'||/rgba\(.*,\s*0\)$/.test(bg))) continue;
-      e.setAttribute('data-aot-hide','1');
-    }
-    var f=player.querySelectorAll('iframe');
-    for(i=0;i<f.length;i++){
-      var ifr=f[i];
-      if(ifr===S.media) continue;
-      if(ifr.hasAttribute('data-src')||ifr.hasAttribute('data-lazy-src')||ifr.hasAttribute('data-lazyloaded')||(ifr.getAttribute('loading')||'').toLowerCase()==='lazy') continue;
-      if(/^(blob:|javascript:|about:blank)/i.test(ifr.getAttribute('src')||'')) ifr.setAttribute('data-aot-hide','1');
-    }
-  }
-  // A switcher must receive clicks: if some other layer sits on top of it
-  // (ad shim, transparent hijack), hide that layer. Nodes are never moved.
-  function unblockSwitchers(){
-    var i;
-    for(i=0;i<S.sw.length;i++){
-      var n=0, el=S.sw[i], r=el.getBoundingClientRect();
-      if(r.width<4||r.height<4) continue;
-      var x=r.left+Math.min(r.width/2,40), y=r.top+r.height/2, top=document.elementFromPoint(x,y);
-      while(top&&!el.contains(top)&&top!==el&&top!==document.body&&top!==document.documentElement&&n<5){
-        if(S.player&&(S.player===top||S.player.contains(top)||top.contains(S.player))) break;
-        if(top.contains(el)) break;
-        top.setAttribute('data-aot-hide','1'); n++;
-        top=document.elementFromPoint(x,y);
-      }
-    }
-  }
-  function pickMedia(player){
-    if(player.tagName==='IFRAME'||player.tagName==='VIDEO') return player;
-    var m=player.querySelectorAll('iframe,video'),best=null,ba=-1,i;
-    for(i=0;i<m.length;i++){
-      var s=m[i].getAttribute('src')||'';
-      if(/^(blob:|javascript:|about:blank)/i.test(s)) continue;
-      var a=area(m[i]); if(a>ba){ba=a;best=m[i];}
-    }
-    return best;
-  }
-  function apply(){
-    var player=(S.player&&document.documentElement.contains(S.player))?S.player:findPlayer();
-    if(!player) return false;
-    var rifs=player.querySelectorAll('iframe'),ri;
-    for(ri=0;ri<rifs.length;ri++){
-      if(rifs[ri].hasAttribute('data-aot-hide')&&/^https?:/i.test(rifs[ri].getAttribute('src')||'')){
-        rifs[ri].removeAttribute('data-aot-hide');
-      }
-    }
-    if(player.hasAttribute&&player.hasAttribute('data-aot-hide')&&/^https?:/i.test(player.getAttribute('src')||'')){
-      player.removeAttribute('data-aot-hide');
-    }
-    if(!S.title) S.title=pickTitle();
-    if(!document.getElementById('aot-style')){
-      var st=document.createElement('style'); st.id='aot-style'; st.textContent=css(); (document.head||document.documentElement).appendChild(st);
-    }
-    var bar=document.getElementById('aot-bar');
-    if(!bar){ bar=document.createElement('div'); bar.id='aot-bar'; bar.textContent=S.title; document.body.appendChild(bar); }
-    S.player=player;
-    markChain(player.parentElement,'aot-keep');
-    player.classList.add('aot-player');
-    var media=pickMedia(player); S.media=media;
-    if(media&&media!==player){
-      media.classList.add('aot-main');
-      // A 16:9 box between the player and the video (Gogoanime) is taller than a wide window, and
-      // the server bar covered the controls and subtitles: size the video by the player instead.
-      for(var w=media.parentElement;w&&w!==player;w=w.parentElement) w.classList.add('aot-wrap');
-    }
-    dockSwitchers(player);
-    hideSiblings();
-    killOverlays(player);
-    unblockSwitchers();
-    return true;
-  }
-
-  var found=findPlayer();
-  if(!found) return 'noplayer';
-  S.player=found;
-  S.title=pickTitle();
-  apply();
-  var pr=found.getBoundingClientRect();
-  if(!(pr.width>=Math.min(150,window.innerWidth*0.4))){ undo(); return 'noplayer'; }
-
-  var pending=0, misses=0, mo=null;
-  mo=new MutationObserver(function(){
-    if(pending) return;
-    pending=setTimeout(function(){
-      pending=0;
-      try{
-        if(apply()) misses=0;
-        else if(++misses>=10){
-          if(mo) mo.disconnect();
-          undo();
-          S.player=null;
-          W.__aotClean=null;
-        }
-      }catch(e){}
-    },400);
-  });
-  mo.observe(document.documentElement,{childList:true,subtree:true});
-  // Some players (Gogoanime) put their iframe in fullscreen on load, which
-  // hides the title bar and the window's close button. Undo a fullscreen that
-  // happens before the viewer touched anything; a click inside the player
-  // iframe blurs this window, so the viewer's own fullscreen button still works.
-  var t0=Date.now(), touched=!document.hasFocus()||!!(document.activeElement&&document.activeElement.tagName==='IFRAME');
-  function touch(){ touched=true; }
-  function noAutoFs(){
-    if(document.fullscreenElement&&!touched&&Date.now()-t0<15000&&document.exitFullscreen){
-      try{ document.exitFullscreen(); }catch(e){}
-    }
-  }
-  document.addEventListener('pointerdown',touch,true);
-  document.addEventListener('keydown',touch,true);
-  W.addEventListener('blur',touch);
-  document.addEventListener('fullscreenchange',noAutoFs);
-  noAutoFs();
-  W.__aotClean={apply:apply,undo:function(){if(mo) mo.disconnect();document.removeEventListener('fullscreenchange',noAutoFs);undo();W.__aotClean=null;}};
-  return 'ok';
-}catch(err){
-  try{ if(window.__aotClean) window.__aotClean.undo(); else if(undoRef) undoRef(); }catch(e2){}
-  return 'error';
-}
-}"####;
+const CLEAN_SCRIPT: &str = include_str!("clean_player.js");
 
 #[cfg(test)]
 mod tests {
@@ -784,9 +548,28 @@ mod tests {
 
     #[test]
     fn boxes_around_the_video_do_not_size_it() {
-        assert!(CLEAN_SCRIPT.contains(".aot-wrap{position:static!important"));
+        assert!(CLEAN_SCRIPT.contains("rule('.aot-wrap','position:static;"), "wrappers must not size the video");
         assert!(CLEAN_SCRIPT.contains("w.classList.add('aot-wrap')"), "wrappers must be marked");
         assert!(CLEAN_SCRIPT.contains("'aot-main','aot-wrap')"), "undo must clear the mark");
+        assert!(CLEAN_SCRIPT.contains("iframe.aot-main:not(.aot-player)"), "a framed player is a centred 16:9 box");
+    }
+
+    #[test]
+    fn the_layout_outranks_the_sites_and_reserves_the_real_height_of_the_bars() {
+        // An id in :not() beats the class selectors of a site, !important or not.
+        assert!(CLEAN_SCRIPT.contains("':root '+sel+':not(#aot-x){'"));
+        assert!(CLEAN_SCRIPT.contains("height:calc(100% - '+BAR+'px - var(--aot-sw,0px))"));
+        assert!(CLEAN_SCRIPT.contains("set(root,'--aot-sw',off+'px')"), "no cap on what is reserved");
+        assert!(CLEAN_SCRIPT.contains("on(W,'resize'"), "a resize is followed at once");
+        assert!(CLEAN_SCRIPT.contains("new ResizeObserver"));
+    }
+
+    #[test]
+    fn the_veil_of_the_opening_never_hides_a_challenge() {
+        assert!(GUARD_SCRIPT.contains("just a moment|un momento"));
+        assert!(GUARD_SCRIPT.contains("anilist"), "AniList pages are not cleaned, nor veiled");
+        assert!(GUARD_SCRIPT.contains("pointer-events:none"));
+        assert!(CLEAN_SCRIPT.contains("W.__aotUnveil()"), "lifted as soon as the player is ready");
     }
 
     #[test]

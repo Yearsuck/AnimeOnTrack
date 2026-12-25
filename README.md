@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.3.1) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.4.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v131">What's New in v1.3.1</a></li>
+    <li><a href="#whats-new-in-v140">What's New in v1.4.0</a></li>
+    <li><a href="#previous-release-v131">Previous release: v1.3.1</a></li>
     <li><a href="#previous-release-v130">Previous release: v1.3.0</a></li>
     <li><a href="#previous-release-v120">Previous release: v1.2.0</a></li>
     <li><a href="#previous-release-v110">Previous release: v1.1.0</a></li>
@@ -155,12 +156,12 @@ While you answer, the app finds a working site by itself. Then a tour rings the 
 Following a show reads its episodes at once, so it reaches Pending in a second or two instead of at the next refresh. In Pending, the arrow next to **Watch** downloads that episode or looks for it on the other sites.
 
 ### 📖 Manga: follow and read in the app
-Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru, MangaTaro, Weeb Central, Mangapill and MangaKatana (English), Manga-Oni, ManhwaWeb, LectorTMO and InManga (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, and one button to the next chapter. Pending lists every chapter left per title: mark one read (the earlier ones follow, with an Undo for a few seconds) or catch up with the whole title. Chapters that are only published on an official site open there. The **Chapter sources** panel of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a name neither AniList nor MangaDex knows may not be found. Following a title answers at once and its chapters appear as each source responds; if a source gives no pages for a chapter, the reader goes on with the next one and says so, and its settings let you pick the source. Each chapter shows its source, and its scanlation group when the source names one.
+Search AniList, follow a title and say which chapter you are on; new chapters show up under the **Manga** switch in Pending. Chapters come from MangaDex (Spanish and English), Atsumaru, MangaTaro, Weeb Central, Mangapill and MangaKatana (English), Manga-Oni, ManhwaWeb, LectorTMO and InManga (Spanish), merged by chapter number, and open in a built-in reader: pages or vertical strip, right-to-left or left-to-right, swipe, tap zones, keyboard, double-tap zoom, one button to the next chapter at the end, and arrows to the one before or after at any moment. Pending lists every chapter left per title: mark one read (the earlier ones follow, with an Undo for a few seconds) or catch up with the whole title. Chapters that are only published on an official site open there. The **Chapter sources** panel of a followed title lists each source and whether it has the series, and lets you unlink a source that matched the wrong one (its chapters are removed), link it again, or choose the title yourself by searching that source (useful when a series is listed under a different name). A source that was never asked, for instance because it does not serve your languages, is shown as such instead of "Not found", and a source whose saved entry has disappeared is searched again. No source carries every chapter of every series, especially licensed ones, and a series listed only under a name neither AniList nor MangaDex knows may not be found. Following a title answers at once and its chapters appear as each source responds; if a source gives no pages for a chapter, the reader goes on with the next one and says so, and its settings let you pick the source. Each chapter shows its source, and its scanlation group when the source names one.
 
 Each followed title has a reading state: Reading, Planned, Completed, On hold or Dropped. Only titles you are reading are checked for new chapters and listed in Pending. The manga Library has a tab per state, a title search, sorting, and the same filters as anime (format, publication status, genres to include or exclude), plus a selection mode to change several titles at once. The manga Catalog shows a featured title, rails (popular, manhwa, manhua, new releases, light novels), genre browsing, AniList search and the filter drawer of the anime catalogue (status, genres, format, score, dates, order). The manga Statistics page works like the anime one, with the same three tabs: a summary (chapters read, estimated reading time, completion, titles, a yearly heatmap and the last 30 days, your library by state, top titles and authors, decades, record, streak, reading hours, popularity and titles you left half-read), a 3D graph of your titles by genre, and ranked genre and tag cards with the split by type (manga, manhwa, manhua, novel). Times are estimates, since reading speed is not measured. Light novels are read in the app from LNORI, LibRead, Baka-Tsuki, ReadNovelFull, Bunkobon (English), TuNovelaLigera and SkyNovels (Spanish), and have a progress counter: "Volume 7 of 23" (or "Chapter 120 of 300" for web novels), a +1 button with Undo, a number you can type and a switch between volumes and chapters. Reaching the total offers to mark the title Completed, novels you are reading appear in Pending, and Statistics count novel volumes and chapters apart from manga chapters.
 
 ### 💾 Offline Downloads & Auto-Cleanup
-* **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one, play it offline, or delete a series' downloads **without touching its watched state**.
+* **Per-series downloads panel**: download one episode, **every pending episode of a series** (oldest first, up to two transfers at a time from different hosts, HLS segments in parallel), cancel a running one or stop them all from Pending, play it offline, or delete a series' downloads **without touching its watched state**.
 * **Manga, manhwa and light novels too**: download one chapter, the next 5, 10, 25 or 50, or everything left of a title, and from Pending the next few of every title at once. Downloaded chapters open first in the reader and need no connection; if a source fails, the next one is tried, and an interrupted chapter goes on from the pages it has. They are removed once read, like episodes (Settings turns it off).
 * **A player of its own** (Windows and Linux): downloaded episodes open in a window of the app that skips the opening, resumes where you left it, shows the picture under the pointer on the timeline, changes the speed (0.5x to 2x) and goes on to the next episode, downloaded or on its site. It works without a connection: the times of the opening are looked up when the episode is downloaded. If a file does not play there, one click opens it in your computer's player.
 * **Android offline playback and data control**: downloaded episodes open in an installed video player; Settings → Data lets you allow large automatic syncs and downloads on metered mobile networks (off by default). A first-run catalog snapshot and manual Catalog sync remain available.
@@ -177,6 +178,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 ### 🏷️ Watch States for Anime
 * **Five states**: every followed show is Watching, Planned, Completed, On hold or Dropped, chosen with chips on the series page or from the card menu in the Library, which has a tab per state. The state applies to the show on every site.
 * **Only Watching shows count**: On hold, Dropped, Planned and Completed shows leave Pending and send no notifications; On hold, Dropped and Planned shows are not checked for new episodes either, but keep their library row and progress. Unfollowing clears the state.
+* **The end of a show**: when you mark its last episode a small card sums it up, takes your score while it is fresh and offers the next season. It leaves by itself.
 * **Completed shows keep watching for a new season**: if a Completed show you had started gets an episode past the last one you saw, it goes back to Watching with a "New season of ..." notification. When AniList lists an airing sequel you do not follow, the Library card and the series page show a "New season airing" chip that opens it, and you are told once per sequel.
 
 ### ⚡ Intelligent Airing Detection
@@ -185,6 +187,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 * **App-Wide Semaphore**: Scraper requests are capped to 4 concurrent permits, eliminating bot-detection triggers and WebView2 IPC stalls.
 
 ### 🔗 Canonical Tracking Across 10 Streaming Sites
+* **Undo that gives everything back**: one mark can take many episodes with it. For ten seconds Undo puts them back as they were, with the dates they were watched.
 * **Unified Watch History**: Followed series, watched episodes, and backlogs are shared canonically across all 10 supported sites using AniList ID resolution.
 * **Seamless Site Switching**: Switching between streaming providers updates video links without disturbing your library progress or statistics.
 * **Automatic Mirror Failover**: Each adapter contains a fallback mirror list that automatically bypasses dead domains or DNS takedowns.
@@ -442,7 +445,24 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.3.1
+## What's New in v1.4.0
+
+* **Players that fit**: the player of every site fills the window as it should, with fewer ads, and a site that does not open says so and lets you try again.
+* **When you finish a show**: a card to score it and see its next season.
+* **Undo**: every mark that takes several episodes or chapters can be taken back.
+* **Library and catalogue**: a click opens a title. Selecting is a mode of its own, and several titles can be moved to any state at once.
+* **Manga and light novels**: go to the chapter before or after from the reader, stop the download queue, and a chapter counts as read only when you have read it.
+* **A clearer look**: drawn icons, tidier title pages and statistics, and a score you pick on ten bars.
+* **Lighter**: far less processor while nothing happens. On Linux, Pending went from 46 % to 3.5 % of a core.
+* **Safer**: the sites you open cannot reach the app or your network, and cannot download anything.
+* **Linux**: Alt+Left goes back, a manga strip opens where you left it, and the app says which video components are missing.
+* **Known limits**: Mixdrop did not start in our tests. Savefiles can show an ad for the first seconds after installing or updating. Some servers of AnimeYT ask you to prove you are not a robot, and one of them (Epsilon) still shows an ad for adults on Windows. There is no Android package yet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.3.1
 
 * **The next episode starts by itself on Mega too**: with "go on to the next one" turned on, the next episode opened but stayed paused when its server was Mega.
 * **Checked on Linux**: the button at the end of an episode, the new step of the tour and the sound of the app's own player.

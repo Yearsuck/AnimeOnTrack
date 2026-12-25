@@ -374,8 +374,9 @@
   function openCard() {
     var l = question.labels, FONT = "600 15px/1.3 system-ui, sans-serif", SVG = "http://www.w3.org/2000/svg";
     hide();
+    // Never lower than the control bar of the player, however short the frame is.
     card = look(document.createElement("div"), {
-      all: "initial", position: "fixed", inset: "auto 4% 14% auto", margin: "0", "z-index": "2147483647",
+      all: "initial", position: "fixed", inset: "auto 4% max(14%, 76px) auto", margin: "0", "z-index": "2147483647",
       display: "flex", overflow: "visible", "border-radius": "10px", background: GLASS, color: "#fff", font: FONT,
       "text-shadow": "0 1px 3px rgba(0,0,0,.8)"
     });
@@ -444,7 +445,7 @@
       // The browser's top layer: over the player, its ads and a video in full screen.
       if (button.showPopover) button.setAttribute("popover", "manual");
       look(button, {
-        all: "initial", position: "fixed", inset: "auto 4% 16% auto", margin: "0", "z-index": "2147483647",
+        all: "initial", position: "fixed", inset: "auto 4% max(16%, 88px) auto", margin: "0", "z-index": "2147483647",
         padding: "11px 20px", border: "1px solid rgba(255,255,255,.55)", "border-radius": "8px",
         background: GLASS, color: "#fff", cursor: "pointer", display: "block", "text-shadow": "0 1px 3px rgba(0,0,0,.8)",
         font: "600 15px/1.2 system-ui, sans-serif",

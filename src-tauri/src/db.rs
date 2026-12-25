@@ -931,6 +931,7 @@ pub(crate) mod novel_reading;
 pub(crate) mod reading_downloads;
 mod catalog;
 pub(crate) mod extras;
+pub(crate) mod finished_show;
 pub(crate) mod stats;
 mod airing;
 mod series;
@@ -942,7 +943,7 @@ pub mod sync_state;
 
 pub use series::SwipeHistoryRow;
 pub use catalog::{CatalogAiringMeta, CatalogFilter, SeriesBannerScore};
-pub use episodes::SearchContext;
+pub use episodes::{SearchContext, SeenMarks};
 pub use airing::{EpisodeSourceCandidate, PendingSort};
 pub(crate) use airing::is_csp_displayable_cover;
 pub(crate) use episodes::parse_ep_number;

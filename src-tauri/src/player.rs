@@ -236,7 +236,11 @@ impl EpisodePlayer for AppWindowPlayer {
                 builder = builder.initialization_script_for_all_frames(script);
             }
             let left_blank = std::sync::atomic::AtomicBool::new(false);
-            Ok(builder
+            // An accepted download is saved without a word, and ads push programs. On Linux
+            // `viewer_guard::deny_downloads` does it for every window.
+            #[cfg(not(target_os = "linux"))]
+            let builder = builder.on_download(|_webview, _event| false);
+            let win = builder
                 .title("AnimeOnTrack")
                 .inner_size(1280.0, 800.0)
                 .resizable(true)
@@ -253,10 +257,19 @@ impl EpisodePlayer for AppWindowPlayer {
                         return !left_blank.load(Ordering::Relaxed);
                     }
                     left_blank.store(true, Ordering::Relaxed);
-                    !crate::ad_block::is_blocked_navigation(to, Some(&page))
+                    // No `file:`, app schemes or addresses of this computer and its network.
+                    crate::scraper_engine::navigation_allowed(to.as_str())
+                        && !crate::ad_block::is_blocked_navigation(to, Some(&page))
                 })
-                .build()?)
+                .build()?;
+            #[cfg(target_os = "linux")]
+            crate::viewer_error::show_on_failure(&win);
+            Ok(win)
         })?;
+        // Before `install`, which is what sends the window to the page on Windows.
+        crate::viewer_guard::deny_permissions(&win);
+        #[cfg(windows)]
+        crate::viewer_error::show_on_failure(&win);
         crate::ad_block::install(&win, &url);
         store_blocked_count_on_close(&win);
         if watched {

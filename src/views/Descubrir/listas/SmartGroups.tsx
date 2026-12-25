@@ -5,6 +5,8 @@ import type { QuickFilter } from "./types";
 export interface SmartGroupsProps {
   quickFilter: QuickFilter;
   onToggleQuickFilter: (qf: QuickFilter) => void;
+  /** The lists are not read yet: the counts are not zeros. */
+  waiting: boolean;
   counts: {
     airing: number;
     topRated: number;
@@ -18,6 +20,7 @@ export function SmartGroups({
   quickFilter,
   onToggleQuickFilter,
   counts,
+  waiting,
 }: SmartGroupsProps) {
   const t = useT();
 
@@ -39,7 +42,7 @@ export function SmartGroups({
             aria-pressed={active}
           >
             {grp.label}
-            <span className="seg-count">{grp.count}</span>
+            <span className={`seg-count${waiting ? " waiting" : ""}`}>{grp.count}</span>
           </Chip>
         );
       })}

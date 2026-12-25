@@ -11,6 +11,7 @@ import { useT, type MessageKey } from "../i18n";
 import { formatLabel } from "../lib/formatLabel";
 import { initials, resolveCoverUrl, useCoverFailure } from "../lib/posterFallback";
 import { genreLine } from "../lib/genreLabel";
+import { Icon } from "./Icon";
 
 /**
  * The meta line every Catálogo poster card shows: "25 episodios · 85%", or
@@ -83,8 +84,8 @@ export function PosterCard({
   meta,
   selected = false,
   selectable = false,
-  actionWhileSelectable = false,
   onActivate,
+  onCheck,
   corner,
   action,
   badge,
@@ -101,10 +102,10 @@ export function PosterCard({
   selected?: boolean;
   /** Clicking toggles selection (adds the pressed state for assistive tech). */
   selectable?: boolean;
-  /** Clicking selects, and the action shows too until the card is selected. */
-  actionWhileSelectable?: boolean;
   /** Receives the `.poster` element (cover-grow animation origin). */
   onActivate: (poster?: HTMLElement | null) => void;
+  /** A check in the corner that selects, for a card whose click opens the title. */
+  onCheck?: () => void;
   corner?: ReactNode;
   action?: ReactNode;
   /** A short label pinned to the poster's bottom-left (countdown, score). */
@@ -149,12 +150,27 @@ export function PosterCard({
           <CoverImage src={src!} alt="" onError={markFailed} />
         )}
         {badge && <span className="poster-badge">{badge}</span>}
-        {selected && (
-          <span className="card-select-check" aria-hidden="true">
-            ✓
-          </span>
+        {onCheck ? (
+          <button
+            type="button"
+            className="card-select-check"
+            aria-label={`${t("library.selectMode")}: ${title}`}
+            aria-pressed={selected}
+            onClick={(e) => {
+              e.stopPropagation();
+              onCheck();
+            }}
+          >
+            <Icon name="check" />
+          </button>
+        ) : (
+          selected && (
+            <span className="card-select-check" aria-hidden="true">
+              <Icon name="check" />
+            </span>
+          )
         )}
-        {action && (!selectable || (actionWhileSelectable && !selected)) && (
+        {action && !selectable && (
           <div className="poster-action" onClick={stopCardEvent} onKeyDown={stopCardEvent}>
             {action}
           </div>

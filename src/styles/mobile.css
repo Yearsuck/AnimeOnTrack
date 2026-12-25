@@ -181,7 +181,7 @@
     padding: var(--sp-3);
     padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* En emisión toolbar: prevent squashing, wrap neatly into structured rows */
@@ -309,10 +309,7 @@
   /* Series Detail: Hero grid & poster alignment */
   .detail-hero {
     margin-bottom: var(--sp-3);
-  }
-
-  .detail-hero.has-banner {
-    padding-top: var(--sp-6);
+    padding-top: var(--sp-4);
   }
 
   .detail-banner {
@@ -546,7 +543,7 @@ html[data-platform="mobile"] .page {
   padding: var(--sp-3);
   padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Mobile page head: title first (left), counts/actions right (or wrap), filter bar full width */
@@ -718,10 +715,7 @@ html[data-platform="mobile"] .detail-back {
 
 html[data-platform="mobile"] .detail-hero {
   margin-bottom: var(--sp-3);
-}
-
-html[data-platform="mobile"] .detail-hero.has-banner {
-  padding-top: var(--sp-6);
+  padding-top: var(--sp-4);
 }
 
 html[data-platform="mobile"] .detail-banner {
@@ -854,6 +848,192 @@ html[data-platform="mobile"] .scan-widget {
   }
 }
 
+/* Segmented controls scroll without a bar drawn across their buttons. */
+html[data-platform="mobile"] .seg::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-platform="mobile"] .empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+/* The selection bar's last buttons were cut off the screen. */
+html[data-platform="mobile"] .batch-bar {
+  flex-wrap: wrap;
+}
+
+/* With the keyboard up (MainActivity sets data-ime) the tab bar would ride on
+   top of it and take what little is left of the screen. */
+html[data-platform="mobile"][data-ime] .topbar .tabs {
+  display: none !important;
+}
+html[data-platform="mobile"][data-ime] .view-panel,
+html[data-platform="mobile"][data-ime] .page {
+  padding-bottom: var(--sp-3);
+}
+
+/* What floats in a corner goes over the tab bar, never onto it. */
+html[data-platform="mobile"] {
+  --float-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--sp-2));
+}
+html[data-platform="mobile"][data-ime] {
+  --float-bottom: var(--sp-2);
+}
+html[data-platform="mobile"] .toast-region,
+html[data-platform="mobile"] .finished,
+html[data-platform="mobile"] .fshow {
+  bottom: var(--float-bottom);
+  max-height: calc(100dvh - var(--float-bottom) - var(--sp-4));
+  overflow-y: auto;
+}
+html[data-platform="mobile"] body:has(.batch-bar-bottom) .toast-region {
+  translate: 0 -72px;
+}
+/* The zoomed text of a large system font outgrows a height in em: the "p" lost its tail. */
+html[data-platform="mobile"] .pending-eps .ep-label {
+  height: 1lh;
+}
+
+html[data-platform="mobile"] .starter-modes .seg-btn,
+html[data-platform="mobile"] .starter-era {
+  min-height: var(--hit-min);
+}
+
+@media (max-width: 600px) {
+  /* One row of eras: three rows stayed stuck over a third of the screen. */
+  html[data-platform="mobile"] .starter-eras {
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  /* The WebView draws the bar despite scrollbar-width. */
+  html[data-platform="mobile"] .starter-eras::-webkit-scrollbar {
+    display: none;
+  }
+  html[data-platform="mobile"] .starter-era {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* Title page: only the name and links sit beside the poster. The rest takes
+     the full width, with Follow and Play right under the header. */
+  html[data-platform="mobile"] .detail-hero-grid {
+    row-gap: var(--sp-2);
+  }
+  html[data-platform="mobile"] .detail-main {
+    display: contents;
+  }
+  html[data-platform="mobile"] .detail-main > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  html[data-platform="mobile"] .detail-hero-grid > .detail-cover {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    order: -3;
+  }
+  html[data-platform="mobile"] .detail-main > :is(.detail-title, .detail-alt-title, .detail-links) {
+    grid-column: 2;
+    margin-block: 0;
+    order: -2;
+  }
+  html[data-platform="mobile"] .detail-hero-grid:not(:has(> .detail-cover)) .detail-main > * {
+    grid-column: 1 / -1;
+  }
+  html[data-platform="mobile"] .detail-links {
+    row-gap: 0;
+    align-content: start;
+  }
+  html[data-platform="mobile"] .detail-links a {
+    padding-block: var(--sp-2);
+  }
+
+  /* Discover: the card leaves room for its title, and the three decisions stay
+     on screen while the synopsis scrolls under them. */
+  html[data-platform="mobile"] .disc-stage {
+    gap: var(--sp-5);
+  }
+  html[data-platform="mobile"] .disc-deck {
+    width: min(300px, 70vw, 30vh);
+  }
+  html[data-platform="mobile"] .disc-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding-block: var(--sp-2);
+    background: var(--bg);
+    flex-wrap: nowrap;
+  }
+  /* Undo dropped to a row of its own and pushed the card's title off screen. */
+  html[data-platform="mobile"] .disc-act {
+    min-width: 0;
+    padding-inline: var(--sp-2);
+  }
+}
+
+/* Phone on its side: about 400px of height, so both bars go thin. */
+@media (orientation: landscape) and (max-height: 500px) {
+  html[data-platform="mobile"]:not([data-ime]) {
+    --float-bottom: calc(var(--hit-min) + env(safe-area-inset-bottom, 0px) + var(--sp-2));
+  }
+  html[data-platform="mobile"] .topbar {
+    min-height: var(--hit-min);
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  html[data-platform="mobile"] .topbar .tabs {
+    min-height: var(--hit-min) !important;
+    padding-top: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  html[data-platform="mobile"] .topbar .tab {
+    flex-direction: row;
+    gap: var(--sp-2);
+    min-height: var(--hit-min);
+  }
+  html[data-platform="mobile"] .topbar .tab .badge {
+    position: static;
+  }
+  html[data-platform="mobile"] .view-panel {
+    padding-bottom: calc(var(--hit-min) + env(safe-area-inset-bottom, 0px));
+  }
+  html[data-platform="mobile"] .page {
+    padding-bottom: var(--sp-4);
+  }
+  html[data-platform="mobile"] .scan-widget {
+    --scan-widget-bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+  }
+  /* No height here for the question under the card of a finished show: it waits for it to close. */
+  html[data-platform="mobile"] body:has(.fshow) .finished {
+    visibility: hidden;
+  }
+  html[data-platform="mobile"] body:has(.finished:not(.leaving)) .fshow {
+    translate: none;
+  }
+  html[data-platform="mobile"] body:has(.toast):has(.finished:not(.leaving)) .fshow {
+    translate: 0 -64px;
+  }
+  /* Three tiles a row left no room for "Episodio 12". */
+  html[data-platform="mobile"] .pending-eps {
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  }
+  /* The deck's answers stay on screen under a card that fits it. */
+  html[data-platform="mobile"] .disc-deck {
+    width: min(180px, 25vw);
+  }
+  html[data-platform="mobile"] .disc-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding-block: var(--sp-2);
+    background: var(--bg);
+  }
+}
+
 /* --------------------------------------------------------------------
    Touch targets (UI audit #9). Coarse pointers (finger) get >= --hit-min
    on every interactive control. Fine pointers (mouse) are untouched.
@@ -877,7 +1057,8 @@ html[data-platform="mobile"] .scan-widget {
   html .input,
   html select.input,
   html .menu-item,
-  html .split .btn {
+  html .split .btn,
+  html .detail-actions .btn {
     min-height: var(--hit-min);
   }
   html .split .split-toggle,
@@ -909,7 +1090,8 @@ html[data-platform="mobile"] .scan-widget {
   /* Visual size unchanged (rows/posters keep their layout); the invisible
      ::after extends the tappable area to --hit-min. */
   html .check::after,
-  html .card-menu-btn::after {
+  html .card-menu-btn::after,
+  html button.card-select-check::after {
     content: "";
     position: absolute;
     top: 50%;

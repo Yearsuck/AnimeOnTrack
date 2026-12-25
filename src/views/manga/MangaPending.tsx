@@ -3,11 +3,13 @@ import { mangaPending, mangaSetRead, type Manga, type PendingManga } from "../..
 import { CheckMark } from "../../components/CheckMark";
 import { PendingBlock, PendingList, PendingSort, pendingPlace, type PendingOrder } from "../../components/PendingBlock";
 import { PendingSkeleton } from "../../components/Skeletons";
-import { UndoToast, type ToastContent } from "../../components/UndoToast";
+import { UndoToast } from "../../components/UndoToast";
+import { UNDO_MS, useMarkUndo } from "../../components/useMarkUndo";
 import { useT } from "../../i18n";
 import { fadeAway } from "../../lib/fadeAway";
 import { ChapterDownloadTag, ChapterTileActions, DownloadEachMenu, useDownloadMessage, type TitleChapters } from "./ChapterDownloads";
 import { NovelPendingList } from "./NovelPending";
+import { LoadFailed } from "../../components/LoadFailed";
 import "../../styles/manga-home.css";
 import "../../styles/parity-pending.css";
 
@@ -33,8 +35,6 @@ export function MangaPendingList({
   const [attempt, setAttempt] = useState(0);
   // null until the novel list has answered: emptiness is not decided before.
   const [novelCount, setNovelCount] = useState<number | null>(null);
-  const [toast, setToast] = useState<ToastContent | null>(null);
-  const toastId = useRef(0);
   const [sort, setSort] = useState<PendingOrder>("asc");
   /** The chapter being marked in each title, folding away meanwhile. */
   const [marking, setMarking] = useState<Map<number, string>>(new Map());
@@ -64,6 +64,11 @@ export function MangaPendingList({
     load();
   }, [load, version, attempt]);
 
+  const { toast, offer, show, close } = useMarkUndo(() => {
+    void load();
+    onChanged();
+  });
+
   /** Marks `number` and everything before it read; Undo leaves the title as it was. */
   async function mark(item: PendingManga, number: string, message: string) {
     const { manga, numbers } = item;
@@ -73,29 +78,16 @@ export function MangaPendingList({
     const block = last ? document.querySelector<HTMLElement>(`[data-series="${manga.id}"]`) : null;
     const fold = block ? fadeAway(block, REMOVE_MS) : null;
     try {
-      await Promise.all([
+      const [marked] = await Promise.all([
         mangaSetRead(manga.id, number, true),
         new Promise((resolve) => setTimeout(resolve, REMOVE_MS)),
       ]);
       await load();
       onChanged();
-      setToast({
-        id: ++toastId.current,
-        message,
-        actionLabel: t("manga.undo"),
-        onAction: () => {
-          mangaSetRead(manga.id, numbers[0], false)
-            .catch((err) => console.error("manga undo failed", err))
-            .finally(() => {
-              void load();
-              onChanged();
-            });
-        },
-      });
+      offer(marked, true, message);
     } catch (err) {
       console.error("manga mark read failed", err);
-      setToast({
-        id: ++toastId.current,
+      show({
         message: t("manga.markFailed", { title: manga.title }),
         actionLabel: t("reader.retry"),
         onAction: () => void mark(item, number, message),
@@ -147,14 +139,7 @@ export function MangaPendingList({
       {!items ? (
         <PendingSkeleton />
       ) : failed && !items.length ? (
-        <div className="empty" role="alert">
-          {t("manga.loadFailed")}
-          <div className="empty-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setAttempt((n) => n + 1)}>
-              {t("reader.retry")}
-            </button>
-          </div>
-        </div>
+        <LoadFailed onRetry={() => setAttempt((n) => n + 1)} />
       ) : !items.length && novelCount === 0 ? (
         <div className="empty">
           {t("manga.nothingPending")}
@@ -228,7 +213,7 @@ export function MangaPendingList({
         onDownload={download}
         chapters={novels.current}
       />
-      <UndoToast toast={toast} onClose={() => setToast(null)} />
+      <UndoToast toast={toast} duration={UNDO_MS} onClose={close} />
     </div>
   );
 }

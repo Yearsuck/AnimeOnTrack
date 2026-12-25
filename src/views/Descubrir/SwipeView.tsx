@@ -24,6 +24,7 @@ import { anilistIdFromUrl } from "./helpers";
 import { DeckPanel } from "./DeckPanel";
 import { HistoryRow } from "./HistoryRow";
 import { deckCardInfo, useCardSynopsis } from "./deckCard";
+import { Icon } from "../../components/Icon";
 import "../../styles/discover.css";
 import { useLinkQueue } from "./useLinkQueue";
 import { resolveCoverUrl } from "../../lib/posterFallback";
@@ -39,7 +40,7 @@ import {
 } from "../../lib/swipeGesture";
 import { useAnimeSheet } from "../AnimeSheet";
 import { genreLabel } from "../../lib/genreLabel";
-
+import { LoadFailed } from "../../components/LoadFailed";
 
 type CardTransform = { x: number; y: number; rotate: number };
 type DecideOptions = { lockHeld?: boolean; skipCssExit?: boolean };
@@ -59,6 +60,14 @@ function cardTransform({ x, y, rotate }: CardTransform): string {
   return `translate3d(${x}px, ${y}px, 0) rotate(${rotate}deg)`;
 }
 
+/** The covers of the next cards, so that one is there when its turn comes. */
+function warmPosters(queue: SwipeCard[]) {
+  for (const { poster_url } of queue.slice(0, 3)) {
+    const src = resolveCoverUrl(poster_url);
+    if (src) new Image().src = src;
+  }
+}
+
 export function SwipeView() {
   const t = useT();
   const [card, setCard] = useState<SwipeCard | null>(null);
@@ -68,6 +77,8 @@ export function SwipeView() {
   const [outDirection, setOutDirection] = useState<SwipeOutDirection>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [exhausted, setExhausted] = useState(false);
+  /** The deck could not be read, which is not "no more titles". */
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const busyRef = useRef(false);
   const cardElementRef = useRef<HTMLButtonElement | null>(null);
@@ -143,7 +154,10 @@ export function SwipeView() {
   // front of the backend's swipe_history — one step back) knows which url
   // to release from decidedUrlsRef.
   const lastDecidedUrlRef = useRef<string | null>(null);
-  const { statuses: linkStatuses, enqueue: enqueueLink } = useLinkQueue();
+  // The card itself and the side it left by: an undo brings it back from there.
+  const lastDecidedRef = useRef<{ card: SwipeCard; side: Exclude<SwipeOutDirection, null> } | null>(null);
+  const [returned, setReturned] = useState<{ url: string; side: Exclude<SwipeOutDirection, null> } | null>(null);
+  const { statuses: linkStatuses, enqueue: enqueueLink, forget: forgetLink } = useLinkQueue();
   const [discoverMode, setDiscoverMode] = useDiscoverMode();
   const discoverModeRef = useRef(discoverMode);
   discoverModeRef.current = discoverMode;
@@ -215,6 +229,7 @@ export function SwipeView() {
           // burning more rounds chasing the same not-yet-decided cards.
           if (fresh.length === 0) break;
           queueRef.current = [...queueRef.current, ...fresh];
+          warmPosters(queueRef.current);
         }
       } while (pendingResetRef.current);
     };
@@ -234,9 +249,11 @@ export function SwipeView() {
     const next = queueRef.current[0];
     if (next) {
       queueRef.current = queueRef.current.slice(1);
+      warmPosters(queueRef.current);
       cardUrlRef.current = next.url;
       setCard(next);
       setExhausted(false);
+      setFailed(false);
       if (queueRef.current.length <= REFILL_THRESHOLD) {
         fillQueue().catch((err) => console.error("fillQueue failed in background refill", err));
       }
@@ -258,7 +275,7 @@ export function SwipeView() {
       .catch((err) => {
         console.error("fillQueue failed in popNext", err);
         if (cardUrlRef.current === null && queueRef.current.length === 0) {
-          setExhausted(true);
+          setFailed(true);
         }
       })
       .finally(() => {
@@ -290,7 +307,7 @@ export function SwipeView() {
         } catch (err) {
           console.error("fillQueue failed on initial load", err);
           if (!cancelled && cardUrlRef.current === null && queueRef.current.length === 0) {
-            setExhausted(true);
+            setFailed(true);
           }
         } finally {
           if (!cancelled) {
@@ -362,6 +379,8 @@ export function SwipeView() {
       // though its decideCatalogCard upsert is still in flight.
       decidedUrlsRef.current.add(activeCard.url);
       lastDecidedUrlRef.current = activeCard.url;
+      lastDecidedRef.current = { card: activeCard, side: direction };
+      setReturned(null);
       setOutDirection(direction);
       setCanUndo(false);
       const anilistId = anilistIdFromUrl(activeCard.url);
@@ -622,14 +641,28 @@ export function SwipeView() {
     // one had been merged into an existing series by the background link —
     // that row is gone, so the strip doesn't list it — and claimed a
     // successful undo even when nothing had been undone at all.
+    const last = lastDecidedRef.current;
+    const lastUrl = lastDecidedUrlRef.current;
+    const onScreen = cardUrlRef.current;
     const undoneTitle = await undoLastSwipe();
     // The card is back in the deck (its series row was hard-deleted, or the
-    // flags a merge set on the surviving row were cleared) — let fillQueue
-    // serve it again. Only when something really was undone: otherwise the
+    // flags a merge set on the surviving row were cleared): show it again, with
+    // the one on screen next in line. Only when something really was undone: otherwise the
     // decision still stands and the card must stay out of the deck.
-    if (undoneTitle && lastDecidedUrlRef.current) {
-      decidedUrlsRef.current.delete(lastDecidedUrlRef.current);
-      lastDecidedUrlRef.current = null;
+    if (undoneTitle && lastUrl) {
+      decidedUrlsRef.current.delete(lastUrl);
+      // Not if another card was decided meanwhile.
+      if (last?.card.url === lastUrl && !busyRef.current && cardUrlRef.current === onScreen) {
+        if (card) queueRef.current = [card, ...queueRef.current];
+        queueRef.current = queueRef.current.filter((c) => c.url !== last.card.url);
+        cardUrlRef.current = last.card.url;
+        setReturned({ url: last.card.url, side: last.side });
+        setExhausted(false);
+        setFailed(false);
+        setCard(last.card);
+        forgetLink(last.card.title);
+      }
+      if (lastDecidedUrlRef.current === lastUrl) lastDecidedUrlRef.current = null;
     }
     if (undoneTitle) {
       setUndoneMessage(t("discover.undone", { title: undoneTitle }));
@@ -637,7 +670,7 @@ export function SwipeView() {
       undoneMessageTimerRef.current = setTimeout(() => setUndoneMessage(null), 5000);
     }
     refreshHistory();
-  }, [canUndo, refreshHistory, t]);
+  }, [canUndo, card, forgetLink, refreshHistory, t]);
 
   // History-strip actions. Re-classifying a past card moves it between lists
   // (local, via the shared reclassify inverse); returning it to the deck
@@ -693,6 +726,8 @@ export function SwipeView() {
         undo();
         return;
       }
+      // Alt+Left goes back: it must not discard the card on the way.
+      if (e.altKey) return;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         decide("Discard", "discard");
@@ -745,7 +780,14 @@ export function SwipeView() {
       {({ openSettings, activeBans }) => (
         <>
           {sheet.element}
-          {exhausted ? (
+          {failed ? (
+            <LoadFailed
+              onRetry={() => {
+                setFailed(false);
+                popNext();
+              }}
+            />
+          ) : exhausted ? (
             <div className="disc-empty">
               <h3 className="disc-empty-title">{t("discover.exhaustedTitle")}</h3>
               <p className="muted">
@@ -776,7 +818,7 @@ export function SwipeView() {
                       pointerActiveCardUrl === card.url ? " is-pointer-active" : ""
                     }${draggingCardUrl === card.url ? " is-dragging" : ""}${
                       outDirection && !dragExitRef.current ? ` swipe-out-${outDirection}` : ""
-                    }`}
+                    }${returned?.url === card.url ? ` back-from-${returned.side}` : ""}`}
                     title={t("discover.openPageTitle")}
                     onPointerDown={onCardPointerDown}
                     onPointerMove={onCardPointerMove}
@@ -840,9 +882,15 @@ export function SwipeView() {
                         ))}
                       </ul>
                     )}
-                    <p className={`disc-synopsis${synopsis === null ? " loading" : ""}`}>
-                      {synopsis === null ? t("common.loading") : synopsis || t("discover.noSynopsis")}
-                    </p>
+                    {synopsis === null ? (
+                      <div className="disc-synopsis-wait" role="status" aria-label={t("common.loading")}>
+                        <div className="skeleton" />
+                        <div className="skeleton" />
+                        <div className="skeleton" />
+                      </div>
+                    ) : (
+                      <p className="disc-synopsis">{synopsis || t("discover.noSynopsis")}</p>
+                    )}
                     <button type="button" className="btn-text disc-more" onClick={() => openSheet(card)}>
                       {t("discover.fullSheet")}
                     </button>
@@ -887,7 +935,7 @@ export function SwipeView() {
                     aria-label={t("discover.undoTitle")}
                     title={t("discover.undoTitle")}
                   >
-                    ↺
+                    <Icon name="undo" />
                   </button>
                 </div>
               </div>

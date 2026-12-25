@@ -5,7 +5,7 @@
 use super::manga::{parse_languages, LANGUAGES_SETTING};
 use super::novel_reading::{chapter_text, TextRoots};
 use super::*;
-use crate::db::manga::Chapter;
+use crate::db::manga::{is_prologue, Chapter};
 use crate::db::novel_reading::merge_chapters;
 use crate::db::reading_downloads::ReadingDownload;
 use crate::manga::kind::SourceKind;
@@ -63,12 +63,22 @@ fn key(row: &ReadingDownload) -> Key {
     (row.manga_id, row.number.clone(), row.language.clone())
 }
 
+/// The number the screens follow the row by. Takes the database lock for a prologue's row only:
+/// never call it, nor `emit`, inside `with_db`.
+fn shown_number(app: &AppHandle, row: &ReadingDownload) -> String {
+    if !row.language.is_empty() || !is_prologue(&row.number) {
+        return row.number.clone();
+    }
+    let shown = app.state::<AppState>().with_db(|db| Ok(db.shown_reading_number(row)?));
+    shown.unwrap_or_else(|_| row.number.clone())
+}
+
 fn emit(app: &AppHandle, row: &ReadingDownload, status: &'static str, done: usize, total: usize) {
     let _ = app.emit(
         EVENT,
         Progress {
             manga_id: row.manga_id,
-            number: row.number.clone(),
+            number: shown_number(app, row),
             language: row.language.clone(),
             status,
             done,
@@ -277,7 +287,14 @@ async fn download(app: &AppHandle, mut row: ReadingDownload, cancelled: &AtomicB
             row = ReadingDownload { status: "downloaded".into(), error: None, ..copy };
             None
         }
-        Err(KeepError::Cancelled) => return Ok(()),
+        Err(KeepError::Cancelled) => {
+            // A page that ended as it was being stopped said "downloading" after "removed".
+            let gone = |db: &crate::db::Db| Ok(db.reading_download(row.manga_id, &row.number, &row.language)?.is_none());
+            if app.state::<AppState>().with_db(gone)? {
+                emit(app, &row, "removed", 0, 0);
+            }
+            return Ok(());
+        }
         Err(KeepError::Failed(e)) => {
             let error = format!("{e:#}");
             // The preferred copy stays in `source`, for the next try.
@@ -291,6 +308,7 @@ async fn download(app: &AppHandle, mut row: ReadingDownload, cancelled: &AtomicB
         if failed.is_none() {
             release_files(&root, &row, true).map_err(|e| e.to_string())?;
         }
+        emit(app, &row, "removed", 0, 0);
         return Ok(());
     }
     emit(app, &row, if failed.is_some() { "failed" } else { "downloaded" }, 0, 0);
@@ -312,7 +330,8 @@ async fn manga_chapter(
         .map_err(|e| KeepError::Failed(anyhow::anyhow!(String::from(e))))?;
     let roots = Roots::new(root);
     let mut last = anyhow::anyhow!("no source has this chapter");
-    for copy in copies(&chapters, &row.number, row.source.as_deref(), &languages) {
+    let number = shown_number(app, row);
+    for copy in copies(&chapters, &number, row.source.as_deref(), &languages) {
         let Some(kind) = SourceKind::parse(&copy.source) else { continue };
         let id = &copy.source_chapter_id;
         let progress = |done, total| emit(app, row, "downloading", done, total);
@@ -369,6 +388,16 @@ async fn novel_chapter(app: &AppHandle, root: &Path, row: &ReadingDownload) -> R
     })
 }
 
+/// Stop the downloads under way of these rows.
+fn cancel(rows: &[ReadingDownload]) {
+    let active = ACTIVE.lock_or_recover();
+    for row in rows {
+        if let Some(cancelled) = active.get(&key(row)) {
+            cancelled.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
 /// Remove rows from the queue or from disk, telling the screens.
 fn remove(app: &AppHandle, rows: Vec<ReadingDownload>, read: bool) -> Result<(), String> {
     if rows.is_empty() {
@@ -380,14 +409,7 @@ fn remove(app: &AppHandle, rows: Vec<ReadingDownload>, read: bool) -> Result<(),
         }
         Ok(())
     })?;
-    {
-        let active = ACTIVE.lock_or_recover();
-        for row in &rows {
-            if let Some(cancel) = active.get(&key(row)) {
-                cancel.store(true, Ordering::SeqCst);
-            }
-        }
-    }
+    cancel(&rows);
     for row in &rows {
         emit(app, row, "removed", 0, 0);
     }
@@ -432,7 +454,7 @@ pub(super) fn releasing_read<T>(
     app: &AppHandle,
     manga_id: i64,
     mark: impl FnOnce(&Db) -> anyhow::Result<T>,
-) -> Result<T, String> {
+) -> Result<(T, Vec<ReadingDownload>), String> {
     let (value, finished) = app.state::<AppState>().with_db(|db| {
         if !db.get_auto_delete_seen_downloads().unwrap_or(true) {
             return Ok((mark(db)?, Vec::new()));
@@ -445,10 +467,29 @@ pub(super) fn releasing_read<T>(
         }
         Ok((value, before))
     })?;
-    if let Err(e) = remove(app, finished, true) {
+    if let Err(e) = remove(app, finished.clone(), true) {
         eprintln!("[reading] release: {e}");
     }
-    Ok(value)
+    Ok((value, finished))
+}
+
+/// Puts back the rows a mark let go of. One whose files have already gone stays gone: it would
+/// say "downloaded" with nothing to read.
+pub(super) fn restore_downloads(app: &AppHandle, rows: Vec<ReadingDownload>) -> Result<(), String> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let root = app_data(app)?;
+    app.state::<AppState>().with_db(|db| {
+        for row in &rows {
+            if row.status != "downloaded" || has_files(&root, row) {
+                db.restore_reading_download(row)?;
+            }
+        }
+        Ok(())
+    })?;
+    WAKE.notify_one();
+    Ok(())
 }
 
 /// Queue chapters of a title. `language` is the list a novel is read in, and absent for manga;
@@ -495,16 +536,55 @@ pub async fn reading_download(
     Ok(batch)
 }
 
+/// Empty the queue of a title, the chapters being downloaded included. What is finished stays.
+#[tauri::command]
+pub async fn reading_download_stop(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manga_id: i64,
+) -> Result<(), String> {
+    // Taken in one go: a chapter finishing meanwhile is not mistaken for a waiting one.
+    let rows = state.with_db(|db| Ok(db.take_queued_reading(manga_id)?))?;
+    cancel(&rows);
+    for row in &rows {
+        emit(&app, row, "removed", 0, 0);
+    }
+    Ok(())
+}
+
+/// Queue again every failed chapter of a title. Returns how many.
+#[tauri::command]
+pub async fn reading_download_retry(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manga_id: i64,
+) -> Result<usize, String> {
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        return Err(METERED.into());
+    }
+    let queued = state.with_db(|db| Ok(db.retry_failed_reading(manga_id)?))?;
+    if queued > 0 {
+        WAKE.notify_one();
+    }
+    Ok(queued)
+}
+
 /// The downloads of one title, or of all.
 #[tauri::command]
 pub async fn reading_downloads(
     state: State<'_, AppState>,
     manga_id: Option<i64>,
 ) -> Result<Vec<ReadingDownload>, String> {
-    Ok(state.with_db(|db| Ok(db.reading_downloads(manga_id)?))?)
+    Ok(state.with_db(|db| {
+        let mut rows = db.reading_downloads(manga_id)?;
+        for row in &mut rows {
+            row.number = db.shown_reading_number(row)?;
+        }
+        Ok(rows)
+    })?)
 }
 
-/// Cancel or delete downloads of a title: those `numbers`, or all of them.
+/// Cancel or delete downloads of a title: those `numbers`, or all that are not in the queue.
 #[tauri::command]
 pub async fn reading_download_delete(
     app: AppHandle,
@@ -513,11 +593,20 @@ pub async fn reading_download_delete(
     numbers: Option<Vec<String>>,
     language: Option<String>,
 ) -> Result<(), String> {
-    let mut rows = state.with_db(|db| Ok(db.reading_downloads(Some(manga_id))?))?;
     let language = language.unwrap_or_default();
-    if let Some(numbers) = numbers {
-        rows.retain(|r| r.language == language && numbers.contains(&r.number));
-    }
+    let rows = state.with_db(|db| {
+        let mut picked = Vec::new();
+        for row in db.reading_downloads(Some(manga_id))? {
+            let wanted = match &numbers {
+                Some(numbers) => row.language == language && numbers.contains(&db.shown_reading_number(&row)?),
+                None => row.status != "queued",
+            };
+            if wanted {
+                picked.push(row);
+            }
+        }
+        Ok(picked)
+    })?;
     remove(&app, rows, false)
 }
 
@@ -535,6 +624,7 @@ mod tests {
             external_url: external.then(|| "https://example.com".into()),
             published_at: None,
             downloaded: false,
+            extra: false,
         }
     }
 

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { listLibrary, reclassifySeries, setWatchStatus } from "../api";
 import { playNextUp } from "../lib/firstEpisode";
 import { useT, type MessageKey } from "../i18n";
@@ -8,6 +8,7 @@ import { Menu } from "../components/Menu";
 import { parseWatchStatus, watchStatusKey, WATCH_STATUSES, type WatchStatus } from "../lib/watchStatus";
 import { PosterCard } from "../components/PosterCard";
 import { BatchBar } from "../components/BatchBar";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { GradualGrid } from "../components/GradualGrid";
 import { GenreFilter } from "../components/library/GenreFilter";
 import { LibraryFilterBar, SegRow } from "../components/library/LibraryFilterBar";
@@ -17,6 +18,11 @@ import { genreFilterCount, genreKey, matchesGenres, NO_GENRES, type GenreFilterS
 import type { LibraryItem, Series } from "../types";
 import { sheetForAnilistId, useAnimeSheet } from "./AnimeSheet";
 import { byScore } from "../lib/userScore";
+import { Icon } from "../components/Icon";
+import { LoadFailed } from "../components/LoadFailed";
+import { keepSame } from "../lib/keepSame";
+import { useSelection } from "../lib/useSelection";
+import { SelectToggle } from "../components/SelectToggle";
 
 type Status = "completed" | "watching" | "plan" | "paused" | "dropped";
 // Airing / finished filter (lives under "Más filtros"; applies to every tab).
@@ -218,6 +224,8 @@ const LibraryCard = memo(function LibraryCard({
   }));
   const next = item.next_episode;
   const noEpisodes = item.watched_externally && item.total_episodes === 0;
+  // Nothing out yet: "0 / 0" and an empty bar would look like something not started.
+  const nothingYet = !noEpisodes && effectiveTotal(item) === 0 && item.seen_episodes === 0;
 
   // The play button sits in PosterCard's action slot, which already stops
   // click/keys from reaching the card, so Enter on it never also opens the
@@ -233,7 +241,13 @@ const LibraryCard = memo(function LibraryCard({
       title={item.series.title}
       coverUrl={item.series.cover_url}
       genres={item.genres}
-      meta={noEpisodes ? t("library.watchedExternally") : formatProgress(item.seen_episodes, effectiveTotal(item))}
+      meta={
+        noEpisodes
+          ? t("library.watchedExternally")
+          : nothingYet
+            ? t("library.noEpisodesYet")
+            : formatProgress(item.seen_episodes, effectiveTotal(item))
+      }
       selectable={selectMode}
       selected={selectMode && selected}
       onActivate={() => (selectMode ? onToggleSelect(item.series.id) : onOpenSeries(item.series))}
@@ -262,8 +276,8 @@ const LibraryCard = memo(function LibraryCard({
                     ? [{ label: t("library.markNotWatched"), onSelect: unfollow, danger: true }]
                     : current === "watching" || item.series.followed
                       ? [
-                          { label: t("library.unfollow"), onSelect: unfollow, danger: true },
                           { label: t("library.moveToWant"), onSelect: moveToWant },
+                          { label: t("library.unfollow"), onSelect: unfollow, danger: true },
                         ]
                       : []),
                 ]}
@@ -275,21 +289,23 @@ const LibraryCard = memo(function LibraryCard({
       action={
         next ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={playNext}>
-            {t("library.playNext", { number: next.number })}
+            <Icon name="play" /> {t("library.playNext", { number: next.number })}
           </button>
         ) : undefined
       }
       footer={
-        <ProgressTrack
-          className="lib-progress"
-          label={t("library.progressAria", {
-            title: item.series.title,
-            seen: item.seen_episodes,
-            total: effectiveTotal(item),
-          })}
-          value={noEpisodes ? 1 : item.seen_episodes}
-          max={noEpisodes ? 1 : effectiveTotal(item)}
-        />
+        nothingYet ? undefined : (
+          <ProgressTrack
+            className="lib-progress"
+            label={t("library.progressAria", {
+              title: item.series.title,
+              seen: item.seen_episodes,
+              total: effectiveTotal(item),
+            })}
+            value={noEpisodes ? 1 : item.seen_episodes}
+            max={noEpisodes ? 1 : effectiveTotal(item)}
+          />
+        )
       }
     />
   );
@@ -304,6 +320,8 @@ const libraryFilterCache = createFilterCache<{
   genres: GenreFilterState;
   studioFilter: string;
 }>();
+// The last list read, shown at once on the way back to this tab while it is read again.
+let lastItems: LibraryItem[] | null = null;
 
 export function Library({
   refreshSignal,
@@ -319,7 +337,7 @@ export function Library({
   onAddSeen?: () => void;
 }) {
   const t = useT();
-  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [items, setItems] = useState<LibraryItem[]>(() => lastItems ?? []);
   // The "new season airing" chip opens the sequel in the app's sheet, not on AniList.
   const newSeasonSheet = useAnimeSheet();
   const openSheet = newSeasonSheet.open;
@@ -332,7 +350,8 @@ export function Library({
   );
   // False until the first listLibrary settles: skeleton cards hold the grid's
   // space instead of flashing the empty state.
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(lastItems !== null && lastItems.length > 0);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState(() => libraryFilterCache.current?.query ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState(query);
 
@@ -375,59 +394,38 @@ export function Library({
     libraryFilterCache.write({ query, airingFilter, statusFilter, typeFilter, genres, studioFilter });
   }, [query, airingFilter, statusFilter, typeFilter, genres, studioFilter]);
 
-  const [selectMode, setSelectMode] = useState(false);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [batching, setBatching] = useState(false);
-
-  const toggleSelect = useCallback((id: number) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const selection = useSelection<true>(batching, pageRef);
+  const { selecting: selectMode, selected, toggle, clear: clearSelected, end: endSelection } = selection;
+  const toggleSelect = useCallback((id: number) => toggle(id, true), [toggle]);
 
   // A selection is scoped to the set it was made in: every filter here can
   // hide already-selected cards, and the batch bar kept claiming "5
   // seleccionadas" — and kept acting on all 5 — for rows the user could no
   // longer see under the new filter. Search-then-select is one search, so
   // any filter change drops the selection rather than silently carrying it
-  // across. `selectMode` deliberately survives (the user is still picking);
-  // the batch bar only renders while something is selected. Returning the
-  // previous set when it's already empty keeps this from re-rendering on
-  // every keystroke in the search box.
-  useEffect(() => {
-    setSelected((prev) => (prev.size === 0 ? prev : new Set()));
-  }, [query, statusFilter, airingFilter, typeFilter, genres, studioFilter]);
+  // across. `selectMode` deliberately survives (the user is still picking).
+  useEffect(clearSelected, [clearSelected, query, statusFilter, airingFilter, typeFilter, genres, studioFilter]);
 
-  // "watching"/"completed" are derived from real seen-episode progress
-  // (see statusOf() above) — there is no single backend command that sets
-  // them directly, only reclassify_series ("None"/"Want"/etc). "plan" is
-  // the one Status value with a real 1:1 command: the existing per-item
-  // "move to want to watch" action already calls reclassifySeries(id,
-  // "Want") (see moveToWant above), so that's the only bulk status action
-  // this can honestly offer without a new bulk-marking-episodes-seen
-  // feature that's out of scope here.
   // Both bulk actions reconcile the UI in `finally`, never only on success:
   // the loop is one backend call per id, so a rejection on item 3 of 5 still
   // leaves items 1-2 reclassified in the DB. Reloading (and dropping the
   // selection) only in the happy path left those two rendering their
   // pre-action state, with the select-mode bar still up as if nothing had
   // happened.
-  async function bulkMoveToPlan() {
+  async function bulkMove(status: WatchStatus) {
     if (selected.size === 0) return;
     setBatching(true);
     try {
-      const ids = [...selected];
+      const ids = [...selected.keys()];
       for (const id of ids) {
-        await reclassifySeries(id, "Want");
+        await setWatchStatus(id, status);
       }
     } catch (e) {
       console.error("Bulk status change failed:", e);
     } finally {
-      setSelected(new Set());
-      setSelectMode(false);
+      endSelection();
       setBatching(false);
       load();
     }
@@ -435,18 +433,16 @@ export function Library({
 
   async function bulkRemove() {
     if (selected.size === 0) return;
-    if (!window.confirm(t("library.bulkRemoveConfirm", { count: selected.size }))) return;
     setBatching(true);
     try {
-      const ids = [...selected];
+      const ids = [...selected.keys()];
       for (const id of ids) {
         await reclassifySeries(id, "None");
       }
     } catch (e) {
       console.error("Bulk remove failed:", e);
     } finally {
-      setSelected(new Set());
-      setSelectMode(false);
+      endSelection();
       setBatching(false);
       load();
     }
@@ -454,7 +450,16 @@ export function Library({
 
   const load = useCallback(() => {
     listLibrary()
-      .then(setItems)
+      .then((read) => {
+        const next = keepSame(lastItems ?? [], read, (it) => it.series.id);
+        lastItems = next;
+        setItems(next);
+        setFailed(false);
+      })
+      .catch((e) => {
+        console.error("listLibrary failed:", e);
+        setFailed(true);
+      })
       .finally(() => setLoaded(true));
   }, []);
 
@@ -536,38 +541,25 @@ export function Library({
   const visibleCount = visible.length;
 
   return (
-    <div className="page">
+    <div className="page" ref={pageRef}>
       <div className="page-head">
         <h2 className="page-title">{t("nav.library")}</h2>
         <div className="spacer" />
         <span className="muted">
-          {t("common.seriesCount", { count: items.length === 0 ? 0 : visibleCount })}
+          {items.length > 0 && t("common.seriesCount", { count: visibleCount })}
         </span>
-        {!selectMode && items.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => setSelectMode(true)}
-          >
-            {t("library.selectMode")}
-          </button>
-        )}
-        {selectMode && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => {
-              setSelectMode(false);
-              setSelected(new Set());
-            }}
-          >
-            {t("library.cancelSelect")}
-          </button>
-        )}
+        {(selectMode || items.length > 0) && <SelectToggle selection={selection} busy={batching} />}
       </div>
 
       {!loaded ? (
         <PosterGridSkeleton />
+      ) : failed && items.length === 0 ? (
+        <LoadFailed
+          onRetry={() => {
+            setLoaded(false);
+            load();
+          }}
+        />
       ) : items.length === 0 ? (
         <div className="empty">
           {t("library.emptyTitle")}
@@ -683,37 +675,6 @@ export function Library({
             </div>
           ) : (
             <>
-              {selected.size > 0 && (
-                <BatchBar label={t("library.selectedCount", { count: selected.size })}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={bulkMoveToPlan}
-                    disabled={batching}
-                  >
-                    {t("library.moveToWant")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={bulkRemove}
-                    disabled={batching}
-                  >
-                    {t("library.bulkRemove")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setSelected(new Set());
-                      setSelectMode(false);
-                    }}
-                    disabled={batching}
-                  >
-                    {t("library.deselectAll")}
-                  </button>
-                </BatchBar>
-              )}
               {statusFilter === "plan" && onGoToListas && (
                 <div className="backlog-shortcut-banner">
                   <div className="backlog-shortcut-text">
@@ -721,24 +682,55 @@ export function Library({
                     <span className="muted text-sm">{t("library.backlogBannerDesc")}</span>
                   </div>
                   <button type="button" className="btn btn-primary btn-sm" onClick={onGoToListas}>
-                    {t("library.backlogBannerBtn")} →
+                    {t("library.backlogBannerBtn")} <Icon name="forward" />
                   </button>
                 </div>
               )}
-              <GradualGrid resetKey={[statusFilter, sort, debouncedQuery, airingFilter, typeFilter, studioFilter, genreKey(genres)].join("|")}>
-                {visible.map((it) => (
-                  <LibraryCard
-                    key={it.series.id}
-                    item={it}
-                    onOpenSeries={onOpenSeries}
-                    onChanged={load}
-                    selectMode={selectMode}
-                    selected={selected.has(it.series.id)}
-                    onToggleSelect={toggleSelect}
-                    onOpenNewSeason={openNewSeason}
-                  />
-                ))}
-              </GradualGrid>
+              <div className="select-stack">
+                {selectMode && (
+                  <BatchBar label={t("library.selectedCount", { count: selected.size })}>
+                    <Menu
+                      label={t("library.batchMove")}
+                      className="btn btn-ghost"
+                      trigger={t("library.batchMove")}
+                      disabled={batching || selected.size === 0}
+                      items={WATCH_STATUSES.map((s) => ({
+                        label: t(watchStatusKey(s)),
+                        onSelect: () => void bulkMove(s),
+                      }))}
+                    />
+                    <ConfirmButton
+                      label={t("library.bulkRemove")}
+                      question={t("library.bulkRemoveConfirm", { count: selected.size })}
+                      className="btn btn-ghost"
+                      disabled={batching || selected.size === 0}
+                      onConfirm={() => void bulkRemove()}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={endSelection}
+                      disabled={batching || selected.size === 0}
+                    >
+                      {t("library.deselectAll")}
+                    </button>
+                  </BatchBar>
+                )}
+                <GradualGrid resetKey={[statusFilter, sort, debouncedQuery, airingFilter, typeFilter, studioFilter, genreKey(genres)].join("|")}>
+                  {visible.map((it) => (
+                    <LibraryCard
+                      key={it.series.id}
+                      item={it}
+                      onOpenSeries={onOpenSeries}
+                      onChanged={load}
+                      selectMode={selectMode}
+                      selected={selected.has(it.series.id)}
+                      onToggleSelect={toggleSelect}
+                      onOpenNewSeason={openNewSeason}
+                    />
+                  ))}
+                </GradualGrid>
+              </div>
             </>
           )}
         </>

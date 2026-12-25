@@ -12,6 +12,7 @@ import {
 } from "./launchState";
 import type { Box } from "./flip";
 import { translate } from "../i18n";
+import { openErrorText } from "./linkError";
 
 let state: LaunchState = INITIAL_LAUNCH_STATE;
 const listeners = new Set<() => void>();
@@ -71,6 +72,12 @@ export function viewerLabels() {
       seen: translate("player.endSeen"),
       no: translate("watch.notYet"),
     },
+    // `{site}` is filled in by the window.
+    error: {
+      title: translate("player.errorTitle"),
+      text: translate("player.errorText"),
+      retry: translate("reader.retry"),
+    },
   };
 }
 
@@ -100,7 +107,7 @@ export async function launchEpisode(opts: LaunchOptions): Promise<void> {
     dispatchLaunch({ type: "resolved", seq });
   } catch (err) {
     console.error("openEpisode failed for", opts.url, err);
-    dispatchLaunch({ type: "failed", seq, message: err instanceof Error ? err.message : String(err) });
+    dispatchLaunch({ type: "failed", seq, message: openErrorText(err) });
     // Only a failure that actually applied owns the dismiss timer; a stale one
     // must not close a newer curtain.
     if (state.seq === seq && state.phase === "error") {

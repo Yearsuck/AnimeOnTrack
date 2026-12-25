@@ -1,0 +1,86 @@
+/* Ten bars to score a title (components/ScoreSteps.tsx). */
+.steps {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.steps legend {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+  min-height: 1.5em;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.steps legend strong {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.steps-bars {
+  display: flex;
+  margin: 0 -2px;
+}
+.steps-bar {
+  position: relative;
+  display: flex;
+  flex: 1;
+}
+/* The bars are thin; what is pressed is not. */
+.steps-bar label {
+  flex: 1;
+  height: 26px;
+  cursor: pointer;
+}
+.steps-bar input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.steps-fill {
+  position: absolute;
+  inset: 8px 2px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-4);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  pointer-events: none;
+}
+.steps-fill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--accent-solid);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.steps-fill.half::before {
+  transform: scaleX(0.5);
+}
+.steps-fill.full::before {
+  transform: none;
+}
+/* Aimed at, not chosen yet. */
+.steps.aiming .steps-fill::before {
+  opacity: 0.7;
+}
+.steps-bar:has(input:focus-visible) .steps-fill {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.steps:disabled {
+  opacity: 0.6;
+}
+@media (pointer: coarse) {
+  .steps-bar label {
+    height: 44px;
+  }
+  .steps-fill {
+    inset: 17px 2px;
+  }
+}

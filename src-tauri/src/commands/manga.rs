@@ -1,5 +1,6 @@
 //! Manga commands: AniList identity, chapters from several sources, reading progress.
 
+use super::manga_undo::{keep_for_undo, Before};
 use super::*;
 use crate::anilist::manga::{search_manga, CatalogManga};
 use crate::anilist::manga_genres::fetch_manga_tags;
@@ -754,8 +755,15 @@ pub async fn manga_set_read(
     manga_id: i64,
     number: String,
     read: bool,
-) -> Result<(), String> {
-    super::reading_downloads::releasing_read(&app, manga_id, |db| db.set_manga_read_cascade(manga_id, &number, read))
+) -> Result<Marked, String> {
+    let ((before, after, changed), released) = super::reading_downloads::releasing_read(&app, manga_id, |db| {
+        let languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
+        let before = db.manga_marks(manga_id)?;
+        db.set_manga_read_cascade(manga_id, &number, read)?;
+        let changed = db.manga_chapters_changed(&before, &languages)?;
+        Ok((before, db.manga_marks(manga_id)?, changed))
+    })?;
+    Ok(Marked { changed, undo: keep_for_undo(Before::Manga(before), Before::Manga(after), released) })
 }
 
 #[tauri::command]

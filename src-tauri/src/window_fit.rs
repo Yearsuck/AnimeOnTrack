@@ -51,6 +51,17 @@ pub fn fit_into(win: Rect, work: Rect) -> Option<Rect> {
     Some((new_x, new_y, new_w, new_h))
 }
 
+/// For a window that is not laid out yet (`None` if it is): the size to cut it down to, when it does
+/// not fit. On GTK the outer size is wrong until the first layout (0x0, and "fitting" that left the
+/// window at its minimum), while the inner one is the size it was asked for.
+fn fit_before_layout(outer: (u32, u32), inner: (u32, u32), work: Rect) -> Option<Option<(u32, u32)>> {
+    if outer.0 >= inner.0 && outer.1 >= inner.1 {
+        return None;
+    }
+    let cut = (inner.0.min(work.2), inner.1.min(work.3));
+    Some((cut != inner).then_some(cut))
+}
+
 /// Clamps size to the work area and centres it inside the work area.
 pub fn centered_in(size: (u32, u32), work: Rect) -> Rect {
     let (w, h) = size;
@@ -87,6 +98,15 @@ pub fn fit_window_to_work_area(win: &tauri::WebviewWindow) {
         work.size.width,
         work.size.height,
     );
+    if let Ok(inner) = win.inner_size() {
+        if let Some(cut) = fit_before_layout((size.width, size.height), (inner.width, inner.height), work_rect) {
+            // Its place is not known either: the window manager chooses it.
+            if let Some((w, h)) = cut {
+                let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(w, h)));
+            }
+            return;
+        }
+    }
     if let Some((x, y, w, h)) = fit_into(win_rect, work_rect) {
         // Set size first before position so the window manager does not clamp
         // the new position against outdated window bounds.
@@ -115,6 +135,17 @@ pub fn set_outer_size(win: &tauri::WebviewWindow, outer: tauri::PhysicalSize<u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_not_laid_out_keeps_the_size_it_was_asked_for() {
+        let work = (0, 32, 1440, 868);
+        assert_eq!(fit_before_layout((0, 0), (1280, 832), work), Some(None));
+        // The outer size GTK gives is where the window is, on a second screen.
+        assert_eq!(fit_before_layout((1920, 0), (1280, 832), work), Some(None));
+        assert_eq!(fit_before_layout((0, 0), (1280, 832), (0, 32, 1366, 736)), Some(Some((1280, 736))));
+        assert_eq!(fit_before_layout((1290, 860), (1280, 832), work), None);
+        assert_eq!(fit_before_layout((1280, 832), (1280, 832), work), None);
+    }
 
     #[test]
     fn test_fit_into_taller_than_work_area() {

@@ -291,7 +291,7 @@ fn library_is_one_statement_without_per_row_scans_at_size() {
         .conn
         .prepare(&format!("EXPLAIN QUERY PLAN {}", library_sql()))
         .unwrap()
-        .query_map(["[\"es\",\"en\"]"], |r| r.get::<_, String>(3))
+        .query_map([], |r| r.get::<_, String>(3))
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
@@ -335,4 +335,92 @@ fn a_chapter_from_several_sources_counts_once() {
     assert_eq!((item.total, item.unread), (2, 2));
     assert_eq!(pending(&db), vec![("1".to_string(), 2)]);
     assert_eq!(db.pending_manga(&["es".to_string()]).unwrap()[0].total, 2);
+}
+
+fn source_chapter(number: &str, source: &str) -> NewChapter {
+    NewChapter { source: source.into(), ..mk_chapter(number, "es", &format!("{source}-{number}")) }
+}
+
+#[test]
+fn a_prologue_of_a_known_zero_or_an_extra_is_not_a_new_chapter() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["0", "1", "2"]);
+    db.conn.execute("UPDATE manga SET status='FINISHED', chapters_total=2 WHERE id=?1", [id]).unwrap();
+    let new = [source_chapter("0.01", "b"), source_chapter("3", "b")];
+    assert_eq!(db.upsert_manga_chapters(id, &new).unwrap(), 0);
+}
+
+fn finished_with_extras(db: &Db) -> i64 {
+    let id = followed(db, &[]);
+    let rows: Vec<_> = [("a", "0"), ("a", "1"), ("a", "2"), ("b", "0"), ("b", "1"), ("c", "0.01"), ("c", "2"), ("c", "3.5")]
+        .iter()
+        .map(|(source, number)| source_chapter(number, source))
+        .collect();
+    db.upsert_manga_chapters(id, &rows).unwrap();
+    db.conn.execute("UPDATE manga SET status='FINISHED', chapters_total=3 WHERE id=?1", [id]).unwrap();
+    id
+}
+
+#[test]
+fn a_prologue_and_an_extra_past_the_end_are_not_pending() {
+    let db = Db::open(":memory:").unwrap();
+    let id = finished_with_extras(&db);
+    assert_eq!(pending(&db), [("0".to_string(), 3)]);
+    let library = db.manga_library(&["es".to_string()]).unwrap();
+    assert_eq!((library[0].total, library[0].unread), (3, 3));
+    let listed = db.list_manga_chapters(id).unwrap();
+    assert!(listed.iter().all(|c| c.number != "0.01"));
+    assert!(listed.iter().filter(|c| c.extra).map(|c| c.number.as_str()).eq(["3.5"]));
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["0", "1", "2"]);
+    assert!(pending(&db).is_empty());
+    // Read on purpose, it counts.
+    db.set_manga_read_cascade(id, "3.5", true).unwrap();
+    let library = db.manga_library(&["es".to_string()]).unwrap();
+    assert_eq!((library[0].total, library[0].read_count), (4, 4));
+}
+
+#[test]
+fn undo_gives_back_every_mark_with_its_date_and_origin() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2", "3", "4"]);
+    let es = ["es".to_string()];
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+    db.conn.execute("UPDATE manga_progress SET read_at='2020-01-01 00:00:00' WHERE number='2'", []).unwrap();
+    db.set_manga_last_page(id, "3", 7).unwrap();
+
+    // Ticking the last one takes two; un-ticking the first takes all four.
+    let before = db.manga_marks(id).unwrap();
+    db.set_manga_read_cascade(id, "4", true).unwrap();
+    assert_eq!(db.manga_chapters_changed(&before, &es).unwrap(), 2);
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.manga_marks(id).unwrap(), before);
+
+    db.set_manga_read_cascade(id, "1", false).unwrap();
+    assert_eq!(db.manga_chapters_changed(&before, &es).unwrap(), 2);
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.manga_marks(id).unwrap(), before);
+
+    // A page saved after the mark is not lost.
+    db.set_manga_read_cascade(id, "4", true).unwrap();
+    db.set_manga_last_page(id, "4", 3).unwrap();
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.get_manga_last_page(id, "4").unwrap(), Some(3));
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "2"]);
+}
+
+#[test]
+fn chapters_that_a_site_brings_after_a_mark_do_not_take_its_undo_away() {
+    let db = Db::open(":memory:").unwrap();
+    let id = followed(&db, &["1", "2", "3", "4"]);
+    db.set_manga_read_cascade(id, "2", true).unwrap();
+    let before = db.manga_marks(id).unwrap();
+    db.set_manga_read_cascade(id, "4", true).unwrap();
+    let after = db.manga_marks(id).unwrap();
+
+    db.upsert_manga_chapters(id, &[mk_chapter("1.5", "es", "x"), mk_chapter("3.5", "es", "y")]).unwrap();
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "1.5", "2", "3", "3.5", "4"]);
+    assert!(db.manga_marks_stand(&after).unwrap());
+    db.restore_manga_marks(&before).unwrap();
+    assert_eq!(db.read_manga_numbers(id).unwrap(), ["1", "1.5", "2"]);
 }
