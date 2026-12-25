@@ -32,6 +32,11 @@ export function UndoToast({
   const [held, setHeld] = useState(false);
   const used = useRef<number | null>(null);
 
+  // A toast that goes away under the pointer never says that the pointer left it.
+  useEffect(() => {
+    if (presence === "hidden") setHeld(false);
+  }, [presence]);
+
   useEffect(() => {
     if (id === undefined || held) return;
     const timer = setTimeout(() => closeRef.current(), duration);
