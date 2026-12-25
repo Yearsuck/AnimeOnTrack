@@ -382,7 +382,7 @@ export const es = {
   "library.playNext": "Episodio {number}",
   "library.cardMenuAria": "Más opciones",
   "library.unfollow": "Dejar de seguir",
-  "library.moveToWant": "Mover a «Quiero ver»",
+  "library.moveToWant": "Mover a: lista «Quiero ver»",
   "library.batchMove": "Mover a…",
   "library.watchedExternally": "Ya lo vi",
   "library.markNotWatched": "Marcar como no visto",

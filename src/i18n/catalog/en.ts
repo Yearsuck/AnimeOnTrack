@@ -368,7 +368,7 @@ export const en: Messages = {
   "library.playNext": "Episode {number}",
   "library.cardMenuAria": "More options",
   "library.unfollow": "Unfollow",
-  "library.moveToWant": "Move to “Want to watch”",
+  "library.moveToWant": "Move to: “Want to watch” list",
   "library.batchMove": "Move to…",
   "library.watchedExternally": "Already seen",
   "library.markNotWatched": "Mark as unwatched",

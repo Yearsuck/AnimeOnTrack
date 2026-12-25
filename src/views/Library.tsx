@@ -266,8 +266,8 @@ const LibraryCard = memo(function LibraryCard({
                     ? [{ label: t("library.markNotWatched"), onSelect: unfollow, danger: true }]
                     : current === "watching" || item.series.followed
                       ? [
-                          { label: t("library.unfollow"), onSelect: unfollow, danger: true },
                           { label: t("library.moveToWant"), onSelect: moveToWant },
+                          { label: t("library.unfollow"), onSelect: unfollow, danger: true },
                         ]
                       : []),
                 ]}
