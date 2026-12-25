@@ -195,10 +195,15 @@ window shows.
 
 Ad scripts listen on `window` in the capture phase and swallow every click to open a pop-up; with pop-ups denied they never let go, so the docked server buttons did nothing (seen on Linux with TioAnime). `clean_player::GUARD_SCRIPT` is injected before any page script and keeps such listeners away from events on `.aot-sw`. Test a change with real clicks (`xdotool` on the sandbox display), `element.click()` alone proves less.
 
-The page is polled every 120 ms for the first 8 seconds (`OPENING`), so that the raw page is hardly seen, then every 900 ms.
+The page is polled every 120 ms for the first 8 seconds (`OPENING`), then every 900 ms. Until the clean player is up a black veil with
+a ring (in `GUARD_SCRIPT`) covers the raw page: it takes no clicks, and leaves on a challenge or after 7 s whatever happens.
 
-Between the player root and the video, every wrapper gets `.aot-wrap` (static, so the video is sized by the player and not by them): a 16:9 box in there (Gogoanime)
-made the video taller than the window, and the server bar covered its subtitles and controls.
+The layout is `clean_player.js` (tested in `src/lib/cleanPlayerScript.test.ts` over fake elements). Sites style their players with
+`!important` too, so every rule is `:root X:not(#aot-x)`, which outranks theirs. The player gets what the title bar and the server bars
+leave (`stack`, measured, again on every resize). Between the player root and the video, every wrapper gets `.aot-wrap` (static, so the
+video is sized by the player and not by them); an iframe is a centred 16:9 box in there, since the page in it is often sized by its
+width alone and ran off the bottom with its controls and subtitles. The server buttons take the app's look (`.aot-skin`) only where the
+one in use is marked with `.active`: elsewhere the mark would be lost.
 
 `server_memory.js` (top page only, injected before the guard so that it sees the clicks) opens the server the user last chose
 on that site, by name, once `watch_progress.js` has reported 20 s of playing video on it. The name is in the site's own
