@@ -32,6 +32,7 @@ export const ca: Messages = {
   "common.retry": "Torna-ho a provar",
   "common.refreshing": "Actualitzant…",
   "common.cancel": "Cancel·la",
+  "common.linkFailed": "No s'ha pogut obrir l'enllaç.",
   "common.watch": "Mira",
   "launch.opening": "Obrint…",
   "launch.openingSite": "Obrint {site}…",

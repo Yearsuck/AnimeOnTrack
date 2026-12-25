@@ -29,6 +29,7 @@ export const en: Messages = {
   "common.retry": "Try again",
   "common.refreshing": "Refreshing…",
   "common.cancel": "Cancel",
+  "common.linkFailed": "Couldn't open the link.",
   "common.watch": "Watch",
   "launch.opening": "Opening…",
   "launch.openingSite": "Opening {site}…",

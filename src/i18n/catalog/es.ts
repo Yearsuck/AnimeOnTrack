@@ -36,6 +36,7 @@ export const es = {
   "common.retry": "Reintentar",
   "common.refreshing": "Actualizando…",
   "common.cancel": "Cancelar",
+  "common.linkFailed": "No se ha podido abrir el enlace.",
   "common.watch": "Ver",
   "launch.opening": "Abriendo…",
   "launch.openingSite": "Abriendo en {site}…",
