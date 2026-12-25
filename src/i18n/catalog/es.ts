@@ -1678,4 +1678,6 @@ export const es = {
   "genre.detective": "Detectives",
   "genre.survival": "Supervivencia",
   "genre.videoGames": "Videojuegos",
+  "manga.sources.noChapters": "Sin capítulos",
+  "manga.sources.count": "{count} {count|capítulo|capítulos}",
 } as const;

@@ -1681,4 +1681,6 @@ export const ca: Messages = {
   "genre.detective": "Detectius",
   "genre.survival": "Supervivència",
   "genre.videoGames": "Videojocs",
+  "manga.sources.noChapters": "Sense capítols",
+  "manga.sources.count": "{count} {count|capítol|capítols}",
 };

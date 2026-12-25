@@ -35,3 +35,13 @@ describe("sourceLabel", () => {
     expect(sourceLabel({ ...base, found: true, serves: false })).toBe("found");
   });
 });
+
+describe("a source that has the title and no chapter of it", () => {
+  const found = { blocked: false, failed: false, found: true, serves: true, searched: true };
+
+  it("is not said to have it", () => {
+    expect(sourceLabel({ ...found, chapters: 0 })).toBe("noChapters");
+    expect(sourceLabel({ ...found, chapters: 3 })).toBe("found");
+    expect(sourceLabel(found)).toBe("found");
+  });
+});

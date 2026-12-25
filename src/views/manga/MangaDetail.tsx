@@ -79,6 +79,8 @@ export function MangaDetail({
   // A related anime opens in the app's anime sheet instead of AniList's page.
   const animeSheet = useAnimeSheet();
   const [manga, setManga] = useState<Manga | null>(null);
+  /** Chapters each source lists for this title. */
+  const [perSource, setPerSource] = useState<ReadonlyMap<string, number>>(new Map());
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailFailed, setDetailFailed] = useState(false);
   const [list, setList] = useState<ChapterEntry[]>([]);
@@ -128,6 +130,13 @@ export function MangaDetail({
       if (stale()) return;
       setSources(states);
       setList(chapterList(data.chapters, data.read, parseLanguages(languages)));
+      const rows = new Set(data.chapters.map((c) => `${c.source}\u001f${c.number}`));
+      const counts = new Map<string, number>();
+      for (const row of rows) {
+        const source = row.split("\u001f")[0];
+        counts.set(source, (counts.get(source) ?? 0) + 1);
+      }
+      setPerSource(counts);
     } catch (err) {
       if (!stale()) throw err;
     }
@@ -222,7 +231,8 @@ export function MangaDetail({
   const status = manga ? normalizeStatus(manga.reading_status) : null;
   // A title just followed gets its chapters behind, source by source.
   const searching = sources.some((s) => s.asking);
-  const found = sources.filter((s) => sourceLabel(s) === "found").length;
+  const sourceState = (s: MangaSourceState) => sourceLabel({ ...s, chapters: perSource.get(s.source) ?? 0 });
+  const found = sources.filter((s) => sourceState(s) === "found").length;
   const related = (detail?.relations ?? []).map((r) => {
     const isManga = r.media_type === "MANGA";
     return {
@@ -488,7 +498,8 @@ export function MangaDetail({
           {showSourceList && <ul className="manga-rows manga-sources">
             {sources.map((state) => {
               const name = sourceName(state.source);
-              const label = sourceLabel(state);
+              const label = sourceState(state);
+              const count = perSource.get(state.source) ?? 0;
               const picking = pickFor === state.source;
               return (
                 <Fragment key={state.source}>
@@ -498,6 +509,7 @@ export function MangaDetail({
                     <strong>{name}</strong>
                     <span className="manga-meta">
                       {t(`manga.sources.${label}`)}
+                      {label === "found" ? ` · ${t("manga.sources.count", { count })}` : ""}
                       {state.manual && label === "found" ? ` · ${t("manga.sources.manual")}` : ""}
                     </span>
                   </span>

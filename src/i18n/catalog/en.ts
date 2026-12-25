@@ -1657,4 +1657,6 @@ export const en: Messages = {
   "genre.detective": "Detectives",
   "genre.survival": "Survival",
   "genre.videoGames": "Video games",
+  "manga.sources.noChapters": "No chapters",
+  "manga.sources.count": "{count} {count|chapter|chapters}",
 };
