@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BackLevel, createBackStack, type HistoryLike } from "./backStack";
+import { BackLevel, createBackStack, isBackKey, type HistoryLike } from "./backStack";
 
 /** In-memory History with the browser's timing: pushState is synchronous,
  *  go()/back() traverse later and fire one popstate per traversal. */
@@ -300,5 +300,22 @@ describe("backStack", () => {
     h.back();
     await settle();
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe("isBackKey", () => {
+  const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+  const key = { key: "ArrowLeft", altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, defaultPrevented: false };
+
+  it("is Alt+Left on Linux", () => {
+    expect(isBackKey(key, LINUX)).toBe(true);
+    expect(isBackKey({ ...key, altKey: false }, LINUX)).toBe(false);
+    expect(isBackKey({ ...key, shiftKey: true }, LINUX)).toBe(false);
+    expect(isBackKey({ ...key, defaultPrevented: true }, LINUX)).toBe(false);
+  });
+
+  it("is left to the webview where it has its own", () => {
+    expect(isBackKey(key, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Edg/143.0.0.0")).toBe(false);
+    expect(isBackKey(key, "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile")).toBe(false);
   });
 });
