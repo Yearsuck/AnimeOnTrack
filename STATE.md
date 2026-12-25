@@ -1,11 +1,20 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-24 (publicada: v1.3.1; `develop` aún no lleva nada sin publicar, pero ver el aviso). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-25 (publicada: v1.3.1; lo que `develop` lleva sin publicar, abajo). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 > **No publicar `develop`**: desde el 2026-12-24 recibe una tanda que el autor no ha revisado
-> (`docs/superpowers/plans/2026-12-24-experience-pass.md`). Falta su visto bueno y las pruebas en Linux. Un arreglo urgente va
-> como `hotfix/` desde `main`.
+> (`docs/superpowers/plans/2026-12-24-experience-pass.md`). Las pruebas en Linux están hechas; falta su visto bueno. Un arreglo
+> urgente va como `hotfix/` desde `main`.
+
+## En `develop`, sin publicar
+- **Pasada de experiencia** (#345-#347): plan de arriba.
+- **Validada en Linux** el 2026-12-25 sobre `87abf65`, con 28 de 28 pruebas de punta a punta. Informe, con lo que queda y lo que no se ha
+  podido probar: `docs/superpowers/plans/2026-12-25-linux-validation.md`.
+- **Arreglos que salieron de ahí** (#348-#353): una página oculta podía guardar descargas en Linux, las fechas al deshacer «Marcar todo
+  como visto», la ventana que se abría al mínimo en Wayland, las listas de anuncios tras actualizar WebKitGTK, el «Deshacer» tapado o que no
+  se iba, y los e2e que salían a internet en GNOME.
+- **Pendiente en Linux**: el visor sin conexión deja una página en blanco con un texto técnico (falta atender `load-failed`).
 
 ## Lo que trae la v1.3.1 (2026-12-24)
 - **Mega**: con «Pasar al siguiente», el episodio nuevo se abría pero se quedaba parado (desde la 1.1.0). El guion del visor no
