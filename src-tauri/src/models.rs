@@ -597,7 +597,7 @@ pub struct SyncReport {
 /// Snapshot of device-sync state shown in Settings.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct SyncStatus {
-    /// `"off"`, `"folder"` or `"drive"`.
+    /// `"off"`, `"folder"`, `"drive"` or `"pair"`.
     pub transport: String,
     pub folder: Option<String>,
     pub drive_connected: bool,
@@ -606,6 +606,32 @@ pub struct SyncStatus {
     pub last_error: Option<String>,
     pub last_report: Option<SyncReport>,
     pub running: bool,
+}
+
+/// The code on screen for another device to join.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct PairCode {
+    pub code: String,
+    pub seconds_left: u64,
+    /// To type by hand when the network does not let the other device find this one.
+    pub address: Option<String>,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct PairDevice {
+    pub id: String,
+    pub name: String,
+    pub online: bool,
+}
+
+/// The devices joined with a code (`commands/pair.rs`).
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct PairStatus {
+    /// `"none"`, `"host"` (it showed the code) or `"client"` (it typed it).
+    pub role: String,
+    pub name: String,
+    pub devices: Vec<PairDevice>,
+    pub code: Option<PairCode>,
 }
 
 /// Extended metadata for Discover list entries, joining series with catalog data.

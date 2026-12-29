@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.4.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.5.0) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,7 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v140">What's New in v1.4.0</a></li>
+    <li><a href="#whats-new-in-v150">What's New in v1.5.0</a></li>
     <li><a href="#previous-release-v131">Previous release: v1.3.1</a></li>
     <li><a href="#previous-release-v130">Previous release: v1.3.0</a></li>
     <li><a href="#previous-release-v120">Previous release: v1.2.0</a></li>
@@ -219,6 +219,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 
 ### 🔁 Device Sync
 * **Conflict-Free Merge**: Follows and "Already seen" win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
+* **Pair with a Code**: Two computers on the same home network, no account needed: one shows a six-digit code (Settings → Your data → *With a code*), you type it on the other, and they keep each other up to date whenever both have the app open. More devices can join the one that showed the code. The connection is encrypted and never leaves your network; Windows may ask once to let AnimeOnTrack through its firewall (port 47615, TCP and UDP). Manga is not included yet.
 * **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 
@@ -445,7 +446,18 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.4.0
+## What's New in v1.5.0
+
+* **Two computers in step, without accounts**: one shows a six-digit code, you type it on the other, and what you follow, what you have watched, your lists, scores and notes stay the same on both while they have the app open on the same network. Settings → Your data → *With a code*.
+* **Nobody loses progress**: joining two libraries keeps the furthest episode of each show.
+* **"Sync now" waits its turn** instead of failing when a sync was already running.
+* **Known limits**: tried with two copies of the app on one Linux computer, not yet between two separate ones. Windows may ask to let AnimeOnTrack through its firewall: accept it. Manga is not synced yet. There is no Android package yet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.4.0
 
 * **Players that fit**: the player of every site fills the window as it should, with fewer ads, and a site that does not open says so and lets you try again.
 * **When you finish a show**: a card to score it and see its next season.

@@ -63,6 +63,8 @@ export class App {
       http_proxy: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9', all_proxy: 'http://127.0.0.1:9',
       HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9',
       no_proxy: '127.0.0.1,localhost', NO_PROXY: '127.0.0.1,localhost',
+      // Two paired copies find each other here, and not the app of whoever runs this.
+      AOT_PAIR_PORT: process.env.AOT_PAIR_PORT ?? '47631',
     };
     delete env.WAYLAND_DISPLAY;
     // On GNOME WebKit asks the desktop for its proxy and ignores the ones above.
