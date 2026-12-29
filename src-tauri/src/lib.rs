@@ -318,6 +318,7 @@ pub fn run() {
                 });
             }
 
+            commands::spawn_pairing(app.handle().clone());
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
             commands::resume_downloads(app.handle().clone(), interrupted);
@@ -464,6 +465,11 @@ pub fn run() {
             commands::sync_status,
             commands::set_sync_transport,
             commands::sync_now,
+            commands::pair_status,
+            commands::pair_show_code,
+            commands::pair_hide_code,
+            commands::pair_join,
+            commands::pair_remove,
             commands::manga_search,
             commands::manga_detail,
             commands::manga_browse,

@@ -16,7 +16,18 @@ use crate::sync::remote::LocalFolderRemote;
 /// One at a time: prevents overlapping sync cycles.
 static SYNC_RUNNING: AtomicBool = AtomicBool::new(false);
 
-fn now_unix() -> i64 {
+/// Waits for the sync that is running, if any, and keeps the others out until it is dropped.
+pub(super) async fn claim_sync() -> Result<crate::commands::follow::RunningGuard<'static>, String> {
+    for _ in 0..600 {
+        if !SYNC_RUNNING.swap(true, Ordering::SeqCst) {
+            return Ok(crate::commands::follow::RunningGuard(&SYNC_RUNNING));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Err("Ya se está sincronizando".to_string())
+}
+
+pub(super) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -67,12 +78,13 @@ pub async fn sync_status(state: State<'_, AppState>) -> Result<SyncStatus, Strin
 
 #[tauri::command]
 pub async fn set_sync_transport(
+    app: AppHandle,
     state: State<'_, AppState>,
     transport: String,
     folder: Option<String>,
 ) -> Result<SyncStatus, String> {
     let transport = transport.trim().to_lowercase();
-    if !["off", "folder", "drive"].contains(&transport.as_str()) {
+    if !["off", "folder", "drive", "pair"].contains(&transport.as_str()) {
         return Err(format!("Transporte no válido: {transport}"));
     }
 
@@ -101,6 +113,10 @@ pub async fn set_sync_transport(
         if !ready {
             return Err("Conecta Google Drive primero (Copia de seguridad)".to_string());
         }
+    }
+
+    if transport == "pair" && !super::pair::is_paired(&state)? {
+        return Err(crate::pair::PairError::Removed.into());
     }
 
     // Detect whether the transport or folder actually changed.
@@ -132,11 +148,12 @@ pub async fn set_sync_transport(
         }
         Ok(())
     })?;
+    super::pair::refresh_server(&app).await;
 
     read_sync_status(&state).map_err(String::from)
 }
 
-fn read_transport(state: &AppState) -> Result<String, AppError> {
+pub(super) fn read_transport(state: &AppState) -> Result<String, AppError> {
     state.with_db(|db| {
         Ok(db
             .get_setting("sync_transport")
@@ -148,14 +165,14 @@ fn read_transport(state: &AppState) -> Result<String, AppError> {
 
 /// Best-effort: store `sync_last_error`; a DB error or poisoned lock is ignored
 /// (the caller already has the original error to return).
-fn record_sync_error(state: &AppState, e: &str) {
+pub(super) fn record_sync_error(state: &AppState, e: &str) {
     let _ = state.with_db(|db| {
         db.set_setting("sync_last_error", e).ok();
         Ok(())
     });
 }
 
-async fn run_sync(app: &AppHandle, state: &State<'_, AppState>) -> Result<SyncReport, String> {
+pub(super) async fn run_sync(app: &AppHandle, state: &State<'_, AppState>) -> Result<SyncReport, String> {
     let source_id = match get_source_id(state) {
         Ok(id) => id,
         Err(e) => {
@@ -214,6 +231,7 @@ async fn run_sync(app: &AppHandle, state: &State<'_, AppState>) -> Result<SyncRe
                 Err(e) => Err(e),
             }
         }
+        "pair" => super::pair::sync_paired(app, state, source_id, now).await,
         _ => Err(format!("Transporte desconocido: {transport}")),
     };
 
@@ -229,6 +247,8 @@ async fn run_sync(app: &AppHandle, state: &State<'_, AppState>) -> Result<SyncRe
                 Ok(())
             });
 
+            super::pair::note_synced(state);
+
             if report.materialized > 0 {
                 crate::commands::follow::spawn_library_import(app.clone());
             }
@@ -238,6 +258,8 @@ async fn run_sync(app: &AppHandle, state: &State<'_, AppState>) -> Result<SyncRe
 
             Ok(report)
         }
+        // The other device being off is the usual thing, not a failure.
+        Err(e) if e == crate::pair::PairError::Offline.to_string() => Err(e),
         Err(e) => {
             record_sync_error(state, &e);
             Err(e)
@@ -247,10 +269,8 @@ async fn run_sync(app: &AppHandle, state: &State<'_, AppState>) -> Result<SyncRe
 
 #[tauri::command]
 pub async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Result<SyncReport, String> {
-    if SYNC_RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("Ya se está sincronizando".to_string());
-    }
-    let _clear = crate::commands::follow::RunningGuard(&SYNC_RUNNING);
+    // One of the automatic ones may be running: this one goes after it.
+    let _clear = claim_sync().await?;
 
     let transport = read_transport(&state)?;
 
