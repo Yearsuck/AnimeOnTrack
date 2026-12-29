@@ -43,6 +43,7 @@ import type {
   SyncTransport,
   SyncStatus,
   SyncReport,
+  PairStatus,
   HourCount,
   GenreCard,
   MonitorOption,
@@ -385,6 +386,14 @@ export const syncStatus = () => invoke<SyncStatus>("sync_status");
 export const setSyncTransport = (transport: SyncTransport, folder: string | null = null) =>
   invoke<SyncStatus>("set_sync_transport", { transport, folder });
 export const syncNow = () => invoke<SyncReport>("sync_now");
+
+// Two devices joined with a code, over the home network (PairPanel).
+export const pairStatus = () => invoke<PairStatus>("pair_status");
+export const pairShowCode = () => invoke<PairStatus>("pair_show_code");
+export const pairHideCode = () => invoke<PairStatus>("pair_hide_code");
+export const pairJoin = (code: string, address: string | null) =>
+  invoke<PairStatus>("pair_join", { code, address });
+export const pairRemove = (id: string) => invoke<PairStatus>("pair_remove", { id });
 
 // Stores the Google OAuth client the backup authenticates with, so Drive can
 // be set up without rebuilding. Passing empty strings clears it back to

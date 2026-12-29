@@ -407,7 +407,7 @@ export interface BackupStatus {
   last_error: string | null;
 }
 
-export type SyncTransport = "off" | "folder" | "drive";
+export type SyncTransport = "off" | "folder" | "drive" | "pair";
 
 export interface SyncReport {
   local_changes: number;
@@ -416,6 +416,20 @@ export interface SyncReport {
   materialized: number;
   skipped: number;
   at: number;
+}
+
+export interface PairDevice {
+  id: string;
+  name: string;
+  online: boolean;
+}
+
+/** Devices joined with a code. The host showed it; a client typed it. */
+export interface PairStatus {
+  role: "none" | "host" | "client";
+  name: string;
+  devices: PairDevice[];
+  code: { code: string; seconds_left: number; address: string | null } | null;
 }
 
 export interface SyncStatus {

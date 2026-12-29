@@ -219,6 +219,7 @@ by your own score instead of treating every followed show alike. Scores stay on 
 
 ### 🔁 Device Sync
 * **Conflict-Free Merge**: Follows and "Already seen" win over removal, the watch state, score and note follow the newest change, the highest watched episode watermark always wins, and *Want* takes precedence over *Discarded*.
+* **Pair with a Code**: Two computers on the same home network, no account needed: one shows a six-digit code (Settings → Data & backup → *With a code*), you type it on the other, and they keep each other up to date whenever both have the app open. More devices can join the one that showed the code. The connection is encrypted and never leaves your network; Windows may ask once to let AnimeOnTrack through its firewall (port 47615, TCP and UDP). Manga is not included yet.
 * **Flexible Transports**: Sync effortlessly through any shared folder (OneDrive, Syncthing, Google Drive for desktop...) or directly via your Google Drive's hidden app folder (desktop only).
 * **Privacy by Design**: Nothing else leaves your device — settings, paths, downloads, and credentials stay strictly local.
 

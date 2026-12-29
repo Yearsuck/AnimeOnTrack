@@ -50,6 +50,9 @@ pub use scan::*;
 mod sync;
 pub use sync::*;
 
+mod pair;
+pub use pair::*;
+
 mod maintenance;
 pub use maintenance::*;
 

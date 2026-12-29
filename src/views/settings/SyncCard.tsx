@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { PairPanel } from "./PairPanel";
 import { SettingsRow } from "./SettingsRow";
 import { Chip } from "../../components/Chip";
 import { setSyncTransport, syncNow, syncStatus } from "../../api";
 import { useT } from "../../i18n";
+import { pairingReason } from "../../lib/pairing";
 import { driveAvailable } from "../../lib/platform";
 import type { SyncStatus, SyncTransport } from "../../types";
 
@@ -24,6 +26,19 @@ export function SyncCard() {
       .catch((e) => setError(String(e)));
   }, []);
 
+  const readAgain = useCallback(() => {
+    setSelectedTransport(null);
+    void syncStatus().then(setStatus).catch(() => {});
+  }, []);
+
+  // Paired devices sync by themselves, also while this is on screen.
+  const paired = status?.transport === "pair";
+  useEffect(() => {
+    if (!paired) return;
+    const timer = setInterval(() => void syncStatus().then(setStatus).catch(() => {}), 10_000);
+    return () => clearInterval(timer);
+  }, [paired]);
+
   if (!status) return null;
 
   const currentTransport = selectedTransport ?? status.transport;
@@ -40,6 +55,18 @@ export function SyncCard() {
         } catch (e) {
           setError(String(e));
         }
+      }
+      return;
+    }
+
+    // Before there is another device it only opens the panel to add one.
+    if (transport === "pair") {
+      setSelectedTransport("pair");
+      try {
+        setStatus(await setSyncTransport("pair", status.folder));
+        setSelectedTransport(null);
+      } catch (e) {
+        if (!pairingReason(e)) setError(String(e));
       }
       return;
     }
@@ -90,6 +117,10 @@ export function SyncCard() {
     }
   };
 
+  const inWords = (e: string) => {
+    const reason = pairingReason(e);
+    return reason ? t(reason) : null;
+  };
   const isBusy = syncing || status.running;
   const canSync = status.transport !== "off" && !isBusy;
   const lastSyncDate = status.last_at ? new Date(status.last_at * 1000).toLocaleString() : null;
@@ -109,6 +140,13 @@ export function SyncCard() {
             {t("settings.syncTransportOff")}
           </Chip>
           <Chip
+            active={currentTransport === "pair"}
+            disabled={isBusy}
+            onClick={() => handleSelectTransport("pair")}
+          >
+            {t("settings.syncTransportPair")}
+          </Chip>
+          <Chip
             active={currentTransport === "folder"}
             disabled={isBusy}
             onClick={() => handleSelectTransport("folder")}
@@ -125,10 +163,14 @@ export function SyncCard() {
             </Chip>
           )}
         </div>
-        {driveAvailable() && !status.drive_connected && (
+        {driveAvailable() && !status.drive_connected && currentTransport !== "pair" && (
           <p className="muted text-sm">{t("settings.syncDriveNotConnected")}</p>
         )}
       </SettingsRow>
+
+      {currentTransport === "pair" && (
+        <PairPanel onChange={readAgain} onJoined={() => { readAgain(); void handleSyncNow(); }} />
+      )}
 
       {currentTransport === "folder" && (
         <SettingsRow label={t("settings.syncFolderLabel")} labelId="sf-settings-syncFolderLabel">
@@ -176,7 +218,7 @@ export function SyncCard() {
 
       {status.last_error && (
         <p className="muted text-sm text-danger">
-          {t("settings.syncLastError", { error: status.last_error })}
+          {inWords(status.last_error) ?? t("settings.syncLastError", { error: status.last_error })}
         </p>
       )}
 
@@ -186,7 +228,7 @@ export function SyncCard() {
 
       {error && (
         <p className="muted text-sm text-danger">
-          {t("settings.syncError", { msg: error })}
+          {inWords(error) ?? t("settings.syncError", { msg: error })}
         </p>
       )}
     </div>

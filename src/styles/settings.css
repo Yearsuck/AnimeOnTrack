@@ -255,3 +255,58 @@
     min-height: 44px;
   }
 }
+
+/* Pairing with a code (PairPanel) */
+.pair-panel {
+  margin-bottom: var(--sp-4);
+}
+
+.pair-devices {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+}
+
+.pair-device {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pair-device-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fw-semibold);
+}
+
+.pair-online {
+  color: var(--success);
+}
+
+.pair-code-box {
+  padding: var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.pair-code {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  user-select: text;
+}
+
+.pair-code-input {
+  width: 9em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
