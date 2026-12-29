@@ -1,7 +1,14 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-25 (publicada: v1.4.0; `develop` = publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-29 (publicada: v1.5.0; `develop` = publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## Lo que trae la v1.5.0 (2026-12-29, #375)
+- **Dos dispositivos a la par con un código**, en la misma red y sin cuentas (Ajustes, Tus datos, «Con un código»). Cómo va por
+  dentro: «Pairing with a code» en `AGENTS.md`.
+- Probado en Linux con dos copias de la app en un ordenador: 31 pruebas de punta a punta, tres de ellas emparejando.
+- Sin verificar: dos equipos distintos (el autor lo prueba con Linux y Windows), el cortafuegos de Windows, Android. El manga no
+  viaja en la sincronización.
 
 ## Lo que trae la v1.4.0 (2026-12-25, #344-#372)
 - **Visores**: el reproductor de cada web encaja en la ventana, menos anuncios, y un mensaje claro si la web no abre.
@@ -85,7 +92,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   una web real.
 
 ## Publicado
-- Última versión: **v1.4.0** (2026-12-25), descrita arriba. Antes, **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
+- Última versión: **v1.5.0** (2026-12-29), descrita arriba. Antes, **v1.4.0** (2026-12-25), **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la
