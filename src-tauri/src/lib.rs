@@ -32,6 +32,7 @@ mod models;
 mod page_fetch;
 #[cfg(target_os = "linux")]
 mod page_failure;
+mod pair;
 mod player;
 mod read_memo;
 mod recommend;

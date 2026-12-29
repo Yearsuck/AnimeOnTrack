@@ -50,6 +50,11 @@ ring = "0.17"
 # Mega serves its files encrypted with the key in the link (AES-128-CTR, which ring does not expose).
 aes = "0.8"
 ctr = "0.9"
+# Pairing two devices with a short code (pair/): SPAKE2 turns the code into a key that nobody listening can
+# guess offline, Noise encrypts what travels, if-addrs says where to broadcast.
+spake2 = "0.4"
+snow = "0.9.6"
+if-addrs = "0.13"
 
 # Desktop-only plugins: the updater and process-restart plugins do not exist on mobile.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
