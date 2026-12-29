@@ -36,6 +36,8 @@ const work = mkdtempSync(join(tmpdir(), 'aot-e2e-'));
 const app = new App({ binary, home: join(work, 'a'), port: 9331, display: ':131' });
 const other = new App({ binary, home: join(work, 'b'), port: 9332, display: ':132' });
 const screens = new App({ binary, home: join(work, 'c'), port: 9333, display: ':133' });
+const desk = new App({ binary, home: join(work, 'd'), port: 9334, display: ':134' });
+const laptop = new App({ binary, home: join(work, 'e'), port: 9335, display: ':135' });
 const results = [];
 async function test(name, body) {
   const from = Date.now();
@@ -148,6 +150,78 @@ try {
     });
   })();
   alongside.catch(() => {});
+
+  // Two computers of the same person, on the same network.
+  const pairing = (async () => {
+    const both = [desk, laptop];
+    await Promise.all(both.map(async (a) => {
+      await a.start();
+      await a.stop();
+      fill(a, video);
+      await a.start();
+      await settle(a);
+      await a.js('main', "localStorage.setItem('aot.settings.tab', 'data')");
+    }));
+    const seen = (a) => a.query('SELECT id FROM episodes WHERE seen = 1 ORDER BY id').map((r) => r.id);
+    const has = (a, ...ids) => ids.every((id) => seen(a).includes(id));
+    const press = (a, words) => a.js('main', `(() => {
+      const b = [...document.querySelectorAll('.settings-panel button')].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && !b.disabled);
+      b?.setAttribute('data-e2e', ${JSON.stringify(words)});
+      return !!b;
+    })()`);
+    const click = async (a, words) => {
+      await until(`the button ${words}`, () => press(a, words));
+      await a.click('main', `[data-e2e="${words}"]`);
+    };
+    const panel = (a) => a.js('main', "document.querySelector('.pair-panel')?.innerText ?? ''");
+    const type = async (a, code) => {
+      await a.click('main', '.pair-code-input');
+      await a.key('ctrl+a');
+      await a.xdo('type', '--delay', '40', code);
+      await click(a, 'Connect');
+    };
+
+    await test('a code joins two computers, and each gets what the other had', async () => {
+      await desk.invoke('set_seen_cascade', { seriesId: 1, number: '2', seen: true });
+      await laptop.invoke('set_seen_cascade', { seriesId: 2, number: '1', seen: true });
+      for (const a of both) {
+        await a.click('main', '.tabs > .tab:last-child');
+        await click(a, 'With a code');
+      }
+      await click(desk, 'Show a code');
+      const code = await until('the code', () => desk.js('main', "document.querySelector('.pair-code')?.textContent.replace(/\\D/g, '')"));
+      assert.match(code, /^\d{6}$/);
+      await click(laptop, 'Type a code');
+      await type(laptop, code === '000000' ? '111111' : '000000');
+      await until('the wrong code to be refused', async () => (await panel(laptop)).includes('That is not the code'));
+      await type(laptop, code);
+      for (const a of both) {
+        await until('both connected', async () => (await panel(a)).includes('Connected'), 20_000);
+        await until('what the other had', () => has(a, ALPHA[0], ALPHA[1], BETA[0]), 20_000);
+      }
+    });
+    await test('what is marked on either arrives by itself', async () => {
+      await desk.invoke('set_seen_cascade', { seriesId: 1, number: '3', seen: true });
+      await until('the mark of the host', () => has(laptop, ALPHA[2]), 65_000);
+      await laptop.invoke('set_seen_cascade', { seriesId: 2, number: '2', seen: true });
+      await until('the mark of the client', () => has(desk, BETA[1]), 45_000);
+    });
+    await test('after closing both they are still joined; taken off on one, the other knows', async () => {
+      await Promise.all(both.map((a) => a.stop()));
+      await laptop.start();
+      // The other one is off: nothing to complain about.
+      await assert.rejects(laptop.invoke('sync_now'), /pair:offline/);
+      assert.equal((await laptop.invoke('sync_status')).last_error, null);
+      await desk.start();
+      await laptop.invoke('sync_now');
+      const [host] = (await laptop.invoke('pair_status')).devices;
+      await laptop.invoke('pair_remove', { id: host.id });
+      await until('the host to forget it', async () => (await desk.invoke('pair_status')).role === 'none');
+      assert.equal((await desk.invoke('sync_status')).transport, 'off');
+      assert.ok(has(laptop, ALPHA[2], BETA[1]) && has(desk, ALPHA[2], BETA[1]), 'each keeps what it had');
+    });
+  })();
+  pairing.catch(() => {});
 
 
   await test('shows each pending episode once, named as in the catalogue', async () => {
@@ -370,6 +444,7 @@ try {
   });
 
   await alongside;
+  await pairing;
   await test('keeps everything after closing and opening it', async () => {
     const before = await app.invoke('list_pending', { sort: null });
     await app.stop();
@@ -395,12 +470,12 @@ try {
   await test('nothing panicked', () => {
     assert.equal(app.panics, '');
     assert.equal(other.panics, '');
-    assert.equal(screens.panics, '');
+    for (const a of [screens, desk, laptop]) assert.equal(a.panics, '');
   });
   failed = results.some(([, e]) => e);
 } finally {
   await app.close();
-  for (const a of [other, screens]) if (a.xvfb) await a.close();
+  for (const a of [other, screens, desk, laptop]) if (a.xvfb) await a.close();
   if (args.has('--keep') || failed) {
     console.log(`Data of the run: ${work}`);
     if (existsSync(app.data)) console.log(`  ${readdirSync(app.data).join('  ')}`);

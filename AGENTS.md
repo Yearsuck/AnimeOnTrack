@@ -384,6 +384,21 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from ten sites
 
 `import_library(content)` (`db/import.rs`) merges a JSON export, usually from another computer. It only adds: no unfollow, no unmark, local scores/notes/states win. The file has no episodes, so a show without a row becomes an `anilist-N` placeholder on the active site and its progress waits in `series.carried_seen_number` (`apply_carried_seen` applies it once episodes exist; linking and merging must keep it); the command then starts the background library import, which links the followed ones. `sync_library_from_series` counts `carried_seen_number` in the watermark, so linking to another site keeps it. Titles with no AniList id go through `CatalogIndex` (exact only); the rest are returned by name. A new export field needs `#[serde(default)]` and its merge rule here.
 
+**Pairing with a code** (`pair/`, `commands/pair.rs`, transport `pair`; screen `views/settings/PairPanel.tsx`). The device that shows
+the code is the host: it keeps the shared document in `<app data>/paired` and syncs with it as with a folder; the others are
+clients whose `PeerRemote` (a `SyncRemote`) reads and writes that document over TCP 47615, so the merge is the one of `sync/`.
+A device is never both. Things that bite:
+
+- Do not turn it into two documents joined by newest stamp: that loses progress, as a conflict is decided by `merge` with the base of
+  the last sync (the highest episode wins), and only one document allows that.
+- The code goes through SPAKE2 and is worth five guesses, spent **before** each check; the lasting key then protects a Noise
+  `NNpsk0` channel. Only private addresses are answered. The keys are in `settings.sync_pairing`, sealed by `secure_store`.
+- A client asks every 30 s (`Peek`) and syncs only if the document changed or either side has writes since its last sync
+  (`Db::changes`), and every 10 minutes anyway. The host syncs itself before answering `Get` and after a `Put`.
+- The other device being off (`pair:offline`) is not recorded as an error. Errors are tags with words in `lib/pairing.ts`.
+- Android can only type a code: hosting needs broadcasts it does not deliver to apps by default.
+- `AOT_PAIR_PORT` keeps two copies on one computer away from the installed app; `npm run test:e2e` pairs two that way.
+
 **Watch dates** (`db/watch_dates.rs`). The JSON (`watched_on`, `read_on`, `novel_log`) and the device sync (`ShowRecord.dates`)
 carry when each episode was watched, by canonical number. They wait in table `carried_dates` while the episode is not here (a
 finished show is never looked up on a site), statistics count them from there (`deduplicated_marks`), and `apply_watch_dates`
