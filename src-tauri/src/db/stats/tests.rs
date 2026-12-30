@@ -1674,6 +1674,44 @@ fn get_avg_completion_days_cross_site_franchise_merged() {
     assert_eq!(avg, Some(9.0), "cross-site franchise merged, overall span 9 days");
 }
 
+/// As many marks on both sites, and one of them holds an episode more: the answer used to depend
+/// on the order of a HashMap.
+#[test]
+fn get_avg_completion_days_is_the_same_every_time_when_two_sites_tie() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+    seed_finished_series(&db, a, "Shared Show", 10, 2);
+    let longer = seed_finished_series(&db, b, "Shared Show", 10, 2);
+    db.insert_episode(&crate::models::Episode {
+        id: 0, series_id: longer, number: "3".into(), title: None, url: "https://b/3".into(),
+        released_at: None, seen: false, download_path: None, download_status: None,
+    }).unwrap();
+    for _ in 0..40 {
+        assert_eq!(db.get_avg_completion_days().unwrap(), None, "an episode left on the second site");
+    }
+}
+
+#[test]
+fn the_minutes_are_the_same_every_time_when_two_sites_or_arcs_tie() {
+    for _ in 0..40 {
+        let mut sites = RollupBuilder::new("Show".into());
+        sites.per_site.extend([(1, (10, 240, 240)), (2, (10, 120, 0)), (3, (10, 230, 0))]);
+        let rollup = sites.finish();
+        assert_eq!((rollup.real_minutes, rollup.real_minutes_estimated), (230, 0));
+
+        let film = |episodes, minutes| {
+            let mut rollup = RollupBuilder::new("Show".into()).rollup;
+            (rollup.external_episodes, rollup.external_per_episode) = (episodes, minutes);
+            rollup
+        };
+        let groups = HashMap::from([("show".into(), film(0, 0)), ("a".into(), film(1, 90)), ("b".into(), film(1, 120))]);
+        let parents = HashMap::from([("a".into(), "show".into()), ("b".into(), "show".into())]);
+        let merged = merge_into_parent_franchises(groups, &parents);
+        assert_eq!((merged.len(), merged[0].external_per_episode), (1, 120));
+    }
+}
+
 #[test]
 fn get_avg_completion_days_ignores_a_finished_show_the_user_barely_started() {
     // The metric used to filter only on `!any_airing` — "the show stopped

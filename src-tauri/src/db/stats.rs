@@ -437,7 +437,8 @@ fn merge_into_parent_franchises(
         existing.real_minutes += rollup.real_minutes;
         existing.real_minutes_estimated += rollup.real_minutes_estimated;
         existing.has_external |= rollup.has_external;
-        if rollup.external_episodes > existing.external_episodes {
+        // Of two alike the higher rate, never the first one the map gives.
+        if (rollup.external_episodes, rollup.external_per_episode) > (existing.external_episodes, existing.external_per_episode) {
             existing.external_episodes = rollup.external_episodes;
             // The rate travels with the count it belongs to — see
             // `FranchiseRollup::external_per_episode`.
@@ -652,7 +653,7 @@ impl RollupBuilder {
                 }
             });
             if let Some(episodes) = episodes {
-                if episodes > self.rollup.external_episodes {
+                if (episodes, per_episode) > (self.rollup.external_episodes, self.rollup.external_per_episode) {
                     self.rollup.external_episodes = episodes;
                     self.rollup.external_per_episode = per_episode;
                 }
@@ -666,8 +667,14 @@ impl RollupBuilder {
     /// underlying episodes. Minutes follow whichever reading wins; a capped
     /// show's episodes are priced at its longest per-episode rate.
     fn finish(mut self) -> FranchiseRollup {
-        let (site_seen, site_minutes, site_estimated) =
-            self.per_site.values().copied().max_by_key(|&(seen, _, _)| seen).unwrap_or((0, 0, 0));
+        // Of two sites with as many episodes, the one whose minutes are known, then the one with
+        // more: never the order of the map.
+        let (site_seen, site_minutes, site_estimated) = self
+            .per_site
+            .values()
+            .copied()
+            .max_by_key(|&(seen, minutes, estimated)| (seen, std::cmp::Reverse(estimated), minutes))
+            .unwrap_or((0, 0, 0));
         let (mut distinct_seen, mut distinct_minutes, mut distinct_estimated) = (0, 0, 0);
         for (group, episodes) in &self.distinct {
             let count = episodes.len() as i64;
@@ -2699,12 +2706,14 @@ impl Db {
                 // The site with the most marks speaks for the franchise, and
                 // its own episode-row count is the floor for "how long is
                 // this" — raised to whatever AniList or the site itself
-                // declares when that is larger.
+                // declares when that is larger. Of two sites with the same
+                // marks, the one with the longer list: the other may lack part
+                // of the show, and the order of a HashMap must not decide.
                 let (seen, rows_held) = f
                     .per_site
                     .values()
                     .copied()
-                    .max_by_key(|&(seen, _)| seen)
+                    .max()
                     .unwrap_or((0, 0));
                 let total = rows_held.max(f.declared_total);
                 total > 0 && seen >= total
