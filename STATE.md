@@ -1,14 +1,17 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-30 (publicada: v1.5.0; `develop` lleva lo de abajo sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-31 (publicada: v1.5.1; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
-## En `develop`, sin publicar (2026-12-30, #377-#387)
+## Lo que trae la v1.5.1 (2026-12-31, #377-#389)
+- **Saltar en pantalla completa** (#389): el botón y la tarjeta del final se veían, pero el clic llegaba al reproductor de la web,
+  que se paraba o salía de pantalla completa. Reproducido y comprobado en Edge sin ventana con cuatro reproductores. Sin verificar:
+  las webs reales dentro de la app, Linux y Android.
 - **Saltar la intro y los créditos** falla en menos episodios (#382): listas que juntan varias temporadas (unos 430 episodios de
   8.300 en una biblioteca real), reintentos a los 2, 8, 30 y 120 s, y en un vídeo de otra duración el botón ofrece lo que quede.
   Límite: el 21 % de los episodios de la muestra no tiene intro en AniSkip, y un especial numerado en medio de una lista desplaza
   uno la temporada siguiente.
-- **AnimeFLV** (#383): una serie que la web no tiene recibía los episodios de otra temporada. Las filas ya guardadas siguen ahí.
+- **AnimeFLV** (#383): una serie que la web no tiene recibía los episodios de otra temporada. Las filas guardadas antes no se borran solas.
 - **Estadísticas** (#384): los días para acabar una serie y los minutos ya no cambian entre dos lecturas de los mismos datos.
 - **Calidad del código** (#377-#380, #385-#387): plan y detalle en `docs/superpowers/plans/2026-12-30-code-quality-pass.md`.
 - **CI y releases más rápidos** (#381): un PR tarda unos 130 s con caché (antes, 226 s) y el instalador de Windows entre 265 y 327 s (antes,
@@ -106,7 +109,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   una web real.
 
 ## Publicado
-- Última versión: **v1.5.0** (2026-12-29), descrita arriba. Antes, **v1.4.0** (2026-12-25), **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
+- Última versión: **v1.5.1** (2026-12-31), descrita arriba. Antes, **v1.5.0** (2026-12-29), **v1.4.0** (2026-12-25), **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la
