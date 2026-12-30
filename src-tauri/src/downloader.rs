@@ -418,7 +418,9 @@ fn retry_delay(attempt: u32) -> Duration {
     } else {
         0
     };
-    retry_delay_with_jitter(attempt, entropy)
+    let delay = retry_delay_with_jitter(attempt, entropy);
+    // The tests of cut and flaky transfers go through every retry: they need the order, not the wait.
+    if cfg!(test) { delay / 50 } else { delay }
 }
 
 /// Bounded in-order reorder buffer for parallel HLS segment downloads.
