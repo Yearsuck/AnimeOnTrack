@@ -263,11 +263,6 @@ export type LinkOutcome =
 // convention as `SwipeDecision`.
 export type Classification = "None" | "Want" | "Discarded" | "WatchedExternally";
 
-export interface GenreAffinity {
-  genre: string;
-  score: number;
-}
-
 export interface SiteSummary {
   id: string;
   name: string;

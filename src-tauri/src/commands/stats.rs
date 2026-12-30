@@ -5,8 +5,7 @@ use super::*;
 // Estadísticas reflects the whole library across every site you use, not
 // whichever one happens to be active (see `Db::get_watch_summary`'s doc
 // comment). `get_genre_stats`/`get_type_stats` here are the Estadísticas
-// versions; the swipe deck's own per-site `get_genre_affinity` is unrelated
-// and untouched.
+// versions.
 
 #[tauri::command]
 pub async fn get_genre_stats(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {

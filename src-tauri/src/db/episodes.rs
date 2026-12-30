@@ -226,7 +226,7 @@ impl Db {
     // the batched `max_episode_numbers_for_source` instead (see its doc
     // comment) — a real, useful primitive on its own, exercised directly by
     // the tests below.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn max_episode_number(&self, series_id: i64) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT COALESCE(MAX(CAST(number AS INTEGER)), 0) FROM episodes WHERE series_id=?1",
@@ -389,22 +389,6 @@ impl Db {
         Ok((id, rows_affected > 0))
     }
 
-    /// Set an episode's seen flag either way (lets the user un-mark).
-    /// `seen_at` tracks alongside: stamped `datetime('now')` when marking
-    /// seen for the first time, cleared back to NULL when un-marking.
-    /// `COALESCE` preserves an existing `seen_at` on a redundant
-    /// already-seen -> seen call — without it, re-marking an episode that
-    /// was already seen (e.g. via the cascade below re-touching it) resets
-    /// its watch date to today, silently rewriting watch-history stats.
-    pub fn set_seen(&self, episode_id: i64, seen: bool) -> Result<()> {
-        self.conn.execute(
-            "UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, datetime('now')) ELSE NULL END
-             WHERE id=?2",
-            (seen as i64, episode_id),
-        )?;
-        Ok(())
-    }
-
     /// Enforce sequential watching: marking an episode seen also marks every
     /// earlier episode of that series seen (no gaps like "watched 10 but not
     /// 6-9"); un-marking an episode also un-marks every later one (you can't
@@ -438,7 +422,7 @@ impl Db {
         let Some(target) = parse_ep_number(number) else {
             // No leading digits at all: ordering is meaningless, so just
             // toggle the exact-matching episode(s) rather than cascade.
-            // COALESCE, same reasoning as `set_seen`: don't reset an
+            // COALESCE: don't reset an
             // already-seen episode's watch date to today.
             self.conn.execute(
                 &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
@@ -1245,17 +1229,6 @@ impl Db {
         Ok(self.sibling_episodes(id)?.into_iter().map(|s| s.url).collect())
     }
 
-    /// Every URL that already has a `series` row for this source — any
-    /// `backlog_status` or `followed` value counts as "already decided", so
-    /// the swipe deck never re-offers a card the user has already acted on.
-    pub fn known_series_urls(&self, source_id: i64) -> Result<std::collections::HashSet<String>> {
-        let mut stmt = self.conn.prepare("SELECT url FROM series WHERE source_id=?1")?;
-        let urls = stmt
-            .query_map([source_id], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
-        Ok(urls)
-    }
-
     /// Apply one series' freshly-scraped episode list in a single
     /// transaction: rewrite its URL if the serving mirror changed, refresh
     /// the mutable metadata of episodes already known (by number, not URL —
@@ -1344,7 +1317,7 @@ impl Db {
 
     /// Returns (episode_id, download_path) pairs for episodes that have a
     /// non-NULL download_path among the given IDs. Used by the auto-cleanup
-    /// hook in `set_seen` / `set_seen_cascade` to know which files to delete.
+    /// hook of `set_seen_cascade` to know which files to delete.
     pub fn downloaded_paths(&self, episode_ids: &[i64]) -> Result<Vec<(i64, String)>> {
         let mut result = Vec::new();
         for &id in episode_ids {
@@ -1492,77 +1465,6 @@ impl Db {
                 })
             },
         )?)
-    }
-
-    /// Total size in bytes of all downloaded episode files on disk.
-    pub fn downloads_disk_size(&self) -> Result<u64> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT download_path FROM episodes WHERE download_path IS NOT NULL")?;
-        let paths: Vec<String> = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let total = paths
-            .iter()
-            .filter_map(|p| std::fs::metadata(p).ok())
-            .map(|m| m.len())
-            .sum();
-        Ok(total)
-    }
-
-    /// Delete ALL downloaded episode files from disk within `downloads_dir` and
-    /// clear their DB columns. Returns how many files were cleaned up.
-    pub fn clear_all_downloads(&self, downloads_dir: &std::path::Path) -> Result<usize> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, download_path FROM episodes WHERE download_path IS NOT NULL")?;
-        let rows: Vec<(i64, String)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut cleaned = 0;
-        let mut failed = 0;
-        for (id, path) in &rows {
-            let p = std::path::Path::new(path);
-            let can_delete = crate::download_safety::is_safe_file_in_dir(downloads_dir, p);
-            if can_delete {
-                match std::fs::remove_file(p) {
-                    Ok(()) => {
-                        self.conn.execute(
-                            "UPDATE episodes SET download_path = NULL, download_status = NULL WHERE id=?1",
-                            [id],
-                        )?;
-                        cleaned += 1;
-                        if let Some(parent) = p.parent() {
-                            crate::download_safety::remove_empty_dir_in_dir(downloads_dir, parent);
-                        }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        self.conn.execute(
-                            "UPDATE episodes SET download_path = NULL, download_status = NULL WHERE id=?1",
-                            [id],
-                        )?;
-                        cleaned += 1;
-                    }
-                    Err(e) => {
-                        eprintln!("[download] clear_all_downloads: failed to remove {path}: {e}");
-                        failed += 1;
-                    }
-                }
-            } else if !p.exists() {
-                self.conn.execute(
-                    "UPDATE episodes SET download_path = NULL, download_status = NULL WHERE id=?1",
-                    [id],
-                )?;
-                cleaned += 1;
-            } else {
-                eprintln!("[download] clear_all_downloads: skipping file outside downloads_dir: {path}");
-                failed += 1;
-            }
-        }
-        if failed > 0 {
-            eprintln!("[download] clear_all_downloads: {failed} files could not be cleaned up");
-        }
-        Ok(cleaned)
     }
 
     /// Returns all non-NULL `download_path` values for episodes of the given series.

@@ -1,4 +1,4 @@
-use super::{slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{absolute, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::download_sources::parse_animeflv_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
@@ -59,19 +59,10 @@ pub const SITE: SiteInfo = SiteInfo {
 //   and `img`. Cards are scoped strictly to `.search-series-grid` to ensure sidebar airing items
 //   never leak into search results. An empty search result page displays `.no-results` inside
 //   `.search-series-grid`, returning `Ok(vec![])`. A page lacking `.search-series-grid` returns `Err`.
-//
-// - Genre-archive methods: AnimeFLV does not have a separate finished-vs-ongoing genre archive;
-//   all five genre-archive methods rely on the trait's default implementations.
 const BASE: &str = "https://animeflv.or.at";
 
-fn abs(path: &str) -> String {
-    if path.starts_with("http://") || path.starts_with("https://") {
-        path.to_string()
-    } else if let Some(stripped) = path.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{path}")
-    }
+fn abs(url: &str) -> String {
+    absolute(BASE, url)
 }
 
 /// Extract a series poster from the AnimeFLV detail page: the WordPress theme's
@@ -709,13 +700,4 @@ mod tests {
         assert!(err.is_err(), "page lacking .search-series-grid must return Err");
     }
 
-    #[test]
-    fn genre_archive_methods_use_the_trait_defaults() {
-        let a = AnimeflvAdapter;
-        assert_eq!(a.genre_list_url("https://animeflv.or.at"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://animeflv.or.at", "accion", 1), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
-    }
 }

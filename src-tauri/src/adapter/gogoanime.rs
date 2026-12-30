@@ -1,4 +1,4 @@
-use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{card_link, digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::hls::parse_gogoanime_player_url;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
@@ -45,9 +45,6 @@ pub const SITE: SiteInfo = SiteInfo {
 //   and `released_at` are always `None`.
 // - Synopsis is `.ninfo > p` (first paragraph) — `animeytx`'s
 //   `.entry-content[itemprop="description"]` selector doesn't exist here.
-// - No genre-archive concept confirmed distinct from `/schedule/` — the five
-//   genre-archive trait methods are left at their default (no-op)
-//   implementations, same as tioanime/jkanime.
 const AIRING_CARD: &str = ".bsx";
 const EPISODE_ITEM: &str = ".episodes-container .episode-item";
 
@@ -105,15 +102,7 @@ fn card_basics(
     tt_sel: &Selector,
     img_sel: &Selector,
 ) -> Option<(String, String, Option<String>)> {
-    let anchor = card.select(a_sel).next()?;
-    let url = anchor.value().attr("href")?.to_string();
-    let title = anchor
-        .value()
-        .attr("title")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| text_of(card, tt_sel))
-        .unwrap_or_else(|| slug_from_url(&url));
+    let (title, url) = card_link(card, a_sel, tt_sel)?;
     let poster_url = card.select(img_sel).next().and_then(|i| i.value().attr("src")).map(String::from);
     Some((title, url, poster_url))
 }
@@ -436,13 +425,4 @@ mod tests {
         assert!(err.is_err(), "a page with no .listupd at all must be treated as a broken/wrong mirror");
     }
 
-    #[test]
-    fn genre_archive_methods_use_the_trait_defaults() {
-        let a = GogoanimeAdapter;
-        assert_eq!(a.genre_list_url("https://gogoanime.by"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://gogoanime.by", "action", 1), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
-    }
 }

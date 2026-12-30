@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, WebviewWindow};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// Process-wide cap on concurrent scraper windows, shared by every caller
-/// (refresh()'s own chunking, discover_swipe_card, decide_swipe, etc). Each
+/// (refresh()'s own chunking, series detail, search, etc). Each
 /// of those previously gated its OWN concurrency independently (e.g.
 /// refresh() fetching 2 series at a time) with no awareness of any other
 /// command doing the same thing at the same time — so a refresh running

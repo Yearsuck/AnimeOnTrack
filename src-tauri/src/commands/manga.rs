@@ -2,7 +2,7 @@
 
 use super::manga_undo::{keep_for_undo, Before};
 use super::*;
-use crate::anilist::manga::{search_manga, CatalogManga};
+use crate::anilist::manga::CatalogManga;
 use crate::anilist::manga_genres::fetch_manga_tags;
 use super::manga_novels::{fill_novel_totals, store_novel_totals};
 use crate::db::SourceLink;
@@ -617,11 +617,6 @@ async fn search_titled(state: &AppState, ids: &[i64]) {
             crate::file_log::warn(&format!("[manga] chapters: {id} ({}): {e}", manga.title));
         }
     }
-}
-
-#[tauri::command]
-pub async fn manga_search(query: String) -> Result<Vec<CatalogManga>, String> {
-    search_manga(&query).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

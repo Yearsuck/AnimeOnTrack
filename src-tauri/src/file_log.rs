@@ -126,7 +126,6 @@ pub fn info(msg: &str) {
 
 /// Emits a warning message to the log file.
 // Warn level is part of the public logging API for future warnings.
-#[allow(dead_code)]
 pub fn warn(msg: &str) {
     log_at_level("WARN", msg);
 }

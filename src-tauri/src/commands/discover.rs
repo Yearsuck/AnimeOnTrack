@@ -12,162 +12,7 @@ pub enum SwipeDecision {
     Discard,
 }
 
-/// Pick a random cached-or-fresh (genre, page) pair, scrape it if not
-/// already buffered this session, filter out anything already decided,
-/// shuffle, and pop one card. `Ok(None)` means the freshly-scraped page (or
-/// buffer) had nothing left after filtering — a normal "everything on this
-/// page was already decided" case, not an error; the frontend just calls
-/// again.
-///
-/// Not wired to the Section B genre/format bans (`get_banned_genres`/
-/// `get_banned_formats`): Descubrir.tsx only calls the catalog-deck path
-/// (`discover_catalog_card`/`decide_catalog_card`) — this site-scraped swipe
-/// deck has no live caller in the current UI, so extending it here would be
-/// speculative scope creep. See the design spec's "Out of scope".
-#[tauri::command]
-pub async fn discover_swipe_card(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<Option<FinishedCard>, String> {
-    let src = get_source_id(&state)?;
-    let site_id = get_active_site_id(&state);
-    let a = get_active_adapter(&state)?;
-    let mirrors = {
-        state.with_db(|db| load_mirrors(db, &site_id).map_err(crate::error::AppError::Other))?
-    };
-    let genres = ensure_genre_list(&app, &mirrors, &state, a, &site_id).await?;
-    if genres.is_empty() {
-        return Err("no se encontraron géneros; reintenta el escaneo".into());
-    }
-    // Taste-weighted genre pick: bias toward genres this user actually
-    // follows/wants over ones they've discarded, instead of picking
-    // uniformly at random. Falls back to uniform whenever every genre nets
-    // <= 0 (nothing decided yet), so a fresh profile still discovers freely.
-    let affinity = {
-        state.with_db(|db| Ok(db.get_genre_affinity(src)?))?
-    };
-    let weights: Vec<f64> = genres
-        .iter()
-        .map(|(_, name)| *affinity.get(name).unwrap_or(&0.0))
-        .collect();
-    let pick = weighted_pick_index(&weights).unwrap();
-    let (slug, name) = &genres[pick];
-
-    let last_page = state.swipe_last_page.lock_or_recover().get(slug).copied().unwrap_or(1);
-    let page = pick_index(last_page as usize).map(|i| i as u32 + 1).unwrap_or(1);
-
-    let known = {
-        state.with_db(|db| Ok(db.known_series_urls(src)?))?
-    };
-
-    let buffered = state.swipe_buffer.lock_or_recover().remove(&(slug.clone(), page));
-    let mut cards = match buffered {
-        Some(cards) => undecided_cards(cards, &known),
-        None => {
-            let path = a.genre_page_url("", slug, page);
-            let (scraped, raw_cards, _mirror) =
-                scrape_via_mirrors(&app, &mirrors, &path, true, |scraped| a.parse_finished_page(&scraped.html))
-                    .await?;
-            state
-                .swipe_last_page
-                .lock_or_recover()
-                .insert(slug.clone(), a.parse_pagination_last_page(&scraped.html));
-            let mut fresh = undecided_cards(raw_cards, &known);
-            shuffle(&mut fresh);
-            fresh
-        }
-    };
-
-    let Some(mut card) = cards.pop() else {
-        return Ok(None);
-    };
-    if !cards.is_empty() {
-        state.swipe_buffer.lock_or_recover().insert((slug.clone(), page), cards);
-    }
-    card.matched_genre = Some(name.clone());
-    state.swipe_served.lock_or_recover().insert(card.url.clone(), card.clone());
-    Ok(Some(card))
-}
-
-#[tauri::command]
-pub async fn decide_swipe(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    series_url: String,
-    decision: SwipeDecision,
-) -> Result<(), String> {
-    let src = get_source_id(&state)?;
-    let site_id = get_active_site_id(&state);
-    let a = get_active_adapter(&state)?;
-    let card = state
-        .swipe_served
-        .lock_or_recover()
-        .remove(&series_url)
-        .ok_or_else(|| "unknown swipe card; call discover_swipe_card first".to_string())?;
-
-    let series = Series {
-        id: 0,
-        slug: slug_from_url(&card.url),
-        title: card.title.clone(),
-        url: card.url.clone(),
-        cover_url: card.poster_url.clone(),
-        is_airing: false,
-        followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
-    };
-
-    let sid = match decision {
-        SwipeDecision::Discard => {
-            state.with_db(|db| {
-                let sid = db.upsert_series(src, &series)?;
-                db.set_kind(sid, &card.kind)?;
-                db.set_backlog_status(sid, Some("discarded"))?;
-                Ok(sid)
-            })?
-        }
-        SwipeDecision::Want => {
-            let mirrors = {
-                state.with_db(|db| load_mirrors(db, &site_id).map_err(crate::error::AppError::Other))?
-            };
-            let detail = fetch_series_detail(&app, &mirrors, &card.url, a).await?;
-            state.with_db(|db| {
-                let sid = db.upsert_series(src, &series)?;
-                db.set_kind(sid, detail.kind.as_deref().unwrap_or(&card.kind))?;
-                db.insert_series_genres(sid, &detail.genres)?;
-                if let Some(text) = &detail.synopsis {
-                    db.set_series_synopsis(sid, text)?;
-                }
-                db.set_backlog_status(sid, Some("want"))?;
-                Ok(sid)
-            })?
-        }
-        SwipeDecision::Seen => {
-            let mirrors = {
-                state.with_db(|db| load_mirrors(db, &site_id).map_err(crate::error::AppError::Other))?
-            };
-            let detail = fetch_series_detail(&app, &mirrors, &card.url, a).await?;
-            let eps = fetch_episode_list_for(&app, &mirrors, &card.url, a).await?;
-            state.with_db(|db| {
-                let sid = db.upsert_series(src, &series)?;
-                db.set_followed(sid, true)?;
-                db.set_kind(sid, detail.kind.as_deref().unwrap_or(&card.kind))?;
-                db.insert_series_genres(sid, &detail.genres)?;
-                if let Some(text) = &detail.synopsis {
-                    db.set_series_synopsis(sid, text)?;
-                }
-                for mut e in eps {
-                    e.series_id = sid;
-                    e.seen = true;
-                    db.insert_episode(&e)?;
-                }
-                Ok(sid)
-            })?
-        }
-    };
-    push_swipe_history(&state, sid);
-    Ok(())
-}
-
-/// Undo the most recent decide_swipe/decide_catalog_card call (Ctrl+Z) by
+/// Undo the most recent `decide_catalog_card` call (Ctrl+Z) by
 /// popping it off the front of `swipe_history` and reversing it — see
 /// `db::undo_swipe_decision`, which hard-deletes the row the decision created
 /// or, when the background site-link already merged that row into an existing
@@ -396,7 +241,7 @@ pub(super) struct CatalogDeckSetup {
 /// so it is kept ready (`heavy_reads::TASTE`). Empty in "Aleatorio" and for a new user.
 #[derive(Default, Serialize, serde::Deserialize)]
 pub(super) struct DeckTaste {
-    /// Cross-site, unlike `discover_swipe_card`'s per-site pick: the AniList
+    /// Cross-site: the AniList
     /// catalog itself is site-agnostic (candidates are excluded globally via
     /// `engaged_series_titles`/`anilist_id NOT IN series`), so scoring which genre
     /// to recommend from it with only the active site's follow/want/discard signal
@@ -546,8 +391,8 @@ pub(super) fn pick_single_catalog_card(
     Ok(None)
 }
 
-/// Pick a taste-weighted genre (mirroring `discover_swipe_card`'s scheme:
-/// `get_genre_affinity` + `weighted_pick_index`, uniform fallback when
+/// Pick a taste-weighted genre (`get_genre_affinity_across_sites` +
+/// `weighted_pick_index`, uniform fallback when
 /// nothing's been decided yet — but see the dampening note below) and ask
 /// the DB for a taste-scored undecided, quality-floored catalog entry in it
 /// (`recommend::pick_recommended`, see
@@ -555,8 +400,7 @@ pub(super) fn pick_single_catalog_card(
 /// Local + instant (no live AniList call per swipe, so no rate-limit
 /// exposure from normal browsing). Catalog cards carry no episode data
 /// (AniList is metadata-only), so they're decided through
-/// `decide_catalog_card` rather than `decide_swipe`, which assumes a
-/// scraped-site URL it can fetch an episode list from.
+/// `decide_catalog_card`.
 ///
 /// The outer genre-pick weights are run through
 /// `recommend::dampen_genre_weight` (sub-linear, `w' = max(0,score)^0.6`)
@@ -662,13 +506,11 @@ pub async fn discover_catalog_cards(
 /// `series` row keyed by a synthetic `anilist-{id}` slug so it coexists with
 /// scraped-site rows without colliding, and records the real numeric
 /// `anilist_id` too (see its column comment in `db::init_schema`) so the
-/// catalog picker can exclude it directly. Pushes onto `swipe_history` the
-/// same way `decide_swipe` does so `undo_last_swipe`/`list_swipe_history`/
-/// `undo_swipe_entry` all work uniformly across both sources.
+/// catalog picker can exclude it directly. Pushes onto `swipe_history` for
+/// `undo_last_swipe`/`list_swipe_history`/`undo_swipe_entry`.
 ///
 /// `Seen` means "I've watched this outside the app" — AniList has no
-/// episode list to mark, so unlike `decide_swipe`'s `Seen` (which fetches
-/// and marks every episode watched) this just sets `watched_externally=1`
+/// episode list to mark, so this just sets `watched_externally=1`
 /// and clears `followed`/`backlog_status`, so the title is excluded from
 /// future decks without pretending we have real watch progress for it.
 // Tauri command: the arguments are the invoke payload's named fields, which

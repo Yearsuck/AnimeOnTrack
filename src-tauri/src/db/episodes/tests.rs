@@ -566,14 +566,14 @@ fn set_seen_stamps_and_clears_seen_at() {
         })
         .unwrap();
 
-    db.set_seen(e1, true).unwrap();
+    db.set_seen_cascade(sid, "1", true).unwrap();
     let seen_at: Option<String> = db
         .conn
         .query_row("SELECT seen_at FROM episodes WHERE id=?1", [e1], |r| r.get(0))
         .unwrap();
     assert!(seen_at.is_some());
 
-    db.set_seen(e1, false).unwrap();
+    db.set_seen_cascade(sid, "1", false).unwrap();
     let seen_at: Option<String> = db
         .conn
         .query_row("SELECT seen_at FROM episodes WHERE id=?1", [e1], |r| r.get(0))
@@ -696,7 +696,7 @@ fn insert_episode_dedups_and_marks_seen() {
     );
 
     assert_eq!(db.pending_count(&[]).unwrap(), 1);
-    db.set_seen(eid, true).unwrap();
+    db.set_seen_cascade(sid, "1", true).unwrap();
     assert_eq!(db.pending_count(&[]).unwrap(), 0);
 }
 
@@ -842,22 +842,6 @@ fn mark_all_episodes_seen_is_a_no_op_on_a_series_with_no_episodes() {
     let sid = db.upsert_series(src, &s).unwrap();
     db.mark_all_episodes_seen(sid).unwrap(); // must not error on zero episodes
     assert!(db.list_series_episodes(sid).unwrap().is_empty());
-}
-
-#[test]
-fn known_series_urls_reflects_any_decided_row() {
-    let db = Db::open(":memory:").unwrap();
-    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
-    let s = crate::models::Series {
-        id: 0, slug: "x".into(), title: "X".into(),
-        url: "https://site/tv/x/".into(), cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
-    };
-    let sid = db.upsert_series(src, &s).unwrap();
-    db.set_backlog_status(sid, Some("discarded")).unwrap();
-
-    let known = db.known_series_urls(src).unwrap();
-    assert!(known.contains("https://site/tv/x/"));
-    assert_eq!(known.len(), 1);
 }
 
 #[test]
@@ -1711,48 +1695,6 @@ fn series_downloaded_paths_and_canonical_paths() {
     let canon_set = db.downloaded_episode_canonical_paths().unwrap();
     assert_eq!(canon_set.len(), 1);
     assert!(canon_set.contains(std::path::Path::new(path1)));
-}
-#[test]
-fn clear_all_downloads_only_removes_files_inside_downloads_dir() {
-    let db = Db::open(":memory:").unwrap();
-    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
-    let sid = db.upsert_series(src, &mk_airing("a", "A", None)).unwrap();
-
-    let (ep_inside, _) = db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: "1".into(), title: None, url: "u1".into(), released_at: None, seen: false, download_path: None, download_status: None }).unwrap();
-    let (ep_outside, _) = db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: "2".into(), title: None, url: "u2".into(), released_at: None, seen: false, download_path: None, download_status: None }).unwrap();
-
-    let temp_root = std::env::temp_dir().join(format!("aot_clear_all_test_{}_{}", std::process::id(), sid));
-    let downloads_dir = temp_root.join("downloads");
-    let outside_dir = temp_root.join("outside");
-    std::fs::create_dir_all(&downloads_dir).unwrap();
-    std::fs::create_dir_all(&outside_dir).unwrap();
-
-    let inside_file = downloads_dir.join(format!("{}.mp4", ep_inside));
-    let outside_file = outside_dir.join(format!("{}.mp4", ep_outside));
-    std::fs::write(&inside_file, b"inside video bytes").unwrap();
-    std::fs::write(&outside_file, b"outside video bytes").unwrap();
-
-    db.set_download_status(ep_inside, "downloaded", Some(inside_file.to_str().unwrap())).unwrap();
-    db.set_download_status(ep_outside, "downloaded", Some(outside_file.to_str().unwrap())).unwrap();
-
-    // Run clear_all_downloads
-    let cleaned = db.clear_all_downloads(&downloads_dir).unwrap();
-    assert_eq!(cleaned, 1);
-
-    // Inside file is deleted and its DB row cleared
-    assert!(!inside_file.exists());
-    let ep_in = db.get_episode(ep_inside).unwrap();
-    assert_eq!(ep_in.download_path, None);
-    assert_eq!(ep_in.download_status, None);
-
-    // Outside file is NOT deleted and its DB row is left untouched
-    assert!(outside_file.exists());
-    let ep_out = db.get_episode(ep_outside).unwrap();
-    assert_eq!(ep_out.download_path.as_deref(), Some(outside_file.to_str().unwrap()));
-    assert_eq!(ep_out.download_status.as_deref(), Some("downloaded"));
-
-    // Clean up
-    let _ = std::fs::remove_dir_all(&temp_root);
 }
 
 #[test]

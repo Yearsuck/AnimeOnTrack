@@ -219,7 +219,6 @@ impl Db {
     // the batched `last_checked_ages_for_source` instead (see its doc
     // comment) — a real, useful primitive on its own, exercised directly by
     // the tests below.
-    #[allow(dead_code)]
     pub fn last_checked_age_secs(&self, series_id: i64) -> Result<Option<i64>> {
         Ok(self.conn.query_row(
             "SELECT strftime('%s','now') - strftime('%s', last_checked_at)

@@ -1,4 +1,4 @@
-use super::{digits_in, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{absolute, digits_in, sort_and_dedup, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{Html, Selector};
@@ -82,16 +82,7 @@ const BASE: &str = "https://www.animoratv.com";
 
 /// Resolves a root-relative path or keeps an already absolute URL.
 fn abs(url: &str) -> String {
-    if url.starts_with("http://") || url.starts_with("https://") {
-        url.to_string()
-    } else if let Some(stripped) = url.strip_prefix("//") {
-        // protocol-relative (a CDN image): keep its own host
-        format!("https://{stripped}")
-    } else if let Some(stripped) = url.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{url}")
-    }
+    absolute(BASE, url)
 }
 
 /// Builds an absolute series URL from a slug.
@@ -354,12 +345,7 @@ impl SiteAdapter for AnimoratvAdapter {
         }
 
         // Sort ascending by episode number, comparing numerically where possible
-        out.sort_by(|a, b| {
-            let num_a = a.number.parse::<f64>().unwrap_or(f64::MAX);
-            let num_b = b.number.parse::<f64>().unwrap_or(f64::MAX);
-            num_a.total_cmp(&num_b).then_with(|| a.number.cmp(&b.number))
-        });
-        out.dedup_by(|a, b| a.number == b.number);
+        sort_and_dedup(&mut out);
 
         Ok(out)
     }

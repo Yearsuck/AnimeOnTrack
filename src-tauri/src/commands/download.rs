@@ -463,27 +463,3 @@ pub async fn delete_download(
     state.with_db(|db| Ok(db.clear_download_columns(&[episode_id])?))?;
     Ok(())
 }
-
-/// Total disk space used by all downloaded episode files.
-#[tauri::command]
-pub async fn get_downloads_size(
-    state: State<'_, AppState>,
-) -> Result<u64, String> {
-    Ok(state.with_db(|db| Ok(db.downloads_disk_size()?))?)
-}
-
-/// Delete ALL downloaded files and clear their DB columns.
-#[tauri::command]
-pub async fn clear_all_downloads(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<usize, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("downloads");
-    // Running transfers would otherwise finish after the wipe and bring files back.
-    stop(&app, &active_episode_ids().into_iter().collect::<Vec<_>>());
-    Ok(state.with_db(|db| Ok(db.clear_all_downloads(&dir)?))?)
-}
