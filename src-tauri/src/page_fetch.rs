@@ -32,21 +32,11 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     };
     set("accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
     set("accept-language", "es-ES,es;q=0.9,en;q=0.8");
-    reqwest::Client::builder()
+    crate::safe_http::client_builder()
         .user_agent(USER_AGENT)
         .default_headers(headers)
         .connect_timeout(Duration::from_secs(8))
         .timeout(TIMEOUT)
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
         .build()
         .expect("failed to build reqwest client for site pages")
 });

@@ -39,6 +39,7 @@ mod recommend;
 mod retry;
 mod refresh_plan;
 mod safe_dns;
+mod safe_http;
 mod scraper_engine;
 mod swipe;
 mod sync;

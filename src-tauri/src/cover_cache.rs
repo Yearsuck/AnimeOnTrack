@@ -23,21 +23,8 @@ const BROWSER_USER_AGENT: &str =
 
 /// Process-wide HTTP client for cover image downloads, configured with a 10s timeout.
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
+    crate::safe_http::client_builder()
         .timeout(COVER_DOWNLOAD_TIMEOUT)
-        // `is_safe_external_url` only vets the URL we were given; a public
-        // host could still 302 to localhost or a LAN address, so re-check
-        // every hop and cap the chain.
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !crate::scraper_engine::is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
         .build()
         .expect("failed to build reqwest client for cover cache")
 });
