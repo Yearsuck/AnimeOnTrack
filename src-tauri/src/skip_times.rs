@@ -111,10 +111,11 @@ pub fn error_labels() -> Option<ErrorLabels> {
 
 /// Hands the segments to the window's page (`watch_progress.js`), which ignores them when it has
 /// moved on from `shown`. `checked`: they were asked for a video of this length, and there is
-/// nothing better.
-pub fn script_for(shown: &str, segments: &[Segment], mode: SkipMode, checked: bool) -> Option<String> {
+/// nothing better. `verified`: AniSkip did answer that; otherwise times of another length are only
+/// offered.
+pub fn script_for(shown: &str, segments: &[Segment], mode: SkipMode, checked: bool, verified: bool) -> Option<String> {
     let labels = LABELS.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
-    let skip = serde_json::json!({ "segments": segments, "labels": labels, "auto": mode == SkipMode::Auto, "checked": checked });
+    let skip = serde_json::json!({ "segments": segments, "labels": labels, "auto": mode == SkipMode::Auto, "checked": checked, "verified": verified });
     let shown = serde_json::to_string(shown).ok()?;
     Some(format!("(function(){{var p=window.__aotProgress;if(p&&p.skip)p.skip({shown},{skip})}})()"))
 }
@@ -142,16 +143,27 @@ pub fn fits(segment: &Segment, duration: f64) -> bool {
     (segment.length - duration).abs() <= 30.0
 }
 
-/// The best of two answers for a video of `duration`: the ones asked for its length, then the
-/// general ones, each kind once.
+/// The best of two answers for a video of `duration`, each kind once: the one taken on the video
+/// most like it (AniSkip does not always answer with that one), of two alike the one asked for its
+/// length.
 pub fn best_for(exact: &[Segment], general: &[Segment], duration: f64) -> Vec<Segment> {
+    let off = |s: &Segment| (s.length - duration).abs();
     let mut best: Vec<Segment> = Vec::new();
     for s in exact.iter().chain(general).filter(|s| fits(s, duration)) {
-        if !best.iter().any(|b| b.kind == s.kind) {
-            best.push(s.clone());
+        match best.iter_mut().find(|b| b.kind == s.kind) {
+            Some(b) if off(s) + 1.0 < off(b) => *b = s.clone(),
+            Some(_) => {}
+            None => best.push(s.clone()),
         }
     }
     best
+}
+
+/// How long an answer is good for. The credits are often sent in before the opening: an episode
+/// without one is asked again the same day.
+pub fn good_for_secs(segments: &[Segment]) -> i64 {
+    const HOUR: i64 = 60 * 60;
+    if segments.iter().any(|s| s.kind == "op") { 7 * 24 * HOUR } else { 6 * HOUR }
 }
 
 fn parse(body: &str) -> Result<Vec<Segment>> {
@@ -270,6 +282,12 @@ mod tests {
         assert_eq!(best_for(&exact, &general, 1420.5), [exact[0].clone(), general[1].clone()]);
         assert_eq!(best_for(&[], &general, 1440.0), general);
         assert!(best_for(&exact, &general, 1500.0).is_empty());
+        assert_eq!(best_for(&exact, &general, 1440.0), general, "the general one is of a video more like this");
+    }
+
+    #[test]
+    fn an_answer_without_the_opening_is_asked_again_soon() {
+        assert!(good_for_secs(&[segment("ed", 1330.0, 1420.0, 1420.0)]) < good_for_secs(&[segment("op", 0.0, 90.0, 1420.0)]));
     }
 
     #[test]
@@ -289,7 +307,7 @@ mod tests {
     fn the_page_gets_the_times_and_the_words() {
         let labels = SkipLabels { op: "A \"b\"</script>".into(), recap: "r".into(), ed: "e".into(), back: "b".into(), jump: "j".into(), end: Default::default(), error: Default::default() };
         set_labels(labels);
-        let script = script_for("https://a.example/'\"x", &[segment("op", 1.0, 90.0, 1420.0)], SkipMode::Auto, true).unwrap();
+        let script = script_for("https://a.example/'\"x", &[segment("op", 1.0, 90.0, 1420.0)], SkipMode::Auto, true, true).unwrap();
         let call = script.split_once("p.skip(").unwrap().1.rsplit_once(")})()").unwrap().0;
         let args: serde_json::Value = serde_json::from_str(&format!("[{call}]")).unwrap();
         assert_eq!(args[0], "https://a.example/'\"x");

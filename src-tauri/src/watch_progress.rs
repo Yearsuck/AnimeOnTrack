@@ -239,44 +239,80 @@ pub struct WatchedEpisode {
     pub asks: bool,
 }
 
-/// Without an answer by then the lookup failed.
-const RETRY_AFTER: Duration = Duration::from_secs(60);
+/// Without an answer by then the lookup was lost.
+const NO_ANSWER: Duration = Duration::from_secs(60);
+/// Waits after each failure: the first ones short, for an opening in the first minutes.
+const RETRY_AFTER: [Duration; 4] =
+    [Duration::from_secs(2), Duration::from_secs(8), Duration::from_secs(30), Duration::from_secs(120)];
 
 type Found = Option<(Vec<Segment>, SkipMode)>;
+
+#[derive(Debug, Clone, Default)]
+enum Answer {
+    #[default]
+    Waiting,
+    Failed(std::time::Instant),
+    Found(Vec<Segment>, SkipMode),
+}
+
+/// Whether to ask again a question asked at `asked_at` that has failed `failures` times before.
+fn asks_again(answer: &Answer, asked_at: std::time::Instant, failures: usize, now: std::time::Instant) -> bool {
+    let Some(wait) = RETRY_AFTER.get(failures) else { return false };
+    match answer {
+        Answer::Found(..) => false,
+        Answer::Failed(at) => now >= *at + *wait,
+        Answer::Waiting => now >= asked_at + NO_ANSWER,
+    }
+}
 
 /// One question to AniSkip, asked apart: the position does not wait for it.
 #[derive(Default)]
 struct Lookup {
     /// Address of the episode and length of the video asked for.
     asked: Option<(String, i64)>,
-    /// When to ask again after a failure, and how many are left.
-    retry: Option<(std::time::Instant, u32)>,
-    found: Arc<Mutex<Found>>,
+    asked_at: Option<std::time::Instant>,
+    failures: usize,
+    answer: Arc<Mutex<Answer>>,
 }
 
 impl Lookup {
     fn ask(&mut self, app: &tauri::AppHandle, url: &str, length: i64) {
         let now = std::time::Instant::now();
         let same = self.asked.as_ref().is_some_and(|(u, l)| u == url && *l == length);
-        let left = match self.retry {
-            _ if !same => 3,
-            Some((at, left)) if left > 0 && now >= at && self.found().is_none() => left - 1,
-            _ => return,
+        let failures = match self.asked_at {
+            Some(at) if same && asks_again(&self.answer(), at, self.failures, now) => self.failures + 1,
+            Some(_) if same => return,
+            _ => 0,
         };
         // A new cell: an answer on its way is for the episode before.
-        let asked = Some((url.to_string(), length));
-        *self = Self { asked, retry: Some((now + RETRY_AFTER, left)), found: Arc::default() };
-        let (app, url, found) = (app.clone(), url.to_string(), self.found.clone());
+        *self = Self { asked: Some((url.to_string(), length)), asked_at: Some(now), failures, answer: Arc::default() };
+        let (app, url, cell) = (app.clone(), url.to_string(), self.answer.clone());
         tauri::async_runtime::spawn(async move {
-            match crate::commands::skip_segments(&app, &url, length).await {
-                Ok(answer) => *found.lock().unwrap_or_else(|e| e.into_inner()) = Some(answer),
-                Err(e) => crate::file_log::info(&format!("[skip times] {e}")),
-            }
+            let answer = match crate::commands::skip_segments(&app, &url, length).await {
+                Ok((segments, mode)) => Answer::Found(segments, mode),
+                Err(e) => {
+                    crate::file_log::info(&format!("[skip times] {e}"));
+                    Answer::Failed(std::time::Instant::now())
+                }
+            };
+            *cell.lock().unwrap_or_else(|e| e.into_inner()) = answer;
         });
     }
 
+    fn answer(&self) -> Answer {
+        self.answer.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     fn found(&self) -> Found {
-        self.found.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        match self.answer() {
+            Answer::Found(segments, mode) => Some((segments, mode)),
+            _ => None,
+        }
+    }
+
+    /// It has failed at least once: what there is has to do meanwhile.
+    fn failed(&self) -> bool {
+        self.failures > 0 || matches!(self.answer(), Answer::Failed(_))
     }
 }
 
@@ -291,8 +327,10 @@ struct Skips {
 struct Times {
     segments: Vec<Segment>,
     mode: SkipMode,
-    /// Nothing better is on its way.
+    /// Nothing better is about to arrive.
     checked: bool,
+    /// AniSkip answered for a video of this length: only then may one of another length skip alone.
+    verified: bool,
 }
 
 impl Skips {
@@ -311,18 +349,19 @@ impl Skips {
         if mode == SkipMode::Off {
             return None;
         }
-        let checked = exact.is_some();
+        let verified = exact.is_some();
+        let checked = verified || (duration.is_some() && self.like_this.failed());
         let (any, exact) = (any.map(|a| a.0).unwrap_or_default(), exact.map(|e| e.0).unwrap_or_default());
         let segments = match duration {
             Some(d) => crate::skip_times::best_for(&exact, &any, d),
             None => any,
         };
-        Some(Times { segments, mode, checked })
+        Some(Times { segments, mode, checked, verified })
     }
 }
 
 async fn hand_over(win: &tauri::WebviewWindow, shown: &str, times: &Times) {
-    if let Some(script) = crate::skip_times::script_for(shown, &times.segments, times.mode, times.checked) {
+    if let Some(script) = crate::skip_times::script_for(shown, &times.segments, times.mode, times.checked, times.verified) {
         let _ = crate::scraper_engine::eval(win, &script, 5).await;
     }
 }
@@ -355,6 +394,7 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
             let Some((shown, position, choice)) = parse_answer(&answer, chrono::Utc::now().timestamp()) else {
                 // No video yet: the page keeps the times for when there is one.
                 if last.is_none() {
+                    skips.look_up(&app, key_of(&opened), None);
                     if let Some(times) = skips.get(None) {
                         hand_over(&win, &opened, &times).await;
                     }
@@ -376,7 +416,7 @@ pub fn follow(win: tauri::WebviewWindow, opened: String) {
             if let Some(times) = &times {
                 hand_over(&win, &shown, times).await;
             }
-            quick = if times.as_ref().is_some_and(|t| t.checked) { 0 } else { quick.saturating_sub(1) };
+            quick = if times.as_ref().is_some_and(|t| t.verified) { 0 } else { quick.saturating_sub(1) };
             let credits = times.as_ref().and_then(|t| crate::skip_times::credits_start(&t.segments, position.d));
             let finished = position.is_finished(credits);
             if card.url != url {
@@ -424,6 +464,19 @@ mod tests {
 
     fn at(t: f64, at: i64) -> Position {
         Position { t, d: 1400.0, at }
+    }
+
+    #[test]
+    fn a_failed_lookup_is_tried_again_in_seconds_and_not_forever() {
+        let start = std::time::Instant::now();
+        let after = |s| start + Duration::from_secs(s);
+        let failed = Answer::Failed(start);
+        assert!(!asks_again(&failed, start, 0, after(1)) && asks_again(&failed, start, 0, after(2)));
+        assert!(!asks_again(&failed, start, 1, after(7)) && asks_again(&failed, start, 1, after(8)));
+        assert!(!asks_again(&failed, start, RETRY_AFTER.len(), after(9999)));
+        assert!(!asks_again(&Answer::Waiting, start, 0, after(20)), "still on its way");
+        assert!(asks_again(&Answer::Waiting, start, 0, after(60)));
+        assert!(!asks_again(&Answer::Found(Vec::new(), SkipMode::Auto), start, 0, after(9999)));
     }
 
     #[test]
