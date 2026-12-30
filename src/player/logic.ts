@@ -15,6 +15,10 @@ export interface Skip {
   to: number;
   /** Runs over a scene: offered, never skipped by itself. */
   mixed: boolean;
+  /** It is the opening whichever end the difference with the timed video is at. */
+  sure: boolean;
+  /** What may be left of it after that part. */
+  rest: boolean;
 }
 
 /** From where to where a segment goes in a video of this length. Timed on one a bit longer or
@@ -34,10 +38,18 @@ export function skipAt(times: PlayerTimes | null, duration: number, t: number, j
     const span = spanOf(s, duration);
     // Nothing after it: the question at the end comes instead.
     if (!span || span[1] > duration - 5) continue;
-    if (t >= span[0] && t < span[1] - 3) return { kind: s.kind, to: span[1], mixed: s.mixed };
+    const [from, to] = span;
+    const found = { kind: s.kind, to, mixed: s.mixed, sure: false, rest: false };
+    const off = duration - s.length;
+    const close = Math.abs(off) <= 2;
+    if (t >= from && t < to - 3) return { ...found, sure: close || times.verified };
+    if (close) continue;
+    if (t >= s.start + Math.min(0, off) && t < from) return found;
+    const rest = s.end + Math.max(0, off);
+    if (rest <= duration - 5 && t >= to - 3 && t < rest - 3) return { ...found, to: rest, rest: true };
   }
   const untimed = !times.segments.some((s) => s.kind === "op");
-  if (untimed && !jumped && t > 3 && t < Math.min(600, duration * 0.4)) return { kind: "jump", to: t + JUMP, mixed: false };
+  if (untimed && !jumped && t > 3 && t < Math.min(600, duration * 0.4)) return { kind: "jump", to: t + JUMP, mixed: false, sure: false, rest: false };
   return null;
 }
 

@@ -1832,6 +1832,70 @@ fn an_address_gives_the_show_and_its_own_episode_number() {
     assert_eq!(db.canonical_episode_at("https://a.example/9").unwrap(), None);
 }
 
+/// Sites put a second part, or every season, in one list; the times are kept by season.
+#[test]
+fn an_address_gives_the_season_its_number_falls_in() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("a", "https://a.example", "animeytx").unwrap();
+    // 1 (11 episodes), a special, 3 (12), 4 (on air, no total yet).
+    for (id, format, episodes, next) in
+        [(1, "TV", Some(11), None), (2, "OVA", Some(1), None), (3, "TV", Some(12), None), (4, "TV", None, Some(6))]
+    {
+        db.conn
+            .execute(
+                "INSERT INTO anilist_catalog (id, title, url, sort_order, format, episodes, next_episode) VALUES (?1, 'x', '', 0, ?2, ?3, ?4)",
+                rusqlite::params![id, format, episodes, next],
+            )
+            .unwrap();
+    }
+    for id in 1..4 {
+        db.conn.execute("INSERT INTO anilist_catalog_relations VALUES (?1, ?1 + 1, 'SEQUEL'), (?1 + 1, ?1, 'PREQUEL')", [id]).unwrap();
+    }
+    let list = |slug: &str, anilist_id: i64, count: i64| {
+        let sid = db.upsert_series(src, &mk_airing(slug, slug, None)).unwrap();
+        db.conn.execute("UPDATE series SET anilist_id = ?1 WHERE id = ?2", [anilist_id, sid]).unwrap();
+        for n in 1..=count {
+            db.insert_episode(&crate::models::Episode { id: 0, series_id: sid, number: n.to_string(), title: None, url: format!("https://a.example/{slug}/{n}"), released_at: None, seen: false, download_path: None, download_status: None }).unwrap();
+        }
+    };
+    let at = |page: &str| db.canonical_episode_at(&format!("https://a.example/{page}")).unwrap();
+
+    list("both", 1, 23);
+    assert_eq!((at("both/11"), at("both/12"), at("both/23")), (Some((1, 11)), Some((3, 1)), Some((3, 12))));
+    list("all", 1, 28);
+    assert_eq!(at("all/28"), Some((4, 5)));
+    list("ahead", 1, 32);
+    assert_eq!((at("ahead/24"), at("ahead/32")), (Some((4, 1)), Some((4, 9))), "the catalog is behind");
+    list("special", 1, 12);
+    assert_eq!(at("special/12"), Some((1, 12)), "one too many is a special, not another season");
+    list("behind", 1, 18);
+    assert_eq!(at("behind/18"), Some((1, 18)), "it does not end where the next one does");
+    db.conn.execute("INSERT INTO anilist_catalog (id, title, url, sort_order, format, episodes) VALUES (9, 'x', '', 0, 'ONA', 3)", []).unwrap();
+    db.conn.execute("INSERT INTO anilist_catalog_relations VALUES (1, 9, 'SEQUEL')", []).unwrap();
+    db.conn.execute("DELETE FROM anilist_catalog_relations WHERE anilist_id = 1 AND related_id = 2", []).unwrap();
+    db.conn.execute("INSERT INTO anilist_catalog_relations VALUES (1, 3, 'SEQUEL')", []).unwrap();
+    assert_eq!(at("both/12"), Some((3, 1)), "television before the web");
+    // The season after 3 is announced, not on air: nothing of it can be in a list.
+    db.conn.execute("UPDATE anilist_catalog SET next_episode = 1 WHERE id = 4", []).unwrap();
+    assert_eq!(at("all/28"), Some((1, 28)));
+    db.conn.execute("UPDATE anilist_catalog SET next_episode = 6 WHERE id = 4", []).unwrap();
+    list("airing", 4, 7);
+    assert_eq!(at("airing/7"), Some((4, 7)), "the catalog is a little behind");
+
+    // The address of a season also stored under the first one.
+    db.conn.execute("INSERT INTO episodes (series_id, number, url) SELECT id, '7', 'https://a.example/airing-ii/7' FROM series WHERE slug = 'airing'", []).unwrap();
+    let sid = db.upsert_series(src, &mk_airing("airing-ii", "airing-ii", None)).unwrap();
+    db.conn.execute("UPDATE series SET anilist_id = 99 WHERE id = ?1", [sid]).unwrap();
+    db.conn.execute("INSERT INTO episodes (series_id, number, url) VALUES (?1, '7', 'https://a.example/airing-ii/7')", [sid]).unwrap();
+    assert_eq!(at("airing-ii/7"), Some((99, 7)));
+
+    // Every season in one list, linked to the last one.
+    let map = |episode| crate::anizip::MapEntry { episode, season: 3, absolute: Some(episode + 23), air_at: Some(1) };
+    db.replace_episode_map(4, &(1..=5).map(map).collect::<Vec<_>>(), 1).unwrap();
+    list("last", 4, 28);
+    assert_eq!((at("last/28"), at("last/23"), at("last/12"), at("last/11")), (Some((4, 5)), Some((3, 12)), Some((3, 1)), Some((1, 11))));
+}
+
 #[test]
 fn a_download_is_forgotten_only_while_it_is_still_that_file() {
     let db = Db::open(":memory:").unwrap();

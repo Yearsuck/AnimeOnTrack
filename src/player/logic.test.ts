@@ -5,7 +5,7 @@ import { actionOf, endOf, lacksDecoders, nextIn, rateAfter, resumeAt, skipAt, sp
 const seg = (kind: SkipSegment["kind"], start: number, end: number, length = 1420, mixed = false): SkipSegment => ({
   kind, start, end, length, mixed,
 });
-const times = (...segments: SkipSegment[]): PlayerTimes => ({ segments, skip: "button", credits: null, next_from: 1408 });
+const times = (...segments: SkipSegment[]): PlayerTimes => ({ segments, verified: true, skip: "button", credits: null, next_from: 1408 });
 
 describe("spanOf", () => {
   it("keeps only the part that is the opening whichever end the difference is at", () => {
@@ -37,8 +37,23 @@ describe("skipAt", () => {
   it("offers a segment while it plays", () => {
     const t = times(seg("op", 90, 180));
     expect(skipAt(t, 1420, 60, false)).toBeNull();
-    expect(skipAt(t, 1420, 100, false)).toEqual({ kind: "op", to: 180, mixed: false });
+    expect(skipAt(t, 1420, 100, false)).toEqual({ kind: "op", to: 180, mixed: false, sure: true, rest: false });
     expect(skipAt(t, 1420, 178, false), "nothing left to skip").toBeNull();
+  });
+
+  it("offers what may be the rest of the opening in a longer or shorter video", () => {
+    const t = times(seg("op", 90, 180));
+    // 15 s longer: 90-180 or 105-195.
+    expect(skipAt(t, 1435, 95, false)).toMatchObject({ to: 180, sure: false });
+    expect(skipAt(t, 1435, 110, false)).toMatchObject({ to: 180, sure: true });
+    expect(skipAt(t, 1435, 180, false)).toMatchObject({ to: 195, sure: false, rest: true });
+    expect(skipAt(t, 1435, 193, false)?.kind, "over").toBeUndefined();
+    const unverified = { ...t, verified: false };
+    expect(skipAt(unverified, 1435, 110, false), "could be of another cut").toMatchObject({ to: 180, sure: false });
+    expect(skipAt(unverified, 1420, 110, false)?.sure).toBe(true);
+    // 15 s shorter: 75-165 or 90-180.
+    expect(skipAt(t, 1405, 80, false)).toMatchObject({ to: 165, sure: false });
+    expect(skipAt(t, 1405, 165, false)).toMatchObject({ to: 180, rest: true });
   });
 
   it("leaves credits with nothing after them to the question at the end", () => {
@@ -47,7 +62,7 @@ describe("skipAt", () => {
   });
 
   it("offers one jump where nobody has timed the opening", () => {
-    expect(skipAt(times(), 1420, 60, false)).toEqual({ kind: "jump", to: 145, mixed: false });
+    expect(skipAt(times(), 1420, 60, false)).toMatchObject({ kind: "jump", to: 145, sure: false });
     expect(skipAt(times(), 1420, 60, true)).toBeNull();
     expect(skipAt(times(), 1420, 700, false)).toBeNull();
     expect(skipAt({ ...times(), skip: "off" }, 1420, 60, false)).toBeNull();

@@ -539,6 +539,8 @@ export interface SkipSegment {
 
 export interface PlayerTimes {
   segments: SkipSegment[];
+  /** AniSkip answered for a video of this length: only then may times of another length skip alone. */
+  verified: boolean;
   skip: SkipMode;
   credits: number | null;
   /** From when the next episode may start by itself. */

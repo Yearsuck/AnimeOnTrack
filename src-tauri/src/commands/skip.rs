@@ -1,7 +1,7 @@
 //! Opening and credits times of an episode in a viewer window (`crate::skip_times`).
 
 use super::*;
-use crate::skip_times::{fetch_mal_id, fetch_segments, Segment, SkipMode};
+use crate::skip_times::{fetch_mal_id, fetch_segments, good_for_secs, Segment, SkipMode};
 use tauri::Manager;
 
 const DAY: i64 = 24 * 60 * 60;
@@ -15,10 +15,10 @@ pub(crate) async fn skip_segments(app: &AppHandle, url: &str, length: i64) -> Re
     let Some((anilist_id, number)) = episode.filter(|_| mode != SkipMode::Off) else {
         return Ok((Vec::new(), mode));
     };
-    let mal = known(app, format!("mal:{anilist_id}"), 30 * DAY, fetch_mal_id(anilist_id)).await?;
+    let mal = known(app, format!("mal:{anilist_id}"), |_| 30 * DAY, fetch_mal_id(anilist_id)).await?;
     let Some(mal) = mal else { return Ok((Vec::new(), mode)) };
     let timed = async { Ok(Some(fetch_segments(mal, number, length).await?).filter(|s| !s.is_empty())) };
-    let segments = known(app, format!("skip:{mal}:{number}:{length}"), 7 * DAY, timed).await?;
+    let segments = known(app, format!("skip:{mal}:{number}:{length}"), |s: &Vec<Segment>| good_for_secs(s), timed).await?;
     Ok((segments.unwrap_or_default(), mode))
 }
 
@@ -27,13 +27,13 @@ pub(crate) async fn skip_segments(app: &AppHandle, url: &str, length: i64) -> Re
 async fn known<T: Serialize + serde::de::DeserializeOwned>(
     app: &AppHandle,
     key: String,
-    ttl_secs: i64,
+    ttl_secs: impl Fn(&T) -> i64,
     fetch: impl std::future::Future<Output = anyhow::Result<Option<T>>>,
 ) -> Result<Option<T>, String> {
     let stored = app.state::<AppState>().with_db(|db| Ok(db.web_cache_get(&key)?))?;
     let stored = stored.and_then(|(json, at)| Some((serde_json::from_str::<T>(&json).ok()?, at)));
     let stored = match stored {
-        Some((value, at)) if (0..ttl_secs).contains(&(chrono::Utc::now().timestamp() - at)) => return Ok(Some(value)),
+        Some((value, at)) if (0..ttl_secs(&value)).contains(&(chrono::Utc::now().timestamp() - at)) => return Ok(Some(value)),
         other => other.map(|(value, _)| value),
     };
     match fetch.await {

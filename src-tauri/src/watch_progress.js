@@ -215,7 +215,7 @@
   // "Skip the opening", over the video. A click on it must not reach the page: the traps of the ads
   // wait for any, and players pause on one.
   var times = null, skipped = {}, undo = null;
-  var button = null, shown = null, shownAt = 0, movedAt = 0, watching = false;
+  var button = null, shown = null, shownRest = false, shownAt = 0, movedAt = 0, watching = false;
   // Nearly every opening lasts 90 seconds.
   var JUMP = 85;
 
@@ -239,7 +239,8 @@
   }
 
   // The times were taken on a video that may last a bit more or less than this one, and nobody
-  // knows at which end the difference is: only the part that is the opening either way.
+  // knows at which end the difference is. `sure`: the part that is the opening either way, the only
+  // one skipped alone. What may be the rest of it, before and after, is offered.
   function current(video) {
     for (var i = 0; i < times.segments.length; i++) {
       var s = times.segments[i], off = video.duration - s.length;
@@ -250,7 +251,12 @@
       if (Math.abs(off) <= 2) from = s.start, to = s.end;
       // Nothing after it: the app asks whether it was watched instead.
       if (to > video.duration - 5 || to - from < 5) continue;
-      if (video.currentTime >= from && video.currentTime < to - 3) return { kind: s.kind, to: to, mixed: s.mixed };
+      var t = video.currentTime;
+      if (t >= from && t < to - 3) return { kind: s.kind, to: to, mixed: s.mixed, sure: Math.abs(off) <= 2 || times.verified !== false };
+      if (Math.abs(off) <= 2) continue;
+      if (t >= s.start + Math.min(0, off) && t < from) return { kind: s.kind, to: to, mixed: s.mixed };
+      var rest = s.end + Math.max(0, off);
+      if (rest <= video.duration - 5 && t >= to - 3 && t < rest - 3) return { kind: s.kind, to: rest, mixed: s.mixed, rest: true };
     }
     return null;
   }
@@ -258,9 +264,11 @@
   // What the button would do now: go back after a skip nobody asked for, skip, or jump ahead
   // in an episode that nobody has timed.
   function action(video) {
+    var s = current(video);
+    // Right after an automatic skip, what is left of the opening is of more use than going back.
+    if (s && s.rest) return s;
     if (undo && Date.now() - undo.on < 8000) return undo;
     undo = null;
-    var s = current(video);
     if (s) return s;
     var untimed = times.checked && times.labels.jump && !times.segments.some(function (x) { return x.kind === "op"; });
     if (untimed && !skipped.jump && video.currentTime > 3 && video.currentTime < Math.min(600, video.duration * 0.4))
@@ -275,17 +283,20 @@
     // The question at the end takes its place.
     var s = video.seeking || card ? null : action(video);
     // The credits or the opening over a scene are left to the viewer.
-    if (s && times.auto && !s.mixed && (s.kind === "op" || s.kind === "ed" || s.kind === "recap") && !skipped[s.kind]) {
+    if (s && times.auto && s.sure && !s.mixed && !skipped[s.kind]) {
       // Going on from the saved minute comes first.
       if (video.paused || resume || Date.now() - askedOn < 2500) return;
       skipped[s.kind] = true;
       undo = { kind: "back", to: video.currentTime, on: Date.now() };
       video.currentTime = s.to;
-      s = times.labels.back ? undo : null;
+      s = action(video);
+      if (s === undo && !times.labels.back) s = null;
     }
     if (!s) return hide();
-    if (shown !== s.kind) {
+    // In sight again for what is left of the same one.
+    if (shown !== s.kind || shownRest !== !!s.rest) {
       shown = s.kind;
+      shownRest = !!s.rest;
       shownAt = Date.now();
       place(String(times.labels[s.kind] || "") + " (S)");
     }
@@ -301,8 +312,8 @@
   function press() {
     var s = shown && times && asked && action(asked);
     if (!s) return false;
-    if (s === undo) undo = null;
-    else if (s.kind === "jump") skipped.jump = true;
+    undo = null;
+    if (s.kind === "jump") skipped.jump = true;
     asked.currentTime = s.to;
     hide();
     return true;

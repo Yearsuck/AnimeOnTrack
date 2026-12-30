@@ -176,6 +176,8 @@ pub async fn player_episode(app: AppHandle, state: State<'_, AppState>, episode_
 #[derive(Debug, Serialize)]
 pub struct PlayerTimes {
     segments: Vec<Segment>,
+    /// AniSkip answered for a video of this length.
+    verified: bool,
     skip: SkipMode,
     /// Where the episode is over but for its credits, when known.
     credits: Option<f64>,
@@ -191,11 +193,13 @@ pub async fn player_times(app: AppHandle, state: State<'_, AppState>, episode_id
     if let (Err(e), Err(_)) = (&exact, &general) {
         crate::file_log::info(&format!("[skip times] {e}"));
     }
+    let verified = exact.is_ok();
     let (exact, general) = (exact.map(|a| a.0).unwrap_or_default(), general.map(|a| a.0).unwrap_or_default());
     let segments = best_for(&exact, &general, duration);
     Ok(PlayerTimes {
         credits: credits_start(&segments, duration),
         next_from: auto_next_from(&segments, duration),
+        verified,
         skip: mode,
         segments,
     })
