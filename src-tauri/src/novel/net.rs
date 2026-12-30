@@ -8,7 +8,6 @@ use anyhow::{anyhow, Result};
 use super::source::status_error;
 use crate::manga::http::{read_capped, BodyError};
 use crate::retry::{retry_with_hint, RetryPolicy};
-use crate::scraper_engine::is_safe_external_url;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// A chapter, or a whole volume on one wiki page, is far below this.
@@ -17,19 +16,9 @@ const USER_AGENT: &str = concat!("AnimeOnTrack/", env!("CARGO_PKG_VERSION"));
 
 /// A client that resolves only public addresses and follows only safe redirects.
 pub fn build_client(site: &str) -> reqwest::Client {
-    reqwest::Client::builder()
+    crate::safe_http::client_builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
         .build()
         .unwrap_or_else(|e| panic!("failed to build reqwest client for {site}: {e}"))
 }

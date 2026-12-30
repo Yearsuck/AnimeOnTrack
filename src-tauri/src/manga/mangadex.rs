@@ -25,19 +25,9 @@ const MAX_FEED_PAGES: usize = 40;
 const MAX_SEARCH_TITLES: usize = 3;
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+    crate::safe_http::client_builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
         .build()
         .expect("failed to build reqwest client for MangaDex")
 });

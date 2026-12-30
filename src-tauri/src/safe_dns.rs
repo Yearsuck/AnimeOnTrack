@@ -1,4 +1,4 @@
-//! A DNS resolver for the manga clients that drops private, loopback and link-local answers.
+//! A DNS resolver for the HTTP clients (see `safe_http.rs`) that drops private, loopback and link-local answers.
 //! `is_safe_external_url` only sees literal IPs: a hostname that resolves to an internal
 //! address (a hostile mirror, DNS rebinding) is caught here, at connection time.
 
