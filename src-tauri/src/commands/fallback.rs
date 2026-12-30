@@ -110,7 +110,7 @@ async fn run_episode_fallback(app: AppHandle) -> Result<(), String> {
                     None => continue,
                 };
 
-                let scraped = match fetch_page(&app, &url, a.episode_fetch_script(), |page| has_episodes(a.as_ref(), page)).await {
+                let scraped = match fetch_page(&app, &url, a.episode_fetch_script(), |page| has_episodes(a, page)).await {
                     Ok(s) => {
                         crate::domain_breaker::record_success(&url);
                         s
@@ -254,7 +254,7 @@ async fn try_site(
     if mirrors.first().is_some_and(|m| crate::domain_breaker::is_open(m)) {
         return None;
     }
-    Some(find_on_site(app, candidate, site, titles, a.as_ref(), &mirrors).await)
+    Some(find_on_site(app, candidate, site, titles, a, &mirrors).await)
 }
 
 async fn find_on_site(
@@ -738,6 +738,10 @@ mod tests {
     use super::*;
     use crate::adapter::SiteInfo;
 
+    fn site(id: &'static str, default_base_url: &'static str) -> SiteInfo {
+        SiteInfo { id, default_base_url, ..crate::adapter::tioanime::SITE }
+    }
+
     #[test]
     fn asks_only_the_sites_that_may_add_a_source() {
         let db = crate::db::Db::open(":memory:").unwrap();
@@ -788,10 +792,10 @@ mod tests {
     #[test]
     fn test_next_sites_to_try_skips_active_and_misses() {
         let sites = vec![
-            SiteInfo { id: "a", name: "A", default_base_url: "" },
-            SiteInfo { id: "b", name: "B", default_base_url: "" },
-            SiteInfo { id: "c", name: "C", default_base_url: "" },
-            SiteInfo { id: "d", name: "D", default_base_url: "" },
+            site("a", ""),
+            site("b", ""),
+            site("c", ""),
+            site("d", ""),
         ];
 
         // Active is "b", misses is ["d"]
@@ -804,10 +808,10 @@ mod tests {
     #[test]
     fn test_next_sites_to_try_orders_by_priority() {
         let sites = vec![
-            SiteInfo { id: "a", name: "A", default_base_url: "" },
-            SiteInfo { id: "b", name: "B", default_base_url: "" },
-            SiteInfo { id: "c", name: "C", default_base_url: "" },
-            SiteInfo { id: "d", name: "D", default_base_url: "" },
+            site("a", ""),
+            site("b", ""),
+            site("c", ""),
+            site("d", ""),
         ];
         let priority = vec!["d".to_string(), "c".to_string(), "a".to_string(), "b".to_string()];
         let to_try = next_sites_to_try(&sites, "b", &["d".to_string()], &priority);
@@ -818,10 +822,10 @@ mod tests {
     #[test]
     fn test_next_sites_to_try_empty_priority_uses_registry_order() {
         let sites = vec![
-            SiteInfo { id: "a", name: "A", default_base_url: "" },
-            SiteInfo { id: "b", name: "B", default_base_url: "" },
-            SiteInfo { id: "c", name: "C", default_base_url: "" },
-            SiteInfo { id: "d", name: "D", default_base_url: "" },
+            site("a", ""),
+            site("b", ""),
+            site("c", ""),
+            site("d", ""),
         ];
         let to_try = next_sites_to_try(&sites, "b", &["d".to_string()], &[]);
         let ids: Vec<&str> = to_try.iter().map(|s| s.id).collect();
@@ -831,10 +835,10 @@ mod tests {
     #[test]
     fn test_next_sites_to_try_site_missing_from_priority_goes_last() {
         let sites = vec![
-            SiteInfo { id: "a", name: "A", default_base_url: "" },
-            SiteInfo { id: "b", name: "B", default_base_url: "" },
-            SiteInfo { id: "c", name: "C", default_base_url: "" },
-            SiteInfo { id: "d", name: "D", default_base_url: "" },
+            site("a", ""),
+            site("b", ""),
+            site("c", ""),
+            site("d", ""),
         ];
         let priority = vec!["c".to_string()];
         let to_try = next_sites_to_try(&sites, "b", &[], &priority);
@@ -845,10 +849,10 @@ mod tests {
     #[test]
     fn test_next_sites_to_try_never_returns_active_or_misses_even_with_high_priority() {
         let sites = vec![
-            SiteInfo { id: "a", name: "A", default_base_url: "" },
-            SiteInfo { id: "b", name: "B", default_base_url: "" },
-            SiteInfo { id: "c", name: "C", default_base_url: "" },
-            SiteInfo { id: "d", name: "D", default_base_url: "" },
+            site("a", ""),
+            site("b", ""),
+            site("c", ""),
+            site("d", ""),
         ];
         let priority = vec!["b".to_string(), "c".to_string(), "d".to_string(), "a".to_string()];
         let to_try = next_sites_to_try(&sites, "b", &["c".to_string()], &priority);
@@ -867,7 +871,7 @@ mod tests {
     fn test_perform_resolver_db_step_reuses_source_and_does_not_clobber() {
         let db = Db::open(":memory:").unwrap();
 
-        let site = SiteInfo { id: "testsite", name: "TestSite", default_base_url: "https://test.com" };
+        let site = site("testsite", "https://test.com");
         let mirrors = vec!["https://custom.test.com".to_string(), "https://test.com".to_string()];
 
         // Setup existing source with custom URL
@@ -945,7 +949,7 @@ mod tests {
     fn test_perform_resolver_db_step_writes_genres_for_unlinked_candidate() {
         let db = Db::open(":memory:").unwrap();
 
-        let site = SiteInfo { id: "testsite", name: "TestSite", default_base_url: "https://test.com" };
+        let site = site("testsite", "https://test.com");
         let mirrors = vec!["https://test.com".to_string()];
 
         let matched = crate::models::FinishedCard {

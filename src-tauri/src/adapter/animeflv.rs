@@ -1,10 +1,27 @@
-use super::{slug_from_url, text_of, SiteAdapter};
+use super::{slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::parse_animeflv_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
 use scraper::{Html, Selector};
 use std::collections::{HashMap, HashSet};
 
 pub struct AnimeflvAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "animeflv",
+    name: "AnimeFLV",
+    default_base_url: "https://animeflv.or.at",
+    domain: "animeflv.or.at",
+    adapter: &AnimeflvAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#load <", "#iframePoster <"],
+        switchers: &[".server-frames"],
+        server_buttons: Some(".server-frames button"),
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads::from_servers(parse_animeflv_servers)),
+};
 
 // Selectors confirmed against real captured HTML (src-tauri/tests/fixtures,
 // captured live 2026-10-14 against https://animeflv.or.at/ — WordPress-based

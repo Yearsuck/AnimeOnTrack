@@ -1,8 +1,28 @@
-use super::{slug_from_url, text_of, SiteAdapter};
+use super::{slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer};
+use crate::download_sources::parse_jkanime_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{Html, Selector};
+use std::time::Duration;
+
 pub struct JkanimeAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "jkanime",
+    name: "JKanime",
+    default_base_url: "https://jkanime.net",
+    domain: "jkanime.net",
+    adapter: &JkanimeAdapter,
+    // Its firewall blocks bursts, for minutes.
+    request_gap: Duration::from_millis(400),
+    viewer: Viewer {
+        players: &["iframe.player_conte <", "#video_box"],
+        switchers: &[".bg-servers"],
+        server_buttons: Some(".bg-servers a.servers"),
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads::from_servers(parse_jkanime_servers)),
+};
 
 // Confirmed live against https://jkanime.net 2026-07-22 via browser devtools
 // (navigate + targeted DOM/network queries — see

@@ -35,7 +35,7 @@ pub async fn discover_swipe_card(
     let mirrors = {
         state.with_db(|db| load_mirrors(db, &site_id).map_err(crate::error::AppError::Other))?
     };
-    let genres = ensure_genre_list(&app, &mirrors, &state, a.as_ref(), &site_id).await?;
+    let genres = ensure_genre_list(&app, &mirrors, &state, a, &site_id).await?;
     if genres.is_empty() {
         return Err("no se encontraron géneros; reintenta el escaneo".into());
     }
@@ -128,7 +128,7 @@ pub async fn decide_swipe(
             let mirrors = {
                 state.with_db(|db| load_mirrors(db, &site_id).map_err(crate::error::AppError::Other))?
             };
-            let detail = fetch_series_detail(&app, &mirrors, &card.url, a.as_ref()).await?;
+            let detail = fetch_series_detail(&app, &mirrors, &card.url, a).await?;
             state.with_db(|db| {
                 let sid = db.upsert_series(src, &series)?;
                 db.set_kind(sid, detail.kind.as_deref().unwrap_or(&card.kind))?;
@@ -144,8 +144,8 @@ pub async fn decide_swipe(
             let mirrors = {
                 state.with_db(|db| load_mirrors(db, &site_id).map_err(crate::error::AppError::Other))?
             };
-            let detail = fetch_series_detail(&app, &mirrors, &card.url, a.as_ref()).await?;
-            let eps = fetch_episode_list_for(&app, &mirrors, &card.url, a.as_ref()).await?;
+            let detail = fetch_series_detail(&app, &mirrors, &card.url, a).await?;
+            let eps = fetch_episode_list_for(&app, &mirrors, &card.url, a).await?;
             state.with_db(|db| {
                 let sid = db.upsert_series(src, &series)?;
                 db.set_followed(sid, true)?;

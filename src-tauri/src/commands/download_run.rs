@@ -3,13 +3,13 @@
 
 use super::download::{note, Stage};
 use super::*;
+use crate::adapter::Downloads;
 use crate::download_sources::{
-    candidates, mytsumi_direct_media, parse_animefenix_servers, parse_animeflv_servers, parse_animeyt_container_url,
-    parse_iframe_servers, parse_jkanime_servers, parse_mega_answer, parse_mega_link, parse_monoschinos_servers,
-    parse_mytsumi_tabs, parse_tioanime_servers, resolve_from_page, supported_host, voe_redirect_target, Media, Server,
+    candidates, mytsumi_direct_media, parse_mega_answer, parse_mega_link, parse_mytsumi_tabs, resolve_from_page,
+    supported_host, voe_redirect_target, Media, Server,
 };
 use crate::downloader::{self, or_cancelled, DlError};
-use crate::hls::{parse_gogoanime_player_url, parse_megaplay_playlist_url, parse_wrapper_iframe};
+use crate::hls::{parse_megaplay_playlist_url, parse_wrapper_iframe};
 use crate::lock_util::LockRecover;
 use scraper::{Html, Selector};
 use std::collections::{HashMap, HashSet};
@@ -169,46 +169,36 @@ struct Sources {
     unsupported: Vec<String>,
 }
 
-/// The players an episode page fetched without running scripts already names.
-fn servers_on_page(site: Site, html: &str) -> Vec<Server> {
-    match site {
-        Site::TioAnime => parse_tioanime_servers(html),
-        Site::JkAnime => parse_jkanime_servers(html),
-        Site::AnimeFlv => parse_animeflv_servers(html),
-        Site::MonosChinos => parse_monoschinos_servers(html),
-        Site::AnimeYt => parse_iframe_servers(html),
-        Site::AnimeFenix => parse_animefenix_servers(html),
-        Site::GogoAnime => Vec::new(),
+fn names_players(site: &Downloads, html: &str) -> bool {
+    if let Some(own_player) = site.own_player {
+        return own_player(html).is_some();
     }
-}
-
-fn names_players(site: Site, html: &str) -> bool {
-    match site {
-        Site::GogoAnime => parse_gogoanime_player_url(html).is_some(),
-        Site::AnimeYt if parse_animeyt_container_url(html).is_some() => true,
-        Site::AnimeYt | Site::AnimeFenix => !candidates(&servers_on_page(site, html)).is_empty(),
-        _ => !servers_on_page(site, html).is_empty(),
+    if site.container.is_some_and(|container| container(html).is_some()) {
+        return true;
     }
+    let servers = (site.servers)(html);
+    if site.only_supported { !candidates(&servers).is_empty() } else { !servers.is_empty() }
 }
 
 async fn list_sources(app: AppHandle, episode_url: String, preferred_height: Option<u32>) -> Result<Sources, DlError> {
     if !is_safe_external_url(&episode_url) {
         return Err(DlError::Net("the episode link is not a public web address".into()));
     }
-    let Some(site) = site_of(&episode_url) else {
+    let Some((_, site)) = site_of(&episode_url) else {
         return Err(DlError::Net(unsupported_site_error(&episode_url)));
     };
     let page = fetch_page(&app, &episode_url, None, |page| names_players(site, &page.html))
         .await
         .map_err(|e| DlError::Net(format!("could not load the episode page: {e}")))?;
-    if site == Site::GogoAnime {
-        let media = resolve_gogoanime(&page.html, &episode_url).await?;
+    if let Some(own_player) = site.own_player {
+        let player_url = own_player(&page.html).ok_or_else(|| DlError::Net("this episode has no player".into()))?;
+        let media = resolve_own_player(&player_url, &episode_url).await?;
         return Ok(Sources { ready: vec![media], ..Sources::default() });
     }
 
     let mut found = Sources::default();
-    let mut servers = servers_on_page(site, &page.html);
-    if let Some(container) = parse_animeyt_container_url(&page.html).filter(|_| site == Site::AnimeYt) {
+    let mut servers = (site.servers)(&page.html);
+    if let Some(container) = site.container.and_then(|container| container(&page.html)) {
         // Its runtime page is plain HTML listing the servers and, often, a direct mp4 tab.
         match fetch_text(&container, &episode_url).await {
             Ok((_, runtime)) => {
@@ -502,7 +492,7 @@ impl Run {
             let (app, url) = (self.app.clone(), row.url.clone());
             let read = self
                 .apart(async move {
-                    let page = fetch_page(&app, &url, a.episode_fetch_script(), |page| has_episodes(a.as_ref(), page))
+                    let page = fetch_page(&app, &url, a.episode_fetch_script(), |page| has_episodes(a, page))
                         .await
                         .map_err(|e| e.to_string())?;
                     a.parse_series(page.extra.as_deref().unwrap_or(&page.html)).map_err(|e| e.to_string())
@@ -609,10 +599,10 @@ async fn find_show(
     // As this site's own row is called first: the sites copy each other's names.
     let queries = follow::dedup_queries(std::iter::once(title.clone()).chain(queries).collect());
     let matched =
-        follow::search_series_for_link(&app, &mirrors, a.as_ref(), &queries, title, Some(romaji), english.as_deref()).await?;
+        follow::search_series_for_link(&app, &mirrors, a, &queries, title, Some(romaji), english.as_deref()).await?;
     let Some(card) = matched else { return Ok(None) };
     crate::file_log::info(&format!("download: {} has \"{romaji}\" at {}", site.id, card.url));
-    let read = crate::commands::scan::fetch_episode_list_for(&app, &mirrors, &card.url, a.as_ref()).await;
+    let read = crate::commands::scan::fetch_episode_list_for(&app, &mirrors, &card.url, a).await;
     match &read {
         Ok(_) => crate::domain_breaker::record_success(&card.url),
         Err(_) => crate::domain_breaker::record_failure(&card.url),
@@ -620,51 +610,21 @@ async fn find_show(
     Ok(Some(read?.into_iter().map(|e| (e.number, e.url)).collect()))
 }
 
-/// The sites whose episode pages the downloader understands.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Site {
-    TioAnime,
-    JkAnime,
-    AnimeYt,
-    GogoAnime,
-    AnimeFlv,
-    MonosChinos,
-    AnimeFenix,
-}
-
-fn site_of(url: &str) -> Option<Site> {
+/// The site whose episode pages the downloader understands, by the exact domain: a mirror does not count.
+fn site_of(url: &str) -> Option<(&'static str, &'static Downloads)> {
     let host = url::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))?;
     let is = |d: &str| host == d || host.ends_with(&format!(".{d}"));
-    if is("tioanime.com") {
-        Some(Site::TioAnime)
-    } else if is("jkanime.net") {
-        Some(Site::JkAnime)
-    } else if is("animeyt.cc") {
-        Some(Site::AnimeYt)
-    } else if is("gogoanime.by") {
-        Some(Site::GogoAnime)
-    } else if is("animeflv.or.at") {
-        Some(Site::AnimeFlv)
-    } else if is("monoschinos.st") {
-        Some(Site::MonosChinos)
-    } else if is("animefenix.com.co") || is("animefenix.com.es") {
-        Some(Site::AnimeFenix)
-    } else {
-        None
-    }
+    crate::adapter::all_sites().iter().find_map(|site| {
+        let downloads = site.downloads.as_ref()?;
+        (is(site.domain) || downloads.other_domains.iter().any(|d| is(d))).then_some((site.id, downloads))
+    })
 }
 
 fn site_label(url: &str) -> String {
     match site_of(url) {
-        Some(Site::TioAnime) => "tioanime".to_string(),
-        Some(Site::JkAnime) => "jkanime".to_string(),
-        Some(Site::AnimeYt) => "animeytx".to_string(),
-        Some(Site::GogoAnime) => "gogoanime".to_string(),
-        Some(Site::AnimeFlv) => "animeflv".to_string(),
-        Some(Site::MonosChinos) => "monoschinos".to_string(),
-        Some(Site::AnimeFenix) => "animefenix".to_string(),
+        Some((id, _)) => id.to_string(),
         None => url::Url::parse(url)
             .ok()
             .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
@@ -809,15 +769,13 @@ pub(crate) fn parse_megavid_source_response(json: &str) -> Result<String, String
 
 /// GogoAnime: episode page -> its player wrapper -> the megaplay or megavid embed -> an
 /// HLS playlist. Every hop is plain HTTP; the result is a `.m3u8` for the HLS downloader.
-async fn resolve_gogoanime(episode_html: &str, episode_url: &str) -> Result<Media, DlError> {
-    let player_url = parse_gogoanime_player_url(episode_html)
-        .ok_or_else(|| DlError::Net("this episode has no player".into()))?;
-    let (_, wrapper) = fetch_text(&player_url, episode_url)
+async fn resolve_own_player(player_url: &str, episode_url: &str) -> Result<Media, DlError> {
+    let (_, wrapper) = fetch_text(player_url, episode_url)
         .await
         .map_err(|e| DlError::Net(format!("could not open the player: {e}")))?;
     let embed_url = parse_wrapper_iframe(&wrapper)
         .ok_or_else(|| DlError::Net("the player has no video frame".into()))?;
-    let (_, embed) = fetch_text(&embed_url, &player_url)
+    let (_, embed) = fetch_text(&embed_url, player_url)
         .await
         .map_err(|e| DlError::Net(format!("could not open the video frame: {e}")))?;
 
@@ -979,13 +937,17 @@ where
 mod tests {
     use super::*;
 
+    fn id_of(url: &str) -> Option<&'static str> {
+        site_of(url).map(|(id, _)| id)
+    }
+
     /// What each server of some episode pages gives, without a browser:
     /// `AOT_URLS="<page> <page>" cargo test --lib live_servers -- --ignored --nocapture`
     #[tokio::test]
     #[ignore = "network"]
     async fn live_servers() {
         for page in std::env::var("AOT_URLS").unwrap_or_default().split_whitespace() {
-            let Some(site) = site_of(page) else { continue };
+            let Some((_, site)) = site_of(page) else { continue };
             let html = match fetch_text(page, page).await {
                 Ok((_, html)) => html,
                 Err(e) => {
@@ -993,7 +955,7 @@ mod tests {
                     continue;
                 }
             };
-            let servers = servers_on_page(site, &html);
+            let servers = (site.servers)(&html);
             for server in &servers {
                 let Some(host) = supported_host(server) else {
                     println!("{page} {}: not supported", server.name);
@@ -1035,28 +997,28 @@ mod tests {
 
     #[test]
     fn site_detection_covers_the_three_supported_sites_and_their_subdomains() {
-        assert_eq!(site_of("https://tioanime.com/ver/x-1"), Some(Site::TioAnime));
-        assert_eq!(site_of("https://www.tioanime.com/ver/x-1"), Some(Site::TioAnime));
-        assert_eq!(site_of("https://jkanime.net/kanojo/2/"), Some(Site::JkAnime));
-        assert_eq!(site_of("https://animeyt.cc/1/anime/x-capitulo-8/"), Some(Site::AnimeYt));
-        assert_eq!(site_of("https://ANIMEYT.CC/x"), Some(Site::AnimeYt));
-        assert_eq!(site_of("https://gogoanime.by/dark-machine-episode-1-english-subbed/"), Some(Site::GogoAnime));
+        assert_eq!(id_of("https://tioanime.com/ver/x-1"), Some("tioanime"));
+        assert_eq!(id_of("https://www.tioanime.com/ver/x-1"), Some("tioanime"));
+        assert_eq!(id_of("https://jkanime.net/kanojo/2/"), Some("jkanime"));
+        assert_eq!(id_of("https://animeyt.cc/1/anime/x-capitulo-8/"), Some("animeytx"));
+        assert_eq!(id_of("https://ANIMEYT.CC/x"), Some("animeytx"));
+        assert_eq!(id_of("https://gogoanime.by/dark-machine-episode-1-english-subbed/"), Some("gogoanime"));
     }
 
     #[test]
     fn site_detection_rejects_lookalikes_and_other_sites() {
-        assert_eq!(site_of("https://tioanime.com.evil.example/x"), None);
-        assert_eq!(site_of("https://notjkanime.net/x"), None);
-        assert_eq!(site_of("https://animeflv.or.at/2026/10/11/x-episodio-3/"), Some(Site::AnimeFlv));
-        assert_eq!(site_of("https://animeflv.or.at.evil.example/x"), None);
-        assert_eq!(site_of("https://monoschinos.st/ver/haikyuu-episodio-1"), Some(Site::MonosChinos));
+        assert_eq!(id_of("https://tioanime.com.evil.example/x"), None);
+        assert_eq!(id_of("https://notjkanime.net/x"), None);
+        assert_eq!(id_of("https://animeflv.or.at/2026/10/11/x-episodio-3/"), Some("animeflv"));
+        assert_eq!(id_of("https://animeflv.or.at.evil.example/x"), None);
+        assert_eq!(id_of("https://monoschinos.st/ver/haikyuu-episodio-1"), Some("monoschinos"));
         assert_eq!(site_label("https://monoschinos.st/ver/haikyuu-episodio-1"), "monoschinos");
-        assert_eq!(site_of("https://monoschinos.st.evil.example/x"), None);
-        assert_eq!(site_of("https://aniwaves.pro/title/88516/31912809-episode-1"), None, "aniwaves hosts are not readable yet");
-        assert_eq!(site_of("https://www4.animeflv.net/ver/x-1"), None);
-        assert_eq!(site_of("https://animefenix.com.es/ver/x-episode-1-sub-espanol/"), Some(Site::AnimeFenix));
-        assert_eq!(site_of("https://gogoanime.by.evil.example/x"), None);
-        assert_eq!(site_of("not a url"), None);
+        assert_eq!(id_of("https://monoschinos.st.evil.example/x"), None);
+        assert_eq!(id_of("https://aniwaves.pro/title/88516/31912809-episode-1"), None, "aniwaves hosts are not readable yet");
+        assert_eq!(id_of("https://www4.animeflv.net/ver/x-1"), None);
+        assert_eq!(id_of("https://animefenix.com.es/ver/x-episode-1-sub-espanol/"), Some("animefenix"));
+        assert_eq!(id_of("https://gogoanime.by.evil.example/x"), None);
+        assert_eq!(id_of("not a url"), None);
         assert!(!is_supported_episode_url("https://example.com/x"));
         assert!(is_supported_episode_url("https://jkanime.net/x/1/"));
     }
@@ -1079,6 +1041,24 @@ mod tests {
                 "https://animeyt.cc/tv/x/1",
             ]
         );
+    }
+
+    #[test]
+    fn a_page_is_read_once_it_names_a_player_worth_having() {
+        let unknown = Downloads {
+            other_domains: &[],
+            servers: |_| vec![Server { name: "Netu".into(), url: "https://hqq.example/e/1".into() }],
+            only_supported: false,
+            container: None,
+            own_player: None,
+        };
+        assert!(names_players(&unknown, ""));
+        let picky = Downloads { only_supported: true, ..unknown };
+        assert!(!names_players(&picky, ""));
+        let with_container = Downloads { container: Some(|html| Some(html.to_string())), ..picky };
+        assert!(names_players(&with_container, ""));
+        let single = Downloads { own_player: Some(|_| None), ..with_container };
+        assert!(!names_players(&single, ""));
     }
 
     #[test]

@@ -9,7 +9,6 @@ use std::sync::OnceLock;
 use url::Url;
 
 /// Single media segment within an HLS media playlist.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
     pub url: String,
@@ -17,7 +16,6 @@ pub struct Segment {
 }
 
 /// Variant stream within an HLS multivariant (master) playlist.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variant {
     pub url: String,
@@ -26,7 +24,6 @@ pub struct Variant {
 }
 
 /// Parsed HLS playlist, either Master (multivariant) or Media.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 #[derive(Debug, Clone, PartialEq)]
 pub enum Playlist {
     Master {
@@ -43,11 +40,9 @@ pub enum Playlist {
 }
 
 /// Maximum number of segments allowed in a single downloadable stream.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub const MAX_SEGMENTS: usize = 20_000;
 
 /// Error returned when an HLS stream cannot be downloaded.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HlsError {
     NotPlayable(&'static str),
@@ -157,7 +152,6 @@ fn resolve_hls_url(candidate: &str, base_url: &str) -> Option<String> {
 ///
 /// Returns `None` if the text does not start with `#EXTM3U` (after optional BOM and whitespace).
 /// A playlist containing `#EXT-X-STREAM-INF` is parsed as Master; otherwise it is parsed as Media.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
     let trimmed = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
     let after_header = trimmed.strip_prefix("#EXTM3U")?;
@@ -275,7 +269,6 @@ pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
 /// A variant with no resolution (`height: None`) counts as 0 height. Ties in both
 /// height and bandwidth preserve the first occurrence in the slice. Returns `None`
 /// for an empty slice.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub fn best_variant(variants: &[Variant]) -> Option<&Variant> {
     let mut best: Option<&Variant> = None;
     for v in variants {
@@ -357,7 +350,6 @@ pub fn select_variant(variants: &[Variant], preferred_height: Option<u32>) -> Op
 /// 3. `has_byte_ranges` -> "byte-range streams are not supported"
 /// 4. empty `segments` -> "empty playlist"
 /// 5. segments exceeding `MAX_SEGMENTS` -> "playlist too long"
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub fn check_downloadable(
     segments: &[Segment],
     ended: bool,
@@ -409,7 +401,6 @@ fn is_valid_gogoanime_player_url(raw: &str) -> bool {
 /// Returns the first `data-src` (or `href`) attribute value whose host is
 /// `gogoanime.by` (or subdomain), path starts with `/player/`, and contains
 /// `source=embed` in the query string. HTML entities are decoded by `scraper`.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub fn parse_gogoanime_player_url(episode_html: &str) -> Option<String> {
     static LINK_SELECTOR: OnceLock<Option<Selector>> = OnceLock::new();
     let selector = LINK_SELECTOR.get_or_init(|| Selector::parse("[data-src], [href]").ok());
@@ -439,7 +430,6 @@ pub fn parse_gogoanime_player_url(episode_html: &str) -> Option<String> {
 ///
 /// Looks for an iframe with class `player-iframe` and extracts its `src` attribute.
 /// Falls back to the first iframe with a valid `http` or `https` `src`.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub fn parse_wrapper_iframe(player_html: &str) -> Option<String> {
     static PLAYER_IFRAME_SELECTOR: OnceLock<Option<Selector>> = OnceLock::new();
     static ALL_IFRAME_SELECTOR: OnceLock<Option<Selector>> = OnceLock::new();
@@ -484,7 +474,6 @@ pub fn parse_wrapper_iframe(player_html: &str) -> Option<String> {
 ///
 /// Unescapes `\/` if present, then scans for `http://` or `https://` URLs whose host
 /// is `megaplay.su` (or a subdomain) and path ends with `.m3u8`.
-#[allow(dead_code)] // Consumed by HLS download supervisor in later stages
 pub fn parse_megaplay_playlist_url(embed_html: &str) -> Option<String> {
     let unescaped;
     let text: &str = if embed_html.contains(r"\/") {

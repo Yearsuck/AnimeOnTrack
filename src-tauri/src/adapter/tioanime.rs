@@ -1,9 +1,26 @@
-use super::{digits_in, slug_from_url, text_of, SiteAdapter};
+use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::parse_tioanime_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
 use scraper::{Html, Selector};
 
 pub struct TioanimeAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "tioanime",
+    name: "TioAnime",
+    default_base_url: "https://tioanime.com",
+    domain: "tioanime.com",
+    adapter: &TioanimeAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#video-container"],
+        switchers: &["#episode-options"],
+        server_buttons: Some("#episode-options a"),
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads::from_servers(parse_tioanime_servers)),
+};
 
 // Selectors confirmed against real captured HTML (src-tauri/tests/fixtures,
 // captured live 2026-07-11 via scraper_engine::fetch_html against

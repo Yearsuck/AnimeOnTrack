@@ -1,9 +1,26 @@
-use super::{digits_in, SiteAdapter};
+use super::{digits_in, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{Html, Selector};
 
 pub struct AnimoratvAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "animoratv",
+    name: "AnimoraTV",
+    default_base_url: "https://www.animoratv.com",
+    domain: "animoratv.com",
+    adapter: &AnimoratvAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#player", "[class*='player']"],
+        // React SPA: the stored fixture is the SEO shell only.
+        dynamic: true,
+        anchor: "#root",
+        ..Viewer::NONE
+    },
+    downloads: None,
+};
 
 // Selectors and JSON keys confirmed against real captured fixtures in tests/fixtures/:
 // - `animoratv_airing.json` (currently airing JSON listing)

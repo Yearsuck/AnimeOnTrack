@@ -1,9 +1,29 @@
-use super::{digits_in, slug_from_url, text_of, SiteAdapter};
+use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::{parse_animeyt_container_url, parse_iframe_servers};
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
 use scraper::{Html, Selector};
 
 pub struct AnimeytxAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "animeytx",
+    name: "AnimeYT",
+    default_base_url: "https://animeyt.cc",
+    domain: "animeyt.cc",
+    adapter: &AnimeytxAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &[".aniyt-player-stage", "iframe[src*='mytsumi'] <"],
+        switchers: &[".aniyt-player-shell > :not(.aniyt-player-stage)"],
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads {
+        only_supported: true,
+        container: Some(parse_animeyt_container_url),
+        ..Downloads::from_servers(parse_iframe_servers)
+    }),
+};
 
 // Selectors confirmed against real captured HTML (src-tauri/tests/fixtures).
 // The airing page (/anime-en-emision/) uses a DooPlay "schedule" layout: series
