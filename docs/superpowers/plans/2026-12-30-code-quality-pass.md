@@ -79,4 +79,17 @@ Orden: 1; luego en paralelo 2→4→5, 3 y 6; luego 7; luego 8.
 
 ## Hecho
 
-Nada todavía.
+| Punto | PR |
+|---|---|
+| 1. Cliente HTTP seguro común | #377 |
+| 2 y 4. Registro de webs y de servidores de vídeo | #385 |
+| 3. Fuentes de manga y novelas | #386 |
+| 5. Código muerto y ayudas repetidas | #387 |
+| 6. Listas de Descubrir | #378 |
+| 7. Lecturas grandes en archivos propios | #379 |
+| 8. `App.tsx` en hooks | #380 |
+| 9. CI y releases más rápidos | #381 |
+
+Todos con revisión independiente y CI en verde. De paso: la intro (#382), AnimeFLV (#383) y las estadísticas (#384).
+
+Queda: probar las webs reales y un release con APK (secretos `ANDROID_*`).

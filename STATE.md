@@ -1,7 +1,21 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-29 (publicada: v1.5.0; `develop` = publicada). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-30 (publicada: v1.5.0; `develop` lleva lo de abajo sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## En `develop`, sin publicar (2026-12-30, #377-#387)
+- **Saltar la intro y los créditos** falla en menos episodios (#382): listas que juntan varias temporadas (unos 430 episodios de
+  8.300 en una biblioteca real), reintentos a los 2, 8, 30 y 120 s, y en un vídeo de otra duración el botón ofrece lo que quede.
+  Límite: el 21 % de los episodios de la muestra no tiene intro en AniSkip, y un especial numerado en medio de una lista desplaza
+  uno la temporada siguiente.
+- **AnimeFLV** (#383): una serie que la web no tiene recibía los episodios de otra temporada. Las filas ya guardadas siguen ahí.
+- **Estadísticas** (#384): los días para acabar una serie y los minutos ya no cambian entre dos lecturas de los mismos datos.
+- **Calidad del código** (#377-#380, #385-#387): plan y detalle en `docs/superpowers/plans/2026-12-30-code-quality-pass.md`.
+- **CI y releases más rápidos** (#381): un PR tarda unos 130 s con caché (antes, 226 s) y el instalador de Windows entre 265 y 327 s (antes,
+  742 s). El primer release tras un cambio de dependencias compila de cero si no se espera a la ejecución de `main`.
+- **APK**: el trabajo de Android fallaba siempre por una acción que pide un paquete retirado; ahora compila (477 s con caché). Para publicarlo faltan
+  los tres secretos `ANDROID_*` (`docs/android-release.md`). Sin probar: la firma y añadirlo a un release.
+- Sin verificar: la intro en una ventana real, las webs reales tras el cambio de registro, y un teléfono.
 
 ## Lo que trae la v1.5.0 (2026-12-29, #375)
 - **Dos dispositivos a la par con un código**, en la misma red y sin cuentas (Ajustes, Tus datos, «Con un código»). Cómo va por
