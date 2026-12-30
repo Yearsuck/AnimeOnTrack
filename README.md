@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.5.0) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.5.1) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v150">What's New in v1.5.0</a></li>
+    <li><a href="#whats-new-in-v151">What's New in v1.5.1</a></li>
+    <li><a href="#previous-release-v150">Previous release: v1.5.0</a></li>
     <li><a href="#previous-release-v131">Previous release: v1.3.1</a></li>
     <li><a href="#previous-release-v130">Previous release: v1.3.0</a></li>
     <li><a href="#previous-release-v120">Previous release: v1.2.0</a></li>
@@ -446,7 +447,19 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.5.0
+## What's New in v1.5.1
+
+* **Skipping works in full screen**: in a site's own player, the *Skip opening* button and the card at the end of an episode were drawn, but the click went to the video, which paused or left full screen. A double click no longer reaches the video either, and the player's keys go on working.
+* **Openings are found in more episodes**: lists that join several seasons ask for the times of the right one, a failed question is asked again, and a video of another length offers what is left of the opening.
+* **AnimeFLV**: a season the site does not have no longer shows the episodes of another one.
+* **Statistics** give the same answer every time when two sites tie.
+* **Known limits**: about one episode in five has no opening times on AniSkip. Skipping in full screen was tried with four players in the browser engine the app uses on Windows, not yet on Linux nor on every site. There is no Android package yet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.5.0
 
 * **Two computers in step, without accounts**: one shows a six-digit code, you type it on the other, and what you follow, what you have watched, your lists, scores and notes stay the same on both while they have the app open on the same network. Settings → Your data → *With a code*.
 * **Nobody loses progress**: joining two libraries keeps the furthest episode of each show.
