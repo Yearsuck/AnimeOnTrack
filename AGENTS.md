@@ -252,6 +252,9 @@ of it before and after is offered with the button (`rest`); beyond 30 s the time
 and so are credits with nothing after them. An automatic skip can be undone for 8 s (once there is no rest of the opening to offer), one over a scene (`mixed`) is never
 automatic, and an episode without an opening on AniSkip gets a jump of 1:25 that only shows while the pointer moves. The words
 come from the app with `open_episode` (`skip_labels`).
+In full screen Chromium makes everything outside the full-screen element inert, popovers too: drawn, but clicks go through to
+the player (one pauses, two leave full screen). So `float()` puts the button and the end card inside that element, or takes the
+click by position when it is a bare `<video>`. A click that starts where something was pressed under 500 ms ago is the second of a double one: swallowed whole.
 
 ### The end of a show
 
