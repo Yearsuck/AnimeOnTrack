@@ -11,7 +11,8 @@ use tokio::net::TcpStream;
 
 const CONNECT: Duration = Duration::from_secs(2);
 const HANDSHAKE: Duration = Duration::from_secs(10);
-const SEARCH: Duration = Duration::from_millis(2500);
+/// The tests only wait it out, to see that nobody answers.
+const SEARCH: Duration = Duration::from_millis(if cfg!(test) { 250 } else { 2500 });
 /// The host syncs its own changes before it answers.
 const ANSWER: Duration = Duration::from_secs(90);
 
