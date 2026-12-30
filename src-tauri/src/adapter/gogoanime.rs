@@ -1,9 +1,25 @@
-use super::{digits_in, slug_from_url, text_of, SiteAdapter};
+use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::hls::parse_gogoanime_player_url;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
 use scraper::{Html, Selector};
 
 pub struct GogoanimeAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "gogoanime",
+    name: "GogoAnime",
+    default_base_url: "https://gogoanime.by",
+    domain: "gogoanime.by",
+    adapter: &GogoanimeAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#player"],
+        switchers: &["#w-servers .servers"],
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads { own_player: Some(parse_gogoanime_player_url), ..Downloads::from_servers(|_| Vec::new()) }),
+};
 
 // Selectors confirmed against real captured HTML (src-tauri/tests/fixtures)
 // live 2026-07-23 against https://gogoanime.by — see

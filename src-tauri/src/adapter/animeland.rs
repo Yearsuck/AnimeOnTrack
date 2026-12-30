@@ -1,9 +1,25 @@
-use super::{slug_from_url, text_of, SiteAdapter};
+use super::{slug_from_url, text_of, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{ElementRef, Html, Selector};
 
 pub struct AnimelandAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "animeland",
+    name: "AnimeLand",
+    default_base_url: "https://w7.animeland.tv",
+    domain: "animeland.tv",
+    adapter: &AnimelandAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#video_frame <", ".video_container"],
+        // The second toolbar holds the episode and server pickers.
+        switchers: &[".video_container + .tools"],
+        ..Viewer::NONE
+    },
+    downloads: None,
+};
 
 // The site was rebuilt in late 2026 (no longer WordPress): plain server-rendered HTML, relative
 // links. Fixtures in src-tauri/tests/fixtures (animeland_*.html), captured 2026-12-23.

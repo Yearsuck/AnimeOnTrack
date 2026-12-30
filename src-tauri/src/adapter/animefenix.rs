@@ -1,9 +1,29 @@
-use super::{digits_in, slug_from_url, text_of, SiteAdapter};
+use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::parse_animefenix_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{Html, Selector};
 
 pub struct AnimefenixAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "animefenix",
+    name: "AnimeFenix",
+    default_base_url: "https://animefenix.com.co",
+    domain: "animefenix.com.co",
+    adapter: &AnimefenixAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#pembed"],
+        switchers: &[".video-nav"],
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads {
+        other_domains: &["animefenix.com.es"],
+        only_supported: true,
+        ..Downloads::from_servers(parse_animefenix_servers)
+    }),
+};
 
 // Selectors confirmed against real captured HTML in src-tauri/tests/fixtures/
 // (animefenix_list_anime__status_ongoing_order_update.html,

@@ -182,7 +182,7 @@ On GTK a window has no real outer size or place before its first layout: `outer_
 
 ### Ad blocker (viewer windows)
 
-`ad_block.rs`: a request is refused when its host is in `BLOCKED_HOSTS`, or when the `adblock` engine says so and the host is not in `ALLOWED_HOSTS`. The lists never decide on the video itself (`is_playback`: media context, `.m3u8`/`.ts`/`.mp4`...). Things that bite on Windows:
+`ad_block.rs`: a request is refused when its host is in `BLOCKED_HOSTS`, or when the `adblock` engine says so and the host is not in `ALLOWED_HOSTS` nor on the domain of a site. The lists never decide on the video itself (`is_playback`: media context, `.m3u8`/`.ts`/`.mp4`...). Things that bite on Windows:
 
 - The players are iframes of another site, and `AddWebResourceRequestedFilter` does not report those: it needs `ICoreWebView2_22` with all source kinds, registered **before** the navigation. So the window is created on `about:blank` and `ad_block::install` sends it to the page. A request is judged against its `Referer` (the iframe), not the page.
 - `popup_guard.js` runs in every frame: with pop-ups denied `window.open` answered null, and ad scripts kept their click trap until one opened. It returns a dummy window instead, and hides ad boxes that stay empty.
@@ -218,7 +218,7 @@ one in use is marked with `.active`: elsewhere the mark would be lost.
 
 `server_memory.js` (top page only, injected before the guard so that it sees the clicks) opens the server the user last chose
 on that site, by name, once `watch_progress.js` has reported 20 s of playing video on it. The name is in the site's own
-`localStorage`. Only on the sites in `SERVER_BUTTONS` (TioAnime, AnimeFLV, JKAnime, MonosChinos), whose selector must match servers
+`localStorage`. Only on the sites with `server_buttons` in their `Viewer` (TioAnime, AnimeFLV, JKAnime, MonosChinos), whose selector must match servers
 and nothing else in the bar ("next", "autoplay"). A server that is only a number ("Option 2") is not kept: `nameOf` reads the name
 from the title or tooltip.
 
@@ -275,7 +275,7 @@ No countdown once every episode is out: `Db::next_air` (detail page) returns not
 
 ### Site adapters (pluggable, 10 implementations)
 
-**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and a registry in `adapter/mod.rs`: `SITES` (id/name/default_base_url) + `adapter_for(site_id)`. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. The **library is one, shared by all sites** (rows of a show are grouped by AniList id, else title); see "The main site" below. animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); animeflv redirects a show it does not have to an episode of one with a similar name, so its `parse_series` refuses the page of an episode (`body.single`); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
+**`src-tauri/src/adapter/`** defines `trait SiteAdapter` (`airing_url`, `parse_airing`, `parse_series`, search/genre helpers) and the registry (`SITES`, `adapter_for(site_id)`). **Adding a site** is one file with its parser and a `pub const SITE: SiteInfo` (names, domain, request spacing, what the clean player looks for, how its episode pages are read for downloads), plus its line in `SITES`; nothing else has a list of sites in Rust, except the domain moves in `db.rs`. In the front end only the starting picks of `Onboarding.tsx` name sites. The viewer, the downloads and the page requests each match a URL to a site by their own rule (family of domains, exact domain, name inside the host): do not unify them. Ten sites ship: **animeytx, tioanime, animeflv, jkanime, gogoanime, animeland, aniwaves, monoschinos, animefenix, animoratv**. The **library is one, shared by all sites** (rows of a show are grouped by AniList id, else title); see "The main site" below. animeytx targets animeyt.cc (custom `aniyt` theme since Oct 2026: airing = weekly `/horario/` cards `a.aniyt-schedule-card`, episodes `article.aniyt-episode-card` on `/tv/<slug>/`; the old DooPlay selectors stay as a fallback; every season has the same title there and only the address says which, so `best_match_season_aware` reads it off the candidate's URL); animeflv redirects a show it does not have to an episode of one with a similar name, so its `parse_series` refuses the page of an episode (`body.single`); the others have their own parsers. Adapter unit-test fixtures live in `src-tauri/tests/fixtures/`.
 
 ### The main site
 

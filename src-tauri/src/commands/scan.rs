@@ -396,7 +396,7 @@ pub async fn scan_airing(
     let a = get_active_adapter(&state)?;
     let existing = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
     let mirrors = with_mirror(existing, &base_url);
-    let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
+    let result = scan_airing_via_mirrors(&app, &state, mirrors, a, &site_id).await;
     // A failed scan (offline, site down) must end the widget now, not leave it at 0 % until its
     // inactivity watchdog.
     emit_scan_end(&app, result.is_ok(), scan_airing_chained(result.is_ok(), chained.unwrap_or(false)));
@@ -417,7 +417,7 @@ pub async fn rescan_airing(
     let site_id = get_active_site_id(&state);
     let a = get_active_adapter(&state)?;
     let mirrors = state.with_db(|db| load_mirrors(db, &site_id).map_err(AppError::Other))?;
-    let result = scan_airing_via_mirrors(&app, &state, mirrors, a.as_ref(), &site_id).await;
+    let result = scan_airing_via_mirrors(&app, &state, mirrors, a, &site_id).await;
     emit_scan_end(&app, result.is_ok(), chained.unwrap_or(false));
     result
 }
@@ -666,7 +666,7 @@ pub async fn backfill_genres(app: AppHandle, state: State<'_, AppState>) -> Resu
     let mut filled = 0i64;
     for (idx, s) in candidates.into_iter().enumerate() {
         RefreshProgress::series(idx, total, &s.title).emit(&app);
-        if backfill_series_genre_if_missing(&app, &state.db, &mirrors, &s, a.as_ref()).await {
+        if backfill_series_genre_if_missing(&app, &state.db, &mirrors, &s, a).await {
             let got = state.with_db(|db| Ok(!db.series_needs_genre_backfill(s.id)?))?;
             if got {
                 filled += 1;
@@ -806,7 +806,7 @@ async fn run_episode_backfill(app: AppHandle) -> Result<(), String> {
 
     for s in needing {
         let Some((eps, working_mirror, path, synopsis)) =
-            fetch_series_episodes(&app, &mirrors, a.as_ref(), &s.url).await
+            fetch_series_episodes(&app, &mirrors, a, &s.url).await
         else {
             continue;
         };
@@ -902,7 +902,7 @@ async fn read_series_episodes(app: &AppHandle, series_id: i64) -> Result<i64, St
     let (s, site_id, mirrors) = found;
     // A catalog row has no page on any site until it is linked.
     let (false, Some(a)) = (s.slug.starts_with("anilist-"), adapter::adapter_for(&site_id)) else { return Ok(0) };
-    let (eps, working_mirror, path, synopsis) = fetch_series_episodes(app, &mirrors, a.as_ref(), &s.url)
+    let (eps, working_mirror, path, synopsis) = fetch_series_episodes(app, &mirrors, a, &s.url)
         .await
         .ok_or_else(|| format!("no se pudo leer la página de {}", s.title))?;
     state.with_db(|db| {
@@ -1012,7 +1012,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     // partial listing silently demoted every followed series on page 2+ and
     // delayed their new episodes by up to a day.
     let listing_slugs: Option<std::collections::HashSet<String>> =
-        match scrape_airing_listing(&app, &mirrors, a.as_ref()).await {
+        match scrape_airing_listing(&app, &mirrors, a).await {
             Ok((series, _working_mirror, listing_complete)) => {
                 // One synchronous lock scope, one transaction, no await while
                 // the lock is held (see `Db::persist_listing`).
@@ -1134,32 +1134,32 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
         let fetched: Vec<Option<FetchedSeries>> = match chunk {
             [s0, s1, s2, s3] => {
                 let (r0, r1, r2, r3) = tokio::join!(
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s0.url),
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s1.url),
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s2.url),
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s3.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s0.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s1.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s2.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s3.url),
                 );
                 vec![r0, r1, r2, r3]
             }
             [s0, s1, s2] => {
                 let (r0, r1, r2) = tokio::join!(
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s0.url),
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s1.url),
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s2.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s0.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s1.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s2.url),
                 );
                 vec![r0, r1, r2]
             }
             [s0, s1] => {
                 let (r0, r1) = tokio::join!(
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s0.url),
-                    fetch_series_episodes(&app, &mirrors, a.as_ref(), &s1.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s0.url),
+                    fetch_series_episodes(&app, &mirrors, a, &s1.url),
                 );
                 vec![r0, r1]
             }
             _ => {
                 let mut v = Vec::with_capacity(chunk.len());
                 for s in chunk {
-                    v.push(fetch_series_episodes(&app, &mirrors, a.as_ref(), &s.url).await);
+                    v.push(fetch_series_episodes(&app, &mirrors, a, &s.url).await);
                 }
                 v
             }
@@ -1247,7 +1247,7 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
             // One genre/kind backfill per followed series per refresh —
             // only for series that don't already have series_genres rows.
             // A failure here is silent and never blocks episode updates.
-            backfill_series_genre_if_missing(&app, &state.db, &mirrors, s, a.as_ref()).await;
+            backfill_series_genre_if_missing(&app, &state.db, &mirrors, s, a).await;
         }
 
         series_tried += chunk.len();

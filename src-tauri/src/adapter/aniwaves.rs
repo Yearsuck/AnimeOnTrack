@@ -1,9 +1,27 @@
-use super::{slug_from_url, text_of, SiteAdapter};
+use super::{slug_from_url, text_of, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{ElementRef, Html, Selector};
 
 pub struct AniwavesAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "aniwaves",
+    name: "Aniwaves",
+    default_base_url: "https://aniwaves.pro",
+    domain: "aniwaves.pro",
+    adapter: &AniwavesAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &[".player-container"],
+        switchers: &[".player-controls-container"],
+        // Player and servers are rendered by JS after load (the fixture has only the static shell).
+        dynamic: true,
+        anchor: "#app-wrapper",
+        ..Viewer::NONE
+    },
+    downloads: None,
+};
 
 // Selectors confirmed against real captured HTML in src-tauri/tests/fixtures/
 // (aniwaves_*.html, aniwaves_episodes.json), trimmed from https://aniwaves.pro.

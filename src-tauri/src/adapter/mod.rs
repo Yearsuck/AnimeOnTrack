@@ -1,5 +1,7 @@
+use crate::download_sources::Server;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
+use std::time::Duration;
 
 pub mod animeflv;
 pub mod animefenix;
@@ -12,51 +14,96 @@ pub mod jkanime;
 pub mod monoschinos;
 pub mod tioanime;
 
-/// Static metadata for one supported site — never the base URL (that changes
-/// with every mirror); `id` is the stable slug stored in `sources.site_id`
-/// and the per-site `mirror_urls:{id}` settings key.
+/// Everything the app knows about one supported site. Each one is the `SITE` of its adapter's
+/// file, and a new site is that file plus its line in [`SITES`].
+///
+/// "Which site is this URL of" has a different answer for the viewer, the downloads and the page
+/// requests (mirrors count or not), so each of them does its own matching over these values.
 pub struct SiteInfo {
+    /// The stable slug stored in `sources.site_id` and in the per-site `mirror_urls:{id}` settings
+    /// key. Never the base URL, which changes with every mirror.
     pub id: &'static str,
     pub name: &'static str,
     pub default_base_url: &'static str,
+    /// The domain without subdomains: the ad blocker always lets it through, and an episode link
+    /// is read for its download only on it.
+    pub domain: &'static str,
+    pub adapter: &'static dyn SiteAdapter,
+    /// Space between two requests to the site or to a mirror of it.
+    pub request_gap: Duration,
+    pub viewer: Viewer,
+    /// `None` while the app cannot read the players of its episode pages.
+    pub downloads: Option<Downloads>,
 }
 
-/// Every site the app knows about, in the order the Settings selector shows
-/// them. Adding an entry here does NOT by itself make the site usable —
-/// `adapter_for` must also return a real adapter for its `id`, otherwise it's
-/// listed but inert.
-pub fn all_sites() -> &'static [SiteInfo] {
-    &[
-        SiteInfo { id: "animeytx", name: "AnimeYT", default_base_url: "https://animeyt.cc" },
-        SiteInfo { id: "tioanime", name: "TioAnime", default_base_url: "https://tioanime.com" },
-        SiteInfo { id: "animeflv", name: "AnimeFLV", default_base_url: "https://animeflv.or.at" },
-        SiteInfo { id: "jkanime", name: "JKanime", default_base_url: "https://jkanime.net" },
-        SiteInfo { id: "gogoanime", name: "GogoAnime", default_base_url: "https://gogoanime.by" },
-        SiteInfo { id: "animeland", name: "AnimeLand", default_base_url: "https://w7.animeland.tv" },
-        SiteInfo { id: "aniwaves", name: "Aniwaves", default_base_url: "https://aniwaves.pro" },
-        SiteInfo { id: "monoschinos", name: "MonosChinos", default_base_url: "https://monoschinos.st" },
-        SiteInfo { id: "animefenix", name: "AnimeFenix", default_base_url: "https://animefenix.com.co" },
-        SiteInfo { id: "animoratv", name: "AnimoraTV", default_base_url: "https://www.animoratv.com" },
-    ]
+/// What most sites take without complaint.
+pub const REQUEST_GAP: Duration = Duration::from_millis(80);
+
+/// What the clean player looks for in an episode page. A selector ending in `<` means "the parent
+/// of the first match" (used when only a child, e.g. an iframe, is identifiable).
+pub struct Viewer {
+    /// Candidate player roots, tried in order; first one with a real size wins.
+    pub players: &'static [&'static str],
+    /// Server / mirror switcher roots that stay visible (docked at the bottom).
+    pub switchers: &'static [&'static str],
+    /// The buttons that change server, on the sites with several of them that have a name. Not the
+    /// whole switcher: it can also hold "next episode" or "autoplay", which must never be pressed
+    /// by itself.
+    pub server_buttons: Option<&'static str>,
+    /// The player is rendered client-side, so the stored episode fixture does
+    /// not contain it (used by the fixture tests only); `anchor` is a selector that IS in the fixture instead.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub dynamic: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub anchor: &'static str,
 }
 
-/// Look up the adapter for a stable site slug (`sources.site_id`). `None`
-/// means either an unknown id or a site listed in `all_sites()` whose
-/// adapter hasn't landed yet.
-pub fn adapter_for(site_id: &str) -> Option<Box<dyn SiteAdapter>> {
-    match site_id {
-        "animeytx" => Some(Box::new(animeytx::AnimeytxAdapter)),
-        "tioanime" => Some(Box::new(tioanime::TioanimeAdapter)),
-        "animeflv" => Some(Box::new(animeflv::AnimeflvAdapter)),
-        "jkanime" => Some(Box::new(jkanime::JkanimeAdapter)),
-        "gogoanime" => Some(Box::new(gogoanime::GogoanimeAdapter)),
-        "animeland" => Some(Box::new(animeland::AnimelandAdapter)),
-        "aniwaves" => Some(Box::new(aniwaves::AniwavesAdapter)),
-        "monoschinos" => Some(Box::new(monoschinos::MonoschinosAdapter)),
-        "animefenix" => Some(Box::new(animefenix::AnimefenixAdapter)),
-        "animoratv" => Some(Box::new(animoratv::AnimoratvAdapter)),
-        _ => None,
+impl Viewer {
+    /// The base of the others.
+    const NONE: Viewer = Viewer { players: &[], switchers: &[], server_buttons: None, dynamic: false, anchor: "" };
+}
+
+/// How the downloader reads the episode pages of a site.
+pub struct Downloads {
+    /// Domains of the same site besides [`SiteInfo::domain`].
+    pub other_domains: &'static [&'static str],
+    /// The players an episode page fetched without running scripts already names.
+    pub servers: fn(&str) -> Vec<Server>,
+    /// The page counts as read only when it names a player the app can use, not just any.
+    pub only_supported: bool,
+    /// The address of a page that lists more servers and, often, the video itself.
+    pub container: Option<fn(&str) -> Option<String>>,
+    /// The address of the site's one player: there are no servers to choose from.
+    pub own_player: Option<fn(&str) -> Option<String>>,
+}
+
+impl Downloads {
+    const fn from_servers(servers: fn(&str) -> Vec<Server>) -> Self {
+        Downloads { other_domains: &[], servers, only_supported: false, container: None, own_player: None }
     }
+}
+
+/// In the order the Settings selector shows them.
+static SITES: [SiteInfo; 10] = [
+    animeytx::SITE,
+    tioanime::SITE,
+    animeflv::SITE,
+    jkanime::SITE,
+    gogoanime::SITE,
+    animeland::SITE,
+    aniwaves::SITE,
+    monoschinos::SITE,
+    animefenix::SITE,
+    animoratv::SITE,
+];
+
+pub fn all_sites() -> &'static [SiteInfo] {
+    &SITES
+}
+
+/// The adapter of a stable site slug (`sources.site_id`), `None` for an unknown one.
+pub fn adapter_for(site_id: &str) -> Option<&'static dyn SiteAdapter> {
+    all_sites().iter().find(|s| s.id == site_id).map(|s| s.adapter)
 }
 
 /// A site-specific parser. HTML is fetched by the scraper engine; the adapter
@@ -298,13 +345,25 @@ mod tests {
     }
 
     #[test]
-    fn all_sites_ids_are_unique_and_every_id_is_a_valid_lookup_or_not_yet_landed() {
-        let sites = all_sites();
-        let mut ids: Vec<&str> = sites.iter().map(|s| s.id).collect();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), sites.len(), "duplicate site id in all_sites()");
-        assert!(!sites.is_empty());
+    fn every_site_is_complete() {
+        for (i, site) in all_sites().iter().enumerate() {
+            assert!(!all_sites()[..i].iter().any(|s| s.id == site.id), "{} twice", site.id);
+            let url = url::Url::parse(site.default_base_url).unwrap();
+            let host = url.host_str().unwrap();
+            assert!(host == site.domain || host.ends_with(&format!(".{}", site.domain)), "{} is not on {}", site.id, site.domain);
+            assert!(site.adapter.airing_url(site.default_base_url).starts_with("https://"), "{}", site.id);
+        }
+    }
+
+    #[test]
+    fn what_differs_between_sites() {
+        let ids = |which: fn(&SiteInfo) -> bool| all_sites().iter().filter(|s| which(s)).map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!(ids(|s| s.request_gap != REQUEST_GAP), ["jkanime"]);
+        assert_eq!(ids(|s| s.downloads.is_none()), ["animeland", "aniwaves", "animoratv"]);
+        assert_eq!(ids(|s| s.downloads.as_ref().is_some_and(|d| d.only_supported)), ["animeytx", "animefenix"]);
+        assert_eq!(ids(|s| s.downloads.as_ref().is_some_and(|d| d.container.is_some())), ["animeytx"]);
+        assert_eq!(ids(|s| s.downloads.as_ref().is_some_and(|d| d.own_player.is_some())), ["gogoanime"]);
+        assert_eq!(ids(|s| s.viewer.server_buttons.is_some()), ["tioanime", "animeflv", "jkanime", "monoschinos"]);
     }
 
     /// A trait object built from the genre-archive-less default impls must

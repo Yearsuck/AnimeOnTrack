@@ -1,9 +1,26 @@
-use super::{slug_from_url, text_of, SiteAdapter};
+use super::{slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::parse_monoschinos_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{Html, Selector};
 
 pub struct MonoschinosAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "monoschinos",
+    name: "MonosChinos",
+    default_base_url: "https://monoschinos.st",
+    domain: "monoschinos.st",
+    adapter: &MonoschinosAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["div.player[data-key]"],
+        switchers: &["button.srv <"],
+        server_buttons: Some("button.srv"),
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads::from_servers(parse_monoschinos_servers)),
+};
 
 // Selectors confirmed against real captured HTML and JSON in tests/fixtures:
 // - `monoschinos_emision.html` (airing listing)

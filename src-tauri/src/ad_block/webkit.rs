@@ -2,7 +2,7 @@
 //! as content filters. Compiling the full lists takes seconds, so that is done once per version
 //! of the lists, in the background, and the result stays in the cache dir.
 
-use super::{ALLOWED_HOSTS, BLOCKED_HOSTS, BUNDLED_GZ};
+use super::{allowed_hosts, BLOCKED_HOSTS, BUNDLED_GZ};
 use adblock::content_blocking::{CbAction, CbRule, CbTrigger, CbType};
 use adblock::lists::{FilterSet, ParseOptions};
 
@@ -36,9 +36,9 @@ fn lists_json(lists: &str) -> Option<String> {
         .filter(|r| matches!(r.action.typ, CbType::Block | CbType::IgnorePreviousRules))
         .collect();
     // The exceptions are at the end, so the cut takes blocking rules.
-    let excess = (rules.len() + ALLOWED_HOSTS.len()).saturating_sub(MAX_RULES);
+    let excess = (rules.len() + allowed_hosts().count()).saturating_sub(MAX_RULES);
     rules.drain(..excess);
-    rules.extend(ALLOWED_HOSTS.iter().map(|host| host_rule(host, CbType::IgnorePreviousRules)));
+    rules.extend(allowed_hosts().map(|host| host_rule(host, CbType::IgnorePreviousRules)));
     serde_json::to_string(&rules).ok()
 }
 
@@ -50,7 +50,7 @@ fn lists_id() -> String {
     let mut hash = Sha256::new();
     hash.update(super::lists::with_own_rules(""));
     hash.update(BUNDLED_GZ);
-    for host in ALLOWED_HOSTS {
+    for host in allowed_hosts() {
         hash.update(host);
     }
     let hash = hash.finalize();
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(rules[0].action.typ, CbType::Block);
         assert_eq!(rules.last().unwrap().action.typ, CbType::IgnorePreviousRules);
         // The block, its exception and the crate's own exception for first-party documents.
-        assert_eq!(rules.len(), 3 + ALLOWED_HOSTS.len());
+        assert_eq!(rules.len(), 3 + allowed_hosts().count());
     }
 
     #[test]

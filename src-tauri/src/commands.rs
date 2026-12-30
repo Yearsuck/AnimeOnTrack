@@ -391,14 +391,14 @@ fn push_history(history: &mut VecDeque<i64>, sid: i64) {
 /// only if `active_site_id` somehow holds a slug `adapter::adapter_for`
 /// doesn't recognize (can't happen through normal use — `set_active_site`
 /// only ever writes a slug from `all_sites()`).
-fn get_active_adapter(state: &State<AppState>) -> Result<Box<dyn SiteAdapter>, String> {
+fn get_active_adapter(state: &State<AppState>) -> Result<&'static dyn SiteAdapter, String> {
     let site_id = state.active_site_id.lock_or_recover().clone();
     adapter::adapter_for(&site_id).ok_or_else(|| format!("sitio desconocido: {site_id}"))
 }
 
 /// The adapter and addresses of the site a stored row is on: its page is of no use to the parser
 /// of the main site. A row without one goes by the main site.
-fn site_of_series(db: &Db, state: &State<AppState>, series_id: i64) -> Result<(Box<dyn SiteAdapter>, Vec<String>), String> {
+fn site_of_series(db: &Db, state: &State<AppState>, series_id: i64) -> Result<(&'static dyn SiteAdapter, Vec<String>), String> {
     let site_id = db
         .series_site_id(series_id)
         .map_err(|e| e.to_string())?

@@ -41,9 +41,10 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("failed to build reqwest client for site pages")
 });
 
-/// Space between two requests to one host. jkanime's firewall blocks bursts, for minutes.
+/// Space between two requests to one host. A mirror carries the name of its site.
 fn spacing(host: &str) -> Duration {
-    Duration::from_millis(if host.contains("jkanime") { 400 } else { 80 })
+    let gaps = crate::adapter::all_sites().iter().filter(|s| host.contains(s.id)).map(|s| s.request_gap);
+    gaps.max().unwrap_or(crate::adapter::REQUEST_GAP)
 }
 
 /// Waits for this host's turn.
@@ -451,6 +452,13 @@ mod tests {
         // A server that is there and says no is still worth the browser.
         assert!(!is_network_down(&connect(ErrorKind::ConnectionRefused)));
         assert!(!is_network_down(&connect(ErrorKind::InvalidData)));
+    }
+
+    #[test]
+    fn jkanime_and_its_mirrors_are_asked_slowly() {
+        for (host, millis) in [("jkanime.net", 400), ("www.jkanime.example", 400), ("tioanime.com", 80), ("other.example", 80)] {
+            assert_eq!(spacing(host), Duration::from_millis(millis), "{host}");
+        }
     }
 
     #[tokio::test]

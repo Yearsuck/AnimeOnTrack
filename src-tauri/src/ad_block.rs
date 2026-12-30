@@ -131,20 +131,11 @@ const BLOCKED_HOSTS: &[&str] = &[
     "whos.amung.us",
 ];
 
-/// Registrable domains (and all their subdomains) that must NEVER be blocked by the engine.
+/// Registrable domains (and all their subdomains) that must NEVER be blocked by the engine,
+/// besides the sites themselves: see [`allowed_hosts`].
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const ALLOWED_HOSTS: &[&str] = &[
+const ALLOWED_HOSTS: &[&str] = &[
     "anilist.co",
-    "animeyt.cc",
-    "tioanime.com",
-    "animeflv.or.at",
-    "jkanime.net",
-    "gogoanime.by",
-    "animeland.tv",
-    "aniwaves.pro",
-    "monoschinos.st",
-    "animefenix.com.co",
-    "animoratv.com",
     "yourupload.com",
     "mp4upload.com",
     "mediafire.com",
@@ -180,6 +171,11 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "zilla-networks.com",     // download_sources.rs:2615 (AnimeFLV player stream)
 ];
 
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn allowed_hosts() -> impl Iterator<Item = &'static str> {
+    ALLOWED_HOSTS.iter().copied().chain(crate::adapter::all_sites().iter().map(|s| s.domain))
+}
+
 /// Whether a request to `host` must be cancelled by the conservative host blocklist.
 pub fn is_blocked_host(host: &str) -> bool {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -198,9 +194,7 @@ pub fn is_allowed_host(host: &str) -> bool {
     if host.is_empty() {
         return false;
     }
-    ALLOWED_HOSTS
-        .iter()
-        .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
+    allowed_hosts().any(|allowed| host == allowed || host.ends_with(&format!(".{allowed}")))
 }
 
 /// Maps WebView2 `COREWEBVIEW2_WEB_RESOURCE_CONTEXT` integer values to adblock request type strings.
