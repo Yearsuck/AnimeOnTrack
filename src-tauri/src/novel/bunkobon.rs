@@ -105,6 +105,28 @@ impl NovelSource for Bunkobon {
         "bunkobon"
     }
 
+    fn language(&self) -> &'static str {
+        "en"
+    }
+
+    fn valid_novel_id(&self, id: &str) -> bool {
+        valid_id(id)
+    }
+
+    fn valid_chapter_id(&self, id: &str) -> bool {
+        valid_id(id)
+    }
+
+    fn text_timeout(&self) -> Duration {
+        // A whole EPUB with its pictures.
+        EPUB_TIMEOUT
+    }
+
+    /// Fetching the next chapter ahead is cheap: not for a source that limits big downloads.
+    fn can_prefetch(&self) -> bool {
+        false
+    }
+
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
         let url = format!("{BASE}/api/catalog/match");
         let title = query.titles.first().cloned().unwrap_or_default();

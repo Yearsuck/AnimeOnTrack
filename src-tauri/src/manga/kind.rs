@@ -15,147 +15,73 @@ use super::manhwaweb::ManhwaWeb;
 use super::weebcentral::WeebCentral;
 use super::source::{Candidate, MangaSource, PageList, SourceChapter, SourceManga, Wanted};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SourceKind {
-    MangaDex,
-    Atsumaru,
-    MangaTaro,
-    WeebCentral,
-    Mangapill,
-    MangaKatana,
-    MangaOni,
-    ManhwaWeb,
-    LectorTmo,
-    InManga,
+/// One list generates the enum, `ALL` and `dispatch!`.
+macro_rules! sources {
+    ($d:tt $($kind:ident => $source:expr),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum SourceKind {
+            $($kind),+
+        }
+
+        impl SourceKind {
+            /// In order of preference when two sources carry the same chapter and language.
+            pub const ALL: [SourceKind; [$(stringify!($kind)),+].len()] = [$(Self::$kind),+];
+        }
+
+        macro_rules! dispatch {
+            ($d this:ident, $d bound:ident => $d call:expr) => {
+                match $d this {
+                    $(SourceKind::$kind => {
+                        let $d bound = $source;
+                        $d call
+                    })+
+                }
+            };
+        }
+    };
+}
+
+// To add a site: write its file, add one line here (the order is the order of preference)
+// and its name in `SOURCE_NAMES` of `src/lib/mangaChapters.ts`.
+sources! { $
+    MangaDex => MangaDex,
+    Atsumaru => AtsumaruSource,
+    MangaTaro => MangaTaroSource,
+    WeebCentral => WeebCentral,
+    Mangapill => Mangapill,
+    MangaKatana => MangaKatana,
+    MangaOni => MangaOni,
+    ManhwaWeb => ManhwaWeb,
+    LectorTmo => LectorTmo,
+    InManga => InManga,
 }
 
 impl SourceKind {
-    /// In order of preference when two sources carry the same chapter and language.
-    pub const ALL: [SourceKind; 10] = [
-        Self::MangaDex,
-        Self::Atsumaru,
-        Self::MangaTaro,
-        Self::WeebCentral,
-        Self::Mangapill,
-        Self::MangaKatana,
-        Self::MangaOni,
-        Self::ManhwaWeb,
-        Self::LectorTmo,
-        Self::InManga,
-    ];
-
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.id() == id)
     }
 
     /// Whether the site can have chapters in any of `languages`.
     pub fn serves(self, languages: &[String]) -> bool {
-        let only = match self {
-            Self::MangaDex => return true,
-            Self::Atsumaru | Self::MangaTaro | Self::WeebCentral | Self::Mangapill | Self::MangaKatana => "en",
-            Self::MangaOni | Self::ManhwaWeb | Self::LectorTmo | Self::InManga => "es",
-        };
-        languages.iter().any(|language| language == only)
+        self.language().is_none_or(|only| languages.iter().any(|language| language == only))
     }
-
-    /// Whether `id` is a well-formed entry id of this site, as its own adapter checks it.
-    pub fn validate_id(self, id: &str) -> Result<()> {
-        match self {
-            Self::MangaDex => super::mangadex::validate_id(id),
-            Self::Atsumaru => super::atsumaru::validate_id(id),
-            Self::MangaTaro => super::mangataro::validate_id(id),
-            Self::WeebCentral => super::weebcentral::validate_series_id(id),
-            Self::Mangapill => super::mangapill::validate_series_id(id),
-            Self::MangaKatana => super::mangakatana::validate_series_id(id),
-            Self::MangaOni => super::mangaoni::validate_series_id(id),
-            Self::ManhwaWeb => super::manhwaweb::validate_series_id(id),
-            Self::LectorTmo => super::lectortmo::validate_series_id(id),
-            Self::InManga => super::inmanga::validate_series_id(id),
-        }
-    }
-
-    /// The `Referer` the site's image host demands, if any.
-    pub fn image_referer(self) -> Option<&'static str> {
-        match self {
-            Self::MangaDex => None,
-            Self::Atsumaru => super::atsumaru::image_referer(),
-            Self::MangaTaro => super::mangataro::image_referer(),
-            Self::WeebCentral => super::weebcentral::image_referer(),
-            Self::Mangapill => super::mangapill::image_referer(),
-            Self::MangaKatana => super::mangakatana::image_referer(),
-            Self::MangaOni => super::mangaoni::image_referer(),
-            Self::ManhwaWeb => super::manhwaweb::image_referer(),
-            Self::LectorTmo => super::lectortmo::image_referer(),
-            Self::InManga => super::inmanga::image_referer(),
-        }
-    }
-}
-
-macro_rules! dispatch {
-    ($self:ident, $source:ident => $call:expr) => {
-        match $self {
-            SourceKind::MangaDex => {
-                let $source = MangaDex::new();
-                $call
-            }
-            SourceKind::Atsumaru => {
-                let $source = AtsumaruSource;
-                $call
-            }
-            SourceKind::MangaTaro => {
-                let $source = MangaTaroSource;
-                $call
-            }
-            SourceKind::WeebCentral => {
-                let $source = WeebCentral::new();
-                $call
-            }
-            SourceKind::Mangapill => {
-                let $source = Mangapill::new();
-                $call
-            }
-            SourceKind::MangaOni => {
-                let $source = MangaOni::new();
-                $call
-            }
-            SourceKind::ManhwaWeb => {
-                let $source = ManhwaWeb::new();
-                $call
-            }
-            SourceKind::MangaKatana => {
-                let $source = MangaKatana;
-                $call
-            }
-            SourceKind::LectorTmo => {
-                let $source = LectorTmo;
-                $call
-            }
-            SourceKind::InManga => {
-                let $source = InManga;
-                $call
-            }
-        }
-    };
 }
 
 impl MangaSource for SourceKind {
     fn id(&self) -> &'static str {
-        match self {
-            Self::MangaDex => "mangadex",
-            Self::Atsumaru => "atsumaru",
-            Self::MangaTaro => "mangataro",
-            Self::WeebCentral => "weebcentral",
-            Self::Mangapill => "mangapill",
-            Self::MangaKatana => "mangakatana",
-            Self::MangaOni => "mangaoni",
-            Self::ManhwaWeb => "manhwaweb",
-            Self::LectorTmo => "lectortmo",
-            Self::InManga => "inmanga",
-        }
+        dispatch!(self, source => source.id())
     }
 
-    fn is_spanish(&self) -> bool {
-        dispatch!(self, source => source.is_spanish())
+    fn language(&self) -> Option<&'static str> {
+        dispatch!(self, source => source.language())
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        dispatch!(self, source => source.validate_id(id))
+    }
+
+    fn image_referer(&self) -> Option<&'static str> {
+        dispatch!(self, source => source.image_referer())
     }
 
     async fn names(&self, wanted: &Wanted) -> Result<Vec<(String, String)>> {
@@ -239,6 +165,42 @@ mod tests {
     fn only_mangapill_images_need_a_referer_among_the_new_sources() {
         assert_eq!(SourceKind::WeebCentral.image_referer(), None);
         assert_eq!(SourceKind::Mangapill.image_referer(), Some("https://mangapill.com/"));
+    }
+
+    #[test]
+    fn each_site_keeps_its_id_language_and_referer() {
+        let table = [
+            (SourceKind::MangaDex, "mangadex", None, None),
+            (SourceKind::Atsumaru, "atsumaru", Some("en"), None),
+            (SourceKind::MangaTaro, "mangataro", Some("en"), None),
+            (SourceKind::WeebCentral, "weebcentral", Some("en"), None),
+            (SourceKind::Mangapill, "mangapill", Some("en"), Some("https://mangapill.com/")),
+            (SourceKind::MangaKatana, "mangakatana", Some("en"), None),
+            (SourceKind::MangaOni, "mangaoni", Some("es"), None),
+            (SourceKind::ManhwaWeb, "manhwaweb", Some("es"), Some("https://manhwaweb.com/")),
+            (SourceKind::LectorTmo, "lectortmo", Some("es"), None),
+            (SourceKind::InManga, "inmanga", Some("es"), None),
+        ];
+        assert_eq!(table.map(|row| row.0), SourceKind::ALL);
+        for (kind, id, language, referer) in table {
+            assert_eq!((kind.id(), kind.language(), kind.image_referer()), (id, language, referer), "{kind:?}");
+            assert_eq!(kind.is_spanish(), language == Some("es"), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_site_of_many_languages_serves_any_and_the_others_only_theirs() {
+        assert!(SourceKind::MangaDex.serves(&["fr".into()]));
+        assert!(!SourceKind::Atsumaru.serves(&["es".into()]));
+    }
+
+    #[test]
+    fn the_frontend_names_the_same_sources_in_the_same_order() {
+        let ts = include_str!("../../../src/lib/mangaChapters.ts");
+        let (_, rest) = ts.split_once("SOURCE_NAMES: Record<string, string> = {").expect("SOURCE_NAMES");
+        let (body, _) = rest.split_once('}').expect("end of SOURCE_NAMES");
+        let keys: Vec<&str> = body.lines().filter_map(|line| line.split_once(':')).map(|(key, _)| key.trim()).collect();
+        assert_eq!(keys, SourceKind::ALL.map(|kind| kind.id()));
     }
 
     #[test]

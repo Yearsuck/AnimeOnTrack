@@ -36,25 +36,15 @@ const PAGE_EXTENSIONS: [&str; 5] = ["jpg", "png", "webp", "gif", "avif"];
 const USER_AGENT: &str = concat!("AnimeOnTrack/", env!("CARGO_PKG_VERSION"));
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+    crate::safe_http::client_builder()
         .user_agent(USER_AGENT)
         .timeout(PAGE_TIMEOUT)
         // A host that is down must fail fast: the reader is waiting to try another source.
         .connect_timeout(Duration::from_secs(6))
         .read_timeout(Duration::from_secs(10))
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
         // reqwest adds a Referer on redirects unless told not to. One set on the
         // request itself (see `page_request`) is still carried across hops.
         .referer(false)
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
         .build()
         .expect("failed to build reqwest client for manga pages")
 });
@@ -595,6 +585,14 @@ mod tests {
     impl MangaSource for FakeSource {
         fn id(&self) -> &'static str {
             "fake"
+        }
+
+        fn language(&self) -> Option<&'static str> {
+            None
+        }
+
+        fn validate_id(&self, _: &str) -> Result<()> {
+            Ok(())
         }
 
         async fn candidates(&self, _: &str) -> Result<Vec<Candidate>> {

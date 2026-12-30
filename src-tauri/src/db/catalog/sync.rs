@@ -241,7 +241,6 @@ impl Db {
 
     /// `absolute - episode` of the lowest regular episode when its `absolute` is not NULL.
     /// None when there is no map, no entries, or absolute is NULL.
-    #[allow(dead_code)] // A later phase uses this helper.
     pub fn episode_offset(&self, anilist_id: i64) -> Result<Option<i64>> {
         let row: Option<(i64, Option<i64>)> = self
             .conn
@@ -256,23 +255,6 @@ impl Db {
             )
             .optional()?;
         Ok(row.and_then(|(ep, abs_opt)| abs_opt.map(|abs| abs - ep)))
-    }
-
-    /// The per-entry episode with that absolute number, if mapped.
-    #[allow(dead_code)] // A later phase uses this helper.
-    pub fn episode_number_for_absolute(&self, anilist_id: i64, absolute: i64) -> Result<Option<i64>> {
-        let row: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT episode
-                 FROM anilist_episode_map
-                 WHERE anilist_id = ?1 AND absolute = ?2
-                 LIMIT 1",
-                rusqlite::params![anilist_id, absolute],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(row)
     }
 
     /// Upcoming episode and its air timestamp (in seconds) for `anilist_id` from
@@ -390,7 +372,6 @@ impl Db {
     /// tags sorted by rank asc then name, relations sorted by related_id, relation_type).
     ///
     /// Reads each child table in a single bulk query into a map, avoiding N+1 queries.
-    #[allow(dead_code)] // Called by catalog_snapshot::export_to_bytes and tests.
     pub fn catalog_all_for_snapshot(&self) -> Result<Vec<crate::anilist::CatalogAnime>> {
         let mut genres_map: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
         let mut stmt = self
@@ -537,7 +518,6 @@ impl Db {
     /// Imports snapshot items that are not already present in `anilist_catalog`, preserving
     /// local rows without overwriting. Inserts in chunks of 500 using `upsert_catalog_anime_batch`,
     /// assigning `sort_order = base_sort_order + index in items`, so a caller importing in chunks keeps one global order.
-    #[allow(dead_code)] // Called by catalog_snapshot::import_from_bytes and tests.
     pub fn import_catalog_snapshot(&self, items: &[crate::anilist::CatalogAnime], base_sort_order: i64) -> Result<usize> {
         let mut existing_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
         let mut stmt = self.conn.prepare("SELECT id FROM anilist_catalog")?;

@@ -1,6 +1,6 @@
 //! Pure taste-scoring for the Descubrir catalog deck's inner (per-genre)
 //! pick. `commands::discover_catalog_card` already does the *outer* pick —
-//! which genre to browse — via `get_genre_affinity` + `swipe::weighted_pick_index`.
+//! which genre to browse — via `get_genre_affinity_across_sites` + `swipe::weighted_pick_index`.
 //! This module scores the `survivors` batch `db::random_catalog_anime_in_genre`
 //! gathers for that chosen genre (already filtered for exclusions/bans/quality
 //! floor — see its doc comment) so the *inner* pick favors what the user

@@ -151,6 +151,18 @@ impl NovelSource for ReadNovelFull {
         "readnovelfull"
     }
 
+    fn language(&self) -> &'static str {
+        "en"
+    }
+
+    fn valid_novel_id(&self, id: &str) -> bool {
+        valid_novel_id(id)
+    }
+
+    fn valid_chapter_id(&self, id: &str) -> bool {
+        valid_chapter_id(id)
+    }
+
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
         for term in query.queries(MAX_QUERIES) {
             let found = parse_search(&get(&format!("/novel-list/search?keyword={}", urlencoding::encode(&term))).await?);

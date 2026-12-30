@@ -294,7 +294,7 @@ impl Db {
         // `set_seen_cascade`) the first time the new site's episodes are
         // fetched, then clears it back to NULL — so it never re-forces "seen".
         ensure_column(&self.conn, "series", "carried_seen_number", "INTEGER")?;
-        // episodes.seen_at: ISO 8601 timestamp set by `set_seen`/
+        // episodes.seen_at: ISO 8601 timestamp set by
         // `set_seen_cascade` when an episode is marked seen, cleared (NULL)
         // when un-marked — including every row a cascade touches, not just
         // the one explicitly toggled. Distinct from `added_at` (when the row

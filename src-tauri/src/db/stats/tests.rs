@@ -664,7 +664,7 @@ fn get_genre_affinity_weighs_followed_want_discarded_correctly() {
     db.set_backlog_status(sid_d, Some("discarded")).unwrap();
     db.insert_series_genres(sid_d, &["Horror".to_string()]).unwrap();
 
-    let scores = db.get_genre_affinity(src).unwrap();
+    let scores = db.get_genre_affinity_across_sites().unwrap();
     assert_eq!(scores.get("Seinen"), Some(&2.0));
     assert_eq!(scores.get("Romance"), Some(&1.0));
     assert_eq!(scores.get("Horror"), Some(&-1.5));
@@ -767,7 +767,7 @@ fn get_genre_affinity_folds_spanish_and_english_genre_into_one_canonical_key() {
     db.set_backlog_status(sid_w, Some("want")).unwrap();
     db.insert_series_genres(sid_w, &["Action".to_string()]).unwrap();
 
-    let scores = db.get_genre_affinity(src).unwrap();
+    let scores = db.get_genre_affinity_across_sites().unwrap();
     // 2.0 (followed, "Acción" normalized to "Action") + 1.0 (want, "Action") = 3.0
     assert_eq!(scores.get("Action"), Some(&3.0));
     assert_eq!(scores.get("Acción"), None);
@@ -1674,6 +1674,44 @@ fn get_avg_completion_days_cross_site_franchise_merged() {
     assert_eq!(avg, Some(9.0), "cross-site franchise merged, overall span 9 days");
 }
 
+/// As many marks on both sites, and one of them holds an episode more: the answer used to depend
+/// on the order of a HashMap.
+#[test]
+fn get_avg_completion_days_is_the_same_every_time_when_two_sites_tie() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+    let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+    seed_finished_series(&db, a, "Shared Show", 10, 2);
+    let longer = seed_finished_series(&db, b, "Shared Show", 10, 2);
+    db.insert_episode(&crate::models::Episode {
+        id: 0, series_id: longer, number: "3".into(), title: None, url: "https://b/3".into(),
+        released_at: None, seen: false, download_path: None, download_status: None,
+    }).unwrap();
+    for _ in 0..40 {
+        assert_eq!(db.get_avg_completion_days().unwrap(), None, "an episode left on the second site");
+    }
+}
+
+#[test]
+fn the_minutes_are_the_same_every_time_when_two_sites_or_arcs_tie() {
+    for _ in 0..40 {
+        let mut sites = RollupBuilder::new("Show".into());
+        sites.per_site.extend([(1, (10, 240, 240)), (2, (10, 120, 0)), (3, (10, 230, 0))]);
+        let rollup = sites.finish();
+        assert_eq!((rollup.real_minutes, rollup.real_minutes_estimated), (230, 0));
+
+        let film = |episodes, minutes| {
+            let mut rollup = RollupBuilder::new("Show".into()).rollup;
+            (rollup.external_episodes, rollup.external_per_episode) = (episodes, minutes);
+            rollup
+        };
+        let groups = HashMap::from([("show".into(), film(0, 0)), ("a".into(), film(1, 90)), ("b".into(), film(1, 120))]);
+        let parents = HashMap::from([("a".into(), "show".into()), ("b".into(), "show".into())]);
+        let merged = merge_into_parent_franchises(groups, &parents);
+        assert_eq!((merged.len(), merged[0].external_per_episode), (1, 120));
+    }
+}
+
 #[test]
 fn get_avg_completion_days_ignores_a_finished_show_the_user_barely_started() {
     // The metric used to filter only on `!any_airing` — "the show stopped
@@ -2077,7 +2115,7 @@ fn get_activity_years_includes_current_year_even_when_empty() {
 
 #[test]
 fn watch_history_stats_all_require_seen_and_seen_at_together() {
-    // `seen` and `seen_at` are written together by `set_seen`/
+    // `seen` and `seen_at` are written together by
     // `set_seen_cascade`, so today they always agree — but they are two
     // columns, and this file used to mix predicates: the hourly and dusty
     // queries required `seen=1 AND seen_at IS NOT NULL` while the day,
@@ -2310,11 +2348,9 @@ fn the_30_day_spine_counts_exactly_the_rows_it_can_plot() {
 }
 
 #[test]
-fn favorite_genres_see_the_whole_library_not_just_the_active_site() {
-    // "Tus géneros favoritos" reused the swipe deck's per-site
-    // `get_genre_affinity`, so a genre whose only evidence sat on a
-    // non-active site was invisible — and a show followed on two sites
-    // counted its taste signal twice.
+fn genre_affinity_sees_the_whole_library_not_just_the_active_site() {
+    // A per-site query would miss a genre whose only evidence sits on a
+    // non-active site, and count twice a show followed on two sites.
     let db = Db::open(":memory:").unwrap();
     let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
     let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
@@ -2331,23 +2367,9 @@ fn favorite_genres_see_the_whole_library_not_just_the_active_site() {
         db.insert_series_genres(dup, &["Drama".to_string()]).unwrap();
     }
 
-    let favorites = db.get_favorite_genres(5).unwrap();
-    let mecha = favorites.iter().find(|g| g.genre == "Mecha");
-    assert!(
-        mecha.is_some(),
-        "a genre followed only on the non-active site still counts: {favorites:?}"
-    );
-    assert_eq!(mecha.unwrap().score, 2.0);
-    let drama = favorites.iter().find(|g| g.genre == "Drama").expect("Drama");
-    assert_eq!(drama.score, 2.0, "one canonical show contributes +2 once, not once per site");
-
-    // The deck's own per-site query is untouched and still site-scoped —
-    // which is exactly why it was the wrong source for this display.
-    let deck_scores = db.get_genre_affinity(a).unwrap();
-    assert!(
-        !deck_scores.contains_key("Mecha"),
-        "the per-site affinity the swipe deck uses still sees only site A"
-    );
+    let scores = db.get_genre_affinity_across_sites().unwrap();
+    assert_eq!(scores.get("Mecha"), Some(&2.0), "a genre followed only on the non-active site still counts");
+    assert_eq!(scores.get("Drama"), Some(&2.0), "one canonical show contributes +2 once, not once per site");
 }
 
 #[test]
@@ -3251,9 +3273,9 @@ fn genre_cards_weight_ya_lo_vi_by_the_rollup_episode_estimate() {
 fn favorites_and_popularity_bias_include_ya_lo_vi_once() {
     let db = Db::open(":memory:").unwrap();
     seed_taste_mix(&db);
-    let favorites = db.get_favorite_genres(10).unwrap();
-    let score = |g: &str| favorites.iter().find(|x| x.genre == g).map(|x| x.score);
-    assert_eq!(score("Drama"), Some(2.0), "{favorites:?}");
+    let scores = db.get_genre_affinity_across_sites().unwrap();
+    let score = |g: &str| scores.get(g).copied();
+    assert_eq!(score("Drama"), Some(2.0), "{scores:?}");
     assert_eq!(score("Comedy"), Some(2.0), "followed + \"Ya lo vi\" is +2 once");
 
     let bias = db.get_popularity_bias().unwrap();

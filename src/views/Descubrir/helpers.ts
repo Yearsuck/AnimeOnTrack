@@ -8,17 +8,6 @@ export function anilistIdFromUrl(url: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-export function listasInitials(title: string): string {
-  const chars = title
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? "")
-    .join("");
-  return chars || "?";
-}
-
 // Accent/case-insensitive normalizer for the Listas title search. The
 // replace() class is the combining-diacritics Unicode range U+0300-U+036F,
 // written as escapes so it survives regardless of file encoding.

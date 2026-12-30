@@ -116,6 +116,17 @@ pub fn is_not_found(err: &anyhow::Error) -> bool {
 pub trait MangaSource: Sync {
     fn id(&self) -> &'static str;
 
+    /// The language of the site's chapters; `None` when it has many.
+    fn language(&self) -> Option<&'static str>;
+
+    /// Whether `id` is a well-formed entry id of the site.
+    fn validate_id(&self, id: &str) -> Result<()>;
+
+    /// The `Referer` the site's image host demands, if any.
+    fn image_referer(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The site's search, in its own order.
     fn candidates(&self, query: &str) -> impl Future<Output = Result<Vec<Candidate>>> + Send;
 
@@ -131,7 +142,7 @@ pub trait MangaSource: Sync {
 
     /// Titles the site lists in Spanish are searched in Spanish first.
     fn is_spanish(&self) -> bool {
-        false
+        self.language() == Some("es")
     }
 
     /// The entry of `wanted`, or `None` when the site does not have it.

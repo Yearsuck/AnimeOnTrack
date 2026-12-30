@@ -178,7 +178,7 @@ pub async fn promote_discarded(
     };
     let (a, mirrors) = site?;
     let detail = if needs_detail {
-        Some(fetch_series_detail(&app, &mirrors, &series_url, a.as_ref()).await?)
+        Some(fetch_series_detail(&app, &mirrors, &series_url, a).await?)
     } else {
         None
     };
@@ -230,7 +230,7 @@ fn apply_promote_discarded_writes(
 ///   outcome is returned so the UI can show "No encontrado" instead of
 ///   silently creating a followed-but-untrackable series. Linking already
 ///   scrapes and inserts the episode list, so no separate episode fetch runs.
-/// - A **site** row (real slug/URL from a `decide_swipe` Want, `anilist_id`
+/// - A **site** row (real slug/URL from the old per-site swipe deck, `anilist_id`
 ///   NULL): unchanged behaviour — fetch its episode list, follow, clear the
 ///   backlog status.
 ///
@@ -284,7 +284,7 @@ pub async fn start_watching(
         return Err("series not found".to_string());
     };
     let (a, mirrors) = site?;
-    let eps = fetch_episode_list_for(&app, &mirrors, &series_url, a.as_ref()).await?;
+    let eps = fetch_episode_list_for(&app, &mirrors, &series_url, a).await?;
     let episode_count = eps.len() as i64;
     let linked = state.with_db(|db| {
         // Same in-flight-delete race as `apply_link_writes` guards: this scrape
@@ -313,7 +313,7 @@ pub async fn start_watching(
 
 /// Set (or clear, with `status: None`) a series' backlog status directly —
 /// used by the Listas view's "Descartar" action on a "want" row, which
-/// (unlike decide_swipe) is transitioning a series already in the DB, not
+/// is transitioning a series already in the DB, not
 /// inserting a fresh one from a swipe card.
 #[tauri::command]
 pub async fn set_backlog_status(
@@ -815,7 +815,7 @@ async fn link_series_core(
     let active_match = search_series_for_link(
         app,
         &mirrors,
-        a.as_ref(),
+        a,
         &link_search_queries(&title, romaji.as_deref(), english.as_deref()),
         &title,
         romaji.as_deref(),
@@ -836,7 +836,7 @@ async fn link_series_core(
                     Ok(db.get_site_priority(&known).unwrap_or_default())
                 })?;
             let fallback_sites = link_fallback_sites(all_sites, &site_id, &priority);
-            let mut found: Option<(FinishedCard, Box<dyn SiteAdapter>, i64)> = None;
+            let mut found: Option<(FinishedCard, &'static dyn SiteAdapter, i64)> = None;
 
             for site in fallback_sites {
                 let fallback_adapter = match crate::adapter::adapter_for(site.id) {
@@ -852,7 +852,7 @@ async fn link_series_core(
                 match search_series_for_link(
                     app,
                     &fallback_mirrors,
-                    fallback_adapter.as_ref(),
+                    fallback_adapter,
                     &link_fallback_queries(&title, romaji.as_deref(), english.as_deref()),
                     &title,
                     romaji.as_deref(),
@@ -923,7 +923,7 @@ async fn link_series_core(
     // Detail parse (genres/kind) is skipped: this series is linked to AniList,
     // which is the source of truth for all facts about the anime.
     let scraped =
-        fetch_page(app, &matched.url, adapter.episode_fetch_script(), |page| has_episodes(adapter.as_ref(), page)).await.map_err(|e| e.to_string())?;
+        fetch_page(app, &matched.url, adapter.episode_fetch_script(), |page| has_episodes(adapter, page)).await.map_err(|e| e.to_string())?;
     let episodes = adapter
         .parse_series(scraped.extra.as_deref().unwrap_or(&scraped.html))
         .map_err(|e| e.to_string())?;

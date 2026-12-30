@@ -13,11 +13,6 @@ import { useCallback, useEffect, useState } from "react";
 
 export type DiscoverMode = "recommended" | "random";
 
-export const DISCOVER_MODES: { code: DiscoverMode; labelKey: "discover.modeRecommended" | "discover.modeRandom" }[] = [
-  { code: "recommended", labelKey: "discover.modeRecommended" },
-  { code: "random", labelKey: "discover.modeRandom" },
-];
-
 const STORAGE_KEY = "aot.discoverMode";
 const CHANGE_EVENT = "aot:discoverModeChange";
 

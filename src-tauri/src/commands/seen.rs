@@ -5,7 +5,7 @@ use rusqlite::OptionalExtension;
 /// Open an episode or info page in a visible, app-owned WebView2 window
 /// (separate from the user's browser — see `AppWindowPlayer`); on Android the
 /// system browser instead (`BrowserPlayer`). Does NOT mark
-/// it seen — the user marks seen/unseen explicitly via `set_seen`.
+/// it seen — the user marks seen/unseen explicitly via `set_seen_cascade`.
 ///
 /// `async` on purpose: creating a WebView2 window from a *synchronous* command
 /// produced a blank window that closed itself (and an earlier main-thread-
@@ -317,33 +317,6 @@ pub async fn episode_sources(
     Ok(order_sources(sources, &active, &priority))
 }
 
-
-/// Mark an episode seen or unseen (persisted). When marking seen, any
-/// downloaded video file for the episode is automatically deleted from disk
-/// if auto-delete is enabled in settings.
-#[tauri::command]
-pub async fn set_seen(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    episode_id: i64,
-    seen: bool,
-) -> Result<(), String> {
-    let (should_cleanup, downloads_dir) = {
-        state.with_db(|db| {
-            db.set_seen(episode_id, seen)?;
-            let auto_delete = db.get_auto_delete_seen_downloads().unwrap_or(true);
-            let dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
-            Ok((seen && auto_delete, dir))
-        })?
-    };
-    if should_cleanup {
-        state.with_db(|db| {
-            cleanup_downloads(db, &[episode_id], downloads_dir.as_deref());
-            Ok(())
-        })?;
-    }
-    Ok(())
-}
 
 /// Mark an episode seen/unseen, cascading to keep watching gap-free: marking
 /// seen also marks every earlier episode of the series seen; marking unseen

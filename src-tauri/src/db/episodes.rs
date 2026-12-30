@@ -172,6 +172,36 @@ fn matches_sibling_guard(
     same_non_null_al || titles_equal
 }
 
+/// A season as AniList has it.
+struct Season {
+    id: i64,
+    format: Option<String>,
+    /// All it will have.
+    episodes: Option<i64>,
+    /// Those already out while it airs, as of the last time the catalog was read.
+    out: Option<i64>,
+    airing: bool,
+    start: Option<i64>,
+}
+
+impl Season {
+    /// Not a special: sites number its episodes.
+    fn is_numbered(&self) -> bool {
+        matches!(self.format.as_deref(), Some("TV" | "ONA"))
+    }
+
+    /// Whether a list whose last episode is `last` of this season ends with it. One still on air
+    /// may be ahead of the catalog.
+    fn ends_at(&self, last: i64) -> bool {
+        if self.airing {
+            // One that AniList gives no next episode for is between two of them: some are out.
+            let out = self.out.unwrap_or(1);
+            return self.episodes.is_none_or(|all| last <= all) && out > 0 && (last == out || (last >= 3 && last >= out - 2));
+        }
+        self.episodes.is_some_and(|all| last == all || (last >= 3 && (last - all).abs() <= 2))
+    }
+}
+
 impl Db {
     /// Episode-row count for one series. Test-only: the production skip
     /// decision moved to `max_episode_number` (a row COUNT gets inflated by
@@ -196,7 +226,7 @@ impl Db {
     // the batched `max_episode_numbers_for_source` instead (see its doc
     // comment) — a real, useful primitive on its own, exercised directly by
     // the tests below.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn max_episode_number(&self, series_id: i64) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT COALESCE(MAX(CAST(number AS INTEGER)), 0) FROM episodes WHERE series_id=?1",
@@ -359,22 +389,6 @@ impl Db {
         Ok((id, rows_affected > 0))
     }
 
-    /// Set an episode's seen flag either way (lets the user un-mark).
-    /// `seen_at` tracks alongside: stamped `datetime('now')` when marking
-    /// seen for the first time, cleared back to NULL when un-marking.
-    /// `COALESCE` preserves an existing `seen_at` on a redundant
-    /// already-seen -> seen call — without it, re-marking an episode that
-    /// was already seen (e.g. via the cascade below re-touching it) resets
-    /// its watch date to today, silently rewriting watch-history stats.
-    pub fn set_seen(&self, episode_id: i64, seen: bool) -> Result<()> {
-        self.conn.execute(
-            "UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, datetime('now')) ELSE NULL END
-             WHERE id=?2",
-            (seen as i64, episode_id),
-        )?;
-        Ok(())
-    }
-
     /// Enforce sequential watching: marking an episode seen also marks every
     /// earlier episode of that series seen (no gaps like "watched 10 but not
     /// 6-9"); un-marking an episode also un-marks every later one (you can't
@@ -408,7 +422,7 @@ impl Db {
         let Some(target) = parse_ep_number(number) else {
             // No leading digits at all: ordering is meaningless, so just
             // toggle the exact-matching episode(s) rather than cascade.
-            // COALESCE, same reasoning as `set_seen`: don't reset an
+            // COALESCE: don't reset an
             // already-seen episode's watch date to today.
             self.conn.execute(
                 &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
@@ -1035,22 +1049,125 @@ impl Db {
         Ok(Some(found))
     }
 
-    /// AniList id of the show whose episode is at `url`, and the episode's number within it.
+    /// AniList id of the season whose episode is at `url`, and the episode's number within it. A
+    /// site can keep several seasons in one list: then it is the season the number falls in. An
+    /// address stored under two shows belongs to the one it names.
     pub fn canonical_episode_at(&self, url: &str) -> Result<Option<(i64, i64)>> {
         let found: Option<(i64, i64, String)> = self
             .conn
             .query_row(
                 "SELECT s.id, s.anilist_id, e.number FROM episodes e JOIN series s ON s.id = e.series_id
-                 WHERE e.url = ?1 AND s.anilist_id IS NOT NULL ORDER BY e.id LIMIT 1",
+                 WHERE e.url = ?1 AND s.anilist_id IS NOT NULL
+                 ORDER BY (instr(e.url, s.slug) > 0) * length(s.slug) DESC, e.id LIMIT 1",
                 [url],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
         let Some((series_id, anilist_id, number)) = found else { return Ok(None) };
         let align = self.row_align(series_id, chrono::Utc::now().timestamp())?;
-        let number = parse_ep_number(&number).and_then(|n| align.to_canonical(n));
         // A half episode has no number of its own on the other side.
-        Ok(number.filter(|n| *n >= 1.0 && n.fract() == 0.0).map(|n| (anilist_id, n as i64)))
+        let Some(number) = parse_ep_number(&number).filter(|n| *n >= 1.0 && n.fract() == 0.0) else { return Ok(None) };
+        let offset = if align.cumulative { align.offset } else { 0 };
+        let number = number as i64 - offset;
+        if number < 1 {
+            return self.in_earlier_season(anilist_id, number);
+        }
+        let last: Option<f64> = self.conn.query_row(
+            "SELECT MAX(CAST(number AS REAL)) FROM episodes WHERE series_id = ?1",
+            [series_id],
+            |r| r.get(0),
+        )?;
+        let later = self.in_later_season(anilist_id, number, last.unwrap_or(0.0) as i64 - offset)?;
+        Ok(later.or(Some((anilist_id, number))))
+    }
+
+    fn season(&self, id: i64) -> Result<Option<Season>> {
+        let found = self
+            .conn
+            .query_row(
+                "SELECT format, episodes, next_episode - 1, COALESCE(status, ''), start_date
+                 FROM anilist_catalog WHERE id = ?1",
+                [id],
+                |r| {
+                    let (out, status): (Option<i64>, String) = (r.get(2)?, r.get(3)?);
+                    Ok(Season {
+                        id,
+                        format: r.get(0)?,
+                        episodes: r.get::<_, Option<i64>>(1)?.filter(|n| *n > 0),
+                        out,
+                        airing: status == "RELEASING" || (status != "FINISHED" && out.is_some()),
+                        start: r.get(4)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(found)
+    }
+
+    /// The season right after (`SEQUEL`) or before (`PREQUEL`) one. Specials in between are passed
+    /// over: sites do not count them.
+    fn season_beside(&self, id: i64, relation: &str) -> Result<Option<Season>> {
+        let mut from = vec![id];
+        for _ in 0..4 {
+            let mut beside = Vec::new();
+            for id in &from {
+                let ids: Vec<i64> = self
+                    .conn
+                    .prepare_cached("SELECT related_id FROM anilist_catalog_relations WHERE anilist_id = ?1 AND relation_type = ?2")?
+                    .query_map([id as &dyn rusqlite::ToSql, &relation], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                for id in ids {
+                    beside.extend(self.season(id)?);
+                }
+            }
+            // A series on television before one for the web, and the nearest.
+            let later = relation == "SEQUEL";
+            beside.sort_by_key(|s| {
+                let start = s.start.map(|at| if later { at } else { -at });
+                (s.format.as_deref() != Some("TV"), start.is_none(), start, s.id)
+            });
+            from = beside.iter().map(|s| s.id).collect();
+            if let Some(season) = beside.into_iter().find(Season::is_numbered) {
+                return Ok(Some(season));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Episode `number` of a list that starts with this season and ends at `last`. Only when it
+    /// ends where a later season does: an episode or two too many are specials.
+    fn in_later_season(&self, anilist_id: i64, number: i64, last: i64) -> Result<Option<(i64, i64)>> {
+        let own = self.season(anilist_id)?.filter(Season::is_numbered).and_then(|s| s.episodes);
+        let Some(own) = own.filter(|own| number > *own) else { return Ok(None) };
+        let (mut number, mut last) = (number - own, last - own);
+        let (mut season, mut found) = (anilist_id, None);
+        for _ in 0..8 {
+            let Some(next) = self.season_beside(season, "SEQUEL")? else { return Ok(None) };
+            if found.is_none() && number <= next.episodes.unwrap_or(last) {
+                found = Some((next.id, number));
+            }
+            if next.ends_at(last) {
+                return Ok(found);
+            }
+            let Some(episodes) = next.episodes.filter(|n| last > *n) else { return Ok(None) };
+            (season, number, last) = (next.id, number - episodes, last - episodes);
+        }
+        Ok(None)
+    }
+
+    /// `number` counts back from this season: 0 is the last episode of the one before.
+    fn in_earlier_season(&self, anilist_id: i64, number: i64) -> Result<Option<(i64, i64)>> {
+        let (mut season, mut number) = (anilist_id, number);
+        for _ in 0..8 {
+            let Some(before) = self.season_beside(season, "PREQUEL")? else { return Ok(None) };
+            let Some(episodes) = before.episodes else { return Ok(None) };
+            number += episodes;
+            if number >= 1 {
+                return Ok(Some((before.id, number)));
+            }
+            season = before.id;
+        }
+        Ok(None)
     }
 
     /// Minutes AniList gives to each episode of the show, when it is linked.
@@ -1110,17 +1227,6 @@ impl Db {
             .optional()?;
         let Some(id) = id else { return Ok(Vec::new()) };
         Ok(self.sibling_episodes(id)?.into_iter().map(|s| s.url).collect())
-    }
-
-    /// Every URL that already has a `series` row for this source — any
-    /// `backlog_status` or `followed` value counts as "already decided", so
-    /// the swipe deck never re-offers a card the user has already acted on.
-    pub fn known_series_urls(&self, source_id: i64) -> Result<std::collections::HashSet<String>> {
-        let mut stmt = self.conn.prepare("SELECT url FROM series WHERE source_id=?1")?;
-        let urls = stmt
-            .query_map([source_id], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
-        Ok(urls)
     }
 
     /// Apply one series' freshly-scraped episode list in a single
@@ -1211,7 +1317,7 @@ impl Db {
 
     /// Returns (episode_id, download_path) pairs for episodes that have a
     /// non-NULL download_path among the given IDs. Used by the auto-cleanup
-    /// hook in `set_seen` / `set_seen_cascade` to know which files to delete.
+    /// hook of `set_seen_cascade` to know which files to delete.
     pub fn downloaded_paths(&self, episode_ids: &[i64]) -> Result<Vec<(i64, String)>> {
         let mut result = Vec::new();
         for &id in episode_ids {
@@ -1359,77 +1465,6 @@ impl Db {
                 })
             },
         )?)
-    }
-
-    /// Total size in bytes of all downloaded episode files on disk.
-    pub fn downloads_disk_size(&self) -> Result<u64> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT download_path FROM episodes WHERE download_path IS NOT NULL")?;
-        let paths: Vec<String> = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let total = paths
-            .iter()
-            .filter_map(|p| std::fs::metadata(p).ok())
-            .map(|m| m.len())
-            .sum();
-        Ok(total)
-    }
-
-    /// Delete ALL downloaded episode files from disk within `downloads_dir` and
-    /// clear their DB columns. Returns how many files were cleaned up.
-    pub fn clear_all_downloads(&self, downloads_dir: &std::path::Path) -> Result<usize> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, download_path FROM episodes WHERE download_path IS NOT NULL")?;
-        let rows: Vec<(i64, String)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut cleaned = 0;
-        let mut failed = 0;
-        for (id, path) in &rows {
-            let p = std::path::Path::new(path);
-            let can_delete = crate::download_safety::is_safe_file_in_dir(downloads_dir, p);
-            if can_delete {
-                match std::fs::remove_file(p) {
-                    Ok(()) => {
-                        self.conn.execute(
-                            "UPDATE episodes SET download_path = NULL, download_status = NULL WHERE id=?1",
-                            [id],
-                        )?;
-                        cleaned += 1;
-                        if let Some(parent) = p.parent() {
-                            crate::download_safety::remove_empty_dir_in_dir(downloads_dir, parent);
-                        }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        self.conn.execute(
-                            "UPDATE episodes SET download_path = NULL, download_status = NULL WHERE id=?1",
-                            [id],
-                        )?;
-                        cleaned += 1;
-                    }
-                    Err(e) => {
-                        eprintln!("[download] clear_all_downloads: failed to remove {path}: {e}");
-                        failed += 1;
-                    }
-                }
-            } else if !p.exists() {
-                self.conn.execute(
-                    "UPDATE episodes SET download_path = NULL, download_status = NULL WHERE id=?1",
-                    [id],
-                )?;
-                cleaned += 1;
-            } else {
-                eprintln!("[download] clear_all_downloads: skipping file outside downloads_dir: {path}");
-                failed += 1;
-            }
-        }
-        if failed > 0 {
-            eprintln!("[download] clear_all_downloads: {failed} files could not be cleaned up");
-        }
-        Ok(cleaned)
     }
 
     /// Returns all non-NULL `download_path` values for episodes of the given series.

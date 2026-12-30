@@ -39,6 +39,7 @@ mod recommend;
 mod retry;
 mod refresh_plan;
 mod safe_dns;
+mod safe_http;
 mod scraper_engine;
 mod swipe;
 mod sync;
@@ -373,7 +374,6 @@ pub fn run() {
             commands::list_monitors,
             commands::get_player_settings,
             commands::set_player_settings,
-            commands::set_seen,
             commands::set_seen_cascade,
             commands::undo_seen,
 
@@ -386,8 +386,6 @@ pub fn run() {
             commands::list_sites,
             commands::get_active_site,
             commands::set_active_site,
-            commands::discover_swipe_card,
-            commands::decide_swipe,
             commands::start_watching,
             commands::undo_last_swipe,
             commands::list_backlog,
@@ -396,10 +394,7 @@ pub fn run() {
             commands::delete_series,
             commands::set_backlog_status,
             commands::reclassify_series,
-            commands::get_series_genres,
-            commands::get_series_genres_batch,
             commands::get_list_entry_meta,
-            commands::get_top_genres,
 
             commands::get_anime_catalog,
             commands::get_catalog_facets,
@@ -449,8 +444,6 @@ pub fn run() {
             commands::cancel_all_downloads,
             commands::active_downloads,
             commands::delete_download,
-            commands::get_downloads_size,
-            commands::clear_all_downloads,
             commands::export_diagnostics,
             commands::export_library,
             commands::import_library,
@@ -470,7 +463,6 @@ pub fn run() {
             commands::pair_hide_code,
             commands::pair_join,
             commands::pair_remove,
-            commands::manga_search,
             commands::manga_detail,
             commands::manga_browse,
             commands::manga_catalog_page,

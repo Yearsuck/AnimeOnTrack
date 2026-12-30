@@ -130,6 +130,18 @@ impl NovelSource for LibRead {
         "libread"
     }
 
+    fn language(&self) -> &'static str {
+        "en"
+    }
+
+    fn valid_novel_id(&self, id: &str) -> bool {
+        valid_novel_id(id)
+    }
+
+    fn valid_chapter_id(&self, id: &str) -> bool {
+        valid_chapter_id(id)
+    }
+
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
         let mut opened: Vec<String> = Vec::new();
         // The site can hold several versions of one novel: the exact title, else the longest.

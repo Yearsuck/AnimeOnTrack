@@ -1,9 +1,29 @@
-use super::{digits_in, slug_from_url, text_of, SiteAdapter};
+use super::{card_link, digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::{parse_animeyt_container_url, parse_iframe_servers};
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
 use scraper::{Html, Selector};
 
 pub struct AnimeytxAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "animeytx",
+    name: "AnimeYT",
+    default_base_url: "https://animeyt.cc",
+    domain: "animeyt.cc",
+    adapter: &AnimeytxAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &[".aniyt-player-stage", "iframe[src*='mytsumi'] <"],
+        switchers: &[".aniyt-player-shell > :not(.aniyt-player-stage)"],
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads {
+        only_supported: true,
+        container: Some(parse_animeyt_container_url),
+        ..Downloads::from_servers(parse_iframe_servers)
+    }),
+};
 
 // Selectors confirmed against real captured HTML (src-tauri/tests/fixtures).
 // The airing page (/anime-en-emision/) uses a DooPlay "schedule" layout: series
@@ -14,7 +34,7 @@ const EP_ROW: &str = ".eplister ul li";
 
 
 /// Extract (title, url, poster_url) from a `.bsx` card's anchor + img.
-/// Shared by `parse_airing` and `parse_finished_page` — both cards carry the
+/// Shared by `parse_airing` and `parse_search_results` — both cards carry the
 /// clean title in the anchor's `title` attribute (with `.tt` as a fallback,
 /// and finally the URL slug), and the poster in an `img`'s `data-src`/`src`.
 /// Returns `None` if the card has no anchor `href` at all (nothing to link to).
@@ -24,15 +44,7 @@ fn card_basics(
     tt_sel: &Selector,
     img_sel: &Selector,
 ) -> Option<(String, String, Option<String>)> {
-    let anchor = card.select(a_sel).next()?;
-    let url = anchor.value().attr("href")?.to_string();
-    let title = anchor
-        .value()
-        .attr("title")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| text_of(card, tt_sel))
-        .unwrap_or_else(|| slug_from_url(&url));
+    let (title, url) = card_link(card, a_sel, tt_sel)?;
     let poster_url = card.select(img_sel).next().and_then(|i| {
         i.value()
             .attr("data-src")
@@ -349,77 +361,6 @@ impl SiteAdapter for AnimeytxAdapter {
         Some(EPISODE_FETCH_SCRIPT)
     }
 
-    fn genre_list_url(&self, base_url: &str) -> String {
-        format!("{}/", base_url.trim_end_matches('/'))
-    }
-
-    fn parse_genre_list(&self, html: &str) -> Result<Vec<(String, String)>> {
-        let doc = Html::parse_document(html);
-        let a_sel = Selector::parse(r#"a[href*="/genres/"]"#).unwrap();
-        let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        for a in doc.select(&a_sel) {
-            let href = match a.value().attr("href") {
-                Some(h) => h,
-                None => continue,
-            };
-            let slug = slug_from_url(href);
-            let name = a.text().collect::<String>().trim().to_string();
-            if slug.is_empty() || name.is_empty() || !seen.insert(slug.clone()) {
-                continue;
-            }
-            out.push((slug, name));
-        }
-        Ok(out)
-    }
-
-    fn genre_page_url(&self, base_url: &str, genre_slug: &str, page: u32) -> String {
-        let base = base_url.trim_end_matches('/');
-        if page <= 1 {
-            format!("{base}/genres/{genre_slug}/")
-        } else {
-            format!("{base}/genres/{genre_slug}/page/{page}/")
-        }
-    }
-
-    fn parse_finished_page(&self, html: &str) -> Result<Vec<FinishedCard>> {
-        let doc = Html::parse_document(html);
-        let card_sel = Selector::parse(AIRING_CARD).unwrap();
-        let a_sel = Selector::parse("a").unwrap();
-        let tt_sel = Selector::parse(".tt").unwrap();
-        let status_sel = Selector::parse(".status.Completed").unwrap();
-        let typez_sel = Selector::parse(".typez").unwrap();
-        let img_sel = Selector::parse("img").unwrap();
-
-        let mut out = Vec::new();
-        for card in doc.select(&card_sel) {
-            if card.select(&status_sel).next().is_none() {
-                continue; // no .status.Completed => not finished, skip
-            }
-            let (title, url, poster_url) = match card_basics(card, &a_sel, &tt_sel, &img_sel) {
-                Some(b) => b,
-                None => continue,
-            };
-            // .typez's text is the actual type badge; its 2nd CSS class does
-            // NOT reliably match (e.g. class="typez Music" with text
-            // "Donghua" observed live), so this must read text, never class.
-            let kind = text_of(card, &typez_sel).unwrap_or_default();
-            out.push(FinishedCard { title, url, poster_url, kind, matched_genre: None });
-        }
-        Ok(out)
-    }
-
-    fn parse_pagination_last_page(&self, html: &str) -> u32 {
-        let doc = Html::parse_document(html);
-        let sel = Selector::parse(".pagination a.page-numbers").unwrap();
-        doc.select(&sel)
-            // the "Siguiente »" next-link also carries class `page-numbers`,
-            // so only text that parses as a plain number counts as a page.
-            .filter_map(|a| a.text().collect::<String>().trim().parse::<u32>().ok())
-            .max()
-            .unwrap_or(1)
-    }
-
     fn parse_series_detail(&self, html: &str) -> Result<SeriesDetail> {
         let doc = Html::parse_document(html);
         if is_new_theme(html) {
@@ -578,56 +519,6 @@ mod tests {
             assert!(!e.url.is_empty());
             assert!(!e.number.is_empty());
         }
-    }
-
-    #[test]
-    fn genre_list_url_is_homepage() {
-        let a = AnimeytxAdapter;
-        assert_eq!(a.genre_list_url("https://wwv.animeytx.net/"), "https://wwv.animeytx.net/");
-    }
-
-    #[test]
-    fn genre_page_url_omits_page_suffix_for_page_one() {
-        let a = AnimeytxAdapter;
-        assert_eq!(
-            a.genre_page_url("https://wwv.animeytx.net", "aventura", 1),
-            "https://wwv.animeytx.net/genres/aventura/"
-        );
-        assert_eq!(
-            a.genre_page_url("https://wwv.animeytx.net", "aventura", 3),
-            "https://wwv.animeytx.net/genres/aventura/page/3/"
-        );
-    }
-
-    #[test]
-    fn parses_genre_list_fixture_deduped() {
-        let html = include_str!("../../tests/fixtures/homepage.html");
-        let out = AnimeytxAdapter.parse_genre_list(html).unwrap();
-        // "aventura" appears in the nav AND inside a .genxed card => must be deduped to 1
-        assert_eq!(out.iter().filter(|(slug, _)| slug == "aventura").count(), 1);
-        assert!(out.iter().any(|(slug, name)| slug == "fantasia" && name == "Fantasía"));
-        assert_eq!(out.len(), 5, "aventura, drama, ecchi, fantasia, isekai — no new slugs from .genxed dupes");
-    }
-
-    #[test]
-    fn parses_finished_page_fixture_skips_non_completed() {
-        let html = include_str!("../../tests/fixtures/genre_listing.html");
-        let out = AnimeytxAdapter.parse_finished_page(html).unwrap();
-        assert_eq!(out.len(), 2, "the Hiatus card (no .status div) must be excluded");
-        assert_eq!(out[0].kind, "Yuri");
-        // Regression: .typez's 2nd CSS class ("Music") must NOT leak into kind —
-        // the live site's class list disagrees with the badge text it displays.
-        assert_eq!(out[1].kind, "Donghua");
-        for c in &out {
-            assert!(!c.url.is_empty());
-            assert!(c.poster_url.is_some());
-        }
-    }
-
-    #[test]
-    fn parses_pagination_last_page_ignoring_next_link() {
-        let html = include_str!("../../tests/fixtures/genre_listing.html");
-        assert_eq!(AnimeytxAdapter.parse_pagination_last_page(html), 24);
     }
 
     #[test]

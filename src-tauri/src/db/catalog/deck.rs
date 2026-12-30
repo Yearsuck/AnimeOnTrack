@@ -17,8 +17,7 @@ impl Db {
     /// A random synced entry carrying `genre`, subject to a quality floor —
     /// powers Descubrir's catalog-only swipe deck. The command layer
     /// (`discover_catalog_card`) owns the taste-weighted *genre* pick (via
-    /// `get_genre_affinity` + `weighted_pick_index`, mirroring the site
-    /// path); this just does the uniform-random pick *within* that genre,
+    /// `get_genre_affinity_across_sites` + `weighted_pick_index`); this just does the uniform-random pick *within* that genre,
     /// same division of labor `random_catalog_anime`'s callers already used.
     ///
     /// Quality floor: `format` restricted to the "real anime" formats

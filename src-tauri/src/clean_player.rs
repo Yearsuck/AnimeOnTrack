@@ -6,7 +6,7 @@
 //! `scraper_engine::eval`, i.e. WebView2 `ExecuteScript`: Tauri does not inject
 //! its IPC into remote pages and ExecuteScript does not await promises) that:
 //!
-//! * finds the player (per-site selector table below, generic fallback = the
+//! * finds the player (the `Viewer` of each site in `adapter/`, generic fallback = the
 //!   largest visible `<iframe>`/`<video>`),
 //! * keeps the player, the server/mirror switcher and the ancestors of both,
 //! * hides everything else with a `data-aot-hide` attribute + a style element
@@ -19,101 +19,8 @@
 //! The script is idempotent and reversible: if no player is found, or the
 //! result would be a blank window, it leaves the page exactly as it was.
 
-use crate::adapter::all_sites;
+use crate::adapter::{all_sites, SiteInfo};
 use std::time::{Duration, Instant};
-
-/// Selectors for one site. A selector ending in `<` means "the parent of the
-/// first match" (used when only a child, e.g. an iframe, is identifiable).
-pub struct SiteSelectors {
-    pub site: &'static str,
-    /// Candidate player roots, tried in order; first one with a real size wins.
-    pub players: &'static [&'static str],
-    /// Server / mirror switcher roots that stay visible (docked at the bottom).
-    pub switchers: &'static [&'static str],
-    /// The player is rendered client-side, so the stored episode fixture does
-    /// not contain it (used by the fixture tests only); `anchor` is a selector that IS in the fixture instead.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub dynamic: bool,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub anchor: &'static str,
-}
-
-pub const SELECTORS: &[SiteSelectors] = &[
-    SiteSelectors {
-        site: "animeytx",
-        players: &[".aniyt-player-stage", "iframe[src*='mytsumi'] <"],
-        switchers: &[".aniyt-player-shell > :not(.aniyt-player-stage)"],
-        dynamic: false,
-        anchor: "",
-    },
-    SiteSelectors {
-        site: "tioanime",
-        players: &["#video-container"],
-        switchers: &["#episode-options"],
-        dynamic: false,
-        anchor: "",
-    },
-    SiteSelectors {
-        site: "animeflv",
-        players: &["#load <", "#iframePoster <"],
-        switchers: &[".server-frames"],
-        dynamic: false,
-        anchor: "",
-    },
-    SiteSelectors {
-        site: "jkanime",
-        players: &["iframe.player_conte <", "#video_box"],
-        switchers: &[".bg-servers"],
-        dynamic: false,
-        anchor: "",
-    },
-    SiteSelectors {
-        site: "gogoanime",
-        players: &["#player"],
-        switchers: &["#w-servers .servers"],
-        dynamic: false,
-        anchor: "",
-    },
-    // The second toolbar holds the episode and server pickers.
-    SiteSelectors {
-        site: "animeland",
-        players: &["#video_frame <", ".video_container"],
-        switchers: &[".video_container + .tools"],
-        dynamic: false,
-        anchor: "",
-    },
-    // Player and servers are rendered by JS after load (the fixture has only
-    // the static shell).
-    SiteSelectors {
-        site: "aniwaves",
-        players: &[".player-container"],
-        switchers: &[".player-controls-container"],
-        dynamic: true,
-        anchor: "#app-wrapper",
-    },
-    SiteSelectors {
-        site: "monoschinos",
-        players: &["div.player[data-key]"],
-        switchers: &["button.srv <"],
-        dynamic: false,
-        anchor: "",
-    },
-    SiteSelectors {
-        site: "animefenix",
-        players: &["#pembed"],
-        switchers: &[".video-nav"],
-        dynamic: false,
-        anchor: "",
-    },
-    // React SPA: the stored fixture is the SEO shell only.
-    SiteSelectors {
-        site: "animoratv",
-        players: &["#player", "[class*='player']"],
-        switchers: &[],
-        dynamic: true,
-        anchor: "#root",
-    },
-];
 
 fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or(url);
@@ -127,15 +34,15 @@ fn host_of(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// Last two labels (`w7.animeland.tv` -> `animeland.tv`); good enough to match
-/// a mirror of the same family without a public-suffix list.
+/// Last two labels (`w7.animeland.tv` -> `animeland.tv`), three under a country's own kind of
+/// suffix (`animefenix.com.co`, `animeflv.or.at`); good enough to match a mirror of the same
+/// family without a public-suffix list.
 fn base_domain(host: &str) -> String {
     let labels: Vec<&str> = host.split('.').filter(|l| !l.is_empty()).collect();
-    if labels.len() <= 2 {
-        labels.join(".")
-    } else {
-        labels[labels.len() - 2..].join(".")
-    }
+    let shared = matches!(labels[..], [.., kind, country]
+        if country.len() == 2 && matches!(kind, "com" | "co" | "or" | "org" | "net" | "ne" | "ac" | "gob" | "gov"));
+    let kept = if shared { 3 } else { 2 };
+    labels[labels.len().saturating_sub(kept)..].join(".")
 }
 
 /// Site ids whose default domain matches `url`'s host. Empty when the URL is
@@ -173,12 +80,12 @@ pub fn should_inject(url: &str) -> bool {
 /// JSON config handed to the page script for `url`.
 pub fn config_json(url: &str) -> String {
     let ids = site_ids_for_url(url);
-    let rows: Vec<&SiteSelectors> = SELECTORS
+    let rows: Vec<&SiteInfo> = all_sites()
         .iter()
-        .filter(|r| ids.is_empty() || ids.contains(&r.site))
+        .filter(|s| ids.is_empty() || ids.contains(&s.id))
         .collect();
-    let players: Vec<&str> = rows.iter().flat_map(|r| r.players.iter().copied()).collect();
-    let switchers: Vec<&str> = rows.iter().flat_map(|r| r.switchers.iter().copied()).collect();
+    let players: Vec<&str> = rows.iter().flat_map(|s| s.viewer.players.iter().copied()).collect();
+    let switchers: Vec<&str> = rows.iter().flat_map(|s| s.viewer.switchers.iter().copied()).collect();
     serde_json::json!({ "players": players, "switchers": switchers }).to_string()
 }
 
@@ -188,20 +95,11 @@ pub fn script_for(url: &str) -> String {
     format!("({})({})", CLEAN_SCRIPT, config_json(url))
 }
 
-/// The buttons that change server, on the sites with several of them that have a name. Not the whole
-/// switcher: it can also hold "next episode" or "autoplay", which must never be pressed by itself.
-const SERVER_BUTTONS: &[(&str, &str)] = &[
-    ("tioanime", "#episode-options a"),
-    ("animeflv", ".server-frames button"),
-    ("jkanime", ".bg-servers a.servers"),
-    ("monoschinos", "button.srv"),
-];
-
 /// Page script that opens the server the user last watched on (see `server_memory.js`), for a site
 /// that has one to remember.
 pub fn server_memory_script(url: &str) -> Option<String> {
     let ids = site_ids_for_url(url);
-    let (_, buttons) = SERVER_BUTTONS.iter().find(|(site, _)| ids.contains(site))?;
+    let buttons = all_sites().iter().filter(|s| ids.contains(&s.id)).find_map(|s| s.viewer.server_buttons)?;
     let config = serde_json::json!({ "buttons": buttons }).to_string();
     Some(include_str!("server_memory.js").replace("__CONFIG__", &config))
 }
@@ -361,8 +259,9 @@ mod tests {
 
     #[test]
     fn the_server_memory_only_knows_real_server_buttons() {
-        for (site, buttons) in SERVER_BUTTONS {
-            let base = all_sites().iter().find(|s| s.id == *site).unwrap().default_base_url;
+        for (site, base, buttons) in
+            all_sites().iter().filter_map(|s| Some((s.id, s.default_base_url, s.viewer.server_buttons?)))
+        {
             let script = server_memory_script(&format!("{base}/x")).unwrap();
             assert!(script.contains(&serde_json::json!({ "buttons": buttons }).to_string()));
             let page = std::fs::read_to_string(format!("tests/fixtures/{site}_episode.html")).unwrap();
@@ -418,47 +317,37 @@ mod tests {
     }
 
     #[test]
-    fn table_covers_every_site_once() {
-        for s in all_sites() {
-            let n = SELECTORS.iter().filter(|r| r.site == s.id).count();
-            assert_eq!(n, 1, "site {} must have exactly one selector row", s.id);
-        }
-        for r in SELECTORS {
-            assert!(all_sites().iter().any(|s| s.id == r.site), "unknown site {}", r.site);
-            assert!(!r.players.is_empty(), "{} has no players", r.site);
-        }
-    }
-
-    #[test]
     fn all_selectors_parse() {
-        for r in SELECTORS {
-            for s in r.players.iter().chain(r.switchers.iter()) {
+        for site in all_sites() {
+            let viewer = &site.viewer;
+            assert!(!viewer.players.is_empty(), "{} has no players", site.id);
+            for s in viewer.players.iter().chain(viewer.switchers.iter()) {
                 let _ = sel(s);
             }
-            if !r.anchor.is_empty() {
-                let _ = sel(r.anchor);
+            if !viewer.anchor.is_empty() {
+                let _ = sel(viewer.anchor);
             }
         }
     }
 
     #[test]
     fn selectors_match_the_episode_fixtures() {
-        for r in SELECTORS {
-            let Some(doc) = fixture(r.site) else {
-                assert!(r.dynamic, "{} is static but has no episode fixture", r.site);
+        for SiteInfo { id, viewer, .. } in all_sites() {
+            let Some(doc) = fixture(id) else {
+                assert!(viewer.dynamic, "{id} is static but has no episode fixture");
                 continue;
             };
             let hits = |list: &[&str]| list.iter().any(|s| doc.select(&sel(s)).next().is_some());
-            if r.dynamic {
-                if !r.anchor.is_empty() {
-                    assert!(doc.select(&sel(r.anchor)).next().is_some(), "{} anchor missing", r.site);
+            if viewer.dynamic {
+                if !viewer.anchor.is_empty() {
+                    assert!(doc.select(&sel(viewer.anchor)).next().is_some(), "{id} anchor missing");
                 }
             } else {
-                assert!(hits(r.players), "{}: no player selector matches the fixture", r.site);
+                assert!(hits(viewer.players), "{id}: no player selector matches the fixture");
                 // animeytx only renders extra source buttons when an episode has
                 // several sources; its fixture has one, so that selector is a guess.
-                if !r.switchers.is_empty() && r.site != "animeytx" {
-                    assert!(hits(r.switchers), "{}: no switcher selector matches the fixture", r.site);
+                if !viewer.switchers.is_empty() && *id != "animeytx" {
+                    assert!(hits(viewer.switchers), "{id}: no switcher selector matches the fixture");
                 }
             }
         }
@@ -469,6 +358,11 @@ mod tests {
         assert_eq!(site_ids_for_url("https://www.tioanime.com/ver/x-1"), vec!["tioanime"]);
         assert_eq!(site_ids_for_url("https://animeland.tv/ep"), vec!["animeland"]);
         assert!(site_ids_for_url("https://some-mirror.example/x").is_empty());
+        assert_eq!(site_ids_for_url("https://www.animefenix.com.co/ver/x-1"), vec!["animefenix"]);
+        assert_eq!(site_ids_for_url("https://animeflv.or.at/x"), vec!["animeflv"]);
+        for stranger in ["https://other.com.co/x", "https://other.or.at/x"] {
+            assert!(site_ids_for_url(stranger).is_empty(), "{stranger}");
+        }
         let all: serde_json::Value = serde_json::from_str(&config_json("https://m.example/x")).unwrap();
         assert!(all["players"].as_array().unwrap().len() > 5);
     }

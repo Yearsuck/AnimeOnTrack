@@ -4,7 +4,7 @@
 //! Search is `GET /search/data?text=<q>&...` (a list of `article`s linking to
 //! `/series/<ULID>/<Slug>`), the chapter list is the fragment `/series/<ULID>/full-chapter-list`
 //! and the page images are the fragment `/chapters/<ULID>/images`. The image host answers
-//! without a `Referer`, see [`image_referer`]. Hits go through
+//! without a `Referer`. Hits go through
 //! `title_match::pick`; the other names and the year are only on the series page.
 //!
 //! Only rows labelled `Chapter <number>` are read, or, in a series that has none, those of its
@@ -23,11 +23,6 @@ use crate::scraper_engine::is_safe_external_url;
 const SITE: &str = "https://weebcentral.com";
 const SERIES_PREFIX: &str = "https://weebcentral.com/series/";
 const SEARCH_QUERY: &str = "sort=Best+Match&order=Descending&official=Any&display_mode=Minimal+Display";
-
-/// The image host (hot.planeptune.us) answers without a `Referer`.
-pub fn image_referer() -> Option<&'static str> {
-    None
-}
 
 static HTTP: Site = Site::new("Weeb Central");
 
@@ -199,15 +194,18 @@ fn search_url(query: &str) -> String {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WeebCentral;
 
-impl WeebCentral {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
+// The image host (hot.planeptune.us) answers without a `Referer`.
 impl MangaSource for WeebCentral {
     fn id(&self) -> &'static str {
         "weebcentral"
+    }
+
+    fn language(&self) -> Option<&'static str> {
+        Some("en")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_series_id(id)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
@@ -348,13 +346,13 @@ mod tests {
         assert!(!valid_id("01J76XYCPSY3C4BNPBRY8JMCB"));
         assert!(!valid_id("01j76xycpsy3c4bnpbry8jmcbe"));
         assert!(!valid_id("../../../../etc/passwd/xxxx"));
-        assert_eq!(image_referer(), None);
+        assert_eq!(WeebCentral.image_referer(), None);
         assert!(search_url("a b&c").contains("text=a%20b%20c&"));
     }
 
     #[tokio::test]
     async fn invalid_ids_error_without_request() {
-        let s = WeebCentral::new();
+        let s = WeebCentral;
         assert!(s.chapters("../x", &[]).await.is_err());
         assert!(s.pages("a/b").await.is_err());
         assert!(s.chapters("01J76XYCPSY3C4BNPBRY8JMCBE", &["es".to_string()]).await.unwrap().is_empty());

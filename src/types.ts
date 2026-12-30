@@ -263,11 +263,6 @@ export type LinkOutcome =
 // convention as `SwipeDecision`.
 export type Classification = "None" | "Want" | "Discarded" | "WatchedExternally";
 
-export interface GenreAffinity {
-  genre: string;
-  score: number;
-}
-
 export interface SiteSummary {
   id: string;
   name: string;
@@ -539,6 +534,8 @@ export interface SkipSegment {
 
 export interface PlayerTimes {
   segments: SkipSegment[];
+  /** AniSkip answered for a video of this length: only then may times of another length skip alone. */
+  verified: boolean;
   skip: SkipMode;
   credits: number | null;
   /** From when the next episode may start by itself. */

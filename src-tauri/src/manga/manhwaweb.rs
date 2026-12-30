@@ -2,7 +2,7 @@
 //!
 //! Search `GET /manhwa/library?buscar=<q>&page=0`, detail `GET /manhwa/see/<real_id>`,
 //! pages `GET /chapters/see_new/<real_id>-<chapter>_<version>`. The image host
-//! (img1mw.xyz) answers 403 without `Referer: https://manhwaweb.com/`, see [`image_referer`].
+//! (img1mw.xyz) answers 403 without `Referer: https://manhwaweb.com/`, see [`MangaSource::image_referer`].
 //! Hits go through `title_match::pick`.
 //!
 //! A chapter id is the reader slug `<real_id>-<chapter>_<version>`: it carries everything
@@ -18,12 +18,6 @@ use crate::scraper_engine::is_safe_external_url;
 
 const API_BASE: &str = "https://api.manhwaweb.com";
 const REFERER: &str = "https://manhwaweb.com/";
-
-/// The page images need this `Referer` (403 without it). The caller sends it on every
-/// image request for this source.
-pub fn image_referer() -> Option<&'static str> {
-    Some(REFERER)
-}
 
 static HTTP: Site = Site::new("ManhwaWeb");
 
@@ -167,19 +161,23 @@ fn parse_pages(json: &str) -> Result<Vec<String>> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ManhwaWeb;
 
-impl ManhwaWeb {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
 impl MangaSource for ManhwaWeb {
     fn id(&self) -> &'static str {
         "manhwaweb"
     }
 
-    fn is_spanish(&self) -> bool {
-        true
+    fn language(&self) -> Option<&'static str> {
+        Some("es")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_series_id(id)
+    }
+
+    /// The page images need this `Referer` (403 without it). The caller sends it on every
+    /// image request for this source.
+    fn image_referer(&self) -> Option<&'static str> {
+        Some(REFERER)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
@@ -281,12 +279,12 @@ mod tests {
 
     #[test]
     fn image_host_needs_the_referer() {
-        assert_eq!(image_referer(), Some("https://manhwaweb.com/"));
+        assert_eq!(ManhwaWeb.image_referer(), Some("https://manhwaweb.com/"));
     }
 
     #[tokio::test]
     async fn invalid_ids_error_without_request() {
-        let s = ManhwaWeb::new();
+        let s = ManhwaWeb;
         assert!(s.chapters("../x", &[]).await.is_err());
         assert!(s.pages("a/b").await.is_err());
         assert!(s.chapters("kagurabachi_1", &["en".to_string()]).await.unwrap().is_empty());

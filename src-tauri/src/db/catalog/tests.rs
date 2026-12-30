@@ -2703,20 +2703,6 @@ fn test_episode_offset_cases() {
 }
 
 #[test]
-fn test_episode_number_for_absolute_lookup() {
-    let db = Db::open(":memory:").unwrap();
-    let entries = vec![
-        crate::anizip::MapEntry { episode: 1, season: 3, absolute: Some(25), air_at: None },
-        crate::anizip::MapEntry { episode: 2, season: 3, absolute: Some(26), air_at: None },
-        crate::anizip::MapEntry { episode: 3, season: 3, absolute: Some(27), air_at: None },
-    ];
-    db.replace_episode_map(185756, &entries, 1000).unwrap();
-    assert_eq!(db.episode_number_for_absolute(185756, 27).unwrap(), Some(3));
-    assert_eq!(db.episode_number_for_absolute(185756, 99).unwrap(), None);
-    assert_eq!(db.episode_number_for_absolute(999999, 27).unwrap(), None);
-}
-
-#[test]
 fn test_episode_map_stale_ids_conditions() {
     let db = Db::open(":memory:").unwrap();
     let now = 1_000_000;

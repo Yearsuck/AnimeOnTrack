@@ -11,7 +11,6 @@ use std::sync::OnceLock;
 use url::Url;
 
 /// Streaming server option found on an episode page.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Server {
     pub name: String,
@@ -19,7 +18,6 @@ pub struct Server {
 }
 
 /// Direct media resource resolved from an embed page ready for HTTP download.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Media {
     pub url: String,
@@ -74,7 +72,6 @@ pub fn parse_mega_answer(json: &str) -> Result<String, String> {
 }
 
 /// Player tab parsed from a Mytsumi container runtime page.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MytsumiTab {
     pub label: String,
@@ -190,7 +187,6 @@ fn extract_videos_json(html: &str) -> Option<Vec<Server>> {
 /// Returns the entries of the `videos` array in page order as `Server`s,
 /// skipping entries without a valid string name/url or whose url is not `http`/`https`.
 /// Returns an empty vector when the array is missing or malformed. Never panics.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn parse_tioanime_servers(html: &str) -> Vec<Server> {
     extract_videos_json(html).unwrap_or_default()
 }
@@ -287,7 +283,6 @@ fn extract_jkanime_servers_json(html: &str) -> Option<Vec<Server>> {
 /// and returns valid http(s) servers in page order. Skips entries that fail to decode,
 /// are not valid UTF-8, or are not `http`/`https`. Returns an empty vector on missing
 /// or malformed inputs. Never panics.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn parse_jkanime_servers(html: &str) -> Vec<Server> {
     extract_jkanime_servers_json(html).unwrap_or_default()
 }
@@ -298,7 +293,6 @@ pub fn parse_jkanime_servers(html: &str) -> Vec<Server> {
 /// `mytsumi.com` (or a subdomain) and path is `/container.php`. Returns the URL with the
 /// query parameter `open=1` set (replacing an existing `open` or appending it), preserving
 /// other parameters in order. Returns `None` if no matching iframe is found.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn parse_animeyt_container_url(html: &str) -> Option<String> {
     static IFRAME_SELECTOR: OnceLock<Selector> = OnceLock::new();
     let selector = IFRAME_SELECTOR.get_or_init(|| {
@@ -369,7 +363,6 @@ fn parse_tab_quality(title: &str) -> Option<u32> {
 /// Finds every `button.mytsumi-tab[data-player-url]` in page order. Tabs with
 /// `data-player-kind="video"` are marked as direct video. Quality is parsed from the
 /// title attribute (`... · 720p` -> `Some(720)`). Skips tabs whose URL is not http(s).
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn parse_mytsumi_tabs(html: &str) -> Vec<MytsumiTab> {
     static TAB_SELECTOR: OnceLock<Selector> = OnceLock::new();
     let selector = TAB_SELECTOR.get_or_init(|| {
@@ -667,7 +660,6 @@ fn find_first_mp4_src(html: &str, base_url: &str) -> Option<String> {
 /// value whose URL ends in `.mp4` (case-insensitive, ignoring a query string).
 /// Resolves relative URLs against `embed_url` with `Url::join`.
 /// Returns `None` when nothing qualifies.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_yourupload(embed_html: &str, embed_url: &str) -> Option<Media> {
     let media_url = find_og_video(embed_html, embed_url)
         .or_else(|| find_first_mp4_file(embed_html, embed_url))?;
@@ -688,7 +680,6 @@ pub fn resolve_yourupload(embed_html: &str, embed_url: &str) -> Option<Media> {
 ///
 /// Searches for the first `src: "..."`/`src: '...'` property whose URL path ends in `.mp4`,
 /// resolved to an absolute http(s) URL. Returns `None` if no mp4 src is found.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_mp4upload(embed_html: &str, embed_url: &str) -> Option<Media> {
     let media_url = find_first_mp4_src(embed_html, embed_url)?;
     Some(Media {
@@ -703,7 +694,6 @@ pub fn resolve_mp4upload(embed_html: &str, embed_url: &str) -> Option<Media> {
 ///
 /// Finds the element with `id="downloadButton"` using scraper, validates that its `href`
 /// is an absolute http(s) URL hosted on `mediafire.com` or a subdomain.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_mediafire(page_html: &str, _page_url: &str) -> Option<Media> {
     static MEDIAFIRE_SELECTOR: OnceLock<Selector> = OnceLock::new();
     let selector = MEDIAFIRE_SELECTOR.get_or_init(|| {
@@ -792,7 +782,6 @@ fn find_last_streamtape_assignment(html: &str) -> Option<&str> {
 /// the parenthesised quoted string, applies chained `.substring(n)` calls in order (clamping safely
 /// on Unicode scalar boundaries), prepends `https:` if starting with `//`, and verifies the host
 /// is `streamtape.com` or a subdomain.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_streamtape(embed_html: &str) -> Option<Media> {
     let after_eq = find_last_streamtape_assignment(embed_html)?;
 
@@ -1066,7 +1055,6 @@ fn try_unpack(slice: &str) -> Option<String> {
 /// Finds the first `eval(function(p,a,c,k,e,d)` occurrence that parses correctly and executes
 /// the unpacking algorithm sequentially from highest index down to 0, matching `\b<token>\b`.
 /// Returns `None` if absent, malformed, or invalid (e.g. radix > 62 or count > 100,000). Never panics.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn unpack_packer(js: &str) -> Option<String> {
     if js.len() > 2 * 1024 * 1024 {
         return None;
@@ -1154,7 +1142,6 @@ fn extract_json_property_string(text: &str, key: &str) -> Option<String> {
 /// resolves them against `page_url`, filters for http(s) URLs whose path ends in `.m3u8`
 /// (case-insensitive, ignoring query parameters), and selects the first match in preference
 /// order `hls4` > `hls2` > `hls3`. Referer is `<scheme>://<host of page_url>/`.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_vidhide(embed_html: &str, page_url: &str) -> Option<Media> {
     let unpacked = unpack_packer(embed_html)?;
     let parsed_page = Url::parse(page_url).ok()?;
@@ -1237,7 +1224,6 @@ fn extract_mdcore_wurl(text: &str) -> Option<String> {
 /// Unpacks the Dean Edwards P.A.C.K.E.R. script, extracts `MDCore.wurl`, prepends `https:`
 /// if scheme-relative (`//`), resolves against `page_url`, and ensures the resolved URL
 /// is http(s) with path ending in `.mp4`. Referer is `<scheme>://<host of page_url>/`.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_mixdrop(embed_html: &str, page_url: &str) -> Option<Media> {
     let unpacked = unpack_packer(embed_html)?;
     let raw_wurl = extract_mdcore_wurl(&unpacked)?;
@@ -1294,7 +1280,6 @@ fn okru_video_rank(name: &str) -> u8 {
 /// Parses `data-options` on `[data-module="OKVideo"]`, reads `flashvars.metadata` (handling either
 /// a nested JSON string or object), and selects the highest ranked direct video from `videos`.
 /// Falls back to `hlsManifestUrl` when `videos` is empty or missing. Referer is `https://ok.ru/`.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_okru(embed_html: &str) -> Option<Media> {
     static OKVIDEO_SELECTOR: OnceLock<Option<Selector>> = OnceLock::new();
     let selector = OKVIDEO_SELECTOR
@@ -1368,81 +1353,97 @@ pub fn resolve_okru(embed_html: &str) -> Option<Media> {
     })
 }
 
-/// Returns the host identifier if the given server is supported for downloads.
-///
-/// Supports `"mp4upload"`, `"yourupload"`, `"mediafire"`, `"streamtape"`, and `"okru"`
-/// when the URL's host matches the domain or is a subdomain thereof.
-/// Also supports `"vidhide"` and `"mixdrop"` when the server name matches (case-insensitive, trimmed)
-/// and the URL is http(s), and `"voe"` by name or `voe.sx` domain.
-/// Domain-based matching takes priority over name-based matching.
-/// Netu/hqq (obfuscated token protocol) and unsupported hosts without extractor fixtures
-/// (e.g. StreamSB, Streamwish, Filemoon/Byse, Doodstream, 1Fichier) return `None`.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
-pub fn supported_host(server: &Server) -> Option<&'static str> {
-    let parsed = Url::parse(&server.url).ok()?;
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return None;
-    }
-    let host = parsed.host_str()?;
-    let host_lower = host.to_ascii_lowercase();
-    if host_lower == "mp4upload.com" || host_lower.ends_with(".mp4upload.com") {
-        Some("mp4upload")
-    } else if host_lower == "yourupload.com" || host_lower.ends_with(".yourupload.com") {
-        Some("yourupload")
-    } else if host_lower == "mediafire.com" || host_lower.ends_with(".mediafire.com") {
-        Some("mediafire")
-    } else if host_lower == "streamtape.com" || host_lower.ends_with(".streamtape.com") {
-        Some("streamtape")
-    } else if host_lower == "ok.ru" || host_lower.ends_with(".ok.ru") {
-        Some("okru")
-    } else if host_lower == "mega.nz" || host_lower.ends_with(".mega.nz") || host_lower == "mega.co.nz" {
-        parse_mega_link(&server.url).map(|_| "mega")
-    } else if host_lower == "vid.animehi.co" {
-        Some("animehi")
-    } else {
-        let name_lower = server.name.trim().to_ascii_lowercase();
-        if name_lower == "vidhide" {
-            Some("vidhide")
-        } else if name_lower == "mixdrop" {
-            Some("mixdrop")
-        } else if name_lower == "voe" || host_lower == "voe.sx" || host_lower.ends_with(".voe.sx") {
-            Some("voe")
-        } else {
-            None
+/// A video host the app downloads from. A new one is its resolver and its row in [`VIDEO_HOSTS`].
+struct VideoHost {
+    id: &'static str,
+    /// Recognised by these domains and their subdomains, whatever the page calls the server.
+    domains: &'static [&'static str],
+    /// The same, without subdomains.
+    exact_domains: &'static [&'static str],
+    /// The name pages give it, for the hosts that change domain all the time.
+    name: Option<&'static str>,
+    /// Looked at after every name.
+    last_domains: &'static [&'static str],
+    /// Lowest first; the order of the page decides between equals.
+    preference: u8,
+    /// Whether a link to it is one to a file. When it is not, nothing else is tried.
+    accepts: fn(&str) -> bool,
+    /// The file of its page, from the HTML and its address. `None` for Mega, which has no page to read.
+    resolve: Option<fn(&str, &str) -> Option<Media>>,
+}
+
+impl VideoHost {
+    const fn new(id: &'static str, preference: u8, resolve: fn(&str, &str) -> Option<Media>) -> Self {
+        VideoHost {
+            id,
+            domains: &[],
+            exact_domains: &[],
+            name: None,
+            last_domains: &[],
+            preference,
+            accepts: |_| true,
+            resolve: Some(resolve),
         }
     }
 }
 
-/// Priority rank for supported hosts: mp4upload (0), yourupload (1), mediafire (2),
-/// streamtape (3), mega (4, it limits how much one address downloads a day), okru (5)...
-fn host_preference(host: &str) -> u8 {
-    match host {
-        "mp4upload" => 0,
-        "yourupload" => 1,
-        "mediafire" => 2,
-        "streamtape" => 3,
-        "animehi" => 0,
-        "mega" => 4,
-        "okru" => 5,
-        "mixdrop" => 6,
-        "vidhide" => 7,
-        "voe" => 8,
-        _ => 255,
+/// Netu/hqq (obfuscated token protocol) and the hosts without an extractor (e.g. StreamSB,
+/// Streamwish, Filemoon/Byse, Doodstream, 1Fichier) are not here.
+const VIDEO_HOSTS: &[VideoHost] = &[
+    VideoHost { domains: &["mp4upload.com"], ..VideoHost::new("mp4upload", 0, resolve_mp4upload) },
+    VideoHost { exact_domains: &["vid.animehi.co"], ..VideoHost::new("animehi", 0, resolve_video_tag) },
+    VideoHost { domains: &["yourupload.com"], ..VideoHost::new("yourupload", 1, resolve_yourupload) },
+    VideoHost { domains: &["mediafire.com"], ..VideoHost::new("mediafire", 2, resolve_mediafire) },
+    VideoHost { domains: &["streamtape.com"], ..VideoHost::new("streamtape", 3, |html, _| resolve_streamtape(html)) },
+    // It limits how much one address downloads a day.
+    VideoHost {
+        id: "mega",
+        domains: &["mega.nz"],
+        exact_domains: &["mega.co.nz"],
+        name: None,
+        last_domains: &[],
+        preference: 4,
+        accepts: |url| parse_mega_link(url).is_some(),
+        resolve: None,
+    },
+    VideoHost { domains: &["ok.ru"], ..VideoHost::new("okru", 5, |html, _| resolve_okru(html)) },
+    VideoHost { name: Some("mixdrop"), ..VideoHost::new("mixdrop", 6, resolve_mixdrop) },
+    VideoHost { name: Some("vidhide"), ..VideoHost::new("vidhide", 7, resolve_vidhide) },
+    VideoHost { name: Some("voe"), last_domains: &["voe.sx"], ..VideoHost::new("voe", 8, resolve_voe) },
+];
+
+fn video_host(server: &Server) -> Option<&'static VideoHost> {
+    let parsed = Url::parse(&server.url).ok()?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return None;
     }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let on = |domains: &[&str]| domains.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")));
+    let name = server.name.trim().to_ascii_lowercase();
+    let mut hosts = VIDEO_HOSTS.iter();
+    hosts
+        .clone()
+        .find(|h| on(h.domains) || h.exact_domains.contains(&host.as_str()))
+        .or_else(|| hosts.clone().find(|h| h.name == Some(name.as_str())))
+        .or_else(|| hosts.find(|h| on(h.last_domains)))
+        .filter(|h| (h.accepts)(&server.url))
+}
+
+/// The id of the host of `server`, when the app can download from it.
+pub fn supported_host(server: &Server) -> Option<&'static str> {
+    video_host(server).map(|h| h.id)
 }
 
 /// Filters a list of servers down to those on supported hosts, ordering by host preference
-/// first (`mp4upload` > `yourupload` > `mediafire` > `streamtape` > `okru` > `mixdrop` > `vidhide`)
-/// and page order second, deduplicating by URL (keeping the first occurrence).
-#[allow(dead_code)] // Consumed by download supervisor in later stages
+/// first and page order second, deduplicating by URL (keeping the first occurrence).
 pub fn candidates(servers: &[Server]) -> Vec<Server> {
     let mut seen_urls = HashSet::new();
     let mut collected: Vec<(u8, usize, Server)> = Vec::new();
 
     for (idx, server) in servers.iter().enumerate() {
-        if let Some(host) = supported_host(server) {
+        if let Some(host) = video_host(server) {
             if seen_urls.insert(server.url.as_str()) {
-                collected.push((host_preference(host), idx, server.clone()));
+                collected.push((host.preference, idx, server.clone()));
             }
         }
     }
@@ -1452,20 +1453,9 @@ pub fn candidates(servers: &[Server]) -> Vec<Server> {
 }
 
 /// Dispatches to the host-specific resolver based on the host identifier.
-#[allow(dead_code)] // Consumed by download supervisor in later stages
 pub fn resolve_from_page(host: &str, page_html: &str, page_url: &str) -> Option<Media> {
-    match host {
-        "yourupload" => resolve_yourupload(page_html, page_url),
-        "mp4upload" => resolve_mp4upload(page_html, page_url),
-        "mediafire" => resolve_mediafire(page_html, page_url),
-        "streamtape" => resolve_streamtape(page_html),
-        "okru" => resolve_okru(page_html),
-        "mixdrop" => resolve_mixdrop(page_html, page_url),
-        "vidhide" => resolve_vidhide(page_html, page_url),
-        "voe" => resolve_voe(page_html, page_url),
-        "animehi" => resolve_video_tag(page_html, page_url),
-        _ => None,
-    }
+    let resolve = VIDEO_HOSTS.iter().find(|h| h.id == host)?.resolve?;
+    resolve(page_html, page_url)
 }
 
 /// A page with a plain `<video>`: its first mp4.
@@ -1482,7 +1472,6 @@ fn resolve_video_tag(page_html: &str, page_url: &str) -> Option<Media> {
 /// domain that currently serves it (`window.location.href = 'https://...'`).
 /// Returns that target so the caller can fetch it; the first http(s) URL after
 /// the assignment wins, a bare `localStorage` branch is ignored.
-#[allow(dead_code)] // Consumed by the download command layer
 pub fn voe_redirect_target(html: &str) -> Option<String> {
     let marker = "window.location.href";
     let mut from = 0;
@@ -1538,7 +1527,6 @@ fn voe_decode_blob(blob: &str) -> Option<serde_json::Value> {
 /// `<script type="application/json">` holding one obfuscated string. The decoded
 /// JSON names the HLS playlist in `source` (and sometimes a direct file in
 /// `direct_access_url`). HLS is preferred, as the player does.
-#[allow(dead_code)] // Consumed by the download command layer
 pub fn resolve_voe(page_html: &str, page_url: &str) -> Option<Media> {
     static SCRIPT_SELECTOR: OnceLock<Selector> = OnceLock::new();
     let selector = SCRIPT_SELECTOR.get_or_init(|| {
@@ -1579,7 +1567,6 @@ fn origin_of(url: &str) -> Option<String> {
 /// `data-src` attribute holding the BASE64 of an http(s) embed URL (the visible
 /// label is a generic "OPCIÓN N", so the host decides what can be downloaded).
 /// Page order, duplicates by URL dropped. Never panics.
-#[allow(dead_code)] // Consumed by the download command layer
 pub fn parse_animeflv_servers(html: &str) -> Vec<Server> {
     use base64::Engine;
     static SELECTOR: OnceLock<Selector> = OnceLock::new();
@@ -1906,6 +1893,49 @@ mod tests {
                 name: "Valid".to_string(),
                 url: "https://example.com/2".to_string(),
             }]
+        );
+    }
+
+    #[test]
+    fn a_host_goes_by_its_domain_then_the_name_then_voe() {
+        let host = |name: &str, url: &str| supported_host(&Server { name: name.into(), url: url.into() });
+        for (name, url, expected) in [
+            // The domain wins over the name.
+            ("vidhide", "https://www.mp4upload.com/embed-x.html", Some("mp4upload")),
+            ("voe", "https://ok.ru/videoembed/1", Some("okru")),
+            (" MixDrop ", "https://any.example/e/1", Some("mixdrop")),
+            ("vidhide", "https://voe.sx/e/1", Some("vidhide")),
+            ("x", "https://voe.sx/e/1", Some("voe")),
+            ("x", "https://a.voe.sx/e/1", Some("voe")),
+            ("VOE", "https://any.example/e/1", Some("voe")),
+            // No subdomains here.
+            ("x", "https://vid.animehi.co/e/1", Some("animehi")),
+            ("x", "https://a.vid.animehi.co/e/1", None),
+            ("x", "https://a.mega.co.nz/#!abc", None),
+            // A bad Mega link is not looked at by its name.
+            ("voe", "https://mega.nz/folder", None),
+            ("x", "https://notmp4upload.com/e/1", None),
+            ("voe", "ftp://any.example/e/1", None),
+        ] {
+            assert_eq!(host(name, url), expected, "{name} {url}");
+        }
+    }
+
+    #[test]
+    fn every_host_is_complete() {
+        for (i, host) in VIDEO_HOSTS.iter().enumerate() {
+            assert!(!VIDEO_HOSTS[..i].iter().any(|h| h.id == host.id), "{} twice", host.id);
+            let known_by = host.domains.len() + host.exact_domains.len() + usize::from(host.name.is_some());
+            assert!(known_by > 0, "nothing leads to {}", host.id);
+            assert_eq!(host.resolve.is_none(), host.id == "mega", "{}", host.id);
+        }
+        let order: Vec<_> = VIDEO_HOSTS.iter().map(|h| (h.preference, h.id)).collect();
+        assert_eq!(
+            order,
+            [
+                (0, "mp4upload"), (0, "animehi"), (1, "yourupload"), (2, "mediafire"), (3, "streamtape"),
+                (4, "mega"), (5, "okru"), (6, "mixdrop"), (7, "vidhide"), (8, "voe"),
+            ]
         );
     }
 

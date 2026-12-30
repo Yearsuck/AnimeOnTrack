@@ -25,19 +25,9 @@ const MAX_FEED_PAGES: usize = 40;
 const MAX_SEARCH_TITLES: usize = 3;
 
 static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+    crate::safe_http::client_builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
         .build()
         .expect("failed to build reqwest client for MangaDex")
 });
@@ -609,15 +599,17 @@ pub(crate) fn parse_at_home_pages(body: &str) -> Result<PageList> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MangaDex;
 
-impl MangaDex {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
 impl MangaSource for MangaDex {
     fn id(&self) -> &'static str {
         "mangadex"
+    }
+
+    fn language(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_id(id)
     }
 
     /// MangaDex entries carry their AniList id, which decides; the few without one go by title.
@@ -954,7 +946,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_ids_error_without_request() {
-        let dex = MangaDex::new();
+        let dex = MangaDex;
         assert!(dex.pages("../x").await.is_err());
         assert!(dex.chapters("../x", &["en".to_string()]).await.is_err());
 

@@ -1,18 +1,10 @@
-import { useState } from "react";
-import {
-  deleteSeries,
-  linkCatalogSeries,
-  promoteDiscarded,
-  reclassifySeries,
-  setBacklogStatus,
-  startWatching,
-} from "../../../api";
 import { useT } from "../../../i18n";
 import { isUnlinkedCatalogRow } from "../../../lib/catalogLink";
 import { PosterCard, posterMetaLine } from "../../../components/PosterCard";
 import type { Series } from "../../../types";
 import { OverflowMenu } from "../components";
 import type { ListTab, ListasEntry } from "./types";
+import { useListActions } from "./useListActions";
 
 export interface ListasCardProps {
   entry: ListasEntry;
@@ -40,34 +32,7 @@ export function ListasCard({
   const { series, meta } = entry;
   const unlinked = isUnlinkedCatalogRow(series);
 
-  const [starting, setStarting] = useState(false);
-  const [linking, setLinking] = useState(false);
-  const [noMatch, setNoMatch] = useState(false);
-
-  const handleStartWatching = async () => {
-    setStarting(true);
-    setNoMatch(false);
-    try {
-      const outcome = await startWatching(series.id);
-      if (outcome.type === "NoMatch") {
-        setNoMatch(true);
-      } else {
-        onChanged();
-      }
-    } finally {
-      setStarting(false);
-    }
-  };
-
-  const handleRetryLink = async () => {
-    setLinking(true);
-    try {
-      await linkCatalogSeries(series.id);
-    } finally {
-      setLinking(false);
-      onChanged();
-    }
-  };
+  const actions = useListActions(series, onChanged);
 
   const airing = meta?.status === "RELEASING" || series.is_airing;
   const metaLine = posterMetaLine(t, {
@@ -81,19 +46,16 @@ export function ListasCard({
       <button
         type="button"
         className="btn btn-sm btn-primary"
-        disabled={starting || linking}
-        onClick={handleStartWatching}
+        disabled={actions.starting || actions.linking}
+        onClick={actions.start}
       >
-        {starting ? t("common.saving") : t("discover.startWatching")}
+        {actions.starting ? t("common.saving") : t("discover.startWatching")}
       </button>
     ) : activeTab === "discarded" ? (
       <button
         type="button"
         className="btn btn-sm btn-primary"
-        onClick={async () => {
-          await promoteDiscarded(series.id);
-          onChanged();
-        }}
+        onClick={actions.recoverDiscarded}
       >
         {t("discover.moveToWant")}
       </button>
@@ -101,10 +63,7 @@ export function ListasCard({
       <button
         type="button"
         className="btn btn-sm"
-        onClick={async () => {
-          await reclassifySeries(series.id, "None");
-          onChanged();
-        }}
+        onClick={actions.removeFromLists}
       >
         {t("discover.markUnwatched")}
       </button>
@@ -118,10 +77,7 @@ export function ListasCard({
           ? [
               {
                 label: t("discover.discard"),
-                onClick: async () => {
-                  await setBacklogStatus(series.id, "discarded");
-                  onChanged();
-                },
+                onClick: actions.discard,
               },
             ]
           : []),
@@ -129,18 +85,15 @@ export function ListasCard({
           ? [
               {
                 label: t("discover.moveToWantFromWatched"),
-                onClick: async () => {
-                  await reclassifySeries(series.id, "Want");
-                  onChanged();
-                },
+                onClick: actions.moveToWant,
               },
             ]
           : []),
         ...(unlinked
           ? [
               {
-                label: linking ? t("discover.searchingBtn") : t("discover.searchOnSite"),
-                onClick: handleRetryLink,
+                label: actions.linking ? t("discover.searchingBtn") : t("discover.searchOnSite"),
+                onClick: actions.retryLink,
               },
             ]
           : []),
@@ -153,10 +106,7 @@ export function ListasCard({
               {
                 label: t("discover.removeFromList"),
                 danger: true,
-                onClick: async () => {
-                  await reclassifySeries(series.id, "None");
-                  onChanged();
-                },
+                onClick: actions.removeFromLists,
               },
             ]
           : []),
@@ -165,10 +115,7 @@ export function ListasCard({
               {
                 label: t("discover.deleteCompletely"),
                 danger: true,
-                onClick: async () => {
-                  await deleteSeries(series.id);
-                  onChanged();
-                },
+                onClick: actions.deleteCompletely,
               },
             ]
           : []),
@@ -189,7 +136,7 @@ export function ListasCard({
       corner={menu}
       action={action}
       footer={
-        noMatch ? <div className="text-danger text-xs">{t("discover.notFoundInSite")}</div> : null
+        actions.noMatch ? <div className="text-danger text-xs">{t("discover.notFoundInSite")}</div> : null
       }
     />
   );

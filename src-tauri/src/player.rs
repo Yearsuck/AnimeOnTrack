@@ -7,12 +7,6 @@ use tauri_plugin_opener::OpenerExt;
 /// Strategy for "watching" an episode (or opening an info page). Swappable so
 /// a future EmbeddedPlayer can implement the same trait.
 pub trait EpisodePlayer {
-    #[allow(dead_code)]
-    fn open(&self, app: &AppHandle, episode: &Episode) -> Result<()> {
-        self.open_with_options(app, episode, None, false, false, false)
-    }
-
-
     fn open_with_options(
         &self,
         app: &AppHandle,

@@ -2,7 +2,7 @@
 
 use super::manga_undo::{keep_for_undo, Before};
 use super::*;
-use crate::anilist::manga::{search_manga, CatalogManga};
+use crate::anilist::manga::CatalogManga;
 use crate::anilist::manga_genres::fetch_manga_tags;
 use super::manga_novels::{fill_novel_totals, store_novel_totals};
 use crate::db::SourceLink;
@@ -620,11 +620,6 @@ async fn search_titled(state: &AppState, ids: &[i64]) {
 }
 
 #[tauri::command]
-pub async fn manga_search(query: String) -> Result<Vec<CatalogManga>, String> {
-    search_manga(&query).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 pub async fn manga_follow(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1014,6 +1009,14 @@ mod tests {
     impl MangaSource for Fake {
         fn id(&self) -> &'static str {
             self.kind.id()
+        }
+
+        fn language(&self) -> Option<&'static str> {
+            self.kind.language()
+        }
+
+        fn validate_id(&self, id: &str) -> anyhow::Result<()> {
+            self.kind.validate_id(id)
         }
 
         async fn find(&self, _: &Wanted) -> anyhow::Result<Option<SourceManga>> {

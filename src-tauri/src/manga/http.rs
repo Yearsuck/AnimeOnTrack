@@ -9,24 +9,13 @@ use anyhow::{anyhow, Result as AnyResult};
 use super::source::status_error;
 use crate::cover_cache::check_payload_limit;
 use crate::retry::{retry_with_hint, RetryPolicy};
-use crate::scraper_engine::is_safe_external_url;
 
 const USER_AGENT: &str = concat!("AnimeOnTrack/", env!("CARGO_PKG_VERSION"));
 
 static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+    crate::safe_http::client_builder()
         .user_agent(USER_AGENT)
         .connect_timeout(Duration::from_secs(8))
-        .dns_resolver(crate::safe_dns::PublicResolver::shared())
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 5 {
-                attempt.error("too many redirects")
-            } else if !is_safe_external_url(attempt.url().as_str()) {
-                attempt.error("unsafe redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
         .build()
         .expect("failed to build reqwest client for the manga sources")
 });

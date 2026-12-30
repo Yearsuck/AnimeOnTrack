@@ -1,10 +1,27 @@
-use super::{slug_from_url, text_of, SiteAdapter};
+use super::{absolute, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::parse_animeflv_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
 use scraper::{Html, Selector};
 use std::collections::{HashMap, HashSet};
 
 pub struct AnimeflvAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "animeflv",
+    name: "AnimeFLV",
+    default_base_url: "https://animeflv.or.at",
+    domain: "animeflv.or.at",
+    adapter: &AnimeflvAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#load <", "#iframePoster <"],
+        switchers: &[".server-frames"],
+        server_buttons: Some(".server-frames button"),
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads::from_servers(parse_animeflv_servers)),
+};
 
 // Selectors confirmed against real captured HTML (src-tauri/tests/fixtures,
 // captured live 2026-10-14 against https://animeflv.or.at/ — WordPress-based
@@ -42,19 +59,10 @@ pub struct AnimeflvAdapter;
 //   and `img`. Cards are scoped strictly to `.search-series-grid` to ensure sidebar airing items
 //   never leak into search results. An empty search result page displays `.no-results` inside
 //   `.search-series-grid`, returning `Ok(vec![])`. A page lacking `.search-series-grid` returns `Err`.
-//
-// - Genre-archive methods: AnimeFLV does not have a separate finished-vs-ongoing genre archive;
-//   all five genre-archive methods rely on the trait's default implementations.
 const BASE: &str = "https://animeflv.or.at";
 
-fn abs(path: &str) -> String {
-    if path.starts_with("http://") || path.starts_with("https://") {
-        path.to_string()
-    } else if let Some(stripped) = path.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{path}")
-    }
+fn abs(url: &str) -> String {
+    absolute(BASE, url)
 }
 
 /// Extract a series poster from the AnimeFLV detail page: the WordPress theme's
@@ -253,6 +261,13 @@ impl SiteAdapter for AnimeflvAdapter {
 
     fn parse_series(&self, html: &str) -> Result<Vec<Episode>> {
         let doc = Html::parse_document(html);
+        // The site sends the address of a show it does not have to an episode of one with a
+        // similar name (`/anime/grand-blue` to the first of season 3), whose page also carries a
+        // list: the episodes of another show.
+        let episode_page = Selector::parse("body.single").map_err(|e| anyhow::anyhow!("invalid selector: {e}"))?;
+        if doc.select(&episode_page).next().is_some() {
+            anyhow::bail!("this is the page of an episode, not of a series");
+        }
         let script_sel = Selector::parse("script.animeflv-episodes-data")
             .map_err(|e| anyhow::anyhow!("invalid selector: {e}"))?;
         let script_el = doc.select(&script_sel).next().ok_or_else(|| {
@@ -520,6 +535,13 @@ mod tests {
     }
 
     #[test]
+    fn the_page_of_an_episode_is_not_a_series() {
+        let html = include_str!("../../tests/fixtures/animeflv_episode.html");
+        assert!(html.contains("animeflv-episodes-data"), "it has a list too");
+        assert!(AnimeflvAdapter.parse_series(html).is_err());
+    }
+
+    #[test]
     fn parses_series_synthetic_cases() {
         // Float episode number: 12.5 -> "12.5"
         let html_float = r#"<html><head></head><body>
@@ -678,13 +700,4 @@ mod tests {
         assert!(err.is_err(), "page lacking .search-series-grid must return Err");
     }
 
-    #[test]
-    fn genre_archive_methods_use_the_trait_defaults() {
-        let a = AnimeflvAdapter;
-        assert_eq!(a.genre_list_url("https://animeflv.or.at"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://animeflv.or.at", "accion", 1), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
-    }
 }

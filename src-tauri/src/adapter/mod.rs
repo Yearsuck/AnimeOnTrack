@@ -1,5 +1,7 @@
+use crate::download_sources::Server;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
+use std::time::Duration;
 
 pub mod animeflv;
 pub mod animefenix;
@@ -12,51 +14,96 @@ pub mod jkanime;
 pub mod monoschinos;
 pub mod tioanime;
 
-/// Static metadata for one supported site — never the base URL (that changes
-/// with every mirror); `id` is the stable slug stored in `sources.site_id`
-/// and the per-site `mirror_urls:{id}` settings key.
+/// Everything the app knows about one supported site. Each one is the `SITE` of its adapter's
+/// file, and a new site is that file plus its line in [`SITES`].
+///
+/// "Which site is this URL of" has a different answer for the viewer, the downloads and the page
+/// requests (mirrors count or not), so each of them does its own matching over these values.
 pub struct SiteInfo {
+    /// The stable slug stored in `sources.site_id` and in the per-site `mirror_urls:{id}` settings
+    /// key. Never the base URL, which changes with every mirror.
     pub id: &'static str,
     pub name: &'static str,
     pub default_base_url: &'static str,
+    /// The domain without subdomains: the ad blocker always lets it through, and an episode link
+    /// is read for its download only on it.
+    pub domain: &'static str,
+    pub adapter: &'static dyn SiteAdapter,
+    /// Space between two requests to the site or to a mirror of it.
+    pub request_gap: Duration,
+    pub viewer: Viewer,
+    /// `None` while the app cannot read the players of its episode pages.
+    pub downloads: Option<Downloads>,
 }
 
-/// Every site the app knows about, in the order the Settings selector shows
-/// them. Adding an entry here does NOT by itself make the site usable —
-/// `adapter_for` must also return a real adapter for its `id`, otherwise it's
-/// listed but inert.
-pub fn all_sites() -> &'static [SiteInfo] {
-    &[
-        SiteInfo { id: "animeytx", name: "AnimeYT", default_base_url: "https://animeyt.cc" },
-        SiteInfo { id: "tioanime", name: "TioAnime", default_base_url: "https://tioanime.com" },
-        SiteInfo { id: "animeflv", name: "AnimeFLV", default_base_url: "https://animeflv.or.at" },
-        SiteInfo { id: "jkanime", name: "JKanime", default_base_url: "https://jkanime.net" },
-        SiteInfo { id: "gogoanime", name: "GogoAnime", default_base_url: "https://gogoanime.by" },
-        SiteInfo { id: "animeland", name: "AnimeLand", default_base_url: "https://w7.animeland.tv" },
-        SiteInfo { id: "aniwaves", name: "Aniwaves", default_base_url: "https://aniwaves.pro" },
-        SiteInfo { id: "monoschinos", name: "MonosChinos", default_base_url: "https://monoschinos.st" },
-        SiteInfo { id: "animefenix", name: "AnimeFenix", default_base_url: "https://animefenix.com.co" },
-        SiteInfo { id: "animoratv", name: "AnimoraTV", default_base_url: "https://www.animoratv.com" },
-    ]
+/// What most sites take without complaint.
+pub const REQUEST_GAP: Duration = Duration::from_millis(80);
+
+/// What the clean player looks for in an episode page. A selector ending in `<` means "the parent
+/// of the first match" (used when only a child, e.g. an iframe, is identifiable).
+pub struct Viewer {
+    /// Candidate player roots, tried in order; first one with a real size wins.
+    pub players: &'static [&'static str],
+    /// Server / mirror switcher roots that stay visible (docked at the bottom).
+    pub switchers: &'static [&'static str],
+    /// The buttons that change server, on the sites with several of them that have a name. Not the
+    /// whole switcher: it can also hold "next episode" or "autoplay", which must never be pressed
+    /// by itself.
+    pub server_buttons: Option<&'static str>,
+    /// The player is rendered client-side, so the stored episode fixture does
+    /// not contain it (used by the fixture tests only); `anchor` is a selector that IS in the fixture instead.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub dynamic: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub anchor: &'static str,
 }
 
-/// Look up the adapter for a stable site slug (`sources.site_id`). `None`
-/// means either an unknown id or a site listed in `all_sites()` whose
-/// adapter hasn't landed yet.
-pub fn adapter_for(site_id: &str) -> Option<Box<dyn SiteAdapter>> {
-    match site_id {
-        "animeytx" => Some(Box::new(animeytx::AnimeytxAdapter)),
-        "tioanime" => Some(Box::new(tioanime::TioanimeAdapter)),
-        "animeflv" => Some(Box::new(animeflv::AnimeflvAdapter)),
-        "jkanime" => Some(Box::new(jkanime::JkanimeAdapter)),
-        "gogoanime" => Some(Box::new(gogoanime::GogoanimeAdapter)),
-        "animeland" => Some(Box::new(animeland::AnimelandAdapter)),
-        "aniwaves" => Some(Box::new(aniwaves::AniwavesAdapter)),
-        "monoschinos" => Some(Box::new(monoschinos::MonoschinosAdapter)),
-        "animefenix" => Some(Box::new(animefenix::AnimefenixAdapter)),
-        "animoratv" => Some(Box::new(animoratv::AnimoratvAdapter)),
-        _ => None,
+impl Viewer {
+    /// The base of the others.
+    const NONE: Viewer = Viewer { players: &[], switchers: &[], server_buttons: None, dynamic: false, anchor: "" };
+}
+
+/// How the downloader reads the episode pages of a site.
+pub struct Downloads {
+    /// Domains of the same site besides [`SiteInfo::domain`].
+    pub other_domains: &'static [&'static str],
+    /// The players an episode page fetched without running scripts already names.
+    pub servers: fn(&str) -> Vec<Server>,
+    /// The page counts as read only when it names a player the app can use, not just any.
+    pub only_supported: bool,
+    /// The address of a page that lists more servers and, often, the video itself.
+    pub container: Option<fn(&str) -> Option<String>>,
+    /// The address of the site's one player: there are no servers to choose from.
+    pub own_player: Option<fn(&str) -> Option<String>>,
+}
+
+impl Downloads {
+    const fn from_servers(servers: fn(&str) -> Vec<Server>) -> Self {
+        Downloads { other_domains: &[], servers, only_supported: false, container: None, own_player: None }
     }
+}
+
+/// In the order the Settings selector shows them.
+static SITES: [SiteInfo; 10] = [
+    animeytx::SITE,
+    tioanime::SITE,
+    animeflv::SITE,
+    jkanime::SITE,
+    gogoanime::SITE,
+    animeland::SITE,
+    aniwaves::SITE,
+    monoschinos::SITE,
+    animefenix::SITE,
+    animoratv::SITE,
+];
+
+pub fn all_sites() -> &'static [SiteInfo] {
+    &SITES
+}
+
+/// The adapter of a stable site slug (`sources.site_id`), `None` for an unknown one.
+pub fn adapter_for(site_id: &str) -> Option<&'static dyn SiteAdapter> {
+    all_sites().iter().find(|s| s.id == site_id).map(|s| s.adapter)
 }
 
 /// A site-specific parser. HTML is fetched by the scraper engine; the adapter
@@ -79,51 +126,9 @@ pub trait SiteAdapter: Send + Sync {
     /// Parse a series page HTML into its episodes (id/series_id/seen unset).
     fn parse_series(&self, html: &str) -> Result<Vec<Episode>>;
 
-    /// Homepage URL — there is no dedicated "all genres" index page on this
-    /// site, so genre discovery scrapes whatever links the homepage has.
-    ///
-    /// Genre-archive method (see the other four below): default `""` for
-    /// sites with no such archive.
-    fn genre_list_url(&self, _base_url: &str) -> String {
-        String::new()
-    }
-    /// `(slug, display_name)` pairs from `a[href*="/genres/"]`, deduped by
-    /// slug (the homepage links to a genre many times over: once per series
-    /// card plus its own nav).
-    ///
-    /// Genre-archive method: default `Ok(vec![])` for sites with no genre
-    /// archive at all — see the trait-level doc comment on why these five
-    /// have default impls instead of being required.
-    fn parse_genre_list(&self, _html: &str) -> Result<Vec<(String, String)>> {
-        Ok(vec![])
-    }
-    /// `page=1` maps to the bare `/genres/{slug}/` (no `/page/1/` suffix) —
-    /// confirmed that's how the site's own pagination links behave.
-    ///
-    /// Genre-archive method: default `""`.
-    fn genre_page_url(&self, _base_url: &str, _genre_slug: &str, _page: u32) -> String {
-        String::new()
-    }
-    /// Cards from a genre-listing page, filtered to only those carrying a
-    /// `.status.Completed` div (the finished/not-finished signal — ongoing
-    /// cards don't have a `.status` div at all, rather than a different
-    /// class value).
-    ///
-    /// Genre-archive method: default `Ok(vec![])`.
-    fn parse_finished_page(&self, _html: &str) -> Result<Vec<FinishedCard>> {
-        Ok(vec![])
-    }
-    /// Highest page number found in `.pagination`, or 1 if there's no
-    /// pagination element at all (a genre with a single page of results).
-    ///
-    /// Genre-archive method: default `1`.
-    fn parse_pagination_last_page(&self, _html: &str) -> u32 {
-        1
-    }
     /// Full genre tag list, authoritative type, and synopsis from a series
     /// detail page (`/tv/{slug}/`) — this is the only place a series'
-    /// *complete* genre set is available; listing cards only imply the
-    /// genre archive they were found under.
+    /// *complete* genre set is available.
     fn parse_series_detail(&self, html: &str) -> Result<SeriesDetail>;
 
     /// Search-results URL for a free-text query (URL-encoded by the impl).
@@ -159,13 +164,48 @@ pub trait SiteAdapter: Send + Sync {
 // exactly what let the `digits_in` bug below (see its own doc comment) go
 // unfixed in three places at once, and is the same root cause the
 // URL-staleness bug in `commands::scan::rebase_to_mirror`'s doc comment
-// describes for `abs()`. One copy here, used by every adapter via
-// `use super::{digits_in, slug_from_url, text_of};`.
+// describes for `abs()`. One copy here, used by every adapter.
 
 /// The last path segment of a URL, with any trailing slash removed — the
 /// site's own slug for a series/episode.
 pub(crate) fn slug_from_url(url: &str) -> String {
     url.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string()
+}
+
+/// An address as it appears in a page, resolved against the site's `base`. A protocol-relative
+/// one (`//cdn.example/x.jpg`) keeps its own host.
+pub(crate) fn absolute(base: &str, url: &str) -> String {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        url.to_string()
+    } else if let Some(rest) = url.strip_prefix("//") {
+        format!("https://{rest}")
+    } else {
+        format!("{base}/{}", url.strip_prefix('/').unwrap_or(url))
+    }
+}
+
+/// Sort ascending by episode number, comparing numerically where possible, one row per number.
+pub(crate) fn sort_and_dedup(episodes: &mut Vec<Episode>) {
+    let value = |e: &Episode| e.number.parse::<f64>().unwrap_or(f64::MAX);
+    episodes.sort_by(|a, b| value(a).total_cmp(&value(b)).then_with(|| a.number.cmp(&b.number)));
+    episodes.dedup_by(|a, b| a.number == b.number);
+}
+
+/// Title and URL of a card: the link's `title`, else the text of `title_sel`, else the slug.
+pub(crate) fn card_link(
+    card: scraper::ElementRef,
+    link_sel: &scraper::Selector,
+    title_sel: &scraper::Selector,
+) -> Option<(String, String)> {
+    let link = card.select(link_sel).next()?.value();
+    let url = link.attr("href")?.to_string();
+    let title = link
+        .attr("title")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| text_of(card, title_sel))
+        .unwrap_or_else(|| slug_from_url(&url));
+    Some((title, url))
 }
 
 /// First element matching `sel` under `el`, as trimmed text — `None` if
@@ -269,20 +309,6 @@ mod helper_tests {
     }
 }
 
-// The five genre-archive methods above (`genre_list_url`, `parse_genre_list`,
-// `genre_page_url`, `parse_finished_page`, `parse_pagination_last_page`)
-// exist because AnimeYT has genre archives with a `.status.Completed`
-// finished/not-finished marker on listing cards. They are ONLY consumed by
-// `discover_swipe_card`/`decide_swipe` (commands.rs), which the catalog-swipe
-// work already disconnected from the UI — the swipe deck now reads the local
-// AniList catalog, not a live site scrape. A site with no equivalent
-// "genre archive" concept (most sites: episode list + search only) should
-// just not override these; contorting a site's real layout to fake a genre
-// archive would be worse than admitting the concept doesn't apply there.
-// (Removing these five from the trait outright, now that the swipe-from-site
-// path is confirmed dead, is a follow-up cleanup — not done here to keep this
-// change a pure additive refactor.)
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,48 +324,24 @@ mod tests {
     }
 
     #[test]
-    fn all_sites_ids_are_unique_and_every_id_is_a_valid_lookup_or_not_yet_landed() {
-        let sites = all_sites();
-        let mut ids: Vec<&str> = sites.iter().map(|s| s.id).collect();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), sites.len(), "duplicate site id in all_sites()");
-        assert!(!sites.is_empty());
-    }
-
-    /// A trait object built from the genre-archive-less default impls must
-    /// behave like "no genre archive" everywhere those methods are consulted
-    /// — a struct that implements only the required methods proves the
-    /// defaults compile and return the documented values.
-    struct BareAdapter;
-    impl SiteAdapter for BareAdapter {
-        fn airing_url(&self, base_url: &str) -> String {
-            format!("{base_url}/airing")
-        }
-        fn parse_airing(&self, _html: &str) -> Result<Vec<Series>> {
-            Ok(vec![])
-        }
-        fn parse_series(&self, _html: &str) -> Result<Vec<Episode>> {
-            Ok(vec![])
-        }
-        fn parse_series_detail(&self, _html: &str) -> Result<SeriesDetail> {
-            Ok(SeriesDetail { genres: vec![], kind: None, synopsis: None })
-        }
-        fn search_url(&self, base_url: &str, query: &str) -> String {
-            format!("{base_url}/search?q={query}")
-        }
-        fn parse_search_results(&self, _html: &str) -> Result<Vec<FinishedCard>> {
-            Ok(vec![])
+    fn every_site_is_complete() {
+        for (i, site) in all_sites().iter().enumerate() {
+            assert!(!all_sites()[..i].iter().any(|s| s.id == site.id), "{} twice", site.id);
+            let url = url::Url::parse(site.default_base_url).unwrap();
+            let host = url.host_str().unwrap();
+            assert!(host == site.domain || host.ends_with(&format!(".{}", site.domain)), "{} is not on {}", site.id, site.domain);
+            assert!(site.adapter.airing_url(site.default_base_url).starts_with("https://"), "{}", site.id);
         }
     }
 
     #[test]
-    fn genre_archive_methods_default_to_empty_and_page_one() {
-        let a = BareAdapter;
-        assert_eq!(a.genre_list_url("https://x"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://x", "slug", 2), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<crate::models::FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
+    fn what_differs_between_sites() {
+        let ids = |which: fn(&SiteInfo) -> bool| all_sites().iter().filter(|s| which(s)).map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!(ids(|s| s.request_gap != REQUEST_GAP), ["jkanime"]);
+        assert_eq!(ids(|s| s.downloads.is_none()), ["animeland", "aniwaves", "animoratv"]);
+        assert_eq!(ids(|s| s.downloads.as_ref().is_some_and(|d| d.only_supported)), ["animeytx", "animefenix"]);
+        assert_eq!(ids(|s| s.downloads.as_ref().is_some_and(|d| d.container.is_some())), ["animeytx"]);
+        assert_eq!(ids(|s| s.downloads.as_ref().is_some_and(|d| d.own_player.is_some())), ["gogoanime"]);
+        assert_eq!(ids(|s| s.viewer.server_buttons.is_some()), ["tioanime", "animeflv", "jkanime", "monoschinos"]);
     }
 }

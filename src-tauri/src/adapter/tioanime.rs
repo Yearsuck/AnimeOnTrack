@@ -1,9 +1,26 @@
-use super::{digits_in, slug_from_url, text_of, SiteAdapter};
+use super::{absolute, digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use crate::download_sources::parse_tioanime_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
 use scraper::{Html, Selector};
 
 pub struct TioanimeAdapter;
+
+pub const SITE: SiteInfo = SiteInfo {
+    id: "tioanime",
+    name: "TioAnime",
+    default_base_url: "https://tioanime.com",
+    domain: "tioanime.com",
+    adapter: &TioanimeAdapter,
+    request_gap: REQUEST_GAP,
+    viewer: Viewer {
+        players: &["#video-container"],
+        switchers: &["#episode-options"],
+        server_buttons: Some("#episode-options a"),
+        ..Viewer::NONE
+    },
+    downloads: Some(Downloads::from_servers(parse_tioanime_servers)),
+};
 
 // Selectors confirmed against real captured HTML (src-tauri/tests/fixtures,
 // captured live 2026-07-11 via scraper_engine::fetch_html against
@@ -40,11 +57,6 @@ pub struct TioanimeAdapter;
 //   search, where the `ul.animes` container is present but empty, same
 //   "container present but empty = zero results, container absent entirely
 //   = wrong/incompatible mirror" contract AnimeYT's `.listupd` uses.
-// - No genre-archive concept confirmed on this site distinct from the plain
-//   directory filter above (no separate finished-vs-ongoing marker at the
-//   *listing* card level, only on the detail page's `.status` button, which
-//   isn't reachable without an extra fetch per card) — the five genre-archive
-//   trait methods are left at their default (no-op) implementations.
 //
 // KNOWN LIMITATION (not raised by the design spec, found while implementing):
 // every `href`/`src` captured on this site is relative ("/anime/slug",
@@ -99,14 +111,8 @@ fn episodes_from_script(html: &str) -> Option<Vec<Episode>> {
     )
 }
 
-fn abs(path: &str) -> String {
-    if path.starts_with("http://") || path.starts_with("https://") {
-        path.to_string()
-    } else if let Some(stripped) = path.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{path}")
-    }
+fn abs(url: &str) -> String {
+    absolute(BASE, url)
 }
 
 
@@ -423,17 +429,4 @@ mod tests {
         assert!(err.is_err(), "a page with no ul.animes at all must be treated as a broken/wrong mirror");
     }
 
-    #[test]
-    fn genre_archive_methods_use_the_trait_defaults() {
-        // This site has no genre-archive concept distinct from the plain
-        // directory filter — confirmed live, no separate finished/ongoing
-        // marker at the listing-card level. The adapter deliberately does
-        // NOT override these; this test locks that in.
-        let a = TioanimeAdapter;
-        assert_eq!(a.genre_list_url("https://tioanime.com"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://tioanime.com", "accion", 1), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
-    }
 }

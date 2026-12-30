@@ -9,8 +9,7 @@ name: CI
 # docs/cross-platform-porting.md) and its runners queue for a long time.
 #
 # Every action is pinned to a commit SHA (not a mutable version tag) — see
-# release.yml's header comment for the full rationale and the
-# dtolnay/rust-toolchain@stable caveat.
+# release.yml's header comment for the full rationale.
 on:
   push:
     branches: [develop]
@@ -26,7 +25,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Rust (${{ matrix.os }})
+    name: Rust ${{ matrix.check }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     env:
       # Nobody attaches a debugger here, and symbols cost compile, link and cache time.
@@ -35,15 +34,20 @@ jobs:
     strategy:
       # Don't let one OS failing cancel the others — we want to see both.
       fail-fast: false
+      # Clippy and the tests share little compiled code (one checks the crates, the other
+      # builds them), so they run side by side.
       matrix:
         os: [windows-latest, ubuntu-latest]
+        check: [clippy, test]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          components: clippy
+      # The runner image brings a recent stable Rust with clippy. Installing the very
+      # latest over it took 20 to 25 s on Windows.
+      - name: Rust version
+        run: |
+          rustc -V
+          cargo clippy -V
 
       # Tauri v2 links WebKitGTK + GTK on Linux, needed even to *compile* the
       # crate. Windows (WebView2) needs no extra packages.
@@ -64,15 +68,18 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: src-tauri
+          key: ${{ matrix.check }}
           save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # `--all-targets` also covers the binary, which `cargo test --lib` skips.
       - name: Clippy (deny warnings)
+        if: matrix.check == 'clippy'
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       # `--lib` holds every Rust test. A plain `cargo test` also links the
       # staticlib, cdylib and binary, about a third more build time.
       - name: Build & test
+        if: matrix.check == 'test'
         run: cargo test --lib --manifest-path src-tauri/Cargo.toml
 
   frontend:
