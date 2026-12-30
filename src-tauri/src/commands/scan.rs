@@ -2,50 +2,6 @@ use crate::lock_util::LockRecover;
 use super::*;
 use crate::error::AppError;
 
-/// Prefix for the per-site cached genre-archive list
-/// (`genre_list:{site_id}`) — see `ensure_genre_list`.
-const GENRE_LIST_KEY_PREFIX: &str = "genre_list";
-
-pub fn load_genre_list(db: &Db, site_id: &str) -> Result<Vec<(String, String)>, String> {
-    let key = format!("{GENRE_LIST_KEY_PREFIX}:{site_id}");
-    let raw = db.get_setting(&key).map_err(|e| e.to_string())?;
-    match raw {
-        Some(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
-        None => Ok(Vec::new()),
-    }
-}
-
-pub fn save_genre_list(db: &Db, site_id: &str, list: &[(String, String)]) -> Result<(), String> {
-    let key = format!("{GENRE_LIST_KEY_PREFIX}:{site_id}");
-    let raw = serde_json::to_string(list).map_err(|e| e.to_string())?;
-    db.set_setting(&key, &raw).map_err(|e| e.to_string())
-}
-
-/// Cached genre (slug, name) list, scraped once per install (per site) and
-/// reused after (mirrors the `mirror_urls` settings-cache pattern already
-/// used elsewhere). A site with no genre archive (`genre_list_url` returning
-/// `""`, the trait default) always scrapes an empty list, caches it, and
-/// `discover_swipe_card`'s caller sees `Ok(vec![])` — same "no genres" error
-/// path as an actual scrape failure would hit.
-pub async fn ensure_genre_list(
-    app: &AppHandle,
-    db_mirrors: &[String],
-    state: &State<'_, AppState>,
-    a: &dyn SiteAdapter,
-    site_id: &str,
-) -> Result<Vec<(String, String)>, String> {
-    let cached = state.with_db(|db| load_genre_list(db, site_id).map_err(AppError::Other))?;
-    if !cached.is_empty() {
-        return Ok(cached);
-    }
-    let (_scraped, pairs, _mirror) = scrape_via_mirrors(app, db_mirrors, &a.genre_list_url(""), true, |scraped| {
-        a.parse_genre_list(&scraped.html)
-    })
-    .await?;
-    state.with_db(|db| save_genre_list(db, site_id, &pairs).map_err(AppError::Other))?;
-    Ok(pairs)
-}
-
 pub fn path_of(url: &str) -> Result<String, String> {
     let u = url::Url::parse(url).map_err(|_| format!("url inválida: {url}"))?;
     Ok(format!("{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default()))

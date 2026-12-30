@@ -20,8 +20,8 @@ pub struct RetryPolicy {
 }
 
 impl RetryPolicy {
-    #[allow(dead_code)]
     /// Deterministic delay after the `attempt`-th failure (1-based), capped.
+    #[cfg(test)]
     pub fn delay_for(&self, attempt: u32) -> Duration {
         self.jittered(attempt, 0.0)
     }
@@ -44,9 +44,8 @@ fn unit_random() -> f64 {
     f64::from(u32::from_le_bytes(b)) / (f64::from(u32::MAX) + 1.0)
 }
 
-/// Run `op` until it succeeds, `is_retryable` rejects the error, or
-/// `max_attempts` is reached (the last error is returned).
-#[allow(dead_code)]
+/// `retry_with_hint` for a server that never says how long to wait.
+#[cfg(test)]
 pub async fn retry_with_backoff<T, E, F, Fut>(
     policy: RetryPolicy,
     op: F,
@@ -59,7 +58,8 @@ where
     retry_with_hint(policy, op, is_retryable, |_| None).await
 }
 
-/// Same, but `retry_after(&err)` may supply a server-requested wait that
+/// Run `op` until it succeeds, `is_retryable` rejects the error, or
+/// `max_attempts` is reached (the last error is returned). `retry_after(&err)` may supply a server-requested wait that
 /// replaces the computed delay (still bounded by `policy.max_delay`).
 pub async fn retry_with_hint<T, E, F, Fut>(
     policy: RetryPolicy,

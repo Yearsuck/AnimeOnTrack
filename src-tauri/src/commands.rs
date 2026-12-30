@@ -4,13 +4,13 @@ use crate::backup as backup_lib;
 use crate::dates::parse_spanish_date;
 use crate::db::Db;
 use crate::models::{
-    AiringItem, BackupStatus, Episode, FinishedCard, GenreAffinity, Series, SeriesDetail,
+    AiringItem, BackupStatus, Episode, FinishedCard, Series, SeriesDetail,
 };
 #[cfg(desktop)]
 use crate::player::AppWindowPlayer;
 use crate::player::EpisodePlayer;
 use crate::scraper_engine::{fetch_cover_image, fetch_page, is_safe_external_url, ScrapeResult};
-use crate::swipe::{pick_index, shuffle, undecided_cards, weighted_pick_index};
+use crate::swipe::weighted_pick_index;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
@@ -216,16 +216,7 @@ pub struct AppState {
     /// never persisted: on restart every site re-probes from the top of its
     /// configured mirror list.
     pub sticky_mirror: Mutex<HashMap<String, String>>,
-    /// Cards from a (genre, page) fetch not yet shown this session — lets
-    /// discover_swipe_card serve ~10 swipes off one HTTP fetch instead of one
-    /// fetch per swipe.
-    pub swipe_buffer: Mutex<HashMap<(String, u32), Vec<FinishedCard>>>,
-    /// Highest page number seen so far for each genre slug this session.
-    pub swipe_last_page: Mutex<HashMap<String, u32>>,
-    /// Cards handed out by discover_swipe_card, keyed by url, so decide_swipe
-    /// (which only receives a url) can look up the card data to persist.
-    pub swipe_served: Mutex<HashMap<String, FinishedCard>>,
-    /// series.ids written by `decide_swipe`/`decide_catalog_card`, most
+    /// series.ids written by `decide_catalog_card`, most
     /// recent at the front, capped at `SWIPE_HISTORY_CAP`. `undo_last_swipe`
     /// (Ctrl+Z) pops the front; `list_swipe_history`/`undo_swipe_entry` let
     /// the UI reach further back than just the most recent. Session-only
@@ -297,9 +288,6 @@ impl AppState {
             db: Mutex::new(db),
             source_id: Mutex::new(source_id),
             active_site_id: Mutex::new(active_site_id),
-            swipe_buffer: Mutex::new(HashMap::new()),
-            swipe_last_page: Mutex::new(HashMap::new()),
-            swipe_served: Mutex::new(HashMap::new()),
             swipe_history: Mutex::new(VecDeque::new()),
             html_cache: Mutex::new(crate::html_cache::HtmlCache::default()),
             sticky_mirror: Mutex::new(HashMap::new()),

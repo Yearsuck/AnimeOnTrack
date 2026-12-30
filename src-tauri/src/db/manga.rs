@@ -5,9 +5,6 @@
 //! gap-free, so what is pending is everything above the highest number read —
 //! which also holds for chapters that are only fetched later.
 
-// Wired to commands in the next change.
-#![allow(dead_code)]
-
 use super::{parse_ep_number, Db};
 use anyhow::Result;
 use rusqlite::{params, OptionalExtension};

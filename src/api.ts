@@ -28,7 +28,6 @@ import type {
   SeriesGraphNode,
   SwipeCard,
   SwipeDecision,
-  GenreAffinity,
   CatalogAnime,
   CatalogPage,
   CatalogFilter,
@@ -142,8 +141,6 @@ export const setAllowMeteredData = (allowed: boolean) =>
   invoke<void>("set_allow_metered_data", { allowed });
 
 
-export const setSeen = (episodeId: number, seen: boolean) =>
-  invoke<void>("set_seen", { episodeId, seen });
 
 /** What a mark took, and the number that undoes it. */
 export interface Marked {
@@ -225,10 +222,7 @@ export const getHourlyDistribution = () => invoke<HourCount[]>("get_hourly_distr
 
 export const backfillGenres = () => invoke<number>("backfill_genres");
 
-export const discoverSwipeCard = () => invoke<SwipeCard | null>("discover_swipe_card");
 
-export const decideSwipe = (seriesUrl: string, decision: SwipeDecision) =>
-  invoke<void>("decide_swipe", { seriesUrl, decision });
 
 // Resolves to the title of the decision that was actually reversed, or null
 // when nothing was (empty history, or a row already gone). Only show an
@@ -289,18 +283,10 @@ export const reclassifySeries = (seriesId: number, to: Classification) =>
 export const listWatchedExternally = () =>
   invoke<Series[]>("list_watched_externally");
 
-export const getSeriesGenres = (seriesId: number) =>
-  invoke<string[]>("get_series_genres", { seriesId });
-
-export const getSeriesGenresBatch = (seriesIds: number[]) =>
-  invoke<Record<number, string[]>>("get_series_genres_batch", { seriesIds });
-
 export const getListEntryMeta = (seriesIds: number[]) =>
   invoke<ListEntryMeta[]>("get_list_entry_meta", { seriesIds });
 
 
-export const getTopGenres = (limit: number) =>
-  invoke<GenreAffinity[]>("get_top_genres", { limit });
 
 export const getAnimeCatalog = (page: number, filter?: CatalogFilter) =>
   invoke<CatalogPage>("get_anime_catalog", { page, filter: filter ?? null });
@@ -444,11 +430,7 @@ export const cancelDownload = (episodeId: number) =>
 export const deleteDownload = (episodeId: number) =>
   invoke<void>("delete_download", { episodeId });
 
-export const getDownloadsSize = () =>
-  invoke<number>("get_downloads_size");
 
-export const clearAllDownloads = () =>
-  invoke<number>("clear_all_downloads");
 
 export const getSeriesBanner = (seriesId: number) =>
   invoke<string | null>("get_series_banner", { seriesId });
@@ -655,8 +637,6 @@ export interface MangaChapters {
   read: string[];
 }
 
-export const mangaSearch = (query: string) =>
-  invoke<CatalogManga[]>("manga_search", { query });
 
 export type MangaRail = "trending" | "popular" | "manhwa" | "manhua" | "new" | "novel" | "genre";
 

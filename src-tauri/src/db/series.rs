@@ -228,10 +228,10 @@ impl Db {
     /// rest of the scanned fields (unlike `followed`, which is deliberately
     /// excluded from the UPDATE so re-scanning never un-follows anything) —
     /// see the scraper-performance design doc. Every real caller besides the
-    /// airing scan (`decide_swipe`, `decide_catalog_card`) always passes
+    /// airing scan (`decide_catalog_card`) always passes
     /// `None` for both, and never collides with an already-scanned airing
-    /// row's `(source_id, slug)` in practice (the swipe/catalog decks only
-    /// ever offer titles not already known — see `known_series_urls`), so
+    /// row's `(source_id, slug)` in practice (the deck only
+    /// ever offers titles not already known), so
     /// this can't silently clobber real scanned data in the normal flow.
     pub fn upsert_series(&self, source_id: i64, s: &crate::models::Series) -> Result<i64> {
         // A slug is not a stable identity: the scraped site sometimes
@@ -1101,6 +1101,7 @@ impl Db {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn list_series_genres(&self, series_id: i64) -> Result<Vec<String>> {
         let mut stmt = self
             .conn
@@ -1109,34 +1110,6 @@ impl Db {
             .query_map([series_id], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
-    }
-
-    /// Bulk-fetch genres for multiple series ids in a single query.
-    pub fn list_series_genres_batch(
-        &self,
-        series_ids: &[i64],
-    ) -> Result<std::collections::HashMap<i64, Vec<String>>> {
-        let mut map: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
-        if series_ids.is_empty() {
-            return Ok(map);
-        }
-        for &id in series_ids {
-            map.entry(id).or_default();
-        }
-        let placeholders = vec!["?"; series_ids.len()].join(",");
-        let sql = format!(
-            "SELECT series_id, genre FROM series_effective_genres WHERE series_id IN ({}) ORDER BY genre",
-            placeholders
-        );
-        let mut stmt = self.conn.prepare(&sql)?;
-        let params = rusqlite::params_from_iter(series_ids.iter());
-        let rows = stmt
-            .query_map(params, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (sid, g) in rows {
-            map.entry(sid).or_default().push(g);
-        }
-        Ok(map)
     }
 
 

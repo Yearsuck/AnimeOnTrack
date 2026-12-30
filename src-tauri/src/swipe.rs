@@ -1,13 +1,5 @@
-use crate::models::FinishedCard;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
-
-/// Cards whose url doesn't already have a `series` row (i.e. hasn't been
-/// swiped/decided yet).
-pub fn undecided_cards(cards: Vec<FinishedCard>, known_urls: &HashSet<String>) -> Vec<FinishedCard> {
-    cards.into_iter().filter(|c| !known_urls.contains(&c.url)).collect()
-}
 
 /// Process-wide PRNG state, seeded **once** from the OS entropy source.
 ///
@@ -95,59 +87,10 @@ pub fn weighted_pick_index(weights: &[f64]) -> Option<usize> {
     weights.iter().rposition(|w| *w > 0.0)
 }
 
-/// Fisher-Yates shuffle driven by `pick_index`.
-pub fn shuffle<T>(items: &mut [T]) {
-    for i in (1..items.len()).rev() {
-        if let Some(j) = pick_index(i + 1) {
-            items.swap(i, j);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn card(url: &str) -> FinishedCard {
-        FinishedCard {
-            title: url.into(),
-            url: url.into(),
-            poster_url: None,
-            kind: "TV".into(),
-            matched_genre: None,
-        }
-    }
-
-    #[test]
-    fn undecided_cards_excludes_known_urls() {
-        let cards = vec![card("a"), card("b"), card("c")];
-        let known: HashSet<String> = ["a".to_string()].into_iter().collect();
-        let out = undecided_cards(cards, &known);
-        assert_eq!(out.len(), 2);
-        assert!(out.iter().all(|c| c.url != "a"));
-    }
-
-    #[test]
-    fn undecided_cards_empty_when_all_known() {
-        let cards = vec![card("a")];
-        let known: HashSet<String> = ["a".to_string()].into_iter().collect();
-        assert!(undecided_cards(cards, &known).is_empty());
-    }
-
-    #[test]
-    fn undecided_cards_all_kept_when_nothing_known() {
-        let cards = vec![card("a"), card("b")];
-        let known: HashSet<String> = HashSet::new();
-        assert_eq!(undecided_cards(cards, &known).len(), 2);
-    }
-
-    #[test]
-    fn shuffle_preserves_all_elements() {
-        let mut items = vec![1, 2, 3, 4, 5];
-        shuffle(&mut items);
-        items.sort();
-        assert_eq!(items, vec![1, 2, 3, 4, 5]);
-    }
+    use std::collections::HashSet;
 
     #[test]
     fn pick_index_is_in_bounds_and_none_for_empty() {
@@ -217,16 +160,4 @@ mod tests {
         assert!(counts[1] > counts[0], "the heavy weight must dominate: {counts:?}");
     }
 
-    /// A shuffle over a divides-100 length must actually reorder — this is
-    /// the deck's own card order, and it was effectively fixed before.
-    #[test]
-    fn shuffle_actually_reorders_a_ten_element_slice() {
-        let original: Vec<usize> = (0..10).collect();
-        let reordered = (0..20).any(|_| {
-            let mut items = original.clone();
-            shuffle(&mut items);
-            items != original
-        });
-        assert!(reordered, "20 shuffles of 10 elements never changed the order");
-    }
 }

@@ -164,17 +164,14 @@ pub struct FinishedCard {
     pub url: String,
     pub poster_url: Option<String>,
     pub kind: String,
-    /// Which genre archive this card was found under — only known/set by
-    /// `discover_swipe_card` (which is the one place a genre is picked
-    /// before scraping), `None` everywhere else `FinishedCard` is built.
+    /// The genre the deck picked this card for; `None` for site cards.
     #[serde(default)]
     pub matched_genre: Option<String>,
 }
 
 /// Parsed from a series detail page (`/tv/{slug}/`) — the only place a
 /// series' *complete* genre set and authoritative type ("Tipo:") are
-/// available; listing cards only imply the one genre archive they were
-/// found under.
+/// available.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SeriesDetail {
     pub genres: Vec<String>,
@@ -251,14 +248,6 @@ pub struct GenreCard {
 pub struct TypeStat {
     pub kind: String,
     pub count: i64,
-}
-
-/// One genre's affinity score (see `Db::get_genre_affinity`), for surfacing
-/// "your favorite genres" in the swipe UI.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GenreAffinity {
-    pub genre: String,
-    pub score: f64,
 }
 
 /// One followed series' graph-relevant fields, for the 3D relationship graph

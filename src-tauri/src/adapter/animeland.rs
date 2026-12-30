@@ -241,13 +241,4 @@ mod tests {
         assert!(AnimelandAdapter.parse_search_results("<html><body>not this site</body></html>").is_err());
     }
 
-    #[test]
-    fn genre_archive_methods_use_the_trait_defaults() {
-        let a = AnimelandAdapter;
-        assert_eq!(a.genre_list_url("https://w7.animeland.tv"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://w7.animeland.tv", "action", 1), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
-    }
 }

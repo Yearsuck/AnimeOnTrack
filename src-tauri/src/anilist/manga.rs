@@ -1,5 +1,4 @@
 //! Manga search and detail queries against AniList's public GraphQL API.
-#![allow(dead_code)]
 
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -84,18 +83,6 @@ pub(super) const MANGA_CARD_FIELDS: &str = r#"id
       bannerImage
       volumes
       popularity"#;
-
-fn search_query() -> String {
-    format!(
-        r#"query ($search: String) {{
-  Page(page: 1, perPage: 25) {{
-    media(search: $search, type: MANGA, isAdult: false, sort: SEARCH_MATCH) {{
-      {MANGA_CARD_FIELDS}
-    }}
-  }}
-}}"#
-    )
-}
 
 fn detail_query() -> String {
     format!(
@@ -389,7 +376,8 @@ fn parse_relations(raw: Option<RawRelations>) -> Vec<MangaRelation> {
     relations
 }
 
-pub fn parse_manga_search(data: serde_json::Value) -> Result<Vec<CatalogManga>> {
+#[cfg(test)]
+fn parse_manga_search(data: serde_json::Value) -> Result<Vec<CatalogManga>> {
     Ok(parse_page(data)?.into_iter().map(|(_, m)| m).collect())
 }
 
@@ -439,20 +427,6 @@ pub fn parse_manga_detail(data: serde_json::Value) -> Result<Option<MangaDetail>
         author,
         tags,
     }))
-}
-
-pub async fn search_manga(query: &str) -> Result<Vec<CatalogManga>> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return Ok(Vec::new());
-    }
-    let body = serde_json::json!({
-        "query": search_query(),
-        "variables": { "search": trimmed },
-    });
-    let (data, _) =
-        post_graphql_as(body, &format!("manga search '{trimmed}'"), Priority::Interactive).await?;
-    parse_manga_search(data)
 }
 
 pub async fn fetch_manga_detail(id: i64) -> Result<Option<MangaDetail>> {
@@ -1030,20 +1004,8 @@ mod tests {
         assert!(parse_genre_collection(serde_json::json!({ "GenreCollection": null })).is_err());
     }
 
-    #[tokio::test]
-    async fn search_manga_blank_query_returns_empty_without_network() {
-        assert!(search_manga("   ").await.unwrap().is_empty());
-        assert!(search_manga("").await.unwrap().is_empty());
-    }
-
     #[test]
     fn query_builders_include_required_arguments_and_fields() {
-        let sq = search_query();
-        assert!(sq.contains("query ($search: String)"));
-        assert!(sq.contains("Page(page: 1, perPage: 25)"));
-        assert!(sq.contains("media(search: $search, type: MANGA, isAdult: false, sort: SEARCH_MATCH)"));
-        assert!(sq.contains(MANGA_CARD_FIELDS));
-
         let dq = detail_query();
         assert!(dq.contains("query ($id: Int)"));
         assert!(dq.contains("Media(id: $id, type: MANGA)"));

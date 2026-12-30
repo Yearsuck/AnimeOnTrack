@@ -1943,27 +1943,6 @@ fn arcs_of_one_franchise_sharing_a_cover_keep_it() {
 }
 
 #[test]
-fn list_series_genres_batch_returns_mapped_genres_and_empty_for_missing() {
-    let db = Db::open(":memory:").unwrap();
-    let src = db.upsert_source("A", "https://a", "animeytx").unwrap();
-    let s1 = series_in(&db, src, "s1", "Show 1", None);
-    let s2 = series_in(&db, src, "s2", "Show 2", None);
-    let s3 = series_in(&db, src, "s3", "Show 3", None);
-
-    db.conn.execute("INSERT INTO series_genres (series_id, genre) VALUES (?1, ?2)", (s1, "Action")).unwrap();
-    db.conn.execute("INSERT INTO series_genres (series_id, genre) VALUES (?1, ?2)", (s1, "Adventure")).unwrap();
-    db.conn.execute("INSERT INTO series_genres (series_id, genre) VALUES (?1, ?2)", (s2, "Comedy")).unwrap();
-
-    let batch = db.list_series_genres_batch(&[s1, s2, s3]).unwrap();
-    assert_eq!(batch.get(&s1).map(|v| v.as_slice()), Some(&["Action".to_string(), "Adventure".to_string()][..]));
-    assert_eq!(batch.get(&s2).map(|v| v.as_slice()), Some(&["Comedy".to_string()][..]));
-    assert_eq!(batch.get(&s3).map(|v| v.as_slice()), Some(&[][..]));
-
-    let empty = db.list_series_genres_batch(&[]).unwrap();
-    assert!(empty.is_empty());
-}
-
-#[test]
 fn list_entry_meta_must_pass_contract() {
     let db = Db::open(":memory:").unwrap();
     let src = db.upsert_source("A", "https://a", "animeytx").unwrap();

@@ -1,36 +1,5 @@
 use super::*;
 
-/// Full genre list for one series, for the Listas view's "Quiero ver" rows.
-#[tauri::command]
-pub async fn get_series_genres(state: State<'_, AppState>, series_id: i64) -> Result<Vec<String>, String> {
-    Ok(state.with_db(|db| Ok(db.list_series_genres(series_id)?))?)
-}
-
-/// Bulk-fetch genre lists for multiple series ids in one call.
-#[tauri::command]
-pub async fn get_series_genres_batch(
-    state: State<'_, AppState>,
-    series_ids: Vec<i64>,
-) -> Result<std::collections::HashMap<i64, Vec<String>>, String> {
-    Ok(state.with_db(|db| Ok(db.list_series_genres_batch(&series_ids)?))?)
-}
-
-
-/// This user's top `limit` genres by affinity score (positive only), for
-/// the "Tus géneros favoritos" chip row in the swipe UI — makes the
-/// otherwise-invisible taste-weighting in `discover_swipe_card` visible.
-///
-/// Deliberately **not** scoped to the active site: this is a summary of the
-/// user's whole library, like every other stats-shaped figure in the app. It
-/// used to reuse the deck's own `get_genre_affinity(source_id)` — a query
-/// correctly scoped to one site for picking which of *that* site's genre pages
-/// to browse — which silently dropped the taste evidence sitting on the other
-/// sites. See `Db::get_genre_affinity_across_sites`.
-#[tauri::command]
-pub async fn get_top_genres(state: State<'_, AppState>, limit: usize) -> Result<Vec<GenreAffinity>, String> {
-    Ok(state.with_db(|db| Ok(db.get_favorite_genres(limit)?))?)
-}
-
 /// Full matched AniList catalog entry for a series (cover/genres/format/
 /// episodes/score/studio/url) — SeriesDetail's info panel source now that
 /// anime metadata comes from AniList rather than the scraped site. `None`

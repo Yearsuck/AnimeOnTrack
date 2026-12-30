@@ -230,7 +230,7 @@ fn apply_promote_discarded_writes(
 ///   outcome is returned so the UI can show "No encontrado" instead of
 ///   silently creating a followed-but-untrackable series. Linking already
 ///   scrapes and inserts the episode list, so no separate episode fetch runs.
-/// - A **site** row (real slug/URL from a `decide_swipe` Want, `anilist_id`
+/// - A **site** row (real slug/URL from the old per-site swipe deck, `anilist_id`
 ///   NULL): unchanged behaviour — fetch its episode list, follow, clear the
 ///   backlog status.
 ///
@@ -313,7 +313,7 @@ pub async fn start_watching(
 
 /// Set (or clear, with `status: None`) a series' backlog status directly —
 /// used by the Listas view's "Descartar" action on a "want" row, which
-/// (unlike decide_swipe) is transitioning a series already in the DB, not
+/// is transitioning a series already in the DB, not
 /// inserting a fresh one from a swipe card.
 #[tauri::command]
 pub async fn set_backlog_status(

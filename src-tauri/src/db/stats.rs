@@ -934,53 +934,6 @@ impl Db {
         Ok(rows)
     }
 
-    /// Per-genre affinity score, used to weight the swipe deck's genre pick
-    /// toward what this user actually likes instead of picking uniformly at
-    /// random. +2 per followed series in that genre (actively watching or
-    /// already watched — the strongest signal), +1 per 'want' backlog series
-    /// (interested, not started yet), -1.5 per 'discarded' series (explicit
-    /// pass). Genres with no signal simply don't appear in the map — the
-    /// caller treats a missing entry as 0, and `weighted_pick_index` falls
-    /// back to uniform whenever every candidate nets <= 0, so a new user (or
-    /// a genre nobody's decided on yet) never gets a silently empty deck.
-    pub fn get_genre_affinity(&self, source_id: i64) -> Result<HashMap<String, f64>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT sg.genre, s.followed, s.backlog_status
-             FROM series_effective_genres sg
-             JOIN series s ON s.id = sg.series_id
-             WHERE s.source_id=?1",
-        )?;
-        let rows: Vec<(String, bool, Option<String>)> = stmt
-            .query_map([source_id], |r| {
-                Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-
-        let mut scores: HashMap<String, f64> = HashMap::new();
-        for (genre, followed, backlog_status) in rows {
-            let delta = if followed {
-                2.0
-            } else {
-                match backlog_status.as_deref() {
-                    Some("want") => 1.0,
-                    Some("discarded") => -1.5,
-                    _ => 0.0,
-                }
-            };
-            // Fold onto AniList's canonical genre name when this raw tag has
-            // one (e.g. site's "Acción" and catalog's "Action" both become
-            // "Action"), so the same taste signal from either source lands
-            // in one bucket instead of two unrelated ones. Tags with no
-            // AniList equivalent (e.g. "Isekai") keep their raw name — they
-            // still carry real signal for the site path's genre pages.
-            let key = crate::genres::canonical_genre(&genre)
-                .map(|s| s.to_string())
-                .unwrap_or(genre);
-            *scores.entry(key).or_insert(0.0) += delta;
-        }
-        Ok(scores)
-    }
-
     /// Ids of the series whose effective watch state is 'dropped'. Read once per taste query and
     /// looked up per row: evaluating the effective state inside the genre/tag/studio joins ran its
     /// correlated subquery once per joined row (~80k genre rows on a real library).
@@ -1005,21 +958,18 @@ impl Db {
         Ok(out)
     }
 
-    /// The same taste weighting as `get_genre_affinity` (+2 followed, +1
-    /// "want", -1.5 discarded, folded onto AniList's canonical genre names),
-    /// but computed over the **whole library** instead of one `source_id`, and
+    /// Per-genre affinity score, used to weight the deck's genre pick: +2 followed, +1
+    /// "want", -1.5 discarded, folded onto AniList's canonical genre names.
+    /// Computed over the **whole library**, not one `source_id`, and
     /// deduped across sites: a show followed on two sites is one show with the
     /// union of both sites' genre tags, contributing its +2 once. A show
     /// marked "Ya lo vi" (already watched elsewhere) is the same +2 tier as
     /// a followed one, and a show that is both still counts +2 once.
     ///
-    /// `get_genre_affinity` is deliberately per-site — it feeds the swipe
-    /// deck's genre pick, which browses one site's genre pages, so only that
-    /// site's rows are relevant. "Tus géneros favoritos" is a summary of the
-    /// user's taste, not of one site, and reusing the deck's query for it hid
-    /// every genre whose evidence lived on a non-active site (and double-counted
-    /// the ones present on two). Every other stats figure in this file is
-    /// site-agnostic; this one now is too.
+    /// Genres with no signal simply don't appear in the map — the
+    /// caller treats a missing entry as 0, and `weighted_pick_index` falls
+    /// back to uniform whenever every candidate nets <= 0, so a new user (or
+    /// a genre nobody's decided on yet) never gets a silently empty deck.
     pub fn get_genre_affinity_across_sites(&self) -> Result<HashMap<String, f64>> {
         let dropped_ids = self.dropped_series_ids()?;
         // The labels of `series_effective_genres`, read once per AniList entry instead of joined
@@ -1265,28 +1215,6 @@ impl Db {
         }
 
         Ok(crate::recommend::TasteSignals::from_raw(raw_tags, raw_studios))
-    }
-
-    /// This user's top `limit` genres by cross-site affinity, positive scores
-    /// only, strongest first — the "Tus géneros favoritos" chip row. Ties break
-    /// alphabetically: the scores come out of a `HashMap`, so without a
-    /// secondary key equal-scored genres would reorder between calls.
-    pub fn get_favorite_genres(&self, limit: usize) -> Result<Vec<crate::models::GenreAffinity>> {
-        let mut scored: Vec<(String, f64)> = self
-            .get_genre_affinity_across_sites()?
-            .into_iter()
-            .filter(|(_, score)| *score > 0.0)
-            .collect();
-        scored.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.0.cmp(&b.0))
-        });
-        scored.truncate(limit);
-        Ok(scored
-            .into_iter()
-            .map(|(genre, score)| crate::models::GenreAffinity { genre, score })
-            .collect())
     }
 
     /// Followed shows with their genres (unioned across sites) and kind, for

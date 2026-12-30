@@ -103,11 +103,6 @@ pub const SITE: SiteInfo = SiteInfo {
 //   other two adapters: `.anime__page__content` is present either way;
 //   `.anime__item` count is 0 for a genuine zero-hit query, container
 //   absent entirely only for a wrong/incompatible mirror.
-//
-// - No genre-archive concept confirmed on this site's listing pages (no
-//   separate finished/ongoing marker beyond the directory's own `estado`
-//   filter) — the five genre-archive trait methods are left at their
-//   default (no-op) implementations, same as tioanime.
 const CARD: &str = ".page_directorio .card";
 const SEARCH_ITEM: &str = ".anime__item";
 
@@ -516,16 +511,6 @@ mod tests {
     fn parse_search_results_errs_on_unrecognizable_page() {
         let err = JkanimeAdapter.parse_search_results("<html><body>not this site</body></html>");
         assert!(err.is_err(), "a page with no .anime__page__content at all must be treated as a broken/wrong mirror");
-    }
-
-    #[test]
-    fn genre_archive_methods_use_the_trait_defaults() {
-        let a = JkanimeAdapter;
-        assert_eq!(a.genre_list_url("https://jkanime.net"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://jkanime.net", "accion", 1), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
     }
 
     #[test]

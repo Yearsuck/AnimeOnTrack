@@ -378,13 +378,4 @@ mod tests {
         assert!(!s.contains("page <= 30"));
     }
 
-    #[test]
-    fn genre_archive_methods_use_the_trait_defaults() {
-        let a = AniwavesAdapter;
-        assert_eq!(a.genre_list_url("https://aniwaves.pro"), "");
-        assert_eq!(a.parse_genre_list("<html></html>").unwrap(), Vec::<(String, String)>::new());
-        assert_eq!(a.genre_page_url("https://aniwaves.pro", "action", 1), "");
-        assert_eq!(a.parse_finished_page("<html></html>").unwrap(), Vec::<FinishedCard>::new());
-        assert_eq!(a.parse_pagination_last_page("<html></html>"), 1);
-    }
 }
