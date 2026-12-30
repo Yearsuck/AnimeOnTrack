@@ -1,4 +1,4 @@
-use super::{slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{absolute, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::download_sources::parse_animeflv_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
@@ -64,14 +64,8 @@ pub const SITE: SiteInfo = SiteInfo {
 //   all five genre-archive methods rely on the trait's default implementations.
 const BASE: &str = "https://animeflv.or.at";
 
-fn abs(path: &str) -> String {
-    if path.starts_with("http://") || path.starts_with("https://") {
-        path.to_string()
-    } else if let Some(stripped) = path.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{path}")
-    }
+fn abs(url: &str) -> String {
+    absolute(BASE, url)
 }
 
 /// Extract a series poster from the AnimeFLV detail page: the WordPress theme's

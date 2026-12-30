@@ -1,4 +1,4 @@
-use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{absolute, digits_in, slug_from_url, sort_and_dedup, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::download_sources::parse_animefenix_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
@@ -102,15 +102,7 @@ fn media_kind(raw: &str) -> Option<String> {
 }
 
 fn abs(url: &str) -> String {
-    if url.starts_with("http://") || url.starts_with("https://") {
-        url.to_string()
-    } else if let Some(stripped) = url.strip_prefix("//") {
-        format!("https://{stripped}")
-    } else if let Some(stripped) = url.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{url}")
-    }
+    absolute(BASE, url)
 }
 
 impl SiteAdapter for AnimefenixAdapter {
@@ -239,12 +231,7 @@ impl SiteAdapter for AnimefenixAdapter {
 
         // The page lists newest first: sort ascending by numeric episode number,
         // preserving decimals (e.g. 13.5), and deduplicate by episode number.
-        out.sort_by(|a, b| {
-            let num_a = a.number.parse::<f64>().unwrap_or(f64::MAX);
-            let num_b = b.number.parse::<f64>().unwrap_or(f64::MAX);
-            num_a.total_cmp(&num_b).then_with(|| a.number.cmp(&b.number))
-        });
-        out.dedup_by(|a, b| a.number == b.number);
+        sort_and_dedup(&mut out);
 
         Ok(out)
     }

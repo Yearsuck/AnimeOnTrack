@@ -206,13 +206,48 @@ pub trait SiteAdapter: Send + Sync {
 // exactly what let the `digits_in` bug below (see its own doc comment) go
 // unfixed in three places at once, and is the same root cause the
 // URL-staleness bug in `commands::scan::rebase_to_mirror`'s doc comment
-// describes for `abs()`. One copy here, used by every adapter via
-// `use super::{digits_in, slug_from_url, text_of};`.
+// describes for `abs()`. One copy here, used by every adapter.
 
 /// The last path segment of a URL, with any trailing slash removed — the
 /// site's own slug for a series/episode.
 pub(crate) fn slug_from_url(url: &str) -> String {
     url.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string()
+}
+
+/// An address as it appears in a page, resolved against the site's `base`. A protocol-relative
+/// one (`//cdn.example/x.jpg`) keeps its own host.
+pub(crate) fn absolute(base: &str, url: &str) -> String {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        url.to_string()
+    } else if let Some(rest) = url.strip_prefix("//") {
+        format!("https://{rest}")
+    } else {
+        format!("{base}/{}", url.strip_prefix('/').unwrap_or(url))
+    }
+}
+
+/// Sort ascending by episode number, comparing numerically where possible, one row per number.
+pub(crate) fn sort_and_dedup(episodes: &mut Vec<Episode>) {
+    let value = |e: &Episode| e.number.parse::<f64>().unwrap_or(f64::MAX);
+    episodes.sort_by(|a, b| value(a).total_cmp(&value(b)).then_with(|| a.number.cmp(&b.number)));
+    episodes.dedup_by(|a, b| a.number == b.number);
+}
+
+/// Title and URL of a card: the link's `title`, else the text of `title_sel`, else the slug.
+pub(crate) fn card_link(
+    card: scraper::ElementRef,
+    link_sel: &scraper::Selector,
+    title_sel: &scraper::Selector,
+) -> Option<(String, String)> {
+    let link = card.select(link_sel).next()?.value();
+    let url = link.attr("href")?.to_string();
+    let title = link
+        .attr("title")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| text_of(card, title_sel))
+        .unwrap_or_else(|| slug_from_url(&url));
+    Some((title, url))
 }
 
 /// First element matching `sel` under `el`, as trimmed text — `None` if

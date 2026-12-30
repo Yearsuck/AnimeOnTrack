@@ -1,4 +1,4 @@
-use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{absolute, digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::download_sources::parse_tioanime_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
@@ -116,14 +116,8 @@ fn episodes_from_script(html: &str) -> Option<Vec<Episode>> {
     )
 }
 
-fn abs(path: &str) -> String {
-    if path.starts_with("http://") || path.starts_with("https://") {
-        path.to_string()
-    } else if let Some(stripped) = path.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{path}")
-    }
+fn abs(url: &str) -> String {
+    absolute(BASE, url)
 }
 
 

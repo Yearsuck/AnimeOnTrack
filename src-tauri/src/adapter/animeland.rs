@@ -1,4 +1,4 @@
-use super::{slug_from_url, text_of, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{absolute, slug_from_url, text_of, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
 use scraper::{ElementRef, Html, Selector};
@@ -33,14 +33,8 @@ pub const SITE: SiteInfo = SiteInfo {
 const BASE: &str = "https://w7.animeland.tv";
 const CARD: &str = "main ul li figure";
 
-fn abs(path: &str) -> String {
-    if path.starts_with("http://") || path.starts_with("https://") {
-        path.to_string()
-    } else if let Some(stripped) = path.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{path}")
-    }
+fn abs(url: &str) -> String {
+    absolute(BASE, url)
 }
 
 /// Title, series URL and cover of a card.

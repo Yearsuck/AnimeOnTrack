@@ -1,4 +1,4 @@
-use super::{slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{absolute, slug_from_url, sort_and_dedup, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::download_sources::parse_monoschinos_servers;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::{anyhow, Result};
@@ -131,13 +131,7 @@ const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
 
 /// Resolve relative URLs against the default base URL if needed.
 fn abs(url: &str) -> String {
-    if url.starts_with("http://") || url.starts_with("https://") {
-        url.to_string()
-    } else if let Some(stripped) = url.strip_prefix('/') {
-        format!("{BASE}/{stripped}")
-    } else {
-        format!("{BASE}/{url}")
-    }
+    absolute(BASE, url)
 }
 
 /// Format an `episodio` JSON value into an episode number string.
@@ -286,12 +280,7 @@ impl SiteAdapter for MonoschinosAdapter {
         }
 
         // Sort ascending by episode number, comparing numerically where possible
-        out.sort_by(|a, b| {
-            let num_a = a.number.parse::<f64>().unwrap_or(f64::MAX);
-            let num_b = b.number.parse::<f64>().unwrap_or(f64::MAX);
-            num_a.total_cmp(&num_b).then_with(|| a.number.cmp(&b.number))
-        });
-        out.dedup_by(|a, b| a.number == b.number);
+        sort_and_dedup(&mut out);
 
         Ok(out)
     }

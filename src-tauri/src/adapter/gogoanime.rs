@@ -1,4 +1,4 @@
-use super::{digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
+use super::{card_link, digits_in, slug_from_url, text_of, Downloads, SiteAdapter, SiteInfo, Viewer, REQUEST_GAP};
 use crate::hls::parse_gogoanime_player_url;
 use crate::models::{Episode, FinishedCard, Series, SeriesDetail};
 use anyhow::Result;
@@ -105,15 +105,7 @@ fn card_basics(
     tt_sel: &Selector,
     img_sel: &Selector,
 ) -> Option<(String, String, Option<String>)> {
-    let anchor = card.select(a_sel).next()?;
-    let url = anchor.value().attr("href")?.to_string();
-    let title = anchor
-        .value()
-        .attr("title")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| text_of(card, tt_sel))
-        .unwrap_or_else(|| slug_from_url(&url));
+    let (title, url) = card_link(card, a_sel, tt_sel)?;
     let poster_url = card.select(img_sel).next().and_then(|i| i.value().attr("src")).map(String::from);
     Some((title, url, poster_url))
 }
