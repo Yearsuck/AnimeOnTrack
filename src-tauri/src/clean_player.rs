@@ -127,15 +127,15 @@ fn host_of(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// Last two labels (`w7.animeland.tv` -> `animeland.tv`); good enough to match
-/// a mirror of the same family without a public-suffix list.
+/// Last two labels (`w7.animeland.tv` -> `animeland.tv`), three under a country's own kind of
+/// suffix (`animefenix.com.co`, `animeflv.or.at`); good enough to match a mirror of the same
+/// family without a public-suffix list.
 fn base_domain(host: &str) -> String {
     let labels: Vec<&str> = host.split('.').filter(|l| !l.is_empty()).collect();
-    if labels.len() <= 2 {
-        labels.join(".")
-    } else {
-        labels[labels.len() - 2..].join(".")
-    }
+    let shared = matches!(labels[..], [.., kind, country]
+        if country.len() == 2 && matches!(kind, "com" | "co" | "or" | "org" | "net" | "ne" | "ac" | "gob" | "gov"));
+    let kept = if shared { 3 } else { 2 };
+    labels[labels.len().saturating_sub(kept)..].join(".")
 }
 
 /// Site ids whose default domain matches `url`'s host. Empty when the URL is
@@ -469,6 +469,11 @@ mod tests {
         assert_eq!(site_ids_for_url("https://www.tioanime.com/ver/x-1"), vec!["tioanime"]);
         assert_eq!(site_ids_for_url("https://animeland.tv/ep"), vec!["animeland"]);
         assert!(site_ids_for_url("https://some-mirror.example/x").is_empty());
+        assert_eq!(site_ids_for_url("https://www.animefenix.com.co/ver/x-1"), vec!["animefenix"]);
+        assert_eq!(site_ids_for_url("https://animeflv.or.at/x"), vec!["animeflv"]);
+        for stranger in ["https://other.com.co/x", "https://other.or.at/x"] {
+            assert!(site_ids_for_url(stranger).is_empty(), "{stranger}");
+        }
         let all: serde_json::Value = serde_json::from_str(&config_json("https://m.example/x")).unwrap();
         assert!(all["players"].as_array().unwrap().len() > 5);
     }
