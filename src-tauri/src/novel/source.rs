@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +77,25 @@ pub type NamedText = (String, ChapterText);
 #[allow(async_fn_in_trait)]
 pub trait NovelSource {
     fn id(&self) -> &'static str;
+
+    /// The language of every chapter of the site.
+    fn language(&self) -> &'static str;
+
+    /// Whether `id` is a well-formed novel id of the site.
+    fn valid_novel_id(&self, id: &str) -> bool;
+
+    /// Whether `id` is a well-formed chapter id of the site.
+    fn valid_chapter_id(&self, id: &str) -> bool;
+
+    /// How long a chapter may take to arrive.
+    fn text_timeout(&self) -> Duration {
+        Duration::from_secs(45)
+    }
+
+    /// Whether fetching the next chapter ahead is cheap.
+    fn can_prefetch(&self) -> bool {
+        true
+    }
 
     /// The novel of `query`, by its AniList id or by title (see [`super::matching`]).
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>>;

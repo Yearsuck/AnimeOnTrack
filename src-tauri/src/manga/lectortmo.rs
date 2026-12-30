@@ -17,10 +17,6 @@ use crate::scraper_engine::is_safe_external_url;
 const API: &str = "https://lectortmoo.com/api/v";
 const IMAGES: &str = "https://img.lectortmoo.com/m/";
 
-pub fn image_referer() -> Option<&'static str> {
-    None
-}
-
 static HTTP: Site = Site::new("LectorTMO");
 
 fn valid_slug(s: &str) -> bool {
@@ -155,8 +151,12 @@ impl MangaSource for LectorTmo {
         "lectortmo"
     }
 
-    fn is_spanish(&self) -> bool {
-        true
+    fn language(&self) -> Option<&'static str> {
+        Some("es")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_series_id(id)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {

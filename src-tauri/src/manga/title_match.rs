@@ -31,7 +31,8 @@ pub fn normalize(title: &str) -> String {
 }
 
 /// Index of the first candidate whose normalised title equals one of `wanted`.
-/// An empty normalised title never matches.
+/// An empty normalised title never matches. The strict measure of `coverage.rs`.
+#[cfg(test)]
 pub fn find_exact<S: AsRef<str>>(wanted: &[String], candidates: &[S]) -> Option<usize> {
     let wanted: Vec<String> = wanted.iter().map(|t| normalize(t)).filter(|t| !t.is_empty()).collect();
     candidates.iter().position(|c| {

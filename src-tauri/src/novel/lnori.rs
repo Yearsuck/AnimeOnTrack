@@ -262,6 +262,18 @@ impl NovelSource for Lnori {
         "lnori"
     }
 
+    fn language(&self) -> &'static str {
+        "en"
+    }
+
+    fn valid_novel_id(&self, id: &str) -> bool {
+        valid_novel_id(id)
+    }
+
+    fn valid_chapter_id(&self, id: &str) -> bool {
+        valid_chapter_id(id)
+    }
+
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
         let cards = library().await?;
         let novel = |c: &Card| SourceNovel { source_novel_id: c.id.clone(), title: c.title.clone() };

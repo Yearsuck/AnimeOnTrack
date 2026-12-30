@@ -587,6 +587,14 @@ mod tests {
             "fake"
         }
 
+        fn language(&self) -> Option<&'static str> {
+            None
+        }
+
+        fn validate_id(&self, _: &str) -> Result<()> {
+            Ok(())
+        }
+
         async fn candidates(&self, _: &str) -> Result<Vec<Candidate>> {
             Ok(Vec::new())
         }

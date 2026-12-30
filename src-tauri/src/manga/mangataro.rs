@@ -22,11 +22,6 @@ const MAX_CHAPTER_PAGES: usize = 20;
 
 static HTTP: Site = Site::new("MangaTaro");
 
-/// MangaTaro page images load without a `Referer`.
-pub fn image_referer() -> Option<&'static str> {
-    None
-}
-
 fn parse_http_date(value: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc2822(value).ok().map(|d| d.timestamp())
 }
@@ -187,9 +182,18 @@ pub(crate) fn parse_pages(body: &str) -> Result<PageList> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MangaTaroSource;
 
+// MangaTaro page images load without a `Referer`.
 impl MangaSource for MangaTaroSource {
     fn id(&self) -> &'static str {
         "mangataro"
+    }
+
+    fn language(&self) -> Option<&'static str> {
+        Some("en")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_id(id)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
@@ -287,6 +291,6 @@ mod tests {
 
     #[test]
     fn no_referer_needed() {
-        assert_eq!(image_referer(), None);
+        assert_eq!(MangaTaroSource.image_referer(), None);
     }
 }
