@@ -1,6 +1,6 @@
 # Repaso de calidad, reutilización y OCP (2026-12-30)
 
-**Estado: propuesto. No se toca código hasta que el autor lo apruebe.**
+**Estado: aprobado entero por el autor el 2026-12-30, con el punto 8 y el 9 (CI y releases más rápidos).**
 
 Objetivo: que añadir una web, una fuente o un servidor sea un archivo nuevo y una línea en un registro, y que los archivos más
 difíciles de leer se entiendan. Sin cambios visibles, sin migración de la base de datos y sin release.
@@ -36,8 +36,12 @@ Lo que cuesta es la extensión. Para añadir hoy:
    comparten las acciones, no los menús: «Descartar» es una opción en uno y un botón en el otro.
 7. **Lecturas largas de la base.** `get_watch_insights` (370 líneas), `merged_pending_episodes_at` (303) y
    `list_airing_with_rolled` (280) se parten en pasos con nombre, con el mismo SQL y los mismos resultados.
-8. **`App.tsx`** (1.196 líneas), opcional y al final: sacar a hooks la navegación de manga, la insignia y el arranque. Es lo más
+8. **`App.tsx`** (1.196 líneas), al final: sacar a hooks la navegación de manga, la insignia y el arranque. Es lo más
    arriesgado: no hay tests con DOM y los de punta a punta solo van en Linux.
+
+9. **CI y publicación más rápidas** (pedido al aprobar). Medido: un PR espera a Windows (226 s, con clippy y tests en fila), y
+   cada release compila todo desde cero (8 min 24 s en Windows) porque una etiqueta no puede leer la caché de otra. La APK
+   además esperaba a los instaladores. Rama `chore/faster-ci`.
 
 Aparte, en el PR que toque cada archivo: quitar los `#[allow(dead_code)]` que ya no hacen falta («later stages») y los comandos que
 no llama nadie, siempre los dos lados (`api.ts` y `generate_handler!`). Los `cfg_attr` se quedan.
