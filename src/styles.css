@@ -2136,18 +2136,9 @@ body:has(.update-banner) .scan-widget {
   background: var(--surface-2);
   flex-shrink: 0;
 }
-.backlog-main {
-  flex: 1;
-  min-width: 0;
-}
 .backlog-title {
   font-weight: var(--fw-semibold);
   font-size: var(--fs-base);
-}
-.backlog-genres {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  margin-top: 2px;
 }
 .backlog-actions {
   display: flex;
@@ -2155,107 +2146,6 @@ body:has(.update-banner) .scan-widget {
   flex-shrink: 0;
 }
 
-/* ---------- Descubrir · Listas (redesigned cards) ---------- */
-.listas-card {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: 10px var(--sp-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .listas-card:hover {
-    border-color: var(--surface-3);
-  }
-}
-.listas-poster {
-  width: 54px;
-  height: 78px;
-  flex-shrink: 0;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
-}
-.listas-poster.clickable {
-  cursor: pointer;
-}
-@media (hover: hover) and (pointer: fine) {
-  .listas-poster.clickable:hover {
-    transform: scale(1.04);
-    border-color: var(--accent);
-  }
-}
-.listas-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.listas-poster .poster-fallback {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-bold);
-  color: var(--muted);
-  background: var(--surface-2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-}
-.listas-card-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  flex-wrap: wrap;
-}
-.listas-title {
-  font-weight: var(--fw-semibold);
-  font-size: var(--fs-base);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.listas-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-shrink: 0;
-}
-.listas-chip {
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  padding: 2px var(--sp-2);
-  border-radius: var(--radius-round);
-  flex-shrink: 0;
-}
-.listas-chip-want {
-  background: var(--accent-dim);
-  color: var(--accent);
-}
-.listas-chip-discarded {
-  background: var(--surface-3);
-  color: var(--muted);
-}
-.listas-chip-watched {
-  background: var(--success-dim);
-  color: var(--success);
-}
-.listas-chip-airing {
-  background: var(--info-dim);
-  color: var(--info);
-}
-.listas-chip-eps {
-  background: var(--surface-3);
-  color: var(--muted);
-}
 .backlog-shortcut-banner {
   display: flex;
   align-items: center;
