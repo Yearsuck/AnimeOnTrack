@@ -19,6 +19,9 @@ interface Fake {
   filling: boolean;
   appendChild: (child: Fake) => void;
   remove: () => void;
+  parentNode: unknown;
+  offsetWidth: number;
+  getBoundingClientRect: () => { left: number; right: number; top: number; bottom: number };
 }
 type Segment = typeof OPENING & { mixed?: boolean };
 
@@ -43,7 +46,12 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
       filling: false,
       animate: () => ((el.filling = true), { cancel: () => void (el.filling = false) }),
       appendChild: (child) => void el.children.push(child),
-      remove: () => void (el.isConnected = false),
+      remove: () => void ((el.isConnected = false), (el.parentNode = null)),
+      parentNode: null,
+      get offsetWidth() {
+        return el.isConnected && !(el.parentNode as { drawsNothing?: boolean }).drawsNothing ? 100 : 0;
+      },
+      getBoundingClientRect: () => ({ left: 100, right: 200, top: 100, bottom: 140 }),
     };
     return el;
   }
@@ -55,17 +63,22 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
     postMessage: (data: unknown) => listeners.message.forEach((f) => f({ data, source: win })),
   } as Record<string, unknown>;
   win.window = win.top = win;
+  const container = (drawsNothing = false) => {
+    const el = { drawsNothing, appendChild: (child: Fake) => void ((child.isConnected = true), (child.parentNode = el)) };
+    return el;
+  };
   const document = {
+    fullscreenElement: null as null | ReturnType<typeof container>,
     getElementsByTagName: () => videos,
     querySelectorAll: () => buttons,
-    addEventListener: () => {},
+    addEventListener: (type: string, f: Fn) => void (listeners[type] ??= []).push(f),
     createElement: (tag: string) => {
       const el = element(tag);
       made.push(el);
       return el;
     },
     createElementNS: (_: string, tag: string) => element(tag),
-    documentElement: { appendChild: (el: Fake) => void (el.isConnected = true) },
+    documentElement: container(),
   };
   const sessionStorage = {
     getItem: (k: string) => stored[k] ?? null,
@@ -128,15 +141,36 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
         for (const t of timers) if (now >= t.next) (t.next += t.every), t.run();
       }
     },
+    /** The timers once, with no time in between. */
+    tick: () => timers.forEach((t) => t.run()),
     key(target: unknown = {}) {
       const e = { key: "s", target, preventDefault: () => {}, stopImmediatePropagation: () => {} };
       (listeners.keydown ?? []).forEach((f) => f(e));
     },
     click(target?: Fake) {
-      const path = target ? [target, this.card] : [this.button];
-      const e = { composedPath: () => path, stopImmediatePropagation: () => {} };
-      for (const type of ["pointerdown", "click"]) listeners[type].forEach((f) => f(e));
+      this.pointer(target ? [target, this.card] : [this.button], 150);
     },
+    /** A click at `x` on what is under the pointer there. Whether the player hears it. */
+    pointer(path: unknown[], x: number, held = 0) {
+      let heard = false;
+      const e = { composedPath: () => path, clientX: x, clientY: 120, preventDefault: () => {}, detail: 0, stopImmediatePropagation: () => void (stopped = true) };
+      let stopped = false;
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"]) {
+        stopped = false;
+        // Only the mouse events count the clicks.
+        e.detail = type.startsWith("pointer") ? 0 : 1;
+        listeners[type].forEach((f) => f(e));
+        if (!stopped) heard = true;
+        if (type === "mousedown") now += held;
+      }
+      return heard;
+    },
+    fullScreen(drawsNothing = false) {
+      document.fullscreenElement = container(drawsNothing);
+      listeners.fullscreenchange.forEach((f) => f({}));
+      return document.fullscreenElement;
+    },
+    root: document.documentElement,
   };
 }
 
@@ -422,6 +456,94 @@ describe("the script of the viewer windows", () => {
     page.run(10);
     expect(pressed).toEqual(["shown"]);
     expect(page.video.paused).toBe(false);
+  });
+
+  // Chromium makes what is outside the full screen element inert: clicks go through it.
+  it("puts the button and the card inside what is in full screen", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    expect(page.button.parentNode).toBe(page.root);
+    const player = page.fullScreen();
+    expect(page.button.parentNode).toBe(player);
+    page.click();
+    expect(page.video.currentTime).toBeGreaterThanOrEqual(90);
+    page.video.currentTime = 1310;
+    page.ending(null);
+    page.run(3);
+    expect(page.card!.parentNode).toBe(player);
+  });
+
+  it("takes the click by its place when the video itself is in full screen", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    page.fullScreen(true);
+    expect(page.button.parentNode).toBe(page.root);
+    expect(page.pointer([page.video], 300), "beside the button").toBe(true);
+    expect(page.video.currentTime).toBeLessThan(90);
+    expect(page.pointer([page.video], 150)).toBe(false);
+    expect(page.video.currentTime).toBeGreaterThanOrEqual(90);
+  });
+
+  it("keeps the second click of a double one from the player", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    page.click();
+    expect(page.button.isConnected).toBe(false);
+    expect(page.pointer([page.video], 150)).toBe(false);
+    expect(page.pointer([page.video], 300), "somewhere else").toBe(true);
+    page.run(1);
+    expect(page.pointer([page.video], 150), "later").toBe(true);
+  });
+
+  it("swallows a second click that ends late", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    page.click();
+    expect(page.pointer([page.video], 150, 700)).toBe(false);
+  });
+
+  it("does not press with a double click the button that comes in its place", () => {
+    const page = openPage(null);
+    page.offer(true);
+    page.run(8);
+    expect(page.button.textContent).toContain("Go back");
+    page.click();
+    page.tick();
+    expect(page.button.textContent).toContain("Skip intro");
+    page.click();
+    expect(page.video.currentTime).toBeLessThan(90);
+    page.run(1);
+    page.click();
+    expect(page.video.currentTime).toBeGreaterThanOrEqual(90);
+  });
+
+  it("does not take a click by its place once the button has faded", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    page.fullScreen(true);
+    page.run(14);
+    expect(page.button.look["pointer-events"]).toBe("none");
+    expect(page.pointer([page.video], 150)).toBe(true);
+  });
+
+  it("answers the card by its place over a bare video, and puts it back on leaving", () => {
+    const page = openPage(null);
+    page.offer(false);
+    page.run(5);
+    page.video.currentTime = 1310;
+    page.ending(null);
+    const player = page.fullScreen();
+    page.run(3);
+    expect(page.card!.parentNode).toBe(player);
+    page.fullScreen(true);
+    expect(page.card!.parentNode).toBe(page.root);
+    expect(page.pointer([page.video], 150)).toBe(false);
+    expect(page.progress.read()?.choice).toBe("next");
   });
 
   it("takes the button away with the video, and listens to the pointer once", () => {

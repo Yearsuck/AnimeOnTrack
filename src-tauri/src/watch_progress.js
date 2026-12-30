@@ -215,7 +215,7 @@
   // "Skip the opening", over the video. A click on it must not reach the page: the traps of the ads
   // wait for any, and players pause on one.
   var times = null, skipped = {}, undo = null;
-  var button = null, shown = null, shownRest = false, shownAt = 0, movedAt = 0, watching = false;
+  var button = null, seen = false, shown = null, shownRest = false, shownAt = 0, movedAt = 0, watching = false;
   // Nearly every opening lasts 90 seconds.
   var JUMP = 85;
 
@@ -299,11 +299,11 @@
       shownRest = !!s.rest;
       shownAt = Date.now();
       place(String(times.labels[s.kind] || "") + " (S)");
-    }
+    } else if (!button.isConnected) raise();
     // Leaves the picture alone after a while, and comes back with the pointer. The jump is a guess:
     // only with the pointer.
     var moved = Date.now() - movedAt < 3000;
-    var seen = moved || (s.kind !== "jump" && (video.paused || Date.now() - shownAt < 12000));
+    seen = moved || (s.kind !== "jump" && (video.paused || Date.now() - shownAt < 12000));
     set("opacity", seen ? "1" : "0");
     set("pointer-events", seen ? "auto" : "none");
   }
@@ -337,6 +337,7 @@
     // Gone back to see something again.
     if (video.currentTime < question.from && !video.ended) { stopped = false; startedAt = 0; return closeCard(); }
     if (!card) openCard();
+    else if (!card.isConnected) raiseCard();
     var counting = number(question.autoFrom) && !stopped && (video.ended || (!video.paused && video.currentTime >= question.autoFrom));
     if (!counting) {
       if (startedAt && video.paused && !video.ended) stopped = true;
@@ -430,13 +431,22 @@
   }
 
   function raiseCard() {
-    if (!card) return;
+    if (card) float(card);
+  }
+
+  // Over everything, full screen included. The browser makes all that is outside the full screen
+  // element inert: drawn on top of it, but the clicks go through to the player. So it goes inside,
+  // unless that element does not draw what it holds (a video, a shadow host).
+  function float(el) {
+    var full = document.fullscreenElement;
+    if (full) put(el, full);
+    if (!full || !el.offsetWidth) put(el, document.documentElement);
+  }
+  function put(el, where) {
     try {
-      if (card.showPopover) {
-        if (!card.isConnected) document.documentElement.appendChild(card);
-        else card.hidePopover();
-        card.showPopover();
-      } else (document.fullscreenElement || document.documentElement).appendChild(card);
+      if (el.showPopover && el.isConnected) el.hidePopover();
+      if (el.parentNode !== where) where.appendChild(el);
+      if (el.showPopover) el.showPopover();
     } catch (e) {}
   }
 
@@ -472,14 +482,7 @@
 
   // Again when full screen changes: the last one in the top layer is the one on top.
   function raise() {
-    if (!button || !shown) return;
-    try {
-      if (button.showPopover) {
-        if (!button.isConnected) document.documentElement.appendChild(button);
-        else button.hidePopover();
-        button.showPopover();
-      } else (document.fullscreenElement || document.documentElement).appendChild(button);
-    } catch (e) {}
+    if (button && shown) float(button);
   }
   document.addEventListener("fullscreenchange", raise);
   document.addEventListener("fullscreenchange", raiseCard);
@@ -489,19 +492,55 @@
     if (button && button.isConnected) button.remove();
   }
 
+  // Whether the pointer is on it. By position too: a video in full screen by itself gets the clicks
+  // of what is drawn over it. Not one that has faded away.
+  function on(el, e, path, unseen) {
+    if (path.indexOf(el) >= 0) return true;
+    return !unseen && !!document.fullscreenElement && inside(el.getBoundingClientRect(), e);
+  }
+  function inside(box, e) {
+    var at = e.changedTouches ? e.changedTouches[0] : e;
+    return !!at && at.clientX >= box.left && at.clientX <= box.right && at.clientY >= box.top && at.clientY <= box.bottom;
+  }
+
+  // Where something was pressed a moment ago. The second click of a double one falls on the player
+  // behind, which pauses or leaves full screen, or on the button that came in its place. Decided
+  // when the pointer goes down, for all that this click sends, however slow it is.
+  var pressed = null, second = false;
+  function pressedAt(el) {
+    pressed = { box: el.getBoundingClientRect(), on: Date.now() };
+    // What is left of this click: the "dblclick", when the one before fell on the player.
+    second = true;
+  }
+
   ["pointerdown", "mousedown", "pointerup", "mouseup", "touchstart", "touchend", "click", "dblclick"].forEach(function (type) {
     window.addEventListener(type, function (e) {
-      var path = e.composedPath();
-      if (card && path.indexOf(card) >= 0) {
-        e.stopImmediatePropagation();
-        if (type === "click" && path[0].__aotChoice) choose(path[0].__aotChoice);
-        return;
+      if (type === "pointerdown") {
+        second = !!pressed && Date.now() - pressed.on < 500 && inside(pressed.box, e);
+        if (second) pressed.on = Date.now();
       }
-      if (!button || !shown || path[0] !== button) return;
+      // A click without a pointer is the keyboard's, or the page's own.
+      var again = second && !(type === "click" && e.detail === 0);
+      var path = e.composedPath();
+      var onCard = card && on(card, e, path);
+      var onButton = !onCard && button && shown && on(button, e, path, !seen);
+      if (!onCard && !onButton && !again) return;
       e.stopImmediatePropagation();
-      if (type !== "click") return;
-      press();
-      hide();
+      // The focus stays in the player, or its keys stop working. Not for a touch: there would be no click.
+      if (type === "mousedown" || type === "click" || type === "dblclick") e.preventDefault();
+      if (type !== "click" || again) return;
+      if (onCard) {
+        for (var i = 0; i < card.children.length; i++) {
+          var b = card.children[i];
+          if (!b.__aotChoice || !on(b, e, path)) continue;
+          pressedAt(card);
+          return choose(b.__aotChoice);
+        }
+      } else if (onButton) {
+        pressedAt(button);
+        press();
+        hide();
+      }
     }, true);
   });
 })(__SAVED__, __PLAY__);
