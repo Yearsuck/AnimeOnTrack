@@ -113,11 +113,12 @@ function openPage(saved: { url: string; t: number; d: number } | null, stored: R
     stored,
     listeners,
     progress,
-    offer: (auto: boolean, segments: Segment[] = [OPENING], checked = true) =>
+    offer: (auto: boolean, segments: Segment[] = [OPENING], checked = true, verified = checked) =>
       progress.skip(location.href, {
         auto,
         segments,
         checked,
+        verified,
         labels: { op: "Skip intro", ed: "Skip credits", recap: "", back: "Go back", jump: "Jump" },
       }),
     run(seconds: number) {
@@ -246,7 +247,7 @@ describe("the script of the viewer windows", () => {
     expect(credits.button.look.opacity, "at most the jump, hidden").toBe("0");
   });
 
-  it("waits for the times of a video like this one, and only skips what both agree on", () => {
+  it("waits for the times of a video like this one, and offers the rest of what both agree on", () => {
     // 20 s longer: the opening is at 100-190 or at 120-210.
     const longer = [{ kind: "op", start: 100, end: 190, length: 1380 }];
     const page = openPage(null);
@@ -259,9 +260,53 @@ describe("the script of the viewer windows", () => {
     expect(page.button.isConnected).toBe(true);
     page.click();
     expect(page.video.currentTime).toBe(190);
-    page.video.currentTime = 105;
     page.run(1);
-    expect(page.button.isConnected, "it may still be the story").toBe(false);
+    expect(page.button.isConnected, "there may be some left").toBe(true);
+    page.click();
+    expect(page.video.currentTime).toBe(210);
+    page.run(1);
+    expect(page.button.isConnected).toBe(false);
+  });
+
+  it("skips alone only the part that is the opening either way", () => {
+    const longer = [{ kind: "op", start: 100, end: 190, length: 1380 }];
+    const page = openPage(null);
+    page.offer(true, longer);
+    page.run(4);
+    page.video.currentTime = 105;
+    page.run(5);
+    expect(page.video.currentTime, "it may still be the story").toBeLessThan(115);
+    page.run(12);
+    expect(page.video.currentTime).toBeGreaterThanOrEqual(190);
+    expect([page.button.textContent, page.button.look.opacity], "what may be left, in sight again").toEqual(["Skip intro (S)", "1"]);
+    page.click();
+    expect(page.video.currentTime).toBe(210);
+    page.run(1);
+    expect(page.button.isConnected, "nothing to go back to once the viewer skipped").toBe(false);
+  });
+
+  it("goes back after an automatic skip once nothing is left to offer", () => {
+    // 5 s longer: 100-190 or 105-195.
+    const page = openPage(null);
+    page.offer(true, [{ kind: "op", start: 100, end: 190, length: 1395 }]);
+    page.run(4);
+    page.video.currentTime = 106;
+    page.run(4);
+    expect(page.video.currentTime).toBeGreaterThanOrEqual(192);
+    expect(page.button.textContent).toBe("Go back (S)");
+    page.click();
+    expect(page.video.currentTime).toBeLessThan(110);
+  });
+
+  it("does not skip alone with times that may be of another cut", () => {
+    const longer = [{ kind: "op", start: 100, end: 190, length: 1380 }];
+    const page = openPage(null);
+    page.offer(true, longer, true, false);
+    page.run(4);
+    page.video.currentTime = 125;
+    page.run(5);
+    expect(page.video.currentTime).toBeLessThan(140);
+    expect(page.button.textContent).toBe("Skip intro (S)");
   });
 
   it("never skips alone an opening with a scene under it", () => {

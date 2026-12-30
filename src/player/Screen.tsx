@@ -136,7 +136,7 @@ export function Screen({ id, info, prefs, setPrefs, full, setFull, onNext, onBro
   const byItself = useRef(new Set<SkipKind>());
   const card = ask && info.end !== "off";
   const skip = duration && !card ? skipAt(times, duration, time, jumped) : null;
-  const auto = skip !== null && playing && times?.skip === "auto" && !skip.mixed && skip.kind !== "jump";
+  const auto = skip !== null && playing && times?.skip === "auto" && skip.sure && !skip.mixed;
   useEffect(() => {
     if (!auto || !skip || byItself.current.has(skip.kind)) return;
     byItself.current.add(skip.kind);
@@ -149,19 +149,23 @@ export function Screen({ id, info, prefs, setPrefs, full, setFull, onNext, onBro
     const timer = setTimeout(() => setUndo(null), UNDO_MS);
     return () => clearTimeout(timer);
   }, [undo]);
-  const offer: SkipKind | "back" | null = card ? null : undo !== null ? "back" : (skip?.kind ?? null);
+  // Right after an automatic skip, what is left of the opening is of more use than going back.
+  const back = undo !== null && !skip?.rest;
+  const offer: SkipKind | "back" | null = card ? null : back ? "back" : (skip?.kind ?? null);
   const [fresh, setFresh] = useState(false);
   useEffect(() => {
     if (!offer) return;
     setFresh(true);
     const timer = setTimeout(() => setFresh(false), SKIP_SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [offer]);
+    // In sight again for what is left of the same one.
+  }, [offer, skip?.rest]);
   function pressSkip() {
-    if (undo !== null) {
+    if (back) {
       go(undo);
       setUndo(null);
     } else if (skip) {
+      setUndo(null);
       if (skip.kind === "jump") setJumped(true);
       go(skip.to);
     }
