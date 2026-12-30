@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { listen } from "@tauri-apps/api/event";
 import { BackLevel, useBackLayer } from "./lib/backStack";
 import { UndoToast, type ToastContent } from "./components/UndoToast";
-import { UNDO_MS, useMarkUndo } from "./components/useMarkUndo";
+import { UNDO_MS } from "./components/useMarkUndo";
 import { Onboarding } from "./views/Onboarding";
 import { AiringGrid } from "./views/AiringGrid";
 import { Pending } from "./views/Pending";
@@ -25,24 +25,27 @@ import {
   shouldAutoShowTutorial,
   writeTutorialSeen,
 } from "./lib/tutorial";
+import { MiniTitleBar } from "./app/MiniTitleBar";
+import { tabIcons } from "./app/tabIcons";
+import { useCatalogSection } from "./app/useCatalogSection";
+import { useMangaPages } from "./app/useMangaPages";
+import { useMangaReading } from "./app/useMangaReading";
+import { usePendingBadge } from "./app/usePendingBadge";
+import { useScrollMemory } from "./app/useScrollMemory";
+import { loadSeriesDetail, useSeriesDetail } from "./app/useSeriesDetail";
 import { CatalogSectionSwitch } from "./views/CatalogSectionSwitch";
 import {
-  CATALOG_SECTIONS,
   DEFAULT_CATALOG_SECTION,
   discoverSubViewFor,
   type CatalogSection,
 } from "./lib/catalogSection";
 import { installSlidingIndicators, tabDirection } from "./lib/slidingIndicator";
-import { installInteractionTracker, posterOfLastInteraction, transitionTo } from "./lib/viewTransition";
-import { pop } from "./lib/motion";
 import { shortcutFor, shouldNavigateToCatalogOnSearch } from "./lib/shortcuts";
 import {
   hasSource,
   prepareCatalog,
   refresh,
   rescanAiring,
-  mangaPendingCount,
-  pendingCount,
   maybeSyncCatalogIncremental,
   linkSeriesToCatalog,
   linkUnlinkedViaAnilist,
@@ -58,7 +61,7 @@ import { isMobile } from "./lib/platform";
 import { createAutoSync } from "./lib/autoSync";
 import { runCatalogMaintenance, type MaintenanceSteps } from "./lib/catalogMaintenance";
 import { useIdlePreload } from "./lib/useIdlePreload";
-import type { LibraryImportReport, Manga, Marked } from "./api";
+import type { LibraryImportReport } from "./api";
 import { useReturnFocus } from "./lib/useReturnFocus";
 import { addedMessage } from "./lib/starter";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
@@ -96,15 +99,6 @@ const MangaStatsView = lazy(() => loadMangaStats().then((m) => ({ default: m.Man
 const loadSettings = () => import("./views/Settings");
 const Settings = lazy(() => loadSettings().then((m) => ({ default: m.Settings })));
 
-// Once the module has loaded, render the component directly: React.lazy would
-// still suspend on its first render inside the view transition's flushSync.
-let loadedSeriesDetail: (typeof import("./views/SeriesDetail"))["SeriesDetail"] | null = null;
-const loadSeriesDetail = () =>
-  import("./views/SeriesDetail").then((m) => {
-    loadedSeriesDetail = m.SeriesDetail;
-    return m;
-  });
-const SeriesDetail = lazy(() => loadSeriesDetail().then((m) => ({ default: m.SeriesDetail })));
 const IDLE_VIEW_PRELOADERS = [
   loadLibrary,
   loadCatalog,
@@ -149,74 +143,15 @@ function MangaBackStep({ onBack }: { onBack: () => void }) {
 export default function App() {
   const t = useT();
   const [view, setView] = useState<View>("loading");
-  // A series' detail page is an overlay on top of the current tab, not a
-  // tab of its own — see the render below. Opening/closing it never
-  // touches `view`, so whichever tab was showing underneath is never
-  // unmounted and its scroll position needs no restoring at all: it was
-  // simply never disturbed.
-  const [selected, setSelected] = useState<Series | null>(null);
-  const DetailView = loadedSeriesDetail ?? SeriesDetail;
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
-  // The poster the detail was opened from, so closing can morph the cover back.
-  const openerRef = useRef<Element | null>(null);
-  // Warm the detail chunk on the press that will open it.
-  useEffect(() => installInteractionTracker(() => void loadSeriesDetail().catch(() => {})), []);
-  // Open/close go through a view transition (poster <-> detail cover morph);
-  // without support or with reduced motion it is a plain state change.
-  const openSeries = useCallback(async (s: Series, opts?: { morph?: boolean }) => {
-    // Opening a related series from inside a detail: no card to morph from.
-    const from = selectedRef.current || opts?.morph === false ? null : posterOfLastInteraction();
-    // The detail must be renderable synchronously inside the transition, or the
-    // morph would have no target: wait for the chunk first (instant once cached).
-    if (!loadedSeriesDetail) await loadSeriesDetail().catch(() => {});
-    openerRef.current = from;
-    transitionTo(() => setSelected(s), { from, opens: Boolean(loadedSeriesDetail) });
-  }, []);
-  const closingRef = useRef(false);
-  const closeSeries = useCallback(() => {
-    // A second Escape/click while the first close is in flight is ignored.
-    if (!selectedRef.current || closingRef.current) return;
-    closingRef.current = true;
-    const opener = openerRef.current;
-    transitionTo(() => setSelected(null), {
-      findTo: () => (opener?.isConnected ? opener : null),
-      after: () => {
-        openerRef.current = null;
-        closingRef.current = false;
-      },
-    });
-  }, []);
-  const [pending, setPending] = useState(0);
-  // Pendientes badge: a quick pop when the count changes (not on the first load).
-  const badgeRef = useRef<HTMLSpanElement | null>(null);
-  const prevPending = useRef(0);
-  // Set by refreshBadge: false only for the very first count load (the startup
-  // count landing is not something to celebrate, even when it is 0 -> N later).
-  const popOk = useRef(false);
-  const countLoaded = useRef(false);
-  useEffect(() => {
-    if (prevPending.current === pending) return;
-    prevPending.current = pending;
-    if (popOk.current) pop(badgeRef.current);
-  }, [pending]);
+  const { selected, setSelected, selectedRef, DetailView, openSeries, closeSeries, forgetOpener } = useSeriesDetail();
   // Short window after a tab switch / first load in which grids stagger their
-  // first cards in (CSS: [data-fresh]); and after a Catálogo section switch the
-  // direction its content slides from (CSS: [data-sdir]).
+  // first cards in (CSS: [data-fresh]).
   const [fresh, setFresh] = useState(true);
-  const [sectionDir, setSectionDir] = useState<"fwd" | "back" | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   useIdlePreload(IDLE_VIEW_PRELOADERS, refreshing);
   const [refreshError, setRefreshError] = useState(false);
   const dismissRefreshError = useCallback(() => setRefreshError(false), []);
   const [airingRefreshSignal, setAiringRefreshSignal] = useState(0);
-  // Pendientes' equivalent of `airingRefreshSignal`: bumping it makes the
-  // mounted Pending view re-fetch its episode list. The badge alone is not
-  // enough — `refreshBadge` only re-counts, so without this the list under
-  // the badge kept showing the pre-refresh episodes (stale after startup's
-  // background refresh(), after the topbar "Actualizar", and after the
-  // SeriesDetail overlay marked episodes seen on top of it).
-  const [pendingRefreshSignal, setPendingRefreshSignal] = useState(0);
   // Estadísticas mounts the three.js/d3-force graph, which is expensive to
   // build and re-layout — see docs/superpowers/specs/2026-07-10-stats-graph-cache-design.md.
   // Once visited it stays mounted (hidden via CSS, not unmounted) so
@@ -224,9 +159,7 @@ export default function App() {
   // layout. Lazy: only mounts on first visit, not eagerly at app start.
   // Anime and manga have their own page, each mounted from its own first visit.
   const [statsVisited, setStatsVisited] = useState<Record<MediaKind, boolean>>({ anime: false, manga: false });
-  // Catálogo's active sub-section (Explorar / Descubrir / Listas). Kept here,
-  // not in the view, so it survives switching tabs and back.
-  const [catalogSection, setCatalogSection] = useState<CatalogSection>(DEFAULT_CATALOG_SECTION);
+  const { catalogSection, setCatalogSection, sectionDir, changeSection, clearSectionDir } = useCatalogSection();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [starterOpen, setStarterOpen] = useState(false);
@@ -240,73 +173,13 @@ export default function App() {
   const { theme, setTheme } = useTheme();
   // Manga shares the Pendientes, Biblioteca and Catálogo tabs with anime.
   const [kind, setKind] = useState<MediaKind>(readKind);
-  const [mangaId, setMangaIdRaw] = useState<number | null>(null);
-  // Manga pages opened from a related title, to go back through (newest last).
-  const [mangaTrail, setMangaTrail] = useState<number[]>([]);
-  const mangaIdRef = useRef(mangaId);
-  mangaIdRef.current = mangaId;
-  const mangaTrailRef = useRef(mangaTrail);
-  mangaTrailRef.current = mangaTrail;
-  /** Open (or close, with null) a manga page from a list: no related history behind it. */
-  const setMangaId = useCallback((id: number | null) => {
-    setMangaTrail([]);
-    setMangaIdRaw(id);
-  }, []);
-  const openRelatedManga = useCallback((id: number) => {
-    const cur = mangaIdRef.current;
-    if (cur === id) return;
-    if (cur !== null) setMangaTrail((tr) => [...tr, cur]);
-    setMangaIdRaw(id);
-  }, []);
-  /** Open from a card: the poster grows into the detail's cover, as for an anime. */
-  const mangaOpenerRef = useRef<Element | null>(null);
-  const openManga = useCallback(
-    (id: number) => {
-      const from = posterOfLastInteraction();
-      mangaOpenerRef.current = from;
-      transitionTo(() => setMangaId(id), { from, opens: true });
-    },
-    [setMangaId]
-  );
-  /** Back from a manga page: to the one it was opened from, else out of the page. */
-  const mangaBack = useCallback(() => {
-    const tr = mangaTrailRef.current;
-    if (tr.length === 0) {
-      const opener = mangaOpenerRef.current;
-      mangaOpenerRef.current = null;
-      transitionTo(() => setMangaIdRaw(null), { findTo: () => (opener?.isConnected ? opener : null) });
-      return;
-    }
-    const rest = tr.slice(0, -1);
-    // Kept current here: system back can close several layers before the next render.
-    mangaTrailRef.current = rest;
-    setMangaTrail(rest);
-    setMangaIdRaw(tr[tr.length - 1]);
-  }, []);
-  const [reading, setReading] = useState<{ manga: Manga; number: string } | null>(null);
-  const [mangaVersion, setMangaVersion] = useState(0);
-  const mangaChanged = useCallback(() => setMangaVersion((n) => n + 1), []);
-  const readManga = useCallback((manga: Manga, number: string) => setReading({ manga, number }), []);
-  // Here and not in the reader: closing it must not take the Undo away.
-  const readerUndo = useMarkUndo(mangaChanged);
-  const offerReaderUndo = readerUndo.offer;
-  const onReaderMark = useCallback((marked: Marked) => offerReaderUndo(marked, true), [offerReaderUndo]);
+  const { mangaId, mangaIdRef, mangaTrail, setMangaId, openRelatedManga, openManga, mangaBack } = useMangaPages();
+  const { reading, readingRef, mangaVersion, mangaChanged, readManga, readerUndo, onReaderMark, closeReader } =
+    useMangaReading();
   // The screen under a title page or the reader is still there, but neither Tab nor a screen reader
   // may reach its buttons.
   const covered = selected !== null || mangaId !== null || reading !== null;
   useReturnFocus(covered);
-  const readingRef = useRef(false);
-  readingRef.current = reading !== null;
-  const closeReader = useCallback(() => {
-    setReading(null);
-    mangaChanged();
-  }, [mangaChanged]);
-  useEffect(() => {
-    const unlisten = listen("manga-refreshed", mangaChanged);
-    return () => {
-      unlisten.then((off) => off()).catch(() => {});
-    };
-  }, [mangaChanged]);
   function changeKind(next: MediaKind) {
     setKind(next);
     writeKind(next);
@@ -350,50 +223,8 @@ export default function App() {
     [openSeries]
   );
 
-  const kindRef = useRef(kind);
-  kindRef.current = kind;
-  /** Episodes in the list on screen, as Pending last read it. */
-  const listedCount = useRef<number | null>(null);
-  const refreshBadge = useCallback(async () => {
-    try {
-      const asked = kindRef.current;
-      const n = await (asked === "manga" ? mangaPendingCount() : pendingCount());
-      if (kindRef.current !== asked) return;
-      popOk.current = countLoaded.current;
-      countLoaded.current = true;
-      setPending(n);
-      // Something changed since the list was read (a link made in the background).
-      if (asked === "anime" && listedCount.current !== null && listedCount.current !== n) {
-        setPendingRefreshSignal((v) => v + 1);
-      }
-    } catch {
-      /* no source yet */
-    }
-  }, []);
-  // The list may have been read after the count, with more written in between.
-  const onPendingCount = useCallback((n: number) => {
-    if (kindRef.current === "manga") return;
-    listedCount.current = n;
-    popOk.current = countLoaded.current;
-    countLoaded.current = true;
-    setPending(n);
-  }, []);
-  // The badge counts what this mode's Pendientes lists. Changing mode is not news: no pop.
-  useEffect(() => {
-    countLoaded.current = false;
-  }, [kind]);
-  useEffect(() => {
-    void refreshBadge();
-  }, [kind, mangaVersion, refreshBadge]);
-
-  // The `onChanged` every view should get: the badge and the Pendientes list
-  // are two views of the same data, so they always move together. Passing
-  // plain `refreshBadge` anywhere that can change the pending set is what let
-  // the two drift apart.
-  const onPendingDataChanged = useCallback(async () => {
-    await refreshBadge();
-    setPendingRefreshSignal((n) => n + 1);
-  }, [refreshBadge]);
+  const { pending, badgeRef, pendingRefreshSignal, refreshBadge, onPendingCount, onPendingDataChanged } =
+    usePendingBadge(kind, mangaVersion);
   // The quick search follows titles over any screen, the season grid and the library included.
   const onQuickChanged = useCallback(() => {
     setAiringRefreshSignal((n) => n + 1);
@@ -552,14 +383,6 @@ export default function App() {
     if (view === "stats") setStatsVisited((v) => (v[kind] ? v : { ...v, [kind]: true }));
   }, [view, kind]);
 
-  // Every tab besides Stats fully unmounts on switch (see the render below),
-  // which used to reset its scroll to the top — annoying on long lists
-  // (Library, Catalog) where switching away and back meant scrolling all the
-  // way back down. Remember each tab's own scroll offset (inside its
-  // .view-panel, which now owns its own scroll — see the app-shell layout
-  // in styles.css) and restore it.
-  const scrollPositions = useRef<Partial<Record<View, number>>>({});
-  const panelRef = useRef<HTMLDivElement | null>(null);
   // Which way the incoming tab slides in from (see .view-enter in styles.css).
   const [navDir, setNavDir] = useState<"fwd" | "back">("fwd");
   // Sliding pill behind the nav tabs and every .seg control (no per-caller code).
@@ -574,63 +397,16 @@ export default function App() {
     const id = setTimeout(() => setFresh(false), 1200);
     return () => clearTimeout(id);
   }, [view]);
-  const sectionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(sectionTimer.current), []);
-  // Section switch inside Catálogo: remember which way it moved so the new
-  // content can slide in from that side; cleared once the entrance is over.
-  function changeSection(next: CatalogSection) {
-    if (next === catalogSection) return;
-    clearTimeout(sectionTimer.current);
-    setSectionDir(tabDirection(CATALOG_SECTIONS, catalogSection, next));
-    setCatalogSection(next);
-    sectionTimer.current = setTimeout(() => setSectionDir(null), 500);
-  }
   function navigate(next: View) {
-    if (panelRef.current) scrollPositions.current[view] = panelRef.current.scrollTop;
+    rememberScroll();
     setNavDir(tabDirection(TAB_ORDER, view, next));
-    openerRef.current = null;
-    clearTimeout(sectionTimer.current);
-    setSectionDir(null);
+    forgetOpener();
+    clearSectionDir();
     setSelected(null);
     setMangaId(null);
     setView(next);
   }
-  useEffect(() => {
-    const target = scrollPositions.current[view];
-    if (!target) return;
-    // The incoming tab's data (Pending/Library/Catalog...) often fetches and
-    // renders after this effect first fires, growing the panel past what it
-    // was on the previous paint — a one-shot scroll here would just get
-    // overwritten once the real rows land. Keep nudging it back until the
-    // panel's height settles, budgeted by wall-clock time rather than a
-    // frame count: a Tauri IPC round-trip for a long list can easily take
-    // longer than a handful of animation frames.
-    const deadline = performance.now() + 5000;
-    // Whoever starts scrolling, clicking or typing meanwhile decides where the page is.
-    let stopped = false;
-    const stop = () => {
-      stopped = true;
-    };
-    const INPUTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    // On capture: the Enter that chose this tab in the quick search is still on its way up.
-    INPUTS.forEach((name) => window.addEventListener(name, stop, { passive: true, capture: true }));
-    let lastHeight = -1;
-    let stableFrames = 0;
-    const tick = () => {
-      const el = panelRef.current;
-      if (!el || stopped) return;
-      el.scrollTop = target;
-      const h = el.scrollHeight;
-      stableFrames = h === lastHeight ? stableFrames + 1 : 0;
-      lastHeight = h;
-      if (stableFrames < 6 && performance.now() < deadline) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    return () => {
-      stop();
-      INPUTS.forEach((name) => window.removeEventListener(name, stop, { capture: true }));
-    };
-  }, [view]);
+  const { panelRef, rememberScroll } = useScrollMemory(view);
 
   // The main site only says where to look first, but its first listing can bring new airing shows
   // and episodes: what is mounted reads again. The user stays in Settings, where the answer is.
@@ -735,16 +511,7 @@ export default function App() {
     };
   }, [view, refreshing, shortcutsOpen, selected, catalogSection, closeSeries, kind, mangaId, mangaBack]);
 
-  // Frameless window: every screen needs *some* draggable strip with the
-  // window controls, or the loading/onboarding views (which don't render the
-  // main topbar) would leave the user unable to move or close the window.
   const toastAdded = (report: LibraryImportReport) => setToast({ id: Date.now(), message: addedMessage(report, t) });
-
-  const MiniTitleBar = () => isMobile ? null : (
-    <div className="titlebar-min" data-tauri-drag-region>
-      <WindowControls />
-    </div>
-  );
 
   if (view === "loading")
     return (
@@ -806,48 +573,6 @@ export default function App() {
     else if (id === "settings") void loadSettings();
   };
 
-  // A plain render helper, not a component: a component type declared in the
-  // render body is new every render and would remount the tabs (and the badge,
-  // whose pop animation lives on the element).
-  const tabIcons: Record<string, React.ReactNode> = {
-    pending: (
-      <svg className="tab-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" />
-        <polyline points="12 6 12 12 16 14" />
-      </svg>
-    ),
-    airing: (
-      <svg className="tab-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="2" y="7" width="20" height="15" rx="2" ry="2" />
-        <polyline points="17 2 12 7 7 2" />
-      </svg>
-    ),
-    library: (
-      <svg className="tab-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-      </svg>
-    ),
-    catalog: (
-      <svg className="tab-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" />
-        <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-      </svg>
-    ),
-    stats: (
-      <svg className="tab-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <line x1="18" y1="20" x2="18" y2="10" />
-        <line x1="12" y1="20" x2="12" y2="4" />
-        <line x1="6" y1="20" x2="6" y2="14" />
-      </svg>
-    ),
-    settings: (
-      <svg className="tab-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </svg>
-    ),
-  };
 
   const refreshWord = t("common.refresh");
   const quickActions: QuickAction[] = [
@@ -879,6 +604,9 @@ export default function App() {
   const dragProp = isMobile ? undefined : "";
   const KIND_VIEWS: View[] = ["pending", "library", "catalog", "stats"];
 
+  // A plain render helper, not a component: a component type declared in the
+  // render body is new every render and would remount the tabs (and the badge,
+  // whose pop animation lives on the element).
   // On a narrow desktop window the long labels give way to the short ones (CSS).
   const tab = (id: View, label: string, short?: string) => (
     <button

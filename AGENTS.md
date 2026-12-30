@@ -330,7 +330,7 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from ten sites
   `shown_numbers`, not with a `SELECT DISTINCT number`.
 - A mark takes other chapters with it, so `manga_set_read` and `novel_mark_read` answer `Marked` (how many, and a number for
   `manga_undo_read`, `commands/manga_undo.rs`): the marks, the novel's counter and log and the released downloads come back as
-  they were, and the undo is refused if the marks or the counter changed since. `useMarkUndo` shows it. The reader's own Undo lives in `App.tsx`, so that closing the reader keeps it.
+  they were, and the undo is refused if the marks or the counter changed since. `useMarkUndo` shows it. The reader's own Undo lives in `src/app/useMangaReading.ts`, so that closing the reader keeps it.
 - A chapter is finished when its end was reached by reading (`reachedEnd` in `lib/reader.ts`), not when the last page shows: the
   page bar, or opening on the last page, does not count (only going past the end, or reading back and forward again), and a
   single page only when the reader goes past it.
@@ -469,7 +469,7 @@ Both statistics pages are one UI: `views/stats/StatsShell.tsx` (title, sub-tabs,
 
 ### Frontend structure
 
-`src/api.ts` is the thin typed wrapper over every Tauri `invoke` call (command names and arg casing must match the Rust commands exactly — Tauri maps camelCase JS args to snake_case Rust params). `src/views/*.tsx` are one file per screen (Onboarding, AiringGrid, Pending, Library, SeriesDetail, Settings, Catalog, Stats + StatsGraph/StatsInsights/StatsRings, ProgressBar) plus `src/views/Descubrir/` (the swipe-deck discover feature). 
+`src/api.ts` is the thin typed wrapper over every Tauri `invoke` call (command names and arg casing must match the Rust commands exactly — Tauri maps camelCase JS args to snake_case Rust params). `src/App.tsx` decides what is on screen; what it does not need to know in detail is a hook in `src/app/` (series detail, manga pages, reader, Pendientes badge, Catálogo section, scroll of each tab). `src/views/*.tsx` are one file per screen (Onboarding, AiringGrid, Pending, Library, SeriesDetail, Settings, Catalog, Stats + StatsGraph/StatsInsights/StatsRings, ProgressBar) plus `src/views/Descubrir/` (the swipe-deck discover feature). 
 
 **Anime and manga screens are built from the same components; only the data and the words differ.** Library:
 `components/library/` (`LibraryFilterBar`, `GenreFilter`) and `BatchBar`. Pending: `PendingBlock`. Catalogue:
