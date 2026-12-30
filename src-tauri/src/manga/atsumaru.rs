@@ -21,11 +21,6 @@ const CDN_BASE: &str = "https://cdn.atsu.moe";
 
 static HTTP: Site = Site::new("Atsumaru");
 
-/// Atsumaru page images are served from the CDN without a `Referer` check.
-pub fn image_referer() -> Option<&'static str> {
-    None
-}
-
 pub(crate) fn validate_id(id: &str) -> Result<()> {
     if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         Ok(())
@@ -206,9 +201,18 @@ pub(crate) fn parse_pages(body: &str) -> Result<PageList> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AtsumaruSource;
 
+// Atsumaru page images are served from the CDN without a `Referer` check.
 impl MangaSource for AtsumaruSource {
     fn id(&self) -> &'static str {
         "atsumaru"
+    }
+
+    fn language(&self) -> Option<&'static str> {
+        Some("en")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_id(id)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
@@ -302,6 +306,6 @@ mod tests {
 
     #[test]
     fn no_referer_needed() {
-        assert_eq!(image_referer(), None);
+        assert_eq!(AtsumaruSource.image_referer(), None);
     }
 }

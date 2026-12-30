@@ -191,6 +191,18 @@ impl NovelSource for BakaTsuki {
         "bakatsuki"
     }
 
+    fn language(&self) -> &'static str {
+        "en"
+    }
+
+    fn valid_novel_id(&self, id: &str) -> bool {
+        valid_id(id)
+    }
+
+    fn valid_chapter_id(&self, id: &str) -> bool {
+        valid_id(id)
+    }
+
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
         for term in query.queries(MAX_QUERIES) {
             let json = api_get(&format!(

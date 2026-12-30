@@ -2,7 +2,7 @@
 //!
 //! No API: search is `GET /buscar?q=`, the series page lists chapters in `div#c_list`, and
 //! the reader page hides its image list in a script variable (`unicap`, see
-//! [`parse_unicap`]). The image host works without a `Referer`, see [`image_referer`].
+//! [`parse_unicap`]). The image host works without a `Referer`.
 //! Many fan-made entries share the search results; hits go through `title_match::pick`.
 
 use anyhow::{anyhow, bail, Result};
@@ -17,11 +17,6 @@ const SITE: &str = "https://manga-oni.com";
 /// Series live under a path per type. `novela` is left out: those are text novels, and they
 /// often share title and slug with the comic.
 const SERIES_KINDS: [&str; 5] = ["manga", "manhwa", "manhua", "one-shot", "doujinshi"];
-
-/// Manga-Oni's image host serves pages without a `Referer`, so none is needed.
-pub fn image_referer() -> Option<&'static str> {
-    None
-}
 
 static HTTP: Site = Site::new("Manga-Oni");
 
@@ -149,19 +144,18 @@ fn parse_unicap(html: &str) -> Result<Vec<String>> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MangaOni;
 
-impl MangaOni {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
+// Manga-Oni's image host serves pages without a `Referer`, so none is needed.
 impl MangaSource for MangaOni {
     fn id(&self) -> &'static str {
         "mangaoni"
     }
 
-    fn is_spanish(&self) -> bool {
-        true
+    fn language(&self) -> Option<&'static str> {
+        Some("es")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_series_id(id)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
@@ -263,12 +257,12 @@ mod tests {
 
     #[test]
     fn referer_is_not_needed() {
-        assert_eq!(image_referer(), None);
+        assert_eq!(MangaOni.image_referer(), None);
     }
 
     #[tokio::test]
     async fn invalid_ids_error_without_request() {
-        let s = MangaOni::new();
+        let s = MangaOni;
         assert!(s.chapters("../x", &["es".to_string()]).await.is_err());
         assert!(s.pages("a/../b").await.is_err());
         assert!(s.pages("noslash").await.is_err());

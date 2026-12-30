@@ -17,10 +17,6 @@ use super::source::{Candidate, MangaSource, PageList, SourceChapter};
 const SITE: &str = "https://inmanga.com";
 const IMAGES: &str = "https://cdn1.intomanga.com/i/m";
 
-pub fn image_referer() -> Option<&'static str> {
-    None
-}
-
 static HTTP: Site = Site::new("InManga");
 
 fn valid_uuid(s: &str) -> bool {
@@ -117,8 +113,12 @@ impl MangaSource for InManga {
         "inmanga"
     }
 
-    fn is_spanish(&self) -> bool {
-        true
+    fn language(&self) -> Option<&'static str> {
+        Some("es")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_series_id(id)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {

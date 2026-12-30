@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 pub mod atsumaru;
 #[cfg(test)]
 mod coverage;

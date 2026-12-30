@@ -149,6 +149,18 @@ impl NovelSource for TuNovelaLigera {
         "tunovelaligera"
     }
 
+    fn language(&self) -> &'static str {
+        "es"
+    }
+
+    fn valid_novel_id(&self, id: &str) -> bool {
+        valid_novel_id(id)
+    }
+
+    fn valid_chapter_id(&self, id: &str) -> bool {
+        valid_chapter_id(id)
+    }
+
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
         for term in query.queries(MAX_QUERIES) {
             let url = format!("{BASE}/?s={}&post_type=wp-manga", urlencoding::encode(&term));

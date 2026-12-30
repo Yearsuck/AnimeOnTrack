@@ -16,10 +16,6 @@ use crate::scraper_engine::is_safe_external_url;
 const SITE: &str = "https://mangakatana.com";
 const SERIES_PREFIX: &str = "https://mangakatana.com/manga/";
 
-pub fn image_referer() -> Option<&'static str> {
-    None
-}
-
 static HTTP: Site = Site::new("MangaKatana");
 
 fn valid_part(s: &str) -> bool {
@@ -180,6 +176,14 @@ pub struct MangaKatana;
 impl MangaSource for MangaKatana {
     fn id(&self) -> &'static str {
         "mangakatana"
+    }
+
+    fn language(&self) -> Option<&'static str> {
+        Some("en")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_series_id(id)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {

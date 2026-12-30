@@ -250,6 +250,18 @@ impl NovelSource for SkyNovels {
         "skynovels"
     }
 
+    fn language(&self) -> &'static str {
+        "es"
+    }
+
+    fn valid_novel_id(&self, id: &str) -> bool {
+        valid_id(id)
+    }
+
+    fn valid_chapter_id(&self, id: &str) -> bool {
+        valid_id(id)
+    }
+
     async fn find(&self, query: &NovelQuery) -> Result<Option<SourceNovel>> {
         let entries = catalog().await?;
         let best = entries

@@ -3,7 +3,7 @@
 //! Search is `GET /search?q=<q>` (cards linking to `/manga/<id>/<slug>`), the series page lists
 //! chapters in `div#chapters` as `/chapters/<id>-<n>/<slug>`, and the reader page carries the
 //! images in `img.js-page[data-src]`. The image CDN answers 403 without
-//! `Referer: https://mangapill.com/`, see [`image_referer`]. The slug in a URL is only cosmetic
+//! `Referer: https://mangapill.com/`, see [`MangaSource::image_referer`]. The slug in a URL is only cosmetic
 //! (the site redirects to the canonical one) but ids keep it to save that redirect.
 //!
 //! Hits go through `title_match::pick`; the card's subtitle counts as an alternative name.
@@ -23,11 +23,6 @@ use crate::scraper_engine::is_safe_external_url;
 
 const SITE: &str = "https://mangapill.com";
 const REFERER: &str = "https://mangapill.com/";
-
-/// The image CDN answers 403 without this `Referer`.
-pub fn image_referer() -> Option<&'static str> {
-    Some(REFERER)
-}
 
 static HTTP: Site = Site::new("Mangapill");
 
@@ -176,15 +171,22 @@ fn search_url(query: &str) -> String {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Mangapill;
 
-impl Mangapill {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
 impl MangaSource for Mangapill {
     fn id(&self) -> &'static str {
         "mangapill"
+    }
+
+    fn language(&self) -> Option<&'static str> {
+        Some("en")
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_series_id(id)
+    }
+
+    /// The image CDN answers 403 without this `Referer`.
+    fn image_referer(&self) -> Option<&'static str> {
+        Some(REFERER)
     }
 
     async fn candidates(&self, query: &str) -> Result<Vec<Candidate>> {
@@ -300,13 +302,13 @@ mod tests {
         assert!(!valid_chapter("2/one-piece"));
         assert!(!valid_chapter("2-1/a/b"));
         assert!(validate_series_id("2/one-piece").is_ok());
-        assert_eq!(image_referer(), Some("https://mangapill.com/"));
+        assert_eq!(Mangapill.image_referer(), Some("https://mangapill.com/"));
         assert_eq!(search_url("a b"), "https://mangapill.com/search?q=a%20b");
     }
 
     #[tokio::test]
     async fn invalid_ids_error_without_request() {
-        let s = Mangapill::new();
+        let s = Mangapill;
         assert!(s.chapters("../x", &[]).await.is_err());
         assert!(s.pages("a/b").await.is_err());
         assert!(s.chapters("2/one-piece", &["es".to_string()]).await.unwrap().is_empty());

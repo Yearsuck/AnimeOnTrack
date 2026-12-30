@@ -1016,6 +1016,14 @@ mod tests {
             self.kind.id()
         }
 
+        fn language(&self) -> Option<&'static str> {
+            self.kind.language()
+        }
+
+        fn validate_id(&self, id: &str) -> anyhow::Result<()> {
+            self.kind.validate_id(id)
+        }
+
         async fn find(&self, _: &Wanted) -> anyhow::Result<Option<SourceManga>> {
             self.asked.store(true, Ordering::SeqCst);
             if self.hangs {

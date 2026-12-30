@@ -1,7 +1,5 @@
 //! Reading light novels: text sources, kept apart from the manga image sources.
 
-#![allow(dead_code)]
-
 pub mod bakatsuki;
 pub mod bunkobon;
 pub mod cache;

@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{bail, Result};
 
 use super::bakatsuki::BakaTsuki;
-use super::bunkobon::{Bunkobon, EPUB_TIMEOUT};
+use super::bunkobon::Bunkobon;
 use super::libread::LibRead;
 use super::lnori::Lnori;
 use super::readnovelfull::ReadNovelFull;
@@ -14,46 +14,48 @@ use super::skynovels::SkyNovels;
 use super::source::{NamedText, NovelQuery, NovelSource, SourceNovel, SourceNovelChapter};
 use super::tunovelaligera::TuNovelaLigera;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NovelKind {
-    Lnori,
-    LibRead,
-    BakaTsuki,
-    ReadNovelFull,
-    Bunkobon,
-    TuNovelaLigera,
-    SkyNovels,
-}
+/// One list generates the enum, `ALL` and `with_source!`.
+macro_rules! sources {
+    ($d:tt $($kind:ident => $source:expr),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum NovelKind {
+            $($kind),+
+        }
 
-/// Runs `$call` on the adapter of `$kind`, bound to `$s`.
-macro_rules! with_source {
-    ($kind:expr, $s:ident => $call:expr) => {
-        match $kind {
-            NovelKind::Lnori => { let $s = Lnori; $call }
-            NovelKind::LibRead => { let $s = LibRead; $call }
-            NovelKind::BakaTsuki => { let $s = BakaTsuki; $call }
-            NovelKind::ReadNovelFull => { let $s = ReadNovelFull; $call }
-            NovelKind::Bunkobon => { let $s = Bunkobon; $call }
-            NovelKind::TuNovelaLigera => { let $s = TuNovelaLigera; $call }
-            NovelKind::SkyNovels => { let $s = SkyNovels; $call }
+        impl NovelKind {
+            /// In order of preference within a language: chapter by chapter and complete first,
+            /// whole-volume rows (a big download each) last. Numbers are positions in each site's own
+            /// list, so one title is read from one source at a time.
+            pub const ALL: [NovelKind; [$(stringify!($kind)),+].len()] = [$(Self::$kind),+];
+        }
+
+        /// Runs `$call` on the adapter of `$this`, bound to `$s`.
+        macro_rules! with_source {
+            ($d this:expr, $d s:ident => $d call:expr) => {
+                match $d this {
+                    $(NovelKind::$kind => {
+                        let $d s = $source;
+                        $d call
+                    })+
+                }
+            };
         }
     };
 }
 
-impl NovelKind {
-    /// In order of preference within a language: chapter by chapter and complete first,
-    /// whole-volume rows (a big download each) last. Numbers are positions in each site's own
-    /// list, so one title is read from one source at a time.
-    pub const ALL: [NovelKind; 7] = [
-        Self::Lnori,
-        Self::LibRead,
-        Self::BakaTsuki,
-        Self::ReadNovelFull,
-        Self::Bunkobon,
-        Self::TuNovelaLigera,
-        Self::SkyNovels,
-    ];
+// To add a site: write its file, add one line here (by preference within its language) and its
+// name in `NOVEL_SOURCE_NAMES` of `src/lib/novelChapters.ts`.
+sources! { $
+    Lnori => Lnori,
+    LibRead => LibRead,
+    BakaTsuki => BakaTsuki,
+    ReadNovelFull => ReadNovelFull,
+    Bunkobon => Bunkobon,
+    TuNovelaLigera => TuNovelaLigera,
+    SkyNovels => SkyNovels,
+}
 
+impl NovelKind {
     pub fn id(self) -> &'static str {
         with_source!(self, s => s.id())
     }
@@ -64,10 +66,7 @@ impl NovelKind {
 
     /// The language of every chapter of the site.
     pub fn language(self) -> &'static str {
-        match self {
-            Self::Lnori | Self::LibRead | Self::BakaTsuki | Self::ReadNovelFull | Self::Bunkobon => "en",
-            Self::TuNovelaLigera | Self::SkyNovels => "es",
-        }
+        with_source!(self, s => s.language())
     }
 
     pub fn serves(self, languages: &[String]) -> bool {
@@ -76,41 +75,21 @@ impl NovelKind {
 
     /// How long a chapter may take to arrive.
     pub fn text_timeout(self) -> Duration {
-        match self {
-            // A whole EPUB with its pictures.
-            Self::Bunkobon => EPUB_TIMEOUT,
-            _ => Duration::from_secs(45),
-        }
+        with_source!(self, s => s.text_timeout())
     }
 
     /// Fetching the next chapter ahead is cheap: not for a source that limits big downloads.
     pub fn can_prefetch(self) -> bool {
-        self != Self::Bunkobon
+        with_source!(self, s => s.can_prefetch())
     }
 
     pub fn validate_novel_id(self, id: &str) -> Result<()> {
-        let ok = match self {
-            Self::Lnori => super::lnori::valid_novel_id(id),
-            Self::LibRead => super::libread::valid_novel_id(id),
-            Self::BakaTsuki => super::bakatsuki::valid_id(id),
-            Self::ReadNovelFull => super::readnovelfull::valid_novel_id(id),
-            Self::Bunkobon => super::bunkobon::valid_id(id),
-            Self::TuNovelaLigera => super::tunovelaligera::valid_novel_id(id),
-            Self::SkyNovels => super::skynovels::valid_id(id),
-        };
+        let ok = with_source!(self, s => s.valid_novel_id(id));
         if ok { Ok(()) } else { bail!("invalid {} novel id", self.id()) }
     }
 
     pub fn validate_chapter_id(self, id: &str) -> Result<()> {
-        let ok = match self {
-            Self::Lnori => super::lnori::valid_chapter_id(id),
-            Self::LibRead => super::libread::valid_chapter_id(id),
-            Self::BakaTsuki => super::bakatsuki::valid_id(id),
-            Self::ReadNovelFull => super::readnovelfull::valid_chapter_id(id),
-            Self::Bunkobon => super::bunkobon::valid_id(id),
-            Self::TuNovelaLigera => super::tunovelaligera::valid_chapter_id(id),
-            Self::SkyNovels => super::skynovels::valid_id(id),
-        };
+        let ok = with_source!(self, s => s.valid_chapter_id(id));
         if ok { Ok(()) } else { bail!("invalid {} chapter id", self.id()) }
     }
 
@@ -134,6 +113,7 @@ impl NovelKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::novel::bunkobon::EPUB_TIMEOUT;
 
     #[test]
     fn ids_round_trip_and_languages_gate() {
@@ -147,6 +127,28 @@ mod tests {
         assert!(!NovelKind::BakaTsuki.serves(&es));
         for language in ["en", "es"] {
             assert!(NovelKind::ALL.iter().any(|k| k.language() == language));
+        }
+    }
+
+    #[test]
+    fn each_site_keeps_its_id_language_timeout_and_prefetch() {
+        let usual = Duration::from_secs(45);
+        let table = [
+            (NovelKind::Lnori, "lnori", "en", usual, true),
+            (NovelKind::LibRead, "libread", "en", usual, true),
+            (NovelKind::BakaTsuki, "bakatsuki", "en", usual, true),
+            (NovelKind::ReadNovelFull, "readnovelfull", "en", usual, true),
+            (NovelKind::Bunkobon, "bunkobon", "en", EPUB_TIMEOUT, false),
+            (NovelKind::TuNovelaLigera, "tunovelaligera", "es", usual, true),
+            (NovelKind::SkyNovels, "skynovels", "es", usual, true),
+        ];
+        assert_eq!(table.map(|row| row.0), NovelKind::ALL);
+        for (kind, id, language, timeout, prefetch) in table {
+            assert_eq!(
+                (kind.id(), kind.language(), kind.text_timeout(), kind.can_prefetch()),
+                (id, language, timeout, prefetch),
+                "{kind:?}"
+            );
         }
     }
 

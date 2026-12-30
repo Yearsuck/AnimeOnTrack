@@ -599,15 +599,17 @@ pub(crate) fn parse_at_home_pages(body: &str) -> Result<PageList> {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MangaDex;
 
-impl MangaDex {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
 impl MangaSource for MangaDex {
     fn id(&self) -> &'static str {
         "mangadex"
+    }
+
+    fn language(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn validate_id(&self, id: &str) -> Result<()> {
+        validate_id(id)
     }
 
     /// MangaDex entries carry their AniList id, which decides; the few without one go by title.
@@ -944,7 +946,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_ids_error_without_request() {
-        let dex = MangaDex::new();
+        let dex = MangaDex;
         assert!(dex.pages("../x").await.is_err());
         assert!(dex.chapters("../x", &["en".to_string()]).await.is_err());
 
