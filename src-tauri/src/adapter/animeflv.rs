@@ -253,6 +253,13 @@ impl SiteAdapter for AnimeflvAdapter {
 
     fn parse_series(&self, html: &str) -> Result<Vec<Episode>> {
         let doc = Html::parse_document(html);
+        // The site sends the address of a show it does not have to an episode of one with a
+        // similar name (`/anime/grand-blue` to the first of season 3), whose page also carries a
+        // list: the episodes of another show.
+        let episode_page = Selector::parse("body.single").map_err(|e| anyhow::anyhow!("invalid selector: {e}"))?;
+        if doc.select(&episode_page).next().is_some() {
+            anyhow::bail!("this is the page of an episode, not of a series");
+        }
         let script_sel = Selector::parse("script.animeflv-episodes-data")
             .map_err(|e| anyhow::anyhow!("invalid selector: {e}"))?;
         let script_el = doc.select(&script_sel).next().ok_or_else(|| {
@@ -517,6 +524,13 @@ mod tests {
             "https://animeflv.or.at/2026/09/27/tensei-kizoku-kantei-skill-de-nariagaru-3rd-season-episodio-1/"
         );
         assert_eq!(out[2].released_at.as_deref(), Some("2026-09-27"));
+    }
+
+    #[test]
+    fn the_page_of_an_episode_is_not_a_series() {
+        let html = include_str!("../../tests/fixtures/animeflv_episode.html");
+        assert!(html.contains("animeflv-episodes-data"), "it has a list too");
+        assert!(AnimeflvAdapter.parse_series(html).is_err());
     }
 
     #[test]
