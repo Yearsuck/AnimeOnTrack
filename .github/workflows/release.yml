@@ -1,6 +1,12 @@
 name: Release
 
 # Fires when a version tag is pushed, e.g. `git tag v0.2.0 && git push --tags`.
+#
+# It also runs on every push to main, building the same thing without publishing it, only
+# to leave its cargo cache there. A tag cannot read the cache of another tag, just main's:
+# without this every release compiled all the dependencies again (6 to 8 minutes per OS).
+# The schedule keeps that cache alive: GitHub deletes one that nobody read for 7 days.
+#
 # Builds the Windows and Linux installers and publishes them to a single GitHub
 # Release named after the tag. macOS is not built (no scraper there yet, see
 # docs/cross-platform-porting.md). No signing secrets are required for Google
@@ -9,15 +15,21 @@ name: Release
 # Every action is pinned to a commit SHA (not a mutable version tag) — this
 # workflow builds and signs the actual installer users download, so a tag
 # that could be silently repointed is the wrong amount of trust to extend.
-# The `# vN` / `# stable` comment records what the pinned commit was when
-# pinned; bump both together when updating. `dtolnay/rust-toolchain@stable`
-# is normally a moving ref by design (tracks new Rust releases) — pinning it
-# trades that auto-update for the same supply-chain guarantee, at the cost
-# of needing a manual bump for future stable Rust releases.
+# The `# vN` comment records what the pinned commit was when
+# pinned; bump both together when updating. Rust is the stable one the runner
+# image brings.
 on:
   push:
+    branches: [main]
     tags:
       - "v*"
+  schedule:
+    - cron: "17 4 */5 * *"
+
+# A newer push to main replaces the cache run of the older one. Tags have a group each.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 permissions:
   contents: write
@@ -45,9 +57,6 @@ jobs:
           node-version: lts/*
           cache: npm
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-
       - name: Install Linux system dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -69,14 +78,20 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: src-tauri
+          save-if: ${{ github.ref_type == 'branch' }}
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Build for the cache only
+        if: github.ref_type == 'branch'
+        run: npx tauri build --no-bundle
 
       # Each matrix job builds this OS's installers and uploads them to the same
       # release (keyed by the tag). tauri-action find-or-creates the release, so
       # the jobs converge on one set of assets.
       - name: Build and release
+        if: github.ref_type == 'tag'
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,13 +112,17 @@ jobs:
           args: ${{ matrix.args }}
 
   android:
-    name: Build & publish Android APK
-    # The desktop jobs create the release; run after them, even if one failed.
-    needs: release
-    if: ${{ !cancelled() }}
+    name: Build Android APK
     runs-on: ubuntu-latest
+    # Only publish-android writes to the release.
+    permissions:
+      contents: read
+    outputs:
+      configured: ${{ steps.signing.outputs.configured }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Check Android signing configuration
         id: signing
@@ -130,27 +149,35 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
-      - name: Install Android SDK
-        if: steps.signing.outputs.configured == 'true'
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-
+      # The runner image has the SDK. (`setup-android` also asks for the package `tools`, which
+      # Google has withdrawn: it failed every time.)
       - name: Install Android NDK
         if: steps.signing.outputs.configured == 'true'
-        run: sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
 
       - name: Install Rust target
         if: steps.signing.outputs.configured == 'true'
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        run: rustup target add aarch64-linux-android
+
+      - name: Cache cargo
+        if: steps.signing.outputs.configured == 'true'
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
-          targets: aarch64-linux-android
+          workspaces: src-tauri
+          save-if: ${{ github.ref_type == 'branch' }}
 
       - name: Install frontend dependencies
         if: steps.signing.outputs.configured == 'true'
         run: npm ci
 
+      # A cache run publishes nothing, so its APK stays unsigned.
       - name: Configure Android signing
-        if: steps.signing.outputs.configured == 'true'
+        if: steps.signing.outputs.configured == 'true' && github.ref_type == 'tag'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -166,10 +193,9 @@ jobs:
           export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
           npx tauri android build --apk --target aarch64
 
-      - name: Publish Android APK
-        if: steps.signing.outputs.configured == 'true'
+      - name: Name the APK after the version
+        if: steps.signing.outputs.configured == 'true' && github.ref_type == 'tag'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
         run: |
           apk_path=$(find src-tauri/gen/android -type f -path '*/build/outputs/apk/*/release/*.apk' ! -name '*unsigned*' -print -quit)
@@ -178,6 +204,33 @@ jobs:
             exit 1
           fi
           # `gh release upload file#text` only sets a label: rename the file itself.
-          named="AnimeOnTrack_${TAG_NAME#v}_arm64.apk"
-          cp "$apk_path" "$named"
-          gh release upload "$TAG_NAME" "$named" --clobber
+          cp "$apk_path" "AnimeOnTrack_${TAG_NAME#v}_arm64.apk"
+
+      - name: Keep the APK for the publishing job
+        if: steps.signing.outputs.configured == 'true' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apk
+          path: AnimeOnTrack_*_arm64.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish-android:
+    name: Publish Android APK
+    # The APK builds next to the desktop installers, but their jobs create the release it
+    # goes in: wait for them, even if one failed.
+    needs: [release, android]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.android.result == 'success' && needs.android.outputs.configured == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: apk
+
+      - name: Add the APK to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: gh release upload "$TAG_NAME" AnimeOnTrack_*_arm64.apk --clobber
