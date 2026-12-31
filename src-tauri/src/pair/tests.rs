@@ -200,6 +200,24 @@ fn only_paired_devices_reach_the_document() {
 }
 
 #[test]
+fn a_device_removed_while_it_waits_gets_nothing() {
+    run(async {
+        let desk = device("waits");
+        let at = hosting(&desk).await;
+        let code = desk.code.show().unwrap();
+        let host = join(&code, me(), Some(at), 0).await.unwrap();
+        let remote = PeerRemote::connect(&host, "client", 9).await.unwrap();
+        // The host is busy with another sync: the answer waits for it.
+        let busy = super::server::DOCUMENT.lock().await;
+        let asked = tauri::async_runtime::spawn(async move { remote.get().await.is_ok() });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        desk.clients.lock().unwrap().clear();
+        drop(busy);
+        assert!(!asked.await.unwrap());
+    });
+}
+
+#[test]
 fn a_client_that_leaves_is_forgotten() {
     run(async {
         let desk = device("leave");
