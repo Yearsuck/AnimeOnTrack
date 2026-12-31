@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { cancelAllDownloads, cancelDownload, deleteDownload, downloadAllPending, downloadEpisode, episodeSources, findEpisodeSources, getActiveSite, listPending, setSeenCascade, undoSeen } from "../api";
 import { launchEpisode } from "../lib/launchEpisode";
-import { playLocal, playLocalError } from "../lib/playLocal";
+import { openingEpisode, playLocal, playLocalError } from "../lib/playLocal";
 import { useBackLayer } from "../lib/backStack";
 import { useT } from "../i18n";
 import type { Episode, EpisodeSource, PendingGroup, Series } from "../types";
@@ -179,31 +179,45 @@ export function Pending({
   }
 
   async function removeDownload(episode: Episode) {
+    setPlayError(null);
     try {
       await deleteDownload(episode.id);
-      await load();
     } catch (e) {
       console.error("deleteDownload failed", e);
+      setPlayError(t("download.deleteFailed"));
+      return;
     }
+    await load().catch((e) => console.error("listPending failed:", e));
   }
 
-  const load = useCallback(async () => {
-    try {
-      // Together: "continue watching" goes above the list and would push it down later.
-      const list = listPending(sort).then((groups) => {
-        onCount(groups.reduce((n, g) => n + g.episodes.length, 0));
-        return groups;
-      });
-      const [fresh] = await Promise.all([list, readWatchPositions()]);
-      setGroups(fresh);
-      setFailed(false);
-      return fresh;
-    } catch (e) {
-      setFailed(true);
-      throw e;
-    } finally {
-      setLoaded(true);
-    }
+  // A slow answer for the sort or the state before must not replace a newer one.
+  // Whoever waits for the slow one waits for the newer one too: it is what ends up on screen.
+  const loadSeqRef = useRef(0);
+  const newestLoad = useRef<Promise<PendingGroup[]> | null>(null);
+  const load = useCallback(() => {
+    const seq = ++loadSeqRef.current;
+    const latest = () => seq === loadSeqRef.current;
+    const read = async (): Promise<PendingGroup[]> => {
+      try {
+        // Together: "continue watching" goes above the list and would push it down later.
+        const list = listPending(sort).then((groups) => {
+          if (latest()) onCount(groups.reduce((n, g) => n + g.episodes.length, 0));
+          return groups;
+        });
+        const [fresh] = await Promise.all([list, readWatchPositions()]);
+        if (!latest()) return newestLoad.current!;
+        setGroups(fresh);
+        setFailed(false);
+        return fresh;
+      } catch (e) {
+        if (!latest()) return newestLoad.current!;
+        setFailed(true);
+        throw e;
+      } finally {
+        if (latest()) setLoaded(true);
+      }
+    };
+    return (newestLoad.current = read());
   }, [sort, onCount]);
 
   useEffect(() => {
@@ -237,7 +251,11 @@ export function Pending({
     };
   }, [load]);
 
-  async function watch(series: Series, episode: Episode, origin: Element) {
+  function watch(series: Series, episode: Episode, origin: Element) {
+    void openingEpisode(episode.id, () => openEpisodeFrom(series, episode, origin));
+  }
+
+  async function openEpisodeFrom(series: Series, episode: Episode, origin: Element) {
     setPlayError(null);
     if (watchTarget(episode) === "download") {
       try {

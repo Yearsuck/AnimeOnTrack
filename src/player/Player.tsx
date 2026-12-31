@@ -4,6 +4,7 @@ import { openEpisode, openPlayer, playDownload, playerEpisode } from "../api";
 import { useT } from "../i18n";
 import { episodeTarget } from "../lib/episodeTarget";
 import { viewerLabels } from "../lib/launchEpisode";
+import { playLocalError } from "../lib/playLocal";
 import type { PlayerEpisode } from "../types";
 import { lacksDecoders, nextIn } from "./logic";
 import { Screen } from "./Screen";
@@ -112,16 +113,19 @@ export function Player({ first }: { first: number }) {
   }
 
   if (broken) {
-    const report = (e: unknown) => setFailed(e instanceof Error ? e.message : String(e));
+    const report = (say: (e: unknown) => string) => (e: unknown) => {
+      console.error("opening the episode elsewhere failed", e);
+      setFailed(say(e));
+    };
     return (
       <main className="pl pl-broken">
         <p role="alert">{undecodable ? t("player.noDecoders", { packages: PACKAGES }) : t("player.cantPlay")}</p>
         <div className="pl-broken-actions">
-          <button type="button" className="btn btn-primary" autoFocus onClick={() => playDownload(id).catch(report)}>
+          <button type="button" className="btn btn-primary" autoFocus onClick={() => playDownload(id).catch(report((e) => playLocalError(t, e)))}>
             {t("player.external")}
           </button>
           {info && (
-            <button type="button" className="btn" onClick={() => openOnSite({ id, url: info.url }).catch(report)}>
+            <button type="button" className="btn" onClick={() => openOnSite({ id, url: info.url }).catch(report(() => t("player.openFailed", { number: info.number })))}>
               {t("player.onSite")}
             </button>
           )}

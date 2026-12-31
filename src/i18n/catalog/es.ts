@@ -921,6 +921,7 @@ export const es = {
   "download.playOffline": "Ver sin conexión",
   "download.cancel": "Cancelar descarga",
   "download.delete": "Borrar descarga",
+  "download.deleteFailed": "No se ha podido borrar la descarga. Puede que esté abierta en otro programa.",
   "download.autoDeleteHint": "Lo descargado se borra solo cuando lo marcas como visto o leído.",
   "download.panelTitle": "Descargas",
   "download.panelEmpty": "Todavía no has descargado nada.",

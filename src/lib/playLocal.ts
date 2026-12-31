@@ -1,6 +1,11 @@
 import { openPlayer, playDownload } from "../api";
 import type { useT } from "../i18n";
+import { oneAtATime } from "./oneAtATime";
 import { isMobile } from "./platform";
+
+/** Shared by the screens with a Watch button: a second click while the player window is being
+ *  built would fail, and Pendientes would answer that by opening the site as well. */
+export const openingEpisode = oneAtATime<number>();
 
 /** Opens a downloaded episode: in the player of the app, or in the one of the phone. */
 export function playLocal(episodeId: number): Promise<void> {
