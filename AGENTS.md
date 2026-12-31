@@ -220,7 +220,8 @@ one in use is marked with `.active`: elsewhere the mark would be lost.
 on that site, by name, once `watch_progress.js` has reported 20 s of playing video on it. The name is in the site's own
 `localStorage`. Only on the sites with `server_buttons` in their `Viewer` (TioAnime, AnimeFLV, JKAnime, MonosChinos), whose selector must match servers
 and nothing else in the bar ("next", "autoplay"). A server that is only a number ("Option 2") is not kept: `nameOf` reads the name
-from the title or tooltip.
+from the title or tooltip. With nothing remembered, a server in `CLOSED` (StreamSB, the first one in about one of five old TioAnime
+episodes) gives way to the next one.
 
 ### Watch progress of the viewer windows
 
