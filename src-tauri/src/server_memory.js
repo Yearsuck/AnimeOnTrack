@@ -1,12 +1,14 @@
 // Runs in the page of a viewer window, before the page's own scripts. The sites always open the
 // same server first, also when its video is gone: this one goes back to the server the user chose
-// and really watched on. Kept in the site's own storage, so each site has its own.
+// and really watched on, or else passes over one that closed. Kept in the site's own storage, so each site has its own.
 (function (cfg) {
   if (window !== window.top || window.__aotServer) return;
   window.__aotServer = true;
   var NAME = "aot-server";
   // Reports of a playing video, one every 2 s, before a choice counts.
   var ENOUGH = 10;
+  // Services that closed and that old episodes still offer, often as the first one: a black page.
+  var CLOSED = /^streamsb\|/;
   var chosen = null, reports = 0, touched = false, tries = 0, readyAt = 0;
 
   function text(s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 40); }
@@ -44,17 +46,17 @@
   function pick() {
     var want = "";
     try { want = localStorage.getItem(NAME) || ""; } catch (e) {}
-    if (!want || touched) return true;
+    if (touched) return true;
     var all = servers();
     if (!all.length) return false;
     // The page's own handlers have to be there; some ad keeps "load" from ever coming.
     if (!readyAt) readyAt = Date.now();
     if (document.readyState !== "complete" && Date.now() - readyAt < 4000) return false;
     var of = function (s) { return s.name === want.replace(/\|\d+$/, ""); };
-    var it = all.filter(function (s) { return s.key === want; })[0] || all.filter(of)[0];
-    if (!it) return true;
+    var it = want && (all.filter(function (s) { return s.key === want; })[0] || all.filter(of)[0]);
     var open = all.filter(function (s) { return active(s.button); })[0] || all[0];
-    if (open !== it) it.button.click();
+    if (!it && CLOSED.test(open.name)) it = all.filter(function (s) { return !CLOSED.test(s.name); })[0];
+    if (it && open !== it) it.button.click();
     return true;
   }
 
