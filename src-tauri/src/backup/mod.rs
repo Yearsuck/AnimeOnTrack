@@ -148,7 +148,10 @@ pub fn configured_client(db: &Db) -> Option<(String, String)> {
 /// through the download can never leave a half-written `.restored` file that a
 /// marker points at. (`apply_pending_restore` re-validates anyway; this just
 /// means the common failure never produces a file to re-validate.)
-pub fn stage_restore(bytes: &[u8], dir: &std::path::Path) -> Result<(), String> {
+///
+/// The marker holds the id of the file in Drive: the copy may be older than that id, and without
+/// it the restored install would take its own backup for another computer's.
+pub fn stage_restore(bytes: &[u8], dir: &std::path::Path, file_id: &str) -> Result<(), String> {
     validate_restore_bytes(bytes)?;
     let tmp = dir.join(format!("{RESTORE_STAGED}.part.{}", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| format!("stage write: {e}"))?;
@@ -156,7 +159,7 @@ pub fn stage_restore(bytes: &[u8], dir: &std::path::Path) -> Result<(), String> 
         std::fs::remove_file(&tmp).ok();
         return Err(format!("stage swap: {e}"));
     }
-    std::fs::write(dir.join(RESTORE_MARKER), b"1").map_err(|e| format!("marker write: {e}"))?;
+    std::fs::write(dir.join(RESTORE_MARKER), file_id).map_err(|e| format!("marker write: {e}"))?;
     Ok(())
 }
 
@@ -252,14 +255,95 @@ pub fn apply_pending_restore(dir: &std::path::Path) {
         for suffix in DB_SIDECAR_SUFFIXES {
             let _ = std::fs::remove_file(dir.join(format!("{BACKUP_FILE_NAME}{suffix}")));
         }
+        let file_id = std::fs::read_to_string(&marker).unwrap_or_default();
+        if let Err(e) = settle_restored(&live, &dir.join(PRE_RESTORE_BACKUP), &file_id) {
+            eprintln!("[backup] the restored copy keeps the settings of its computer: {e}");
+        }
     }
     let _ = std::fs::remove_file(&marker);
     let _ = std::fs::remove_file(&staged);
 }
 
+/// What belongs to this computer and not to the copy: its identity in the sync. With the one of
+/// the computer that made the copy, the two would take each other's place in a pairing.
+fn settle_restored(live: &std::path::Path, outgoing: &std::path::Path, file_id: &str) -> rusqlite::Result<()> {
+    use rusqlite::{Connection, OptionalExtension};
+    const DEVICE: &str = "sync_device_id";
+    const PAIRING: &str = "sync_pairing";
+    const TRANSPORT: &str = "sync_transport";
+    let read = |c: &Connection, key: &str| {
+        c.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get::<_, String>(0)).optional()
+    };
+    // Device, pairing and whether the sync goes through it. None of them if it cannot be read.
+    let of = |c: &Connection| Ok::<_, rusqlite::Error>((read(c, DEVICE)?, read(c, PAIRING)?, read(c, TRANSPORT)?));
+    let mine = if outgoing.exists() { Connection::open(outgoing).and_then(|c| of(&c)).unwrap_or_default() } else { Default::default() };
+    let mut restored = Connection::open(live)?;
+    let theirs = of(&restored)?;
+    let tx = restored.transaction()?;
+    if theirs != mine {
+        tx.execute("DELETE FROM settings WHERE key IN (?1, ?2)", [DEVICE, PAIRING])?;
+        for (key, value) in [(DEVICE, &mine.0), (PAIRING, &mine.1)] {
+            if let Some(value) = value {
+                tx.execute("INSERT INTO settings(key, value) VALUES (?1, ?2)", [key, value])?;
+            }
+        }
+        let paired = mine.1.is_some() && mine.2.as_deref() == Some("pair");
+        if paired || theirs.2.as_deref() == Some("pair") {
+            tx.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?1, ?2)", [TRANSPORT, if paired { "pair" } else { "off" }])?;
+        }
+        // It says what this data had in common with another device or another way to sync: the next
+        // sync joins both sides.
+        let _ = tx.execute("DELETE FROM sync_base", []);
+    }
+    // A failure from the day of the copy.
+    tx.execute("DELETE FROM settings WHERE key='backup_last_error'", [])?;
+    // A marker written by an older version holds a "1".
+    if file_id.len() > 1 {
+        tx.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('gdrive_file_id', ?1)", [file_id])?;
+    }
+    tx.commit()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restored_copy_does_not_bring_the_identity_of_its_computer() {
+        let dir = std::env::temp_dir().join(format!("aot_restore_identity_{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join(BACKUP_FILE_NAME);
+        let copy_of = |device: &str| {
+            let db = crate::db::Db::open(":memory:").unwrap();
+            db.set_setting("sync_device_id", device).unwrap();
+            db.set_setting("sync_pairing", "sealed").unwrap();
+            db.set_setting("sync_transport", "pair").unwrap();
+            db
+        };
+        let restore = |device: &str| {
+            let staged = dir.join("made.sqlite");
+            std::fs::remove_file(&staged).ok();
+            copy_of(device).snapshot_to(staged.to_str().unwrap()).unwrap();
+            stage_restore(&std::fs::read(&staged).unwrap(), &dir, "drive-file").unwrap();
+            apply_pending_restore(&dir);
+            let db = crate::db::Db::open(live.to_str().unwrap()).unwrap();
+            let get = |key: &str| db.get_setting(key).unwrap();
+            assert_eq!(get("gdrive_file_id").as_deref(), Some("drive-file"));
+            (get("sync_device_id"), get("sync_pairing"), get("sync_transport"))
+        };
+        let some = |s: &str| Some(s.to_string());
+
+        assert_eq!(restore("win-a"), (None, None, some("off")), "a new computer makes its own");
+        let set = |key: &str, value: &str| crate::db::Db::open(live.to_str().unwrap()).unwrap().set_setting(key, value).unwrap();
+        set("sync_device_id", "win-b");
+        assert_eq!(restore("win-a"), (some("win-b"), None, some("off")));
+        set("sync_pairing", "mine");
+        set("sync_transport", "pair");
+        assert_eq!(restore("win-a"), (some("win-b"), some("mine"), some("pair")), "still paired as it was");
+        assert_eq!(restore("win-b"), (some("win-b"), some("mine"), some("pair")), "and so with its own older copy");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn validate_accepts_a_real_snapshot() {
@@ -503,7 +587,7 @@ mod tests {
     fn stage_restore_leaves_no_partial_file_behind() {
         let dir = temp_dir("stage_atomic");
         let bytes = valid_db_bytes();
-        stage_restore(&bytes, &dir).unwrap();
+        stage_restore(&bytes, &dir, "file-id").unwrap();
         assert_eq!(std::fs::read(dir.join(RESTORE_STAGED)).unwrap(), bytes);
         assert!(dir.join(RESTORE_MARKER).exists());
         let leftovers: Vec<_> = std::fs::read_dir(&dir)
@@ -521,7 +605,7 @@ mod tests {
     #[test]
     fn stage_restore_rejects_invalid_bytes_without_writing_a_marker() {
         let dir = temp_dir("stage_reject");
-        assert!(stage_restore(b"definitely not sqlite", &dir).is_err());
+        assert!(stage_restore(b"definitely not sqlite", &dir, "file-id").is_err());
         assert!(!dir.join(RESTORE_STAGED).exists());
         assert!(!dir.join(RESTORE_MARKER).exists());
         std::fs::remove_dir_all(&dir).ok();
