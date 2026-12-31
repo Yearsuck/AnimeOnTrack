@@ -28,6 +28,8 @@ pub struct Variant {
 pub enum Playlist {
     Master {
         variants: Vec<Variant>,
+        /// Variants were left out because their sound is in a playlist of its own.
+        separate_audio: bool,
     },
     Media {
         segments: Vec<Segment>,
@@ -87,6 +89,30 @@ fn split_hls_attributes(attrs: &str) -> Vec<&str> {
         }
     }
     parts
+}
+
+/// The value of `name` in the attributes of a tag, without its quotes.
+fn attribute<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
+    split_hls_attributes(attrs).into_iter().find_map(|attr| {
+        let (key, value) = attr.split_once('=')?;
+        key.trim().eq_ignore_ascii_case(name).then(|| value.trim().trim_matches('"'))
+    })
+}
+
+/// Audio groups whose every rendition has a playlist of its own. A rendition without `URI` is in
+/// the variant itself.
+fn separate_audio_groups(text: &str) -> Vec<&str> {
+    let renditions: Vec<(&str, bool)> = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("#EXT-X-MEDIA:"))
+        .filter(|attrs| attribute(attrs, "TYPE") == Some("AUDIO"))
+        .filter_map(|attrs| Some((attribute(attrs, "GROUP-ID")?, attribute(attrs, "URI").is_some())))
+        .collect();
+    renditions
+        .iter()
+        .filter(|(group, _)| renditions.iter().all(|(other, has_uri)| other != group || *has_uri))
+        .map(|(group, _)| *group)
+        .collect()
 }
 
 /// Parses `BANDWIDTH` and `RESOLUTION` from an `#EXT-X-STREAM-INF` attribute line.
@@ -163,7 +189,10 @@ pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
 
     if text.contains("#EXT-X-STREAM-INF") {
         let mut variants = Vec::new();
-        let mut pending_variant: Option<(u64, Option<u32>)> = None;
+        let mut pending_variant: Option<&str> = None;
+        let apart = separate_audio_groups(trimmed);
+        // For each variant: whether its sound is elsewhere, and whether it names a picture.
+        let mut about: Vec<(bool, bool)> = Vec::new();
 
         for raw_line in trimmed.lines() {
             let line = raw_line.trim();
@@ -179,12 +208,18 @@ pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
             };
 
             if let Some(attrs_str) = attrs_opt {
-                let (bandwidth, height) = parse_stream_inf_attrs(attrs_str);
-                pending_variant = Some((bandwidth, height));
+                pending_variant = Some(attrs_str);
             } else if line.starts_with('#') {
                 continue;
-            } else if let Some((bandwidth, height)) = pending_variant.take() {
+            } else if let Some(attrs) = pending_variant.take() {
+                let (bandwidth, height) = parse_stream_inf_attrs(attrs);
                 if let Some(resolved_url) = resolve_hls_url(line, base_url) {
+                    let elsewhere = attribute(attrs, "AUDIO").is_some_and(|group| apart.contains(&group));
+                    let picture = height.is_some()
+                        || attribute(attrs, "CODECS").is_some_and(|codecs| {
+                            codecs.split(',').any(|c| ["avc", "hvc", "hev", "vp0", "vp9", "av01", "dvh"].iter().any(|v| c.trim().starts_with(v)))
+                        });
+                    about.push((elsewhere, picture));
                     variants.push(Variant {
                         url: resolved_url,
                         bandwidth,
@@ -194,7 +229,14 @@ pub fn parse_playlist(text: &str, base_url: &str) -> Option<Playlist> {
             }
         }
 
-        Some(Playlist::Master { variants })
+        let separate_audio = about.iter().any(|(elsewhere, _)| *elsewhere);
+        if separate_audio {
+            // What is left must show a picture: the sound alone would be kept as the episode.
+            let mut about = about.into_iter();
+            variants.retain(|_| about.next().is_some_and(|(elsewhere, picture)| !elsewhere && picture));
+        }
+
+        Some(Playlist::Master { variants, separate_audio })
     } else {
         let mut segments = Vec::new();
         let mut ended = false;
@@ -613,6 +655,7 @@ https://cdn.example/hi/index.m3u8\n";
         assert_eq!(
             parsed,
             Playlist::Master {
+                separate_audio: false,
                 variants: expected_variants.clone()
             }
         );
@@ -652,6 +695,26 @@ https://cdn.example/hi/index.m3u8\n";
 
         // Empty slice returns None
         assert_eq!(best_variant(&[]), None);
+    }
+
+    #[test]
+    fn variants_with_their_sound_apart_are_left_out() {
+        let urls = |text: &str| match parse_playlist(text, "https://h/m.m3u8") {
+            Some(Playlist::Master { variants, .. }) => variants.into_iter().map(|v| v.url).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        // The one with sound inside is preferred; sound alone is not a video.
+        let mixed = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"a.m3u8\"\n\
+#EXT-X-STREAM-INF:BANDWIDTH=3,RESOLUTION=1280x720,AUDIO=\"a\"\napart.m3u8\n\
+#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=640x360\nwith.m3u8\n\
+#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"mp4a.40.2\"\nsound.m3u8\n";
+        assert_eq!(urls(mixed), ["https://h/with.m3u8"]);
+        // A group with a rendition that has no address is muxed; subtitles have addresses of their own.
+        let muxed = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"ja\"\n\
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",URI=\"en.m3u8\"\n\
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",URI=\"s.m3u8\"\n\
+#EXT-X-STREAM-INF:BANDWIDTH=3,AUDIO=\"a\",SUBTITLES=\"s\"\nv.m3u8\n";
+        assert_eq!(urls(muxed), ["https://h/v.m3u8"]);
     }
 
     #[test]
