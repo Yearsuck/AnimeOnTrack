@@ -1,6 +1,6 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-31 (publicada: v1.5.2; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-31 (publicada: v1.5.2; `develop` quita SkyNovels, sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
 ## Lo que trae la v1.5.2 (2026-12-31, #391-#397)
@@ -11,7 +11,8 @@ Repaso de punta a punta de la v1.5.1. Qué se probó, qué se arregló y las mej
 - **StreamSB** (#393): los episodios antiguos que se abrían en ese servidor, ya cerrado, pasan al siguiente.
 - **Pantallas** (#392), **emparejamiento** (#395), **descargas** (#396: «Deshacer» conserva los ficheros) y **dependencias** (#394).
 - Comprobado en Windows con el ejecutable de la v1.5.1: el salto en pantalla completa en una web real dentro de la app.
-- **SkyNovels no funciona**: la web cerró la API que usaba la app (HTTP 410). El autor quiere adaptarla; si no se puede, se quita.
+- **SkyNovels no funciona**: la web cerró la API que usaba la app (HTTP 410). Quitada en `develop`, sin publicar: sus condiciones
+  prohíben extraer capítulos con programas y las páginas públicas solo dan los 50 primeros.
 - Sin verificar: una cuenta real de Drive, dos ordenadores y Android.
 
 ## Lo que trae la v1.5.1 (2026-12-31, #377-#389)

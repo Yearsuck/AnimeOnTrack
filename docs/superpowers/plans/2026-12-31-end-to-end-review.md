@@ -27,8 +27,9 @@ el episodio que se abría en StreamSB pasa solo a VidGuard, y el fichero de un e
 
 ## Averiado fuera de la app
 **SkyNovels** (novelas en español) ha cerrado la API que usaba la app: contesta HTTP 410, «APP_UPDATE_REQUIRED». La web nueva tiene otra
-(`/v1/`) y su `robots.txt` prohíbe las rutas que dan la lista entera de capítulos. Falta decidir si se adapta por las otras rutas o se
-quita la fuente. TuNovelaLigera sigue siendo la otra en español.
+(`/v1/`) y su `robots.txt` prohíbe las rutas que dan la lista entera de capítulos. Se ha quitado
+(tras la v1.5.2): sus condiciones prohíben extraer capítulos con programas y saltarse el cifrado del lector, y las páginas públicas solo
+listan los 50 primeros. TuNovelaLigera sigue siendo la otra en español.
 
 ## Mejoras, por orden
 1. **Progreso por delante de la web.** Con 12 vistos en otro sitio y 8 en la web, los otros cuatro se olvidan. Se intentó y se retiró:
