@@ -15,16 +15,22 @@ export function SyncCard() {
   const [folderInput, setFolderInput] = useState("");
   const [savingFolder, setSavingFolder] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     syncStatus()
       .then((s) => {
         setStatus(s);
         setFolderInput(s.folder ?? "");
+        setError(null);
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => {
+        console.error("syncStatus failed", e);
+        setError(String(e));
+      });
   }, []);
+  useEffect(load, [load]);
 
   const readAgain = useCallback(() => {
     setSelectedTransport(null);
@@ -39,11 +45,36 @@ export function SyncCard() {
     return () => clearInterval(timer);
   }, [paired]);
 
-  if (!status) return null;
+  if (!status) {
+    if (error === null) return null;
+    return (
+      <div className="settings-section">
+        <h3 className="settings-section-title">{t("settings.syncHeading")}</h3>
+        <p className="settings-error" role="alert">
+          {t("settings.loadError")}
+        </p>
+        <div className="row">
+          <button type="button" className="btn" onClick={load}>
+            {t("common.retry")}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const currentTransport = selectedTransport ?? status.transport;
 
+  // It waits for a sync that is running: a second choice meanwhile could end up before this one.
   const handleSelectTransport = async (transport: SyncTransport) => {
+    setChanging(true);
+    try {
+      await selectTransport(transport);
+    } finally {
+      setChanging(false);
+    }
+  };
+
+  const selectTransport = async (transport: SyncTransport) => {
     setError(null);
     if (transport === "folder") {
       setSelectedTransport("folder");
@@ -121,7 +152,7 @@ export function SyncCard() {
     const reason = pairingReason(e);
     return reason ? t(reason) : null;
   };
-  const isBusy = syncing || status.running;
+  const isBusy = changing || syncing || status.running;
   const canSync = status.transport !== "off" && !isBusy;
   const lastSyncDate = status.last_at ? new Date(status.last_at * 1000).toLocaleString() : null;
 

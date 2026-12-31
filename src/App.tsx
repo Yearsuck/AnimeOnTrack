@@ -40,7 +40,7 @@ import {
   type CatalogSection,
 } from "./lib/catalogSection";
 import { installSlidingIndicators, tabDirection } from "./lib/slidingIndicator";
-import { shortcutFor, shouldNavigateToCatalogOnSearch } from "./lib/shortcuts";
+import { shortcutFor, shouldNavigateToCatalogOnSearch, shortcutsReady } from "./lib/shortcuts";
 import {
   hasSource,
   prepareCatalog,
@@ -63,6 +63,7 @@ import { runCatalogMaintenance, type MaintenanceSteps } from "./lib/catalogMaint
 import { useIdlePreload } from "./lib/useIdlePreload";
 import type { LibraryImportReport } from "./api";
 import { useReturnFocus } from "./lib/useReturnFocus";
+import { stillThere, type Place } from "./lib/refreshReturn";
 import { addedMessage } from "./lib/starter";
 import { MediaKindSwitch, readKind, writeKind, type MediaKind } from "./views/manga/MediaKindSwitch";
 import { MangaDetail } from "./views/manga/MangaDetail";
@@ -152,6 +153,8 @@ export default function App() {
   const [refreshError, setRefreshError] = useState(false);
   const dismissRefreshError = useCallback(() => setRefreshError(false), []);
   const [airingRefreshSignal, setAiringRefreshSignal] = useState(0);
+  // Only the ones that end with the user still on a page, unlike the signal above.
+  const [refreshesEnded, setRefreshesEnded] = useState(0);
   // Estadísticas mounts the three.js/d3-force graph, which is expensive to
   // build and re-layout — see docs/superpowers/specs/2026-07-10-stats-graph-cache-design.md.
   // Once visited it stays mounted (hidden via CSS, not unmounted) so
@@ -197,6 +200,12 @@ export default function App() {
   navigateRef.current = navigate;
   const viewRef = useRef(view);
   viewRef.current = view;
+  const kindRef = useRef(kind);
+  kindRef.current = kind;
+  const quickOpenRef = useRef(quickOpen);
+  quickOpenRef.current = quickOpen;
+  const elsewhereRef = useRef({ section: catalogSection, starter: starterOpen });
+  elsewhereRef.current = { section: catalogSection, starter: starterOpen };
   const startTutorial = useCallback((tour: MediaKind = "anime") => {
     // The manga one shows the switch itself.
     if (tour === "anime") changeKind("anime");
@@ -350,7 +359,20 @@ export default function App() {
     }
   }
 
+  function currentPlace(): Place {
+    return {
+      view: viewRef.current,
+      section: elsewhereRef.current.section,
+      kind: kindRef.current,
+      detail: selectedRef.current?.id ?? null,
+      manga: mangaIdRef.current,
+      reading: readingRef.current,
+      overlay: quickOpenRef.current || elsewhereRef.current.starter,
+    };
+  }
+
   async function doRefresh() {
+    const pressed = currentPlace();
     setRefreshing(true);
     setRefreshError(false);
     try {
@@ -370,12 +392,18 @@ export default function App() {
       // button, and on the Pendientes tab the whole point is seeing the new
       // episodes appear, not just the count next to the tab change.
       await onPendingDataChanged();
+      // Pendientes is offered only to who is still waiting where they asked for it. Anyone else
+      // stays put, and what they are looking at reads again.
       // On the airing tab, bump the signal once more after refresh() so the
       // grid picks up covers that were downloaded during this refresh cycle
       // (the pre-refresh bump above only gets the airing-listing update;
       // covers are written during refresh(), which runs after that).
-      if (view === "airing") setAiringRefreshSignal((n) => n + 1);
-      if (view !== "airing" && !tutorialOpenRef.current) navigate("pending");
+      if (view !== "airing" && !tutorialOpenRef.current && stillThere(pressed, currentPlace())) {
+        navigateRef.current("pending");
+      } else {
+        setAiringRefreshSignal((n) => n + 1);
+        setRefreshesEnded((n) => n + 1);
+      }
     }
   }
 
@@ -453,12 +481,15 @@ export default function App() {
       });
 
       if (!action) return;
+      if (!shortcutsReady(view)) {
+        // Ctrl K stays ours: the webview has its own use for it.
+        if (action.kind === "quick") e.preventDefault();
+        return;
+      }
 
       switch (action.kind) {
         case "navigate":
-          if (view !== "loading" && view !== "onboarding") {
-            navigate(action.view);
-          }
+          navigate(action.view);
           break;
         case "refresh":
           if (!refreshing) {
@@ -481,7 +512,7 @@ export default function App() {
           break;
         case "quick":
           e.preventDefault();
-          if (view !== "loading" && view !== "onboarding" && !tutorialOpenRef.current && !readingRef.current) {
+          if (!tutorialOpenRef.current && !readingRef.current) {
             setShortcutsOpen(false);
             setQuickOpen((prev) => !prev);
           }
@@ -854,6 +885,7 @@ export default function App() {
                 series={selected}
                 onBack={closeSeries}
                 onChanged={onQuickChanged}
+                refreshSignal={refreshesEnded}
                 onOpenSeries={openSeries}
               />
             </Suspense>

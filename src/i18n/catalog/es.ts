@@ -285,6 +285,8 @@ export const es = {
   "settings.backupRestoring": "Recuperando la copia…",
   "settings.backupLast": "Última copia: {when}",
   "settings.backupLastError": "No se ha podido hacer la última copia. {error}",
+  "settings.backupNotOurs":
+    "En tu Drive ya hay una copia hecha en otro ordenador, y no la hemos tocado. Recupérala, o pulsa «Hacer copia ahora» para cambiarla por lo que tienes aquí.",
   "settings.backupNever": "Todavía no hay ninguna copia.",
   "settings.backupSize": "Tamaño: {size}",
   "settings.backupError": "No se ha podido hacer la copia. {msg}",
@@ -921,6 +923,7 @@ export const es = {
   "download.playOffline": "Ver sin conexión",
   "download.cancel": "Cancelar descarga",
   "download.delete": "Borrar descarga",
+  "download.deleteFailed": "No se ha podido borrar la descarga. Puede que esté abierta en otro programa.",
   "download.autoDeleteHint": "Lo descargado se borra solo cuando lo marcas como visto o leído.",
   "download.panelTitle": "Descargas",
   "download.panelEmpty": "Todavía no has descargado nada.",

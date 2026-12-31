@@ -49,6 +49,25 @@ function openPage(stored: Record<string, string>, names: string[], hidden: numbe
 }
 
 describe("the server memory of the viewer windows", () => {
+  it("passes over a server that closed, when nothing better is known", () => {
+    const fresh = openPage({}, ["StreamSB", "Voe", "Mega"]);
+    fresh.wait();
+    expect(fresh.clicked).toEqual([1]);
+    const missing = openPage({ "aot-server": "yourupload||1" }, ["StreamSB", "Mega"]);
+    missing.wait();
+    expect(missing.clicked, "the remembered one is not in this episode").toEqual([1]);
+    const alive = openPage({}, ["Mega", "StreamSB"]);
+    alive.wait();
+    expect(alive.clicked, "the choice of the site stays").toEqual([]);
+    const only = openPage({}, ["StreamSB"]);
+    only.wait();
+    expect(only.clicked).toEqual([]);
+    const pressed = openPage({}, ["StreamSB", "Mega"]);
+    pressed.press(0);
+    pressed.wait();
+    expect(pressed.clicked, "the user asked for it").toEqual([]);
+  });
+
   it("opens the server that was chosen and watched, wherever it is in the next page", () => {
     const first = openPage({}, ["Mega", "YourUpload"]);
     first.wait();

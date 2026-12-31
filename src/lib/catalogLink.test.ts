@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isUnlinkedCatalogRow } from "./catalogLink";
+import { isUnlinkedCatalogRow, linkNotice } from "./catalogLink";
 import type { Series } from "../types";
 
 function createSeries(slug: string): Series {
@@ -27,5 +27,17 @@ describe("isUnlinkedCatalogRow", () => {
 
   it("returns false when slug does not start with 'anilist-', e.g. 'my-anilist-1'", () => {
     expect(isUnlinkedCatalogRow(createSeries("my-anilist-1"))).toBe(false);
+  });
+});
+
+describe("linkNotice", () => {
+  it("says a failure and a title no site has", () => {
+    expect(linkNotice("failed")).toBe("manga.searchFailed");
+    expect(linkNotice("NoMatch")).toBe("discover.notFoundInSite");
+  });
+
+  it("says nothing when it worked", () => {
+    expect(linkNotice("Linked")).toBeNull();
+    expect(linkNotice("AlreadyLinked")).toBeNull();
   });
 });

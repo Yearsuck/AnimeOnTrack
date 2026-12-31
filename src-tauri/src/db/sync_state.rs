@@ -97,6 +97,11 @@ impl Db {
         }
 
         let group_keys = self.canonical_group_keys()?;
+        let mut key_to_sids: HashMap<String, Vec<i64>> = HashMap::new();
+        for (&sid, k) in &group_keys {
+            key_to_sids.entry(k.clone()).or_default().push(sid);
+        }
+        let now = chrono::Utc::now().timestamp();
 
         // Add discarded backlog rows: library leaves them out on purpose.
         // Only keys starting with "al:".
@@ -136,6 +141,7 @@ impl Db {
                     }
                 } else {
                     let aid = row.anilist_id.or_else(|| key.strip_prefix("al:").and_then(|s| s.parse().ok()));
+                    let watermark = self.rows_watermark(key_to_sids.get(&key).map_or(&[], Vec::as_slice), now)?;
                     map.insert(
                         key,
                         ShowState {
@@ -144,7 +150,7 @@ impl Db {
                             followed: false,
                             watched: false,
                             backlog: Some("discarded".to_string()),
-                            watermark: 0.0,
+                            watermark,
                             ..Default::default()
                         },
                     );
@@ -153,12 +159,6 @@ impl Db {
         }
 
         // For each key in extra_keys not yet in the map: compute state from member rows.
-        let mut key_to_sids: HashMap<String, Vec<i64>> = HashMap::new();
-        for (&sid, k) in &group_keys {
-            key_to_sids.entry(k.clone()).or_default().push(sid);
-        }
-
-        let now = chrono::Utc::now().timestamp();
         for key in extra_keys {
             if map.contains_key(key) {
                 continue;
@@ -173,7 +173,7 @@ impl Db {
             let mut followed = false;
             let mut watched = false;
             let mut backlog: Option<String> = None;
-            let mut watermark = 0.0f64;
+            let watermark = self.rows_watermark(sids, now)?;
             let mut anilist_id: Option<i64> = None;
             let mut display_title = String::new();
             let mut first = true;
@@ -203,22 +203,6 @@ impl Db {
                     display_title = r_title;
                     first = false;
                 }
-
-                let align = self.row_align(sid, now)?;
-                let mut ep_stmt = self.conn.prepare(
-                    "SELECT number FROM episodes WHERE series_id=?1 AND seen=1",
-                )?;
-                let ep_rows = ep_stmt.query_map([sid], |r| r.get::<_, String>(0))?;
-                for ep_res in ep_rows {
-                    let ep_str = ep_res?;
-                    if let Some(parsed) = parse_ep_number(&ep_str) {
-                        if let Some(canon) = align.to_canonical(parsed) {
-                            if canon > watermark {
-                                watermark = canon;
-                            }
-                        }
-                    }
-                }
             }
 
             let final_backlog = if followed || watched { None } else { backlog };
@@ -245,6 +229,28 @@ impl Db {
             }
         }
         Ok(map)
+    }
+
+    /// How far these rows of one show have been watched, as the library counts it: progress that
+    /// still waits for its episodes is part of it. A lower number would un-mark the other devices.
+    fn rows_watermark(&self, sids: &[i64], now: i64) -> Result<f64> {
+        let mut watermark = 0.0f64;
+        for &sid in sids {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT number FROM episodes WHERE series_id=?1 AND seen=1
+                 UNION ALL
+                 SELECT CAST(carried_seen_number AS TEXT) FROM series WHERE id=?1 AND carried_seen_number IS NOT NULL",
+            )?;
+            let numbers = stmt.query_map([sid], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            if numbers.is_empty() {
+                continue;
+            }
+            let align = self.row_align(sid, now)?;
+            for canon in numbers.iter().filter_map(|n| parse_ep_number(n)).filter_map(|n| align.to_canonical(n)) {
+                watermark = watermark.max(canon);
+            }
+        }
+        Ok(watermark)
     }
 
     /// Fill `status`, `score` and `note` of every projected show from its member rows (the
@@ -623,6 +629,28 @@ mod tests {
         assert!(state.followed);
         assert_eq!(state.watermark, 5.0);
         assert_eq!(state.anilist_id, Some(10));
+    }
+
+    #[test]
+    fn leaving_the_library_does_not_publish_less_progress() {
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("AnimeYT", "https://animeyt.cc", "animeytx").unwrap();
+        let show = |al: i64| {
+            let sid = db.upsert_series(src, &mk_airing(&format!("s{al}"), &format!("Show {al}"), None)).unwrap();
+            db.set_anilist_id(sid, al).unwrap();
+            sid
+        };
+        // Imported with 20 seen and no episodes yet, then unfollowed.
+        let waiting = show(10);
+        db.conn.execute("UPDATE series SET carried_seen_number=20 WHERE id=?1", [waiting]).unwrap();
+        // Half seen, then discarded.
+        let half = show(11);
+        insert_eps_seen_up_to(&db, half, 12, 5);
+        db.set_backlog_status(half, Some("discarded")).unwrap();
+
+        let proj = db.sync_projection(&BTreeSet::from(["al:10".to_string(), "al:11".to_string()])).unwrap();
+        assert_eq!(proj["al:10"].watermark, 20.0);
+        assert_eq!(proj["al:11"].watermark, 5.0, "zero would un-mark them on the other devices");
     }
 
     #[test]

@@ -281,6 +281,8 @@ export const ca: Messages = {
   "settings.backupRestoring": "Recuperant la còpia…",
   "settings.backupLast": "Última còpia: {when}",
   "settings.backupLastError": "No s'ha pogut fer l'última còpia. {error}",
+  "settings.backupNotOurs":
+    "Al teu Drive ja hi ha una còpia feta en un altre ordinador, i no l'hem tocada. Recupera-la, o prem «Fes una còpia ara» per canviar-la pel que tens aquí.",
   "settings.backupNever": "Encara no hi ha cap còpia.",
   "settings.backupSize": "Mida: {size}",
   "settings.backupError": "No s'ha pogut fer la còpia. {msg}",
@@ -917,6 +919,7 @@ export const ca: Messages = {
   "download.playOffline": "Mira sense connexió",
   "download.cancel": "Cancel·la la descàrrega",
   "download.delete": "Esborra la descàrrega",
+  "download.deleteFailed": "No s'ha pogut esborrar la descàrrega. Potser està oberta en un altre programa.",
   "download.autoDeleteHint":
     "El que descarregues s'esborra sol quan ho marques com a vist o llegit.",
   "download.panelTitle": "Descàrregues",

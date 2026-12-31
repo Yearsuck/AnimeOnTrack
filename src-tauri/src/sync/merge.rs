@@ -297,10 +297,17 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             input.now,
         );
         take(b.local_won, b.apply.map(FieldChange::Backlog));
+        // Watching on without having reached the others is not going back: sent as a change, it would
+        // un-mark on them what this device did not list yet.
+        let last = merged.and_then(|m| m.watermark.as_ref());
+        let theirs = remote.and_then(|r| r.watermark.as_ref()).filter(|r| last.is_none_or(|l| stamp_gt(r, l))).or(last);
+        let still_behind = local
+            .map(|s| s.watermark)
+            .filter(|&here| here > observed.watermark && theirs.is_some_and(|theirs| here < theirs.v));
         let m = merge_field(
             &WATERMARK_RULES,
             local.map(|s| &s.watermark),
-            &observed.watermark,
+            still_behind.as_ref().unwrap_or(&observed.watermark),
             merged.and_then(|m| m.watermark.as_ref()),
             remote.and_then(|r| r.watermark.as_ref()),
             key_in_base,
@@ -575,6 +582,29 @@ mod tests {
         assert_eq!(out.remote_changes, 0);
         assert!(out.apply.is_empty());
         assert_eq!(out.doc.shows["al:1"].watermark, stamp(4.0, 100, "pc"));
+    }
+
+    #[test]
+    fn going_on_behind_the_others_does_not_unmark_them() {
+        let with = |here: f64, seen_before: f64, theirs: Stamp<f64>| {
+            let doc = ShowRecord { watermark: stamp(10.0, 10, "phone"), ..Default::default() };
+            let local = BTreeMap::from([("al:1".to_string(), state(true, false, None, here))]);
+            let base = BTreeMap::from([(
+                "al:1".to_string(),
+                base_entry(doc.clone(), state(true, false, None, seen_before)),
+            )]);
+            let mut remote = SyncDoc::default();
+            remote.shows.insert("al:1".to_string(), ShowRecord { watermark: Some(theirs), ..doc });
+            let out = merge(&MergeInput { local: &local, base: &base, remote: &remote, device: "pc", now: 100 });
+            out.doc.shows["al:1"].watermark.clone()
+        };
+        let out = |here, seen_before| with(here, seen_before, stamp(10.0, 10, "phone").unwrap());
+        assert_eq!(out(5.0, 4.0), stamp(10.0, 10, "phone"), "the site here lists fewer episodes");
+        assert_eq!(out(8.0, 0.0), stamp(10.0, 10, "phone"), "a discarded show used to be read as not watched");
+        assert_eq!(out(11.0, 4.0), stamp(11.0, 100, "pc"));
+        assert_eq!(out(4.0, 5.0), stamp(4.0, 100, "pc"), "un-marking still is");
+        assert_eq!(with(5.0, 4.0, stamp(3.0, 20, "phone").unwrap()), stamp(5.0, 100, "pc"), "they went back, below this");
+        assert_eq!(with(5.0, 4.0, stamp(3.0, 5, "tv").unwrap()), stamp(10.0, 10, "phone"), "an old document says nothing");
     }
 
     #[test]

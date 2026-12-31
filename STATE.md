@@ -1,7 +1,18 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-31 (publicada: v1.5.1; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-31 (publicada: v1.5.2; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## Lo que trae la v1.5.2 (2026-12-31, #391-#397)
+Repaso de punta a punta de la v1.5.1. Qué se probó, qué se arregló y las mejoras por orden:
+`docs/superpowers/plans/2026-12-31-end-to-end-review.md`.
+- **Copia de Drive** (#391): un ordenador nuevo pisaba la única copia antes de poder restaurarla.
+- **Progreso** (#391): se desmarcaban episodios en los otros dispositivos.
+- **StreamSB** (#393): los episodios antiguos que se abrían en ese servidor, ya cerrado, pasan al siguiente.
+- **Pantallas** (#392), **emparejamiento** (#395), **descargas** (#396: «Deshacer» conserva los ficheros) y **dependencias** (#394).
+- Comprobado en Windows con el ejecutable de la v1.5.1: el salto en pantalla completa en una web real dentro de la app.
+- **SkyNovels no funciona**: la web cerró la API que usaba la app (HTTP 410). El autor quiere adaptarla; si no se puede, se quita.
+- Sin verificar: una cuenta real de Drive, dos ordenadores y Android.
 
 ## Lo que trae la v1.5.1 (2026-12-31, #377-#389)
 - **Saltar en pantalla completa** (#389): el botón y la tarjeta del final se veían, pero el clic llegaba al reproductor de la web,
@@ -38,7 +49,9 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
 - Probado en Linux (`docs/superpowers/plans/2026-12-25-linux-validation.md`), 28 pruebas de punta a punta incluidas, y en Windows
   con el ejecutable de release y una copia de los datos: Alt+Izquierda en Descubrir y en la selección, mover varias series a la vez,
   AnimeYT reproduciendo con el servidor OK, el lector de manga con una web caída y todas las pantallas.
-- Sin verificar: el actualizador, el MSI, el `.rpm`, un teléfono de verdad y la barra de novelas (#365) en Windows.
+- Android, en un teléfono de verdad (Android 17, APK de depuración, tras publicar): primer uso, marcar, selección con Atrás, todas
+  las pestañas, Descubrir y el lector de manga, sin cierres. «Ver» abre el navegador del teléfono, como estaba previsto.
+- Sin verificar: el actualizador, el MSI, el `.rpm` y la barra de novelas (#365) en Windows. En el teléfono, las descargas.
 - Plan de la tanda y lo que se dejó así: `docs/superpowers/plans/2026-12-24-experience-pass.md`.
 
 ## Lo que trae la v1.3.1 (2026-12-24)
@@ -109,7 +122,7 @@ conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no e
   una web real.
 
 ## Publicado
-- Última versión: **v1.5.1** (2026-12-31), descrita arriba. Antes, **v1.5.0** (2026-12-29), **v1.4.0** (2026-12-25), **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
+- Última versión: **v1.5.2** (2026-12-31), descrita arriba. Antes, **v1.5.1** (2026-12-31), **v1.5.0** (2026-12-29), **v1.4.0** (2026-12-25), **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la

@@ -671,7 +671,7 @@ pub async fn restore_latest(app: AppHandle, state: State<'_, AppState>) -> Resul
             .ok_or("No backup found in Drive yet")?,
     };
     let bytes = backup_lib::drive::download_backup(&token, &file_id).await?;
-    backup_lib::stage_restore(&bytes, &dir)?; // validates before staging
+    backup_lib::stage_restore(&bytes, &dir, &file_id)?; // validates before staging
     app.restart();
 }
 

@@ -38,8 +38,13 @@ static SYNCED_AT: AtomicI64 = AtomicI64::new(-1);
 static SEEN_ETAG: Mutex<Option<String>> = Mutex::new(None);
 static SERVER: tokio::sync::Mutex<Option<Server>> = tokio::sync::Mutex::const_new(None);
 
+/// The keys of the clients, so that a request does not read the database. The listener and every
+/// connection it opened look here.
+type Keys = Arc<Mutex<HashMap<String, Key>>>;
+
 struct Server {
     port: u16,
+    keys: Keys,
     tasks: Vec<tauri::async_runtime::JoinHandle<()>>,
 }
 
@@ -109,8 +114,7 @@ struct AppHost {
     app: AppHandle,
     folder: PathBuf,
     id: String,
-    /// The keys, so that a request does not read the database.
-    keys: Mutex<HashMap<String, Key>>,
+    keys: Keys,
 }
 
 impl AppHost {
@@ -176,6 +180,10 @@ impl Host for AppHost {
 
     async fn publish(&self) -> Result<(), String> {
         let _alone = claim_sync().await?;
+        // The last device may have been removed while this one waited.
+        if read_transport(&self.state())? != "pair" {
+            return Err(PairError::Removed.into());
+        }
         run_sync(&self.app, &self.state()).await.map(|_| ())
     }
 
@@ -199,14 +207,19 @@ fn forget_client(app: &AppHandle, client: &str) -> Result<(), AppError> {
 /// Listens while there is a code on screen or a device paired with this one, and not otherwise.
 pub(super) async fn refresh_server(app: &AppHandle) {
     let state = app.state::<AppState>();
+    // Read with the server locked, or a removed key could come back from an older list.
+    let mut server = SERVER.lock().await;
     let pairing = load(&state).unwrap_or_default();
     let hosting = !pairing.clients.is_empty() && read_transport(&state).is_ok_and(|t| t == "pair");
     let wanted = cfg!(desktop) && (hosting || CODE.current().is_some());
-    let mut server = SERVER.lock().await;
     if !wanted || server.is_some() {
         if !wanted {
-            for task in server.take().map(|s| s.tasks).unwrap_or_default() {
-                task.abort();
+            if let Some(stopped) = server.take() {
+                // Open connections outlive the listener, and a later one has other keys.
+                stopped.keys.lock_or_recover().clear();
+                for task in stopped.tasks {
+                    task.abort();
+                }
             }
         }
         return;
@@ -219,8 +232,8 @@ pub(super) async fn refresh_server(app: &AppHandle) {
 
 async fn start_server(app: &AppHandle, pairing: &Pairing) -> Result<Server, String> {
     let id = my_id(&app.state::<AppState>()).map_err(String::from)?;
-    let keys = pairing.clients.iter().filter_map(|c| Some((c.id.clone(), c.key()?))).collect();
-    let host = Arc::new(AppHost { app: app.clone(), folder: folder(app)?, id: id.clone(), keys: Mutex::new(keys) });
+    let keys: Keys = Arc::new(Mutex::new(pairing.clients.iter().filter_map(|c| Some((c.id.clone(), c.key()?))).collect()));
+    let host = Arc::new(AppHost { app: app.clone(), folder: folder(app)?, id: id.clone(), keys: keys.clone() });
     // Another copy of the app may have the usual port; the search tells the client which one it is.
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", pair::port())).await {
         Ok(listener) => listener,
@@ -234,7 +247,7 @@ async fn start_server(app: &AppHandle, pairing: &Pairing) -> Result<Server, Stri
         }
         Err(e) => crate::file_log::warn(&format!("[pair] cannot be found by itself, only by address: {e}")),
     }
-    Ok(Server { port, tasks })
+    Ok(Server { port, keys, tasks })
 }
 
 async fn status(state: &AppState) -> Result<PairStatus, String> {
@@ -353,14 +366,20 @@ pub async fn pair_remove(app: AppHandle, state: State<'_, AppState>, id: String)
     } else {
         let _alone = claim_sync().await?;
         forget_client(&app, &id)?;
-    }
-    // Started again from the list, without the key of the one that left.
-    for task in SERVER.lock().await.take().map(|s| s.tasks).unwrap_or_default() {
-        task.abort();
-        let _ = task.await;
+        // Still claimed: the same device pairing again must not lose its new key.
+        cut_off(SERVER.lock().await.as_ref(), &id);
     }
     refresh_server(&app).await;
     status(&state).await
+}
+
+/// Takes a removed device off the listener.
+fn cut_off(server: Option<&Server>, client: &str) {
+    // The connections already open look the key up after each request, so restarting the
+    // listener is not enough and not needed.
+    if let Some(server) = server {
+        server.keys.lock_or_recover().remove(client);
+    }
 }
 
 /// One sync through the pairing. The caller holds [`claim_sync`].
@@ -416,4 +435,60 @@ pub fn spawn_pairing(app: AppHandle) {
             tokio::time::sleep(EVERY).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pair::remote::PeerRemote;
+
+    struct Desk(Keys);
+
+    impl Host for Desk {
+        fn me(&self) -> Hello {
+            Hello { id: "host".into(), name: "Desk".into() }
+        }
+        fn code(&self) -> &Code {
+            &CODE
+        }
+        fn key_of(&self, client: &str) -> Option<Key> {
+            self.0.lock_or_recover().get(client).copied()
+        }
+        async fn add(&self, _client: Peer) -> Result<(), PairError> {
+            Ok(())
+        }
+        async fn left(&self, _client: &str) {}
+        fn seen(&self, _client: &str) {}
+        fn dirty(&self) -> bool {
+            false
+        }
+        async fn publish(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn folder(&self) -> PathBuf {
+            std::env::temp_dir().join(format!("aot_pair_cut_{}", std::process::id()))
+        }
+    }
+
+    #[test]
+    fn removing_a_device_cuts_the_connection_it_has_open() {
+        tauri::async_runtime::block_on(async {
+            let keys: Keys = Arc::new(Mutex::new(HashMap::from([("client".to_string(), [3; 32]), ("other".to_string(), [3; 32])])));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let serving = tauri::async_runtime::spawn(serve(listener, Arc::new(Desk(keys.clone()))));
+            let server = Some(Server { port: address.port(), keys, tasks: vec![serving] });
+            let mut host = Peer::new("host".into(), "Desk", &[3; 32]);
+            host.address = Some(address.to_string());
+            let remote = PeerRemote::connect(&host, "client", 9).await.unwrap();
+            let other = PeerRemote::connect(&host, "other", 9).await.unwrap();
+            remote.peek().await.unwrap();
+
+            cut_off(server.as_ref(), "client");
+            assert_eq!(remote.peek().await.err(), Some(PairError::Offline));
+            other.peek().await.unwrap();
+            cut_off(server.as_ref(), "other");
+            assert_eq!(other.peek().await.err(), Some(PairError::Offline));
+        });
+    }
 }

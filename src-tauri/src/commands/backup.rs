@@ -93,8 +93,7 @@ pub async fn set_google_credentials(
         db.set_setting("google_client_id", client_id.trim())?;
         db.set_setting("google_client_secret", &backup::secure_store::protect(client_secret.trim()))?;
         if backup::configured_client(db) != previous {
-            db.delete_setting("gdrive_refresh_token")?;
-            db.delete_setting("gdrive_file_id")?;
+            forget_connection(db)?;
         }
         Ok(())
     })?;
@@ -122,19 +121,45 @@ pub async fn connect_drive(app: AppHandle, state: State<'_, AppState>) -> Result
     backup_status(state).await
 }
 
+fn forget_connection(db: &crate::db::Db) -> anyhow::Result<()> {
+    // Connecting the same account again goes on with this backup without asking.
+    if let Some(id) = db.get_setting("gdrive_file_id")? {
+        db.set_setting("gdrive_last_file_id", &id)?;
+    }
+    db.delete_setting("gdrive_refresh_token")?;
+    db.delete_setting("gdrive_file_id")
+}
+
 #[tauri::command]
 pub async fn disconnect_drive(state: State<'_, AppState>) -> Result<BackupStatus, String> {
     state.with_db(|db| {
-        db.delete_setting("gdrive_refresh_token")?;
-        db.delete_setting("gdrive_file_id")?;
-        Ok(())
+        Ok(forget_connection(db)?)
     })?;
     backup_status(state).await
 }
 
 #[tauri::command]
 pub async fn backup_now(app: AppHandle, state: State<'_, AppState>) -> Result<BackupStatus, String> {
-    let dir = backup_dir(&app)?;
+    upload_backup(&app, &state, true).await?;
+    backup_status(state).await
+}
+
+/// What the screen turns into "there is a backup from another computer". Kept in `backup_last_error`.
+const NOT_OURS: &str = "backup:not-ours";
+
+/// The file in Drive to write over, or `None` to create it. One this install has neither written
+/// nor restored may be the only copy of a library that is not here: only the user (`asked`) may
+/// replace it.
+fn file_to_replace(known: Option<String>, last: Option<String>, found: Option<String>, asked: bool) -> Result<Option<String>, String> {
+    match (known, found) {
+        (Some(id), _) => Ok(Some(id)),
+        (None, Some(id)) if !asked && last.as_ref() != Some(&id) => Err(NOT_OURS.to_string()),
+        (None, found) => Ok(found),
+    }
+}
+
+async fn upload_backup(app: &AppHandle, state: &AppState, asked: bool) -> Result<(), String> {
+    let dir = backup_dir(app)?;
     let (client, refresh, sig) = state.with_db(|db| {
         let client = backup::configured_client(db)
             .ok_or_else(|| crate::error::AppError::Other("Google credentials not configured".to_string()))?;
@@ -143,17 +168,16 @@ pub async fn backup_now(app: AppHandle, state: State<'_, AppState>) -> Result<Ba
         let sig = backup::signature_string(db.signature_counts()?);
         Ok((client, refresh, sig))
     })?;
-    let bytes = backup::snapshot_bytes(&state.db, &dir)?;
-    let token = access_token_or_disconnect(&state, &client, &refresh).await?;
-    let existing = state.with_db(|db| Ok(db.get_setting("gdrive_file_id").ok().flatten()))?;
+    let token = access_token_or_disconnect(state, &client, &refresh).await?;
+    let (known, last) = state.with_db(|db| Ok((db.get_setting("gdrive_file_id")?, db.get_setting("gdrive_last_file_id")?)))?;
     // Same reason as `restore_latest`: without the by-name lookup, backing up
     // from a second machine (or after a restore, which replaces the settings
     // table with the snapshot's) would upload a *second* file into
     // appDataFolder and the two machines would silently stop converging.
-    let existing = match existing {
-        Some(id) => Some(id),
-        None => backup::drive::find_backup_file(&token).await.ok().flatten(),
-    };
+    // A failed lookup stops here, or it would create that second file too.
+    let found = if known.is_none() { backup::drive::find_backup_file(&token).await? } else { None };
+    let existing = file_to_replace(known, last, found, asked)?;
+    let bytes = backup::snapshot_bytes(&state.db, &dir)?;
     let file_id = match existing {
         Some(id) => {
             backup::drive::update_backup(&token, &id, bytes).await?;
@@ -175,7 +199,7 @@ pub async fn backup_now(app: AppHandle, state: State<'_, AppState>) -> Result<Ba
         db.delete_setting("backup_last_error").ok();
         Ok(())
     })?;
-    backup_status(state).await
+    Ok(())
 }
 
 fn backup_now_unix() -> i64 {
@@ -244,8 +268,7 @@ pub async fn auto_backup_if_due(app: AppHandle) -> Result<(), String> {
     // vanish: record it so `backup_status`/Settings can tell the user
     // backups have stopped working instead of silently doing nothing on
     // every future cycle (expired OAuth grant, quota, a Drive API change).
-    if let Err(e) = backup_now(app.clone(), app.state::<AppState>()).await {
-        let state = app.state::<AppState>();
+    if let Err(e) = upload_backup(&app, &state, false).await {
         let _ = state.with_db(|db| {
             db.set_setting("backup_last_error", &e).ok();
             Ok(())
@@ -256,6 +279,20 @@ pub async fn auto_backup_if_due(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::{file_to_replace, NOT_OURS};
+
+    #[test]
+    fn an_automatic_backup_never_replaces_the_one_of_another_computer() {
+        let id = |s: &str| Some(s.to_string());
+        // A new install, just connected to the account that holds the only copy of the library.
+        assert_eq!(file_to_replace(None, None, id("old"), false), Err(NOT_OURS.to_string()));
+        assert_eq!(file_to_replace(None, id("mine"), id("old"), false), Err(NOT_OURS.to_string()));
+        assert_eq!(file_to_replace(None, None, id("old"), true), Ok(id("old")), "the button does what it says");
+        assert_eq!(file_to_replace(None, id("old"), id("old"), false), Ok(id("old")), "connected again");
+        assert_eq!(file_to_replace(id("mine"), None, None, false), Ok(id("mine")));
+        assert_eq!(file_to_replace(None, None, None, false), Ok(None), "the first backup of all");
+    }
+
     use crate::commands::follow::RunningGuard;
     use std::sync::atomic::{AtomicBool, Ordering};
 

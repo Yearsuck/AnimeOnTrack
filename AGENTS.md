@@ -144,8 +144,9 @@ opens the phone's player (`lib/playLocal.ts` decides). Unlike the viewer windows
 - WebKit refuses a video of the `asset:` protocol from `tauri://localhost`, and plays it from the `http://localhost` of
   `tauri dev`. So on Linux and macOS `video_server.rs` serves the file on `127.0.0.1`, one at a time under a random name. Test
   playback on a packaged page: `cargo build --features tauri/custom-protocol` after `npm run build`.
-- Marking an episode as watched deletes its file (`auto_delete_seen_downloads`), and the player marks it while it plays:
-  `hold` keeps the file until the episode is left (`leave`), which also asks in the main window what was not answered.
+- Marking an episode as watched deletes its file (`auto_delete_seen_downloads`) 15 s later, once the Undo is gone
+  (`commands/seen.rs`; what waits is kept in the setting `downloads_to_delete` and gone through again at startup). The player
+  marks it while it plays: `hold` keeps the file until the episode is left (`leave`), which also asks what was not answered.
 - The rules for skipping and for the end are those of `watch_progress.js`, and the position is kept in the same file under the
   address of the episode's page: change both.
 - Full screen is the window's (`setFullscreen`), not the page's.
@@ -220,7 +221,8 @@ one in use is marked with `.active`: elsewhere the mark would be lost.
 on that site, by name, once `watch_progress.js` has reported 20 s of playing video on it. The name is in the site's own
 `localStorage`. Only on the sites with `server_buttons` in their `Viewer` (TioAnime, AnimeFLV, JKAnime, MonosChinos), whose selector must match servers
 and nothing else in the bar ("next", "autoplay"). A server that is only a number ("Option 2") is not kept: `nameOf` reads the name
-from the title or tooltip.
+from the title or tooltip. With nothing remembered, a server in `CLOSED` (StreamSB, the first one in about one of five old TioAnime
+episodes) gives way to the next one.
 
 ### Watch progress of the viewer windows
 
@@ -387,7 +389,7 @@ Identity is AniList (`anilist/manga.rs`), chapters and pages come from ten sites
 
 `commands/library_export.rs` (`export_library(format)`: `json` | `mal` | `csv`) writes to the Downloads dir (fallback `<app_data>/exports`); there is no dialog plugin. `db/export.rs` reads `series` + `manga` **across all sites** (grouped by `canonical_group_keys`, highest seen episode is the raw max, not the aligned watermark) and `library_export.rs` is the pure formatter (XML escaping, CSV quoting + formula guard). No MAL id is stored (no `idMal` column), so every `mal_id` is `None` and the MAL file is empty until one is added; titles without one are counted in `omitted`. Novels add `novel_read`, `novel_unit`, `novel_volumes`, `novel_chapters` to the JSON (only titles that are novels or have progress) and use `novel_read` as the CSV progress. The UI hides the MyAnimeList button until MAL ids are stored (schema change).
 
-`import_library(content)` (`db/import.rs`) merges a JSON export, usually from another computer. It only adds: no unfollow, no unmark, local scores/notes/states win. The file has no episodes, so a show without a row becomes an `anilist-N` placeholder on the active site and its progress waits in `series.carried_seen_number` (`apply_carried_seen` applies it once episodes exist; linking and merging must keep it); the command then starts the background library import, which links the followed ones. `sync_library_from_series` counts `carried_seen_number` in the watermark, so linking to another site keeps it. Titles with no AniList id go through `CatalogIndex` (exact only); the rest are returned by name. A new export field needs `#[serde(default)]` and its merge rule here.
+`import_library(content)` (`db/import.rs`) merges a JSON export, usually from another computer. It only adds: no unfollow, no unmark, local scores/notes/states win. The file has no episodes, so a show without a row becomes an `anilist-N` placeholder on the active site and its progress waits in `series.carried_seen_number` (`apply_carried_seen` applies it once episodes exist; linking and merging must keep it); what is sent to another device counts it; the command then starts the background library import, which links the followed ones. `sync_library_from_series` counts `carried_seen_number` in the watermark, so linking to another site keeps it. Titles with no AniList id go through `CatalogIndex` (exact only); the rest are returned by name. A new export field needs `#[serde(default)]` and its merge rule here.
 
 **Pairing with a code** (`pair/`, `commands/pair.rs`, transport `pair`; screen `views/settings/PairPanel.tsx`). The device that shows
 the code is the host: it keeps the shared document in `<app data>/paired` and syncs with it as with a folder; the others are
@@ -470,7 +472,7 @@ Both statistics pages are one UI: `views/stats/StatsShell.tsx` (title, sub-tabs,
 
 ### Google Drive backup
 
-`src-tauri/src/backup/` (+ `commands/backup.rs`). Backs the SQLite DB up to a hidden `appDataFolder` in the user's own Drive (OAuth **Desktop + PKCE**, loopback redirect). The OAuth **client id/secret are entered at runtime** in Settings and stored in the `settings` table (`backup::configured_client`), with compile-time env (`.cargo/config.toml`, gitignored) as a fallback — a Desktop client's secret is non-confidential by design, which is why PKCE is used. Restore stages validated bytes and swaps them in on the next startup **before `Db::open`** (`apply_pending_restore`). Both backup and restore fall back to `drive::find_backup_file` (lookup by name) when no `gdrive_file_id` is stored locally — that's what makes restore-onto-a-new-machine work. Setup steps: `docs/google-drive-setup.md`.
+`src-tauri/src/backup/` (+ `commands/backup.rs`). Backs the SQLite DB up to a hidden `appDataFolder` in the user's own Drive (OAuth **Desktop + PKCE**, loopback redirect). The OAuth **client id/secret are entered at runtime** in Settings and stored in the `settings` table (`backup::configured_client`), with compile-time env (`.cargo/config.toml`, gitignored) as a fallback — a Desktop client's secret is non-confidential by design, which is why PKCE is used. Restore stages validated bytes and swaps them in on the next startup **before `Db::open`** (`apply_pending_restore`). Both backup and restore fall back to `drive::find_backup_file` (lookup by name) when no `gdrive_file_id` is stored locally — that's what makes restore-onto-a-new-machine work. An automatic backup never replaces a file this install has neither written nor restored (`file_to_replace`; Settings says so): right after connecting a new computer that file is the only copy of the library. A restored copy gets this computer's sync identity, not the one it came with (`settle_restored`). Setup steps: `docs/google-drive-setup.md`.
 
 ### Frontend structure
 

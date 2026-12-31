@@ -89,6 +89,11 @@ export function shortcutFor(e: {
   return null;
 }
 
+/** No shortcut acts before the app shell is on screen: the first load and the onboarding. */
+export function shortcutsReady(view: string): boolean {
+  return view !== "loading" && view !== "onboarding";
+}
+
 /**
  * Decides whether the global search shortcut (`/`) should jump to the Catalog
  * explorer. When Catálogo is already showing its "listas" section,
