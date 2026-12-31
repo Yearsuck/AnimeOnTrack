@@ -43,7 +43,8 @@ import { summarizeDownloads } from "../lib/downloadSummary";
 import { epNum, startsLate } from "../lib/episodeNumber";
 import { episodeTarget } from "../lib/episodeTarget";
 import { launchEpisode } from "../lib/launchEpisode";
-import { playLocal, playLocalError } from "../lib/playLocal";
+import { openingEpisode, playLocal, playLocalError } from "../lib/playLocal";
+import { formatLabel } from "../lib/formatLabel";
 import { resolveCoverUrl } from "../lib/posterFallback";
 import { arrivedViaMorph, pageSettled } from "../lib/viewTransition";
 import type { AnimeExtras, CatalogAnime, Episode, NextAir, Series, SeriesSiteInfo } from "../types";
@@ -83,12 +84,15 @@ export function SeriesDetail({
   onBack,
   onChanged,
   onOpenSeries,
+  refreshSignal,
 }: {
   series: Series;
   onBack: () => void;
   onChanged: () => void;
   /** Open another series (a related title the user already has a row for). */
   onOpenSeries?: (series: Series) => void;
+  /** Goes up when a refresh ends with this page open: it may have brought episodes. */
+  refreshSignal: number;
 }) {
   const t = useT();
   // Arrived through the poster morph: the cover skips its own entrance.
@@ -202,6 +206,21 @@ export function SeriesDetail({
       if (shown()) setLoading(false);
     }
   }
+  const signalRead = useRef(refreshSignal);
+  useEffect(() => {
+    if (signalRead.current === refreshSignal) return;
+    signalRead.current = refreshSignal;
+    // Quietly: what is on screen, an error included, stays until there is something to show.
+    const id = series.id;
+    listEpisodes(id)
+      .then((eps) => {
+        if (shownId.current !== id || eps.length === 0) return;
+        setEpisodes(eps);
+        setFailed(false);
+      })
+      .catch((err) => console.error("listEpisodes failed for", id, err));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshSignal]);
   // Marked from the question at the end of an episode, with this screen open.
   useEffect(
     () =>
@@ -336,15 +355,21 @@ export function SeriesDetail({
       if (eps.length === 0 && isUnlinkedCatalogRow(series) && linkTriedRef.current !== series.id) {
         linkTriedRef.current = series.id;
         setLinking(true);
+        let asked = true;
         try {
           await linkCatalogSeries(series.id);
         } catch (err) {
+          asked = false;
           console.error("linkCatalogSeries failed for", series.id, err);
         } finally {
           if (!left) setLinking(false);
         }
         onChanged();
-        if (!left) await load();
+        if (!left) {
+          // "No episodes" would be a statement about the show, and no site has answered.
+          if (asked) await load();
+          else setFailed(true);
+        }
       } else if (eps.length === 0 && !isUnlinkedCatalogRow(series) && linkTriedRef.current !== series.id) {
         // Never scanned (not followed yet): read its page now.
         linkTriedRef.current = series.id;
@@ -395,10 +420,12 @@ export function SeriesDetail({
   }
 
   function playOffline(ep: Episode, onError?: () => void) {
-    setPanelMsg(null);
-    playLocal(ep.id).catch((err) => {
-      setPanelMsg(playLocalError(t, err));
-      onError?.();
+    void openingEpisode(ep.id, () => {
+      setPanelMsg(null);
+      return playLocal(ep.id).catch((err) => {
+        setPanelMsg(playLocalError(t, err));
+        onError?.();
+      });
     });
   }
 
@@ -523,7 +550,7 @@ export function SeriesDetail({
         value: t(SEASON_KEYS[season.season], { year: season.year }),
       });
     }
-    if (catalogInfo.format) out.push({ label: t("seriesDetail.info.format"), value: catalogInfo.format });
+    if (catalogInfo.format) out.push({ label: t("seriesDetail.info.format"), value: formatLabel(t, catalogInfo.format) });
     if (catalogInfo.episodes != null) {
       out.push({ label: t("seriesDetail.info.episodes"), value: String(catalogInfo.episodes) });
     }
@@ -558,10 +585,14 @@ export function SeriesDetail({
       .catch(sayDownloadError);
   }
 
+  const sayDeleteError = (err: unknown) => {
+    console.error("delete download failed", err);
+    setPanelMsg(t("download.deleteFailed"));
+  };
+
   function removeDownload(ep: Episode) {
-    deleteDownload(ep.id)
-      .then(() => load())
-      .catch((err) => console.error("deleteDownload failed", err));
+    setPanelMsg(null);
+    deleteDownload(ep.id).then(() => load().catch(() => {}), sayDeleteError);
   }
 
   async function handleDownloadPending() {
@@ -579,12 +610,17 @@ export function SeriesDetail({
   }
 
   async function handleDeleteAll() {
+    setPanelMsg(null);
     try {
       const count = await deleteSeriesDownloads(series.id);
-      await load();
-      setPanelMsg(t("download.deleteAllDone", { count }));
+      // A file another program holds is skipped without an error: it is still listed.
+      const left = await load().catch(() => []);
+      if (left.some((e) => e.download_status === "downloaded")) setPanelMsg(t("download.deleteFailed"));
+      else setPanelMsg(t("download.deleteAllDone", { count }));
     } catch (err) {
-      console.error("deleteSeriesDownloads failed", err);
+      sayDeleteError(err);
+      // Some may be gone all the same.
+      await load().catch(() => {});
     }
   }
 

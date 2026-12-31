@@ -900,6 +900,7 @@ export const en: Messages = {
   "download.playOffline": "Watch offline",
   "download.cancel": "Cancel download",
   "download.delete": "Delete download",
+  "download.deleteFailed": "Couldn't delete the download. It may be open in another program.",
   "download.autoDeleteHint":
     "Downloads are deleted by themselves once you mark them as watched or read.",
   "download.panelTitle": "Downloads",

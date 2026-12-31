@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortcutFor, SHORTCUT_ROWS, shouldNavigateToCatalogOnSearch } from "./shortcuts";
+import { shortcutFor, shortcutsReady, SHORTCUT_ROWS, shouldNavigateToCatalogOnSearch } from "./shortcuts";
 
 function createEvent(overrides: Partial<Parameters<typeof shortcutFor>[0]> = {}) {
   return {
@@ -183,5 +183,14 @@ describe("shouldNavigateToCatalogOnSearch", () => {
     expect(shouldNavigateToCatalogOnSearch("airing", "listas")).toBe(true);
     expect(shouldNavigateToCatalogOnSearch("library", "listas")).toBe(true);
     expect(shouldNavigateToCatalogOnSearch("pending", "listas")).toBe(true);
+  });
+});
+
+describe("shortcutsReady", () => {
+  it("is off until the app shell is on screen", () => {
+    expect(shortcutsReady("loading")).toBe(false);
+    expect(shortcutsReady("onboarding")).toBe(false);
+    expect(shortcutsReady("pending")).toBe(true);
+    expect(shortcutsReady("settings")).toBe(true);
   });
 });

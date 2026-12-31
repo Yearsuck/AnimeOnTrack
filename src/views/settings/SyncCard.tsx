@@ -17,14 +17,19 @@ export function SyncCard() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     syncStatus()
       .then((s) => {
         setStatus(s);
         setFolderInput(s.folder ?? "");
+        setError(null);
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => {
+        console.error("syncStatus failed", e);
+        setError(String(e));
+      });
   }, []);
+  useEffect(load, [load]);
 
   const readAgain = useCallback(() => {
     setSelectedTransport(null);
@@ -39,7 +44,22 @@ export function SyncCard() {
     return () => clearInterval(timer);
   }, [paired]);
 
-  if (!status) return null;
+  if (!status) {
+    if (error === null) return null;
+    return (
+      <div className="settings-section">
+        <h3 className="settings-section-title">{t("settings.syncHeading")}</h3>
+        <p className="settings-error" role="alert">
+          {t("settings.loadError")}
+        </p>
+        <div className="row">
+          <button type="button" className="btn" onClick={load}>
+            {t("common.retry")}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const currentTransport = selectedTransport ?? status.transport;
 

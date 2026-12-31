@@ -136,7 +136,7 @@ export function ListasCard({
       corner={menu}
       action={action}
       footer={
-        actions.noMatch ? <div className="text-danger text-xs">{t("discover.notFoundInSite")}</div> : null
+        actions.notice ? <div className="text-danger text-xs" role="alert">{t(actions.notice)}</div> : null
       }
     />
   );

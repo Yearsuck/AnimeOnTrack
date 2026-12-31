@@ -917,6 +917,7 @@ export const ca: Messages = {
   "download.playOffline": "Mira sense connexió",
   "download.cancel": "Cancel·la la descàrrega",
   "download.delete": "Esborra la descàrrega",
+  "download.deleteFailed": "No s'ha pogut esborrar la descàrrega. Potser està oberta en un altre programa.",
   "download.autoDeleteHint":
     "El que descarregues s'esborra sol quan ho marques com a vist o llegit.",
   "download.panelTitle": "Descàrregues",
