@@ -848,7 +848,8 @@ impl Db {
                      datetime('now')
                    )
                    WHERE id IN (
-                     SELECT MIN(id) FROM episodes GROUP BY series_id, number HAVING MAX(seen) = 1
+                     SELECT MIN(id) FROM episodes GROUP BY series_id, number
+                     HAVING COUNT(*) > 1 AND MAX(seen) = 1
                    );
                  UPDATE episodes SET
                    download_path = (
@@ -1302,6 +1303,22 @@ https://other.example")
             .unwrap();
         assert_eq!(rows, vec![("1".to_string(), 1)], "collapsed to one row, still seen");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn collapsing_one_duplicate_does_not_date_the_other_undated_marks() {
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("A", "https://a.test", "animeytx").unwrap();
+        let sid = db.upsert_series(src, &crate::db::test_support::mk_airing("x", "X", None)).unwrap();
+        for (number, url) in [("1", "a"), ("2", "b"), ("2", "c")] {
+            db.conn
+                .execute("INSERT INTO episodes(series_id, number, url, seen) VALUES (?1, ?2, ?3, 1)", (sid, number, url))
+                .unwrap();
+        }
+        db.init_schema().unwrap();
+        let count = |sql: &str| db.conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM episodes"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM episodes WHERE number='1' AND seen_at IS NULL"), 1);
     }
 
     /// …and the cleanup is a genuine no-op when there is nothing to collapse:
