@@ -320,8 +320,8 @@ pub async fn episode_sources(
 
 /// Mark an episode seen/unseen, cascading to keep watching gap-free: marking
 /// seen also marks every earlier episode of the series seen; marking unseen
-/// also marks every later one unseen. When marking seen, downloaded video
-/// files for all affected episodes are automatically deleted from disk
+/// also marks every later one unseen. When marking seen, the downloaded video
+/// files of the episodes it flips are deleted from disk once the Undo is gone,
 /// if auto-delete is enabled in settings. `joins` is the `undo` of an earlier mark of the show that
 /// is one action with this one: both are undone together, with that number.
 #[tauri::command]
@@ -334,7 +334,7 @@ pub async fn set_seen_cascade(
     from_pending: Option<bool>,
     joins: Option<u64>,
 ) -> Result<Marked, String> {
-    let (affected_ids, auto_delete, downloads_dir, finished, sids, marked) = state.with_db(|db| {
+    let (losing, finished, sids, marked) = state.with_db(|db| {
         let mut sids = db
             .canonical_series_ids(series_id)
             .unwrap_or_else(|_| vec![series_id]);
@@ -365,6 +365,11 @@ pub async fn set_seen_cascade(
         } else {
             vec![]
         };
+        let losing = if db.get_auto_delete_seen_downloads().unwrap_or(true) {
+            downloads_to_lose(db, affected_ids)
+        } else {
+            Vec::new()
+        };
         let was_finished = db.finished_total(&sids).ok().flatten().is_some();
         let before = db.seen_marks(&sids)?;
         if seen && from_pending == Some(true) {
@@ -380,21 +385,19 @@ pub async fn set_seen_cascade(
         };
         let changed = db.seen_marks(&sids)?.changed_since(&before);
         let marked = Marked { changed, undo: keep_for_undo(before, joins) };
-        let auto_delete = db.get_auto_delete_seen_downloads().unwrap_or(true);
-        let downloads_dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
-        Ok((affected_ids, auto_delete, downloads_dir, finished, sids, marked))
+        delete_later(db, &losing, marked.undo);
+        Ok((losing, finished, sids, marked))
     })?;
     if let Some(card) = finished {
         let _ = app.emit("show-finished", serde_json::json!({ "series_ids": sids, "card": card }));
     }
 
-    // The one on screen in the player goes when it is left.
-    let affected_ids = if seen && auto_delete { local_player::hold(affected_ids) } else { affected_ids };
-    if seen && auto_delete && !affected_ids.is_empty() {
-        state.with_db(|db| {
-            cleanup_downloads(db, &affected_ids, downloads_dir.as_deref());
-            Ok(())
-        })?;
+    if !losing.is_empty() {
+        let (app, mark) = (app.clone(), marked.undo);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(DELETE_AFTER).await;
+            delete_marked_downloads(&app, Some(mark));
+        });
     }
     Ok(marked)
 }
@@ -490,15 +493,105 @@ pub async fn delete_series(
     Ok(())
 }
 
+/// Longer than the screens offer Undo (10 s, as `UNDO_MS` in `src/components/useMarkUndo.ts`): a
+/// deleted file cannot be brought back. The toast waits while the pointer is on it, which the margin
+/// only covers in part.
+const DELETE_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Setting with the downloads of marked episodes that wait to be deleted, as `episode:mark` pairs.
+/// Stored, so that closing the app within the wait does not leave the files for ever.
+const WAITING: &str = "downloads_to_delete";
+
+fn waiting(db: &crate::db::Db) -> Vec<(i64, u64)> {
+    let stored = db.get_setting(WAITING).ok().flatten().unwrap_or_default();
+    stored
+        .split(',')
+        .filter_map(|pair| pair.split_once(':'))
+        .filter_map(|(id, mark)| Some((id.parse().ok()?, mark.parse().ok()?)))
+        .collect()
+}
+
+fn keep_waiting(db: &crate::db::Db, list: &[(i64, u64)]) {
+    let stored: Vec<String> = list.iter().map(|(id, mark)| format!("{id}:{mark}")).collect();
+    if let Err(e) = db.set_setting(WAITING, &stored.join(",")) {
+        crate::file_log::warn(&format!("download: could not keep what waits to be deleted: {e}"));
+    }
+}
+
+fn has_or_gets_file(e: &crate::models::Episode) -> bool {
+    e.download_path.is_some() || e.download_status.as_deref() == Some("downloading")
+}
+
+/// Of the episodes a mark covers, those it is about to flip and that have a file or are getting it.
+/// One seen before stays out: Undo leaves it seen, and its file would go anyway.
+fn downloads_to_lose(db: &crate::db::Db, ids: Vec<i64>) -> Vec<i64> {
+    ids.into_iter()
+        .filter(|id| db.get_episode(*id).is_ok_and(|e| !e.seen && has_or_gets_file(&e)))
+        .collect()
+}
+
+/// A later mark of the same episode takes it over, so that its own Undo has the whole wait.
+fn delete_later(db: &crate::db::Db, ids: &[i64], mark: u64) {
+    if ids.is_empty() {
+        return;
+    }
+    let mut list = waiting(db);
+    list.retain(|(id, _)| !ids.contains(id));
+    list.extend(ids.iter().map(|id| (*id, mark)));
+    keep_waiting(db, &list);
+}
+
+/// The episode was asked for again: the new file is not the one that was waiting.
+pub(crate) fn forget_deletion(db: &crate::db::Db, episode_id: i64) {
+    let mut list = waiting(db);
+    let before = list.len();
+    list.retain(|(id, _)| *id != episode_id);
+    if list.len() != before {
+        keep_waiting(db, &list);
+    }
+}
+
+/// Deletes what waits for `mark` or was left by an earlier one (`None`: all, at startup) and is still
+/// seen. Answers the episodes left without their file.
+fn delete_due(db: &crate::db::Db, mark: Option<u64>, dir: Option<&std::path::Path>) -> Vec<i64> {
+    let (due, mut rest): (Vec<_>, Vec<_>) =
+        waiting(db).into_iter().partition(|(_, of)| mark.is_none_or(|mark| *of <= mark));
+    if due.is_empty() {
+        return Vec::new();
+    }
+    let auto_delete = db.get_auto_delete_seen_downloads().unwrap_or(true);
+    let seen: Vec<i64> = due
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| auto_delete && db.get_episode(*id).is_ok_and(|e| e.seen))
+        .collect();
+    // The one on screen in the player goes when it is left.
+    let gone = cleanup_downloads(db, &local_player::hold(seen.clone()), dir);
+    // Still on screen, still downloading or open in another program: the next mark or start tries again.
+    let left = |id: &i64| seen.contains(id) && !gone.contains(id) && db.get_episode(*id).is_ok_and(|e| has_or_gets_file(&e));
+    rest.extend(due.into_iter().filter(|(id, _)| left(id)));
+    keep_waiting(db, &rest);
+    gone
+}
+
+/// `delete_due`, and the screens read those episodes again.
+pub(crate) fn delete_marked_downloads(app: &AppHandle, mark: Option<u64>) {
+    let dir = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
+    match app.state::<AppState>().with_db(|db| Ok(delete_due(db, mark, dir.as_deref()))) {
+        Ok(gone) => gone.into_iter().for_each(|id| super::download::announce_gone(app, id)),
+        Err(e) => crate::file_log::warn(&format!("download: seen episodes not cleaned up: {e}")),
+    }
+}
+
 /// Delete downloaded video files from disk and clear their DB columns.
 /// Best-effort: a missing file is not an error (the column is still cleared
 /// to avoid an orphaned "downloaded" state forever). Also removes parent
-/// series folder if it becomes empty.
+/// series folder if it becomes empty. Answers the episodes it cleared.
 pub(crate) fn cleanup_downloads(
     db: &crate::db::Db,
     episode_ids: &[i64],
     downloads_dir: Option<&std::path::Path>,
-) {
+) -> Vec<i64> {
     match db.downloaded_paths(episode_ids) {
         Ok(paths) => {
             let mut cleaned = Vec::new();
@@ -536,14 +629,136 @@ pub(crate) fn cleanup_downloads(
                     eprintln!("[download] failed to clear download columns: {e}");
                 }
             }
+            cleaned
         }
-        Err(e) => eprintln!("[download] failed to query download paths: {e}"),
+        Err(e) => {
+            eprintln!("[download] failed to query download paths: {e}");
+            Vec::new()
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn series_stub() -> crate::models::Series {
+        crate::models::Series {
+            id: 0, slug: "t".into(), title: "T".into(), url: "u1".into(), cover_url: None, is_airing: false,
+            followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
+        }
+    }
+
+    fn insert_episodes(db: &Db, series_id: i64, n: usize) -> Vec<i64> {
+        (1..=n)
+            .map(|i| {
+                db.insert_episode(&crate::models::Episode {
+                    id: 0, series_id, number: i.to_string(), title: None, url: format!("u/{i}"),
+                    released_at: None, seen: false, download_path: None, download_status: None,
+                })
+                .unwrap()
+                .0
+            })
+            .collect()
+    }
+
+    /// A show with downloaded episodes 1 to `n`. Their ids are far from the ones the player's test
+    /// puts on screen.
+    fn downloaded(name: &str, n: usize) -> (Db, i64, std::path::PathBuf, Vec<(i64, std::path::PathBuf)>) {
+        let root = std::env::temp_dir().join(format!("aot-later-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("s", "b", "animeytx").unwrap();
+        let sid = db.upsert_series(src, &series_stub()).unwrap();
+        insert_episodes(&db, sid, n);
+        db.conn.execute("UPDATE episodes SET id = id + 7000", []).unwrap();
+        let dir = root.join(sid.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut files = Vec::new();
+        for i in 1..=n as i64 {
+            let file = dir.join(format!("{i}.mp4"));
+            std::fs::write(&file, b"x").unwrap();
+            db.set_download_status(7000 + i, "downloaded", Some(&file.to_string_lossy())).unwrap();
+            files.push((7000 + i, file));
+        }
+        (db, sid, root, files)
+    }
+
+    fn mark(db: &Db, sid: i64, number: &str, tag: u64) {
+        let ids = downloads_to_lose(db, db.episode_ids_in_cascade(sid, number, true).unwrap());
+        db.set_seen_cascade(sid, number, true).unwrap();
+        delete_later(db, &ids, tag);
+    }
+
+    #[test]
+    fn a_marked_download_goes_only_after_the_undo_window() {
+        let (db, sid, root, files) = downloaded("window", 1);
+        mark(&db, sid, "1", 1);
+        assert!(files[0].1.exists(), "Undo could not bring it back");
+        assert_eq!(delete_due(&db, Some(1), Some(&root)), [files[0].0]);
+        assert!(!files[0].1.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_mark_taken_back_keeps_every_file() {
+        let (db, sid, root, files) = downloaded("undo", 2);
+        // Seen before this mark: its file was kept, and Undo cannot give it back.
+        db.set_seen_cascade(sid, "1", true).unwrap();
+        let before = db.seen_marks(&[sid]).unwrap();
+        mark(&db, sid, "2", 1);
+        db.restore_seen_marks(&before).unwrap();
+        delete_due(&db, Some(1), Some(&root));
+        assert!(files[0].1.exists() && files[1].1.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_second_mark_has_its_own_window_and_a_new_download_is_kept() {
+        let (db, sid, root, files) = downloaded("again", 2);
+        mark(&db, sid, "1", 1);
+        db.set_seen_cascade(sid, "1", false).unwrap();
+        mark(&db, sid, "1", 2);
+        delete_due(&db, Some(1), Some(&root));
+        assert!(files[0].1.exists(), "the first timer is not the second mark's");
+        // Deleted by hand and asked for again within the window.
+        forget_deletion(&db, files[0].0);
+        delete_due(&db, Some(2), Some(&root));
+        assert!(files[0].1.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_could_not_be_deleted_yet_is_tried_again() {
+        let (db, sid, root, files) = downloaded("retry", 3);
+        // One that cannot be removed, as a file open in another program on Windows, and one on its way.
+        std::fs::remove_file(&files[0].1).unwrap();
+        std::fs::create_dir(&files[0].1).unwrap();
+        db.clear_download_columns(&[files[1].0]).unwrap();
+        db.set_download_status(files[1].0, "downloading", None).unwrap();
+        mark(&db, sid, "2", 1);
+        assert!(delete_due(&db, Some(1), Some(&root)).is_empty());
+
+        std::fs::remove_dir(&files[0].1).unwrap();
+        std::fs::write(&files[0].1, b"x").unwrap();
+        db.set_download_status(files[1].0, "downloaded", Some(&files[1].1.to_string_lossy())).unwrap();
+        mark(&db, sid, "3", 2);
+        assert_eq!(delete_due(&db, Some(2), Some(&root)).len(), 3);
+        assert!(files.iter().all(|(_, file)| !file.exists()));
+        assert!(waiting(&db).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn closing_inside_the_window_leaves_the_deletion_for_the_next_start() {
+        let (db, sid, root, files) = downloaded("closed", 2);
+        // Watched before and downloaded again on purpose.
+        db.set_seen_cascade(sid, "1", true).unwrap();
+        mark(&db, sid, "2", 1);
+        assert_eq!(delete_due(&db, None, Some(&root)), [files[1].0]);
+        assert!(files[0].1.exists() && !files[1].1.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn two_marks_that_are_one_action_have_one_undo() {

@@ -49,8 +49,12 @@ fn leave(app: &AppHandle, next: Option<i64>) {
         let downloads = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
         let watched = state.with_db(|db| {
             // Unmarked again in the meantime: it stays.
-            if left.delete && db.get_episode(left.episode_id)?.seen {
-                cleanup_downloads(db, &[left.episode_id], downloads.as_deref());
+            if left.delete {
+                let seen = db.get_episode(left.episode_id)?.seen;
+                // One that could not be deleted stays listed, to be tried again.
+                if !seen || !cleanup_downloads(db, &[left.episode_id], downloads.as_deref()).is_empty() {
+                    forget_deletion(db, left.episode_id);
+                }
             }
             Ok(db.watched_episode(left.episode_id)?)
         });

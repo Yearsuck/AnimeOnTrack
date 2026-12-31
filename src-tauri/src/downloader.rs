@@ -600,12 +600,17 @@ pub async fn fetch_hls_to_part(
     let mut parsed = None;
     // A master playlist points at media playlists; one hop is all that is valid.
     for _ in 0..2 {
-        let (final_url, text) = get_text(&media_url, referer).await?;
+        let (final_url, text) = or_cancelled(cancel, get_text(&media_url, referer)).await??;
         media_url = final_url;
         match parse_playlist(&text, &media_url) {
-            Some(Playlist::Master { variants }) => {
+            Some(Playlist::Master { variants, separate_audio }) => {
                 let Some(chosen) = select_variant(&variants, preferred_height) else {
-                    return Err(DlError::Net("the playlist has no streams".into()));
+                    let why = if separate_audio {
+                        "this stream cannot be downloaded: the sound is in a separate playlist"
+                    } else {
+                        "the playlist has no streams"
+                    };
+                    return Err(DlError::Net(why.into()));
                 };
                 media_url = chosen.url.clone();
             }
@@ -756,7 +761,10 @@ async fn finalize(part: &Path, base: &Path, source_url: &str) -> Result<PathBuf,
         }
     };
     let dest = final_path(base, container.extension());
-    tokio::fs::rename(part, &dest).await.map_err(|e| DlError::Io(e.to_string()))?;
+    if let Err(e) = tokio::fs::rename(part, &dest).await {
+        let _ = tokio::fs::remove_file(part).await;
+        return Err(DlError::Io(e.to_string()));
+    }
     crate::download_safety::mark_of_the_web(&dest, source_url);
     Ok(dest)
 }
@@ -1093,6 +1101,53 @@ mod tests {
         }
         s.push_str("#EXT-X-ENDLIST\n");
         s.into_bytes()
+    }
+
+    #[tokio::test]
+    async fn a_silent_playlist_can_be_cancelled_at_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/p.m3u8", listener.local_addr().unwrap());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            let _held = listener.accept().await;
+            flag.store(true, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let base = temp_dest("silent-playlist");
+        let work = fetch_hls_to_part(&url, "https://megaplay.su/", &base, &cancel, None, |_, _| {});
+        let ended = tokio::time::timeout(Duration::from_secs(5), work).await.expect("still waiting for the playlist");
+        assert!(matches!(ended, Err(DlError::Cancelled)));
+        cleanup(&base);
+    }
+
+    #[tokio::test]
+    async fn a_stream_with_its_sound_apart_is_refused() {
+        let master = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,AUDIO=\"a\"\nhi.m3u8\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"ja\",URI=\"audio.m3u8\"\n".to_vec();
+        let url = serve_routes(vec![
+            ("/master.m3u8", "application/vnd.apple.mpegurl", master),
+            ("/hi.m3u8", "application/vnd.apple.mpegurl", media_playlist(1)),
+            ("/seg0.ts", "video/mp2t", ts_segment(1)),
+        ])
+        .await;
+        let base = temp_dest("apart");
+        let ended = fetch_hls_to_file(&format!("{url}/master.m3u8"), "https://megaplay.su/", &base, &AtomicBool::new(false), None, |_, _| {}).await;
+        assert!(matches!(&ended, Err(DlError::Net(why)) if why.contains("sound")), "{ended:?}");
+        cleanup(&base);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_renamed_leaves_no_part() {
+        let base = temp_dest("rename");
+        std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+        let part = part_path(&base);
+        std::fs::write(&part, ts_segment(1).repeat(20)).unwrap();
+        // A folder with something in it where the file should go.
+        std::fs::create_dir_all(final_path(&base, "ts").join("x")).unwrap();
+        let ended = finalize(&part, &base, "https://example.com/v").await;
+        assert!(matches!(ended, Err(DlError::Io(_))), "{ended:?}");
+        assert!(!part.exists());
+        let _ = std::fs::remove_dir_all(base.parent().unwrap());
     }
 
     #[tokio::test]

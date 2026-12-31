@@ -336,12 +336,16 @@ try {
     assert.ok((await player()).t < p.t + 5, 'it skipped again');
     await settings({ skip: 'button' });
   });
+  // A watched file goes 15 s after the mark, once the Undo is gone.
+  const DELETED = 30_000;
   await test('marked in the main window, its file waits until the player leaves it', async () => {
     await app.invoke('set_seen_cascade', { seriesId: 1, number: '1', seen: true, fromPending: true });
     assert.equal(seen(ALPHA[0]), true);
     assert.equal(file(1, ALPHA[0]), true, 'deleted while it plays');
     await at(300);
     await until('still playing', async () => { const p = await player(); return p.t > 301 && !p.broken; });
+    await sleep(17_000);
+    assert.equal(file(1, ALPHA[0]), true, 'deleted while it plays');
     // Unmarked again: it has to stay for good.
     await app.invoke('set_seen_cascade', { seriesId: 1, number: '1', seen: false, fromPending: false });
     await closePlayer();
@@ -357,7 +361,7 @@ try {
     const p = await playing(ALPHA[1]);
     assert.match(p.number, /2/);
     assert.equal(seen(ALPHA[0]), true);
-    await until('the file deleted', () => !file(1, ALPHA[0]));
+    await until('the file deleted', () => !file(1, ALPHA[0]), DELETED);
     assert.equal(file(1, ALPHA[1]), true);
     await until('Pending up to date', async () => !(await pending()).includes(ALPHA[0]));
     assert.equal(await question(), null);
@@ -402,7 +406,7 @@ try {
     const p = await playing(DELTA[1]);
     assert.equal(p.rate, 1.5);
     assert.equal(seen(DELTA[0]), true);
-    await until('the file deleted', () => !file(5, DELTA[0], 'ts'));
+    await until('the file deleted', () => !file(5, DELTA[0], 'ts'), DELETED);
     assert.equal(file(5, DELTA[1]), true);
     await app.key('minus', 'minus');
     await until('1x', async () => (await player()).rate === 1);
