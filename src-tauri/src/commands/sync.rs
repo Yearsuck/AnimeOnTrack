@@ -115,7 +115,18 @@ pub async fn set_sync_transport(
         }
     }
 
-    if transport == "pair" && !super::pair::is_paired(&state)? {
+    change_transport(&state, &transport, trimmed_folder).await?;
+    super::pair::refresh_server(&app).await;
+
+    read_sync_status(&state).map_err(String::from)
+}
+
+/// Stores the transport; a new one starts with no base.
+async fn change_transport(state: &AppState, transport: &str, trimmed_folder: Option<&str>) -> Result<(), String> {
+    // A sync in its network phase would save the old remote's base after the clear below.
+    let _alone = claim_sync().await?;
+    // Asked with the claim: the last device may have been removed during the wait.
+    if transport == "pair" && !super::pair::is_paired(state)? {
         return Err(crate::pair::PairError::Removed.into());
     }
 
@@ -132,7 +143,7 @@ pub async fn set_sync_transport(
     })?;
 
     state.with_db(|db| {
-        db.set_setting("sync_transport", &transport)
+        db.set_setting("sync_transport", transport)
             .map_err(|e| AppError::Other(e.to_string()))?;
         if transport == "folder" {
             if let Some(path) = trimmed_folder {
@@ -148,9 +159,7 @@ pub async fn set_sync_transport(
         }
         Ok(())
     })?;
-    super::pair::refresh_server(&app).await;
-
-    read_sync_status(&state).map_err(String::from)
+    Ok(())
 }
 
 pub(super) fn read_transport(state: &AppState) -> Result<String, AppError> {
@@ -303,4 +312,28 @@ pub async fn auto_sync(app: AppHandle) {
     let _clear = crate::commands::follow::RunningGuard(&SYNC_RUNNING);
 
     let _ = run_sync(&app, &state).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_of_transport_waits_for_the_sync_that_is_running() {
+        tauri::async_runtime::block_on(async {
+            let db = crate::db::Db::open(":memory:").unwrap();
+            let state = std::sync::Arc::new(AppState::new(db, None, "tioanime".into()));
+            let running = claim_sync().await.unwrap();
+            let other = state.clone();
+            let change = tauri::async_runtime::spawn(async move { change_transport(&other, "drive", None).await });
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert_eq!(read_transport(&state).unwrap(), "off", "changed under a running sync");
+
+            drop(running);
+            change.await.unwrap().unwrap();
+            assert_eq!(read_transport(&state).unwrap(), "drive");
+            assert!(change_transport(&state, "pair", None).await.is_err(), "nobody to pair with");
+            assert_eq!(read_transport(&state).unwrap(), "drive");
+        });
+    }
 }
