@@ -136,7 +136,7 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<bool, String> {
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        // Dropped at the end, AFTER the row is updated: a finished file is always covered by
+        // Dropped only AFTER the row is updated: a finished file is always covered by
         // either ACTIVE or the row, so the orphan scan never treats it as stray.
         let entry = entry;
         let (work_app, cancel) = (app.clone(), entry.1.clone());
@@ -157,8 +157,11 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<bool, String> {
                 match committed {
                     Ok(true) => {
                         crate::file_log::info(&format!("download finished: episode {episode_id}"));
-                        emit(&app, episode_id, "downloaded", Some(100));
-                        remember_skip_times(&app, episode_id).await;
+                        off_the_queue(entry, async {
+                            emit(&app, episode_id, "downloaded", Some(100));
+                            remember_skip_times(&app, episode_id).await;
+                        })
+                        .await;
                     }
                     Ok(false) => discard_file(&app, episode_id, &path),
                     Err(e) => {
@@ -179,6 +182,58 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<bool, String> {
         }
     });
     Ok(true)
+}
+
+/// Leaves the queue and then does `after`, which may wait on the network: an episode that is
+/// already stored must not count as running meanwhile.
+async fn off_the_queue<F: std::future::Future>(entry: ActiveEntry, after: F) -> F::Output {
+    drop(entry);
+    after.await
+}
+
+/// The files and rows of a series whose running downloads were just stopped. The rows are read
+/// here, after stopping: one may have finished in the meantime. Counts the episodes cleaned up.
+/// Files are removed without holding the database.
+fn delete_series_files(state: &AppState, series_id: i64, stopped: &[i64], base: Option<&std::path::Path>) -> Result<u32, String> {
+    let mut cleaned = 0u32;
+    for ep in state.with_db(|db| Ok(db.list_series_episodes(series_id)?))? {
+        if ep.download_path.is_none() && ep.download_status.is_none() {
+            // `stop` already cleared its row.
+            cleaned += u32::from(stopped.contains(&ep.id));
+            continue;
+        }
+        if let Some(path) = &ep.download_path {
+            let p = std::path::Path::new(path);
+            let can_delete = match base {
+                Some(base) => crate::download_safety::is_safe_file_in_dir(base, p),
+                None => p.is_file(),
+            };
+            if can_delete {
+                match std::fs::remove_file(p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        // Still open elsewhere (e.g. the video player): keep the
+                        // row so the file stays reachable instead of orphaned.
+                        crate::file_log::warn(&format!("could not remove download of episode {}: {e}", ep.id));
+                        continue;
+                    }
+                }
+            }
+        }
+        state.with_db(|db| Ok(db.clear_download_columns(&[ep.id])?))?;
+        cleaned += 1;
+    }
+    Ok(cleaned)
+}
+
+/// The downloads of the last run that will not be started: left as failed, to be asked for again.
+fn fail_unresumed(db: &Db, episode_ids: &[i64]) {
+    for &id in episode_ids {
+        if let Err(e) = db.set_download_status(id, "failed", None) {
+            crate::file_log::warn(&format!("download not marked as failed: episode {id}: {e}"));
+        }
+    }
 }
 
 /// The file of a download cancelled while it was being checked, unless the same episode was asked
@@ -239,7 +294,15 @@ pub(crate) fn stop(app: &AppHandle, episode_ids: &[i64]) {
 
 /// Goes on with the downloads that were in the queue when the app was closed.
 pub fn resume_downloads(app: AppHandle, episode_ids: Vec<i64>) {
-    if episode_ids.is_empty() || !crate::metered_data::should_run_background_heavy_work(&app) {
+    if episode_ids.is_empty() {
+        return;
+    }
+    if !crate::metered_data::should_run_background_heavy_work(&app) {
+        // Their rows were cleared at startup: without this the queue would be forgotten.
+        task_db_write(&app.state::<AppState>(), episode_ids[0], |db| fail_unresumed(db, &episode_ids));
+        for id in episode_ids {
+            emit(&app, id, "failed", None);
+        }
         return;
     }
     tauri::async_runtime::spawn(async move {
@@ -315,37 +378,7 @@ pub async fn delete_series_downloads(
     let running = active_episode_ids();
     let running: Vec<i64> = episodes.iter().map(|e| e.id).filter(|id| running.contains(id)).collect();
     stop(&app, &running);
-    let mut cleaned = 0u32;
-    for ep in &episodes {
-        if running.contains(&ep.id) {
-            cleaned += 1;
-        } else if ep.download_path.is_some() || ep.download_status.is_some() {
-            if let Some(path) = &ep.download_path {
-                let p = std::path::Path::new(path);
-                let can_delete = match &downloads_dir {
-                    Some(base) => crate::download_safety::is_safe_file_in_dir(base, p),
-                    None => p.is_file(),
-                };
-                if can_delete {
-                    match std::fs::remove_file(p) {
-                        Ok(()) => {}
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                        Err(e) => {
-                            // Still open elsewhere (e.g. the video player): keep the
-                            // row so the file stays reachable instead of orphaned.
-                            crate::file_log::warn(&format!(
-                                "could not remove download of episode {}: {e}",
-                                ep.id
-                            ));
-                            continue;
-                        }
-                    }
-                }
-            }
-            state.with_db(|db| Ok(db.clear_download_columns(&[ep.id])?))?;
-            cleaned += 1;
-        }
-    }
+    let cleaned = delete_series_files(&state, series_id, &running, downloads_dir.as_deref())?;
     if let Some(ref base) = downloads_dir {
         let series_dir = base.join(series_id.to_string());
         crate::download_safety::remove_empty_dir_in_dir(base, &series_dir);
@@ -462,4 +495,69 @@ pub async fn delete_download(
     }
     state.with_db(|db| Ok(db.clear_download_columns(&[episode_id])?))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn series_stub() -> crate::models::Series {
+        crate::models::Series {
+            id: 0, slug: "t".into(), title: "T".into(), url: "u1".into(), cover_url: None, is_airing: false,
+            followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
+        }
+    }
+
+    fn insert_episodes(db: &Db, series_id: i64, n: usize) -> Vec<i64> {
+        (1..=n)
+            .map(|i| {
+                db.insert_episode(&crate::models::Episode {
+                    id: 0, series_id, number: i.to_string(), title: None, url: format!("u/{i}"),
+                    released_at: None, seen: false, download_path: None, download_status: None,
+                })
+                .unwrap()
+                .0
+            })
+            .collect()
+    }
+
+    fn show(n: usize) -> (Db, i64, Vec<i64>) {
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("s", "b", "animeytx").unwrap();
+        let sid = db.upsert_series(src, &series_stub()).unwrap();
+        let ids = insert_episodes(&db, sid, n);
+        (db, sid, ids)
+    }
+
+    #[tokio::test]
+    async fn a_finished_download_leaves_the_queue_before_what_follows() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        ACTIVE.lock_or_recover().insert(-41, Active { cancel: cancel.clone(), stage: Stage::Downloading, percent: None });
+        let listed = off_the_queue(ActiveEntry(-41, cancel), async { active_episode_ids().contains(&-41) }).await;
+        assert!(!listed);
+    }
+
+    #[test]
+    fn deleting_a_series_removes_the_file_of_one_that_had_just_finished() {
+        let (db, sid, ids) = show(1);
+        let root = std::env::temp_dir().join(format!("aot-series-del-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("1.mp4");
+        std::fs::write(&file, b"x").unwrap();
+        db.set_download_status(ids[0], "downloaded", Some(&file.to_string_lossy())).unwrap();
+        let state = AppState::new(db, None, "animeytx".into());
+        assert_eq!(delete_series_files(&state, sid, &ids, Some(root.parent().unwrap())).unwrap(), 1);
+        assert!(!file.exists());
+        assert_eq!(state.with_db(|db| Ok(db.get_episode(ids[0])?)).unwrap().download_status, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_cannot_be_resumed_is_left_to_retry() {
+        let (db, _, ids) = show(2);
+        fail_unresumed(&db, &ids);
+        for id in ids {
+            assert_eq!(db.get_episode(id).unwrap().download_status.as_deref(), Some("failed"));
+        }
+    }
 }
