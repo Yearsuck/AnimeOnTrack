@@ -120,8 +120,8 @@ export function ListasDenseRow({
               {t("discover.listas.unlinkedBadge")}
             </span>
           )}
-          {actions.noMatch && (
-            <span className="text-danger text-xs">{t("discover.notFoundInSite")}</span>
+          {actions.notice && (
+            <span className="text-danger text-xs" role="alert">{t(actions.notice)}</span>
           )}
         </div>
       </div>

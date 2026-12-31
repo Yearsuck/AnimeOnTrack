@@ -1,4 +1,5 @@
-import type { Series } from "../types";
+import type { MessageKey } from "../i18n";
+import type { LinkOutcome, Series } from "../types";
 
 // decide_catalog_card always writes the synthetic slug `anilist-{id}`;
 // link_catalog_series rewrites it to the site's real slug on a successful
@@ -9,4 +10,10 @@ import type { Series } from "../types";
 // on open of an unlinked catalog row).
 export function isUnlinkedCatalogRow(series: Series): boolean {
   return series.slug.startsWith("anilist-");
+}
+
+/** What to say after looking for a title on the sites; null when it was found. */
+export function linkNotice(result: LinkOutcome["type"] | "failed"): MessageKey | null {
+  if (result === "failed") return "manga.searchFailed";
+  return result === "NoMatch" ? "discover.notFoundInSite" : null;
 }
