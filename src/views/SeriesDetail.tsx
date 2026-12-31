@@ -83,12 +83,15 @@ export function SeriesDetail({
   onBack,
   onChanged,
   onOpenSeries,
+  refreshSignal,
 }: {
   series: Series;
   onBack: () => void;
   onChanged: () => void;
   /** Open another series (a related title the user already has a row for). */
   onOpenSeries?: (series: Series) => void;
+  /** Goes up when a refresh ends with this page open: it may have brought episodes. */
+  refreshSignal: number;
 }) {
   const t = useT();
   // Arrived through the poster morph: the cover skips its own entrance.
@@ -202,6 +205,21 @@ export function SeriesDetail({
       if (shown()) setLoading(false);
     }
   }
+  const signalRead = useRef(refreshSignal);
+  useEffect(() => {
+    if (signalRead.current === refreshSignal) return;
+    signalRead.current = refreshSignal;
+    // Quietly: what is on screen, an error included, stays until there is something to show.
+    const id = series.id;
+    listEpisodes(id)
+      .then((eps) => {
+        if (shownId.current !== id || eps.length === 0) return;
+        setEpisodes(eps);
+        setFailed(false);
+      })
+      .catch((err) => console.error("listEpisodes failed for", id, err));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshSignal]);
   // Marked from the question at the end of an episode, with this screen open.
   useEffect(
     () =>
