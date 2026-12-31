@@ -190,12 +190,25 @@ fn only_paired_devices_reach_the_document() {
         let mut thief = Peer::new("host".into(), "Desk", &[7; 32]);
         thief.address = host.address.clone();
         assert_eq!(PeerRemote::connect(&thief, "client", 9).await.err(), Some(PairError::Offline));
-        assert_eq!(PeerRemote::connect(&host, "nobody", 9).await.err(), Some(PairError::Offline));
+        assert_eq!(PeerRemote::connect(&host, "nobody", 9).await.err(), Some(PairError::Removed));
 
         let remote = PeerRemote::connect(&host, "client", 9).await.unwrap();
         assert!(remote.put(b"not a document", None).await.is_err());
         desk.left("client").await;
         assert_eq!(remote.peek().await.err(), Some(PairError::Offline), "the open connection ends too");
+    });
+}
+
+#[test]
+fn a_removed_client_is_told_so_where_no_search_reaches_the_host() {
+    run(async {
+        let desk = device("told");
+        let at = hosting(&desk).await;
+        let code = desk.code.show().unwrap();
+        let host = join(&code, me(), Some(at), 0).await.unwrap();
+        desk.left("client").await;
+        // Over Tailscale and the like a search finds nothing: the last address is all there is.
+        assert_eq!(PeerRemote::connect(&host, "client", 9).await.err(), Some(PairError::Removed));
     });
 }
 
@@ -214,6 +227,36 @@ fn a_device_removed_while_it_waits_gets_nothing() {
         desk.clients.lock().unwrap().clear();
         drop(busy);
         assert!(!asked.await.unwrap());
+    });
+}
+
+#[test]
+fn a_code_is_tried_on_a_few_of_the_devices_that_answer_only() {
+    run(async {
+        let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let tcp = listener.local_addr().unwrap().port();
+        let tried = Arc::new(AtomicI64::new(0));
+        let count = tried.clone();
+        tauri::async_runtime::spawn(async move {
+            // Counted before it is hung up on, so that none is missing when `join` returns.
+            while let Ok((stream, _)) = listener.accept().await {
+                count.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        tauri::async_runtime::spawn(async move {
+            let mut buffer = [0u8; 512];
+            while let Ok((_, from)) = socket.recv_from(&mut buffer).await {
+                for n in 0..8 {
+                    let here = format!("AOTP1!{{\"id\":\"host{n}\",\"port\":{tcp}}}");
+                    let _ = socket.send_to(here.as_bytes(), from).await;
+                }
+            }
+        });
+        assert!(join("123456", me(), None, port).await.is_err());
+        assert_eq!(tried.load(Ordering::SeqCst), 5);
     });
 }
 
