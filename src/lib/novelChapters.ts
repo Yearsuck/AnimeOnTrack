@@ -22,7 +22,6 @@ export const NOVEL_SOURCE_NAMES: Record<string, string> = {
   libread: "LibRead",
   bakatsuki: "Baka-Tsuki",
   bunkobon: "Bunkobon",
-  skynovels: "SkyNovels",
   readnovelfull: "ReadNovelFull",
   tunovelaligera: "TuNovelaLigera",
 };

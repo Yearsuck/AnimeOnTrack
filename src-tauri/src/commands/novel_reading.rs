@@ -334,7 +334,8 @@ fn forget_stamp(manga_id: i64) {
 fn chapter_list(state: &AppState, manga_id: i64) -> Result<NovelChapterList, String> {
     Ok(state.with_db(|db| {
         let languages = parse_languages(db.get_setting(LANGUAGES_SETTING)?.as_deref());
-        let order: Vec<&str> = NovelKind::ALL.iter().map(|k| k.id()).collect();
+        let order = db.novel_source_order(manga_id)?;
+        let order: Vec<&str> = order.iter().map(String::as_str).collect();
         let chapters = merge_chapters(db.novel_chapter_rows(manga_id)?, &order, &languages);
         let refreshing = RUNNING.lock_or_recover().contains(&manga_id);
         let progress = db.novel_progress(manga_id)?;
@@ -446,17 +447,21 @@ async fn refresh_all(app: AppHandle, manga: Manga, guard: RefreshGuard) {
     let _ = app.emit(CHAPTERS_EVENT, manga.id);
 }
 
-/// The text from disk (downloaded, then cached) or the site; what else came in the same answer
+/// The text from disk: downloaded, then cached.
+async fn stored_text(roots: &TextRoots, source: &str, chapter_id: &str) -> Option<ChapterText> {
+    let (roots, source, id) = (roots.clone(), source.to_string(), chapter_id.to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        cache::read(&roots.downloads, &source, &id).or_else(|| cache::read(&roots.cache, &source, &id))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// The text from disk ([`stored_text`]) or the site; what else came in the same answer
 /// is cached too.
 pub(super) async fn chapter_text(roots: &TextRoots, kind: NovelKind, chapter_id: &str) -> Result<ChapterText, String> {
-    let read = {
-        let (roots, id) = (roots.clone(), chapter_id.to_string());
-        tauri::async_runtime::spawn_blocking(move || {
-            cache::read(&roots.downloads, kind.id(), &id).or_else(|| cache::read(&roots.cache, kind.id(), &id))
-        })
-        .await
-    };
-    if let Ok(Some(text)) = read {
+    if let Some(text) = stored_text(roots, kind.id(), chapter_id).await {
         return Ok(text);
     }
     let texts = bounded("chapter", kind.text_timeout(), kind.text(chapter_id)).await.map_err(|e| e.to_string())?;
@@ -504,11 +509,19 @@ pub async fn novel_chapter_text(
     let row = state
         .with_db(|db| Ok(db.novel_chapter_row(manga_id, &chapter_id)?))?
         .ok_or_else(|| "unknown chapter: refresh the chapter list".to_string())?;
-    let kind = kind_of(&row.source)?;
-    kind.validate_chapter_id(&chapter_id).map_err(|e| e.to_string())?;
     let roots = TextRoots::new(&app.path().app_data_dir().map_err(|e| e.to_string())?);
-    let text = chapter_text(&roots, kind, &chapter_id).await?;
-    prefetch_next(&app, roots, kind, manga_id, &row);
+    let text = match NovelKind::parse(&row.source) {
+        Some(kind) => {
+            kind.validate_chapter_id(&chapter_id).map_err(|e| e.to_string())?;
+            let text = chapter_text(&roots, kind, &chapter_id).await?;
+            prefetch_next(&app, roots, kind, manga_id, &row);
+            text
+        }
+        // The app no longer asks this site: only what was kept can be read.
+        None => stored_text(&roots, &row.source, &chapter_id)
+            .await
+            .ok_or_else(|| format!("{} is no longer available and this chapter is not downloaded", row.source))?,
+    };
     Ok(NovelChapterText {
         source: row.source,
         language: row.language,
@@ -540,7 +553,8 @@ pub async fn novel_mark_read(
             languages.retain(|l| *l != language);
             languages.insert(0, language);
         }
-        let order: Vec<&str> = NovelKind::ALL.iter().map(|k| k.id()).collect();
+        let order = db.novel_source_order(manga_id)?;
+        let order: Vec<&str> = order.iter().map(String::as_str).collect();
         let before = db.novel_marks(manga_id)?;
         db.mark_novel_chapter_read(manga_id, &number, &order, &languages)?;
         let changed = db.novel_chapters_changed(&before)?;
@@ -610,6 +624,17 @@ mod tests {
         assert_eq!(plan_source(Some(&link(None, Some(now - RESEARCH_AFTER_SECS - 1), false)), true, now), Plan::Search);
         assert_eq!(plan_source(Some(&link(Some("x"), Some(now), false)), true, now), Plan::Fetch("x".into()));
         assert_eq!(plan_source(Some(&link(Some("x"), None, true)), true, now), Plan::Skip);
+    }
+
+    #[tokio::test]
+    async fn a_kept_chapter_of_a_closed_site_is_read_from_disk() {
+        let dir = std::env::temp_dir().join(format!("aot_novel_closed_{}", std::process::id()));
+        let roots = TextRoots::new(&dir);
+        assert!(stored_text(&roots, "closed", "7").await.is_none());
+        let text = ChapterText { paragraphs: vec!["Hola".into()], ..Default::default() };
+        cache::keep(&roots.downloads, "closed", "7", &text).unwrap();
+        assert_eq!(stored_text(&roots, "closed", "7").await, Some(text));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
