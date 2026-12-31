@@ -285,6 +285,8 @@ export const es = {
   "settings.backupRestoring": "Recuperando la copia…",
   "settings.backupLast": "Última copia: {when}",
   "settings.backupLastError": "No se ha podido hacer la última copia. {error}",
+  "settings.backupNotOurs":
+    "En tu Drive ya hay una copia hecha en otro ordenador, y no la hemos tocado. Recupérala, o pulsa «Hacer copia ahora» para cambiarla por lo que tienes aquí.",
   "settings.backupNever": "Todavía no hay ninguna copia.",
   "settings.backupSize": "Tamaño: {size}",
   "settings.backupError": "No se ha podido hacer la copia. {msg}",

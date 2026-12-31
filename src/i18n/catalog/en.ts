@@ -272,6 +272,8 @@ export const en: Messages = {
   "settings.backupRestoring": "Restoring the backup…",
   "settings.backupLast": "Last backup: {when}",
   "settings.backupLastError": "Couldn't make the last backup. {error}",
+  "settings.backupNotOurs":
+    "Your Drive already has a backup made on another computer, and we left it as it is. Restore it, or press “Back up now” to replace it with what you have here.",
   "settings.backupNever": "No backup yet.",
   "settings.backupSize": "Size: {size}",
   "settings.backupError": "Couldn't make the backup. {msg}",

@@ -144,7 +144,9 @@ export function BackupCard() {
               </p>
               {status.last_error && (
                 <p className="muted text-sm text-danger">
-                  {t("settings.backupLastError", { error: status.last_error })}
+                  {status.last_error === "backup:not-ours"
+                    ? t("settings.backupNotOurs")
+                    : t("settings.backupLastError", { error: status.last_error })}
                 </p>
               )}
               <div className="row">
