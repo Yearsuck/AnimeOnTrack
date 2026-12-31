@@ -308,6 +308,25 @@ impl Db {
         Ok(rows)
     }
 
+    /// The sources whose chapters are shown for this title, by preference: the ones the app
+    /// asks, then any it no longer does (its site closed) that has chapters downloaded here,
+    /// which can still be read and deleted.
+    pub fn novel_source_order(&self, manga_id: i64) -> Result<Vec<String>> {
+        let mut order: Vec<String> =
+            crate::novel::kind::NovelKind::ALL.iter().map(|k| k.id().to_string()).collect();
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT source FROM reading_downloads
+             WHERE manga_id=?1 AND status='downloaded' AND source IS NOT NULL ORDER BY source",
+        )?;
+        for source in stmt.query_map([manga_id], |r| r.get::<_, String>(0))? {
+            let source = source?;
+            if !order.contains(&source) {
+                order.push(source);
+            }
+        }
+        Ok(order)
+    }
+
     /// The list the user sees for every language, by reading order of each source.
     fn shown_all(&self, manga_id: i64) -> Result<Vec<NovelChapterRow>> {
         let rows = self.novel_chapter_rows(manga_id)?;
@@ -589,6 +608,29 @@ mod tests {
         assert_eq!(ids, ["a1", "b2", "a3"]);
         assert_eq!(db.novel_chapter_row(id, "b2").unwrap().unwrap().language, "es");
         assert!(db.novel_chapter_row(id, "zz").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_closed_site_is_listed_last_and_only_while_something_of_it_is_downloaded() {
+        let (db, ids) = db_with_novels(1);
+        let id = ids[0];
+        let known = crate::novel::kind::NovelKind::ALL.len();
+        assert_eq!(db.novel_source_order(id).unwrap().len(), known);
+        db.conn
+            .execute(
+                "INSERT INTO reading_downloads (manga_id, number, language, status, source, source_chapter_id)
+                 VALUES (?1,'1','es','downloaded','closed','c1'), (?1,'2','es','failed','other','o2'),
+                        (?1,'3','es','downloaded','tunovelaligera','t3')",
+                [id],
+            )
+            .unwrap();
+        let order = db.novel_source_order(id).unwrap();
+        assert_eq!((order.len(), order.last().map(String::as_str)), (known + 1, Some("closed")));
+
+        let order: Vec<&str> = order.iter().map(String::as_str).collect();
+        db.replace_novel_chapters(id, "closed", "es", &[chapter("c1", "1", None)]).unwrap();
+        db.set_novel_unit(id, Some("chapter")).unwrap();
+        assert_eq!(db.mark_novel_chapter_read(id, "1", &order, &["es".to_string()]).unwrap().read, 1);
     }
 
     #[test]
