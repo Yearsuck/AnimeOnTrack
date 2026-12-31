@@ -15,6 +15,7 @@ export function SyncCard() {
   const [folderInput, setFolderInput] = useState("");
   const [savingFolder, setSavingFolder] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -63,7 +64,17 @@ export function SyncCard() {
 
   const currentTransport = selectedTransport ?? status.transport;
 
+  // It waits for a sync that is running: a second choice meanwhile could end up before this one.
   const handleSelectTransport = async (transport: SyncTransport) => {
+    setChanging(true);
+    try {
+      await selectTransport(transport);
+    } finally {
+      setChanging(false);
+    }
+  };
+
+  const selectTransport = async (transport: SyncTransport) => {
     setError(null);
     if (transport === "folder") {
       setSelectedTransport("folder");
@@ -141,7 +152,7 @@ export function SyncCard() {
     const reason = pairingReason(e);
     return reason ? t(reason) : null;
   };
-  const isBusy = syncing || status.running;
+  const isBusy = changing || syncing || status.running;
   const canSync = status.transport !== "off" && !isBusy;
   const lastSyncDate = status.last_at ? new Date(status.last_at * 1000).toLocaleString() : null;
 

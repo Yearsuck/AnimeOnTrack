@@ -9,6 +9,8 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+/// How many of the devices that answer a search get the code, each of them one guess at it.
+const TRIES: usize = 5;
 const CONNECT: Duration = Duration::from_secs(2);
 const HANDSHAKE: Duration = Duration::from_secs(10);
 /// The tests only wait it out, to see that nobody answers.
@@ -40,7 +42,7 @@ pub async fn join(code: &str, me: Hello, address: Option<SocketAddr>, port: u16)
         None => discovery::find(None, port, SEARCH).await?,
     };
     let mut worst = PairError::NotFound;
-    for address in addresses {
+    for address in addresses.into_iter().take(TRIES) {
         let tried = tokio::time::timeout(HANDSHAKE * 3, join_at(code, &me, address)).await;
         match tried.unwrap_or(Err(PairError::Offline)) {
             Ok(host) => return Ok(host),
@@ -81,15 +83,21 @@ impl PeerRemote {
     /// Where it was last time, or else wherever it is now.
     pub async fn connect(host: &Peer, me: &str, port: u16) -> Result<Self, PairError> {
         let last = host.address.as_deref().and_then(|a| parse_address(a, port).ok());
+        let mut removed = false;
         if let Some(address) = last {
             match Self::connect_at(host, me, address).await {
                 Ok(remote) => return Ok(remote),
                 // Another device may have that address today, so the network is asked all the same.
-                Err(e) => crate::file_log::info(&format!("[pair] not at its last address: {e}")),
+                Err(e) => {
+                    crate::file_log::info(&format!("[pair] not at its last address: {e}"));
+                    removed = e == PairError::Removed;
+                }
             }
         }
         match discovery::find(Some(&host.id), port, SEARCH).await?.first() {
             Some(address) => Self::connect_at(host, me, *address).await,
+            // Where no search gets through (Tailscale), that answer is all there will ever be.
+            None if removed => Err(PairError::Removed),
             None => Err(PairError::Offline),
         }
     }

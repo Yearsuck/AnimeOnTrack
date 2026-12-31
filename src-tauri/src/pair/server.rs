@@ -198,6 +198,10 @@ async fn requests<S: Stream, H: Host>(client: String, mut channel: Channel<S>, h
             }
         };
         let last = answer == Answer::Bye;
+        // Or removed while the answer waited for a sync.
+        if !last && host.key_of(&client).is_none() {
+            return Err(PairError::Removed);
+        }
         channel.send(&answer, &body).await?;
         if last {
             return Ok(());
