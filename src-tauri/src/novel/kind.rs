@@ -7,6 +7,7 @@ use anyhow::{bail, Result};
 
 use super::bakatsuki::BakaTsuki;
 use super::bunkobon::Bunkobon;
+use super::devilnovels::Devilnovels;
 use super::libread::LibRead;
 use super::lnori::Lnori;
 use super::readnovelfull::ReadNovelFull;
@@ -53,6 +54,7 @@ sources! { $
     Bunkobon => Bunkobon,
     TuNovelaLigera => TuNovelaLigera,
     Saitou => Saitou,
+    Devilnovels => Devilnovels,
 }
 
 impl NovelKind {
@@ -141,6 +143,7 @@ mod tests {
             (NovelKind::Bunkobon, "bunkobon", "en", EPUB_TIMEOUT, false),
             (NovelKind::TuNovelaLigera, "tunovelaligera", "es", usual, true),
             (NovelKind::Saitou, "saitou", "es", usual, true),
+            (NovelKind::Devilnovels, "devilnovels", "es", usual, true),
         ];
         assert_eq!(table.map(|row| row.0), NovelKind::ALL);
         for (kind, id, language, timeout, prefetch) in table {

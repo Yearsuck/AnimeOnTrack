@@ -36,9 +36,19 @@ const SAITOU: &[Row] = &[
     (126268, "viviendo-con-mi-hermanastra", "Gimai Seikatsu"),
 ];
 
+const DEVILNOVELS: &[Row] = &[
+    (85737, "re-empezando-una-vida-en-un-mundo-diferente", "Re:Zero kara Hajimeru Isekai Seikatsu"),
+    (86355, "mi-vida-reencarnado-como-slime", "Tensei Shitara Slime Datta Ken"),
+    (99003, "the-death-mage", "Yondome wa Iyana Shi Zokusei Majutsushi"),
+    (101770, "nozomanu-fushi-no-boukensha", "The Unwanted Undead Adventurer"),
+    (101829, "a-wild-last-boss-appeared", "Yasei no Last Boss ga Arawareta!"),
+    (142688, "mago-del-agua", "Mizu Zokusei no Mahoutsukai"),
+];
+
 fn rows(source: &str) -> &'static [Row] {
     match source {
         "saitou" => SAITOU,
+        "devilnovels" => DEVILNOVELS,
         _ => &[],
     }
 }
@@ -70,7 +80,7 @@ mod tests {
 
     #[test]
     fn each_novel_and_each_entry_appears_once_and_the_slugs_are_valid() {
-        for source in ["saitou"] {
+        for source in ["saitou", "devilnovels"] {
             let list = rows(source);
             assert!(!list.is_empty());
             for (i, (id, slug, _)) in list.iter().enumerate() {

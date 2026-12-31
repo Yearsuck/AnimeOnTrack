@@ -5,6 +5,7 @@ pub mod bakatsuki;
 pub mod bunkobon;
 pub mod cache;
 pub mod catalogue;
+pub mod devilnovels;
 pub mod epub;
 pub mod kind;
 pub mod libread;
