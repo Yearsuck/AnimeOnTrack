@@ -10,6 +10,7 @@ use super::bunkobon::Bunkobon;
 use super::libread::LibRead;
 use super::lnori::Lnori;
 use super::readnovelfull::ReadNovelFull;
+use super::saitou::Saitou;
 use super::source::{NamedText, NovelQuery, NovelSource, SourceNovel, SourceNovelChapter};
 use super::tunovelaligera::TuNovelaLigera;
 
@@ -51,6 +52,7 @@ sources! { $
     ReadNovelFull => ReadNovelFull,
     Bunkobon => Bunkobon,
     TuNovelaLigera => TuNovelaLigera,
+    Saitou => Saitou,
 }
 
 impl NovelKind {
@@ -138,6 +140,7 @@ mod tests {
             (NovelKind::ReadNovelFull, "readnovelfull", "en", usual, true),
             (NovelKind::Bunkobon, "bunkobon", "en", EPUB_TIMEOUT, false),
             (NovelKind::TuNovelaLigera, "tunovelaligera", "es", usual, true),
+            (NovelKind::Saitou, "saitou", "es", usual, true),
         ];
         assert_eq!(table.map(|row| row.0), NovelKind::ALL);
         for (kind, id, language, timeout, prefetch) in table {

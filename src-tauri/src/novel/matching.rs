@@ -56,7 +56,7 @@ fn fold_char(c: char) -> char {
 }
 
 /// Lower-case words without accents or punctuation. Apostrophes join ("I'm" is "im").
-fn words(title: &str) -> Vec<String> {
+pub(super) fn words(title: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
     for c in title.replace('&', " and ").chars().flat_map(char::to_lowercase).map(fold_char) {
