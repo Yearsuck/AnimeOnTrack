@@ -1,7 +1,17 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-31 (publicada: v1.5.2; `develop` quita SkyNovels, sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-31 (publicada: v1.5.2; `develop` cambia SkyNovels por otras dos webs, sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
+
+## Sin publicar (#399 y las webs nuevas de novelas en español)
+- **SkyNovels** fuera (#399). En su lugar, **Saitou Translations** (novela ligera japonesa, unas 60 obras) y **Devilnovels** (casi todo
+  chino o coreano, que AniList no tiene: aquí sirven unas seis novelas, entre ellas Re:Zero desde el arco 5).
+- Los títulos están traducidos: `src-tauri/src/novel/aliases.rs` dice qué novela de AniList es cada una. Las que no están en la tabla se
+  eligen a mano en la ficha.
+- La primera lista de Devilnovels tras abrir la app tarda más de un minuto (su índice son cien ficheros lentos); las siguientes, menos de
+  un segundo. Lo ya guardado se ve al momento.
+- Descartadas: Pancho Novelas (solo coreanas y chinas), MatchaNovels, Tradux Militia, Ichijou, NOVA y novelasligera.com (lo prohíben o
+  piden una comprobación de acceso).
 
 ## Lo que trae la v1.5.2 (2026-12-31, #391-#397)
 Repaso de punta a punta de la v1.5.1. Qué se probó, qué se arregló y las mejoras por orden:
