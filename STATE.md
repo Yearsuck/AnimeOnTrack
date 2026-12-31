@@ -1,9 +1,9 @@
 # Estado de AnimeOnTrack
 
-Instantánea del 2026-12-31 (publicada: v1.5.1; `develop` lleva los arreglos de #391-#396 sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
+Instantánea del 2026-12-31 (publicada: v1.5.2; `develop` no lleva nada sin publicar). Se reescribe tras cada merge a `develop`, cada release y antes de compactar una
 conversación (ver "Docs that travel with the code" en `AGENTS.md`). Lo que no está aquí hay que mirarlo en git.
 
-## Sin publicar (#391-#396, propuesta: v1.5.2)
+## Lo que trae la v1.5.2 (2026-12-31, #391-#397)
 Repaso de punta a punta de la v1.5.1. Qué se probó, qué se arregló y las mejoras por orden:
 `docs/superpowers/plans/2026-12-31-end-to-end-review.md`.
 - **Copia de Drive** (#391): un ordenador nuevo pisaba la única copia antes de poder restaurarla.
@@ -11,7 +11,7 @@ Repaso de punta a punta de la v1.5.1. Qué se probó, qué se arregló y las mej
 - **StreamSB** (#393): los episodios antiguos que se abrían en ese servidor, ya cerrado, pasan al siguiente.
 - **Pantallas** (#392), **emparejamiento** (#395), **descargas** (#396: «Deshacer» conserva los ficheros) y **dependencias** (#394).
 - Comprobado en Windows con el ejecutable de la v1.5.1: el salto en pantalla completa en una web real dentro de la app.
-- **SkyNovels no funciona**: la web cerró la API que usaba la app (HTTP 410). Por decidir: adaptarla o quitarla.
+- **SkyNovels no funciona**: la web cerró la API que usaba la app (HTTP 410). El autor quiere adaptarla; si no se puede, se quita.
 - Sin verificar: una cuenta real de Drive, dos ordenadores y Android.
 
 ## Lo que trae la v1.5.1 (2026-12-31, #377-#389)
@@ -122,7 +122,7 @@ Repaso de punta a punta de la v1.5.1. Qué se probó, qué se arregló y las mej
   una web real.
 
 ## Publicado
-- Última versión: **v1.5.1** (2026-12-31), descrita arriba. Antes, **v1.5.0** (2026-12-29), **v1.4.0** (2026-12-25), **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
+- Última versión: **v1.5.2** (2026-12-31), descrita arriba. Antes, **v1.5.1** (2026-12-31), **v1.5.0** (2026-12-29), **v1.4.0** (2026-12-25), **v1.3.1**, **v1.3.0**, **v1.2.0** y **v1.1.0** (2026-12-24), también arriba.
 - **v1.0.0** (2026-12-24, #315-#335). Sin migración de la base de datos.
   - Prueba de punta a punta antes de publicar, en Windows, con el instalador NSIS y un identificador aparte: instalar, reinstalar
     encima, usuario nuevo, copia de una biblioteca real (sin pérdidas), ver, descargar, manga, ajustes y reinicio. Encontró que la

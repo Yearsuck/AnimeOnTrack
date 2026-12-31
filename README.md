@@ -28,7 +28,7 @@
     Tracks currently-airing anime, notifies you the second a new episode drops, downloads episodes for offline viewing, and unifies your progress across ten streaming sites — without an account or cloud lock-in.
     <br />
     <br />
-    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.5.1) »</strong></a>
+    <a href="https://github.com/Yearsuck/AnimeOnTrack/releases/latest"><strong>⬇ Download Installer (v1.5.2) »</strong></a>
     <br />
     <br />
     <a href="#about-the-project">About The Project</a>
@@ -69,7 +69,8 @@
     </li>
     <li><a href="#architecture--engineering-highlights">Architecture & Engineering Highlights</a></li>
     <li><a href="#project-layout">Project Layout</a></li>
-    <li><a href="#whats-new-in-v151">What's New in v1.5.1</a></li>
+    <li><a href="#whats-new-in-v152">What's New in v1.5.2</a></li>
+    <li><a href="#previous-release-v151">Previous release: v1.5.1</a></li>
     <li><a href="#previous-release-v150">Previous release: v1.5.0</a></li>
     <li><a href="#previous-release-v131">Previous release: v1.3.1</a></li>
     <li><a href="#previous-release-v130">Previous release: v1.3.0</a></li>
@@ -447,7 +448,22 @@ AnimeOnTrack/
 
 ---
 
-## What's New in v1.5.1
+## What's New in v1.5.2
+
+* **Drive backup**: a new computer no longer overwrites your only copy before you can restore it, and restoring keeps that computer's own pairing.
+* **Progress**: dropping a show, or a device that is behind, no longer un-marks episodes on your other devices.
+* **Old episodes that opened black**: the ones on StreamSB, a server that has closed, go to the next server by themselves.
+* **Downloads**: *Undo* within 15 seconds of marking an episode as watched keeps its file, a video whose sound comes apart is refused instead of saved silent, and a queue stopped by a metered network is shown as failed.
+* **Pairing**: a device you remove is really cut off, and it is told.
+* **Screens**: a refresh no longer takes you to Pending if you have moved on, more failures are said, and a double click on *Watch* does no harm.
+* **Security updates** of the libraries inside the app.
+* **Known limits**: the Drive changes were tested without a real Google account and pairing without two separate computers. SkyNovels (Spanish novels) does not work: the site closed what the app used. There is no Android package yet.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Previous release: v1.5.1
 
 * **Skipping works in full screen**: in a site's own player, the *Skip opening* button and the card at the end of an episode were drawn, but the click went to the video, which paused or left full screen. A double click no longer reaches the video either, and the player's keys go on working.
 * **Openings are found in more episodes**: lists that join several seasons ask for the times of the right one, a failed question is asked again, and a video of another length offers what is left of the opening.
