@@ -144,8 +144,9 @@ opens the phone's player (`lib/playLocal.ts` decides). Unlike the viewer windows
 - WebKit refuses a video of the `asset:` protocol from `tauri://localhost`, and plays it from the `http://localhost` of
   `tauri dev`. So on Linux and macOS `video_server.rs` serves the file on `127.0.0.1`, one at a time under a random name. Test
   playback on a packaged page: `cargo build --features tauri/custom-protocol` after `npm run build`.
-- Marking an episode as watched deletes its file (`auto_delete_seen_downloads`), and the player marks it while it plays:
-  `hold` keeps the file until the episode is left (`leave`), which also asks in the main window what was not answered.
+- Marking an episode as watched deletes its file (`auto_delete_seen_downloads`) 15 s later, once the Undo is gone
+  (`commands/seen.rs`; what waits is kept in the setting `downloads_to_delete` and gone through again at startup). The player
+  marks it while it plays: `hold` keeps the file until the episode is left (`leave`), which also asks what was not answered.
 - The rules for skipping and for the end are those of `watch_progress.js`, and the position is kept in the same file under the
   address of the episode's page: change both.
 - Full screen is the window's (`setFullscreen`), not the page's.

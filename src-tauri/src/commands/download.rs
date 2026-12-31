@@ -127,6 +127,7 @@ fn enqueue(app: &AppHandle, episode_id: i64) -> Result<bool, String> {
             return Ok(false);
         }
         db.set_download_status(episode_id, "downloading", None)?;
+        forget_deletion(db, episode_id);
         Ok(true)
     })?;
     if !wanted {

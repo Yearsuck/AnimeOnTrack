@@ -322,6 +322,8 @@ pub fn run() {
             commands::spawn_pairing(app.handle().clone());
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
+            // Seen episodes whose files were still waiting for the Undo to pass.
+            commands::delete_marked_downloads(app.handle(), None);
             commands::resume_downloads(app.handle().clone(), interrupted);
             commands::check_downloads_after_starting(app.handle());
             ad_block::init_engine_in_background(app.handle().clone());
