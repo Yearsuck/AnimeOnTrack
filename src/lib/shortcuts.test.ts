@@ -193,4 +193,8 @@ describe("shortcutsReady", () => {
     expect(shortcutsReady("pending")).toBe(true);
     expect(shortcutsReady("settings")).toBe(true);
   });
+
+  it("is false while a reader is open", () => {
+    expect(shortcutsReady("library", true)).toBe(false);
+  });
 });
