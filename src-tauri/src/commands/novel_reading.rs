@@ -22,8 +22,9 @@ const MAX_ID_CHARS: usize = 200;
 const RESEARCH_AFTER_SECS: i64 = 7 * 24 * 60 * 60;
 /// The chapter lists are not asked again for a title within this time.
 const REFRESH_TTL: Duration = Duration::from_secs(5 * 60);
-/// A chapter list may take a request per volume the first time. Nobody waits for it.
-const LIST_TIMEOUT: Duration = Duration::from_secs(90);
+/// A chapter list may take a request per volume, or a hundred slow ones, the first time. Nobody
+/// waits for it.
+const LIST_TIMEOUT: Duration = Duration::from_secs(180);
 /// Emitted with the manga id each time a source has answered for it, and at the end.
 const CHAPTERS_EVENT: &str = "novel-chapters";
 

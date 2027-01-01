@@ -24,6 +24,8 @@ export const NOVEL_SOURCE_NAMES: Record<string, string> = {
   bunkobon: "Bunkobon",
   readnovelfull: "ReadNovelFull",
   tunovelaligera: "TuNovelaLigera",
+  saitou: "Saitou Translations",
+  devilnovels: "Devilnovels",
 };
 
 export const novelSourceName = (source: string): string => NOVEL_SOURCE_NAMES[source] ?? source;
