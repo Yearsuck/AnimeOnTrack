@@ -7,6 +7,7 @@ import {
   reachedEnd,
   createPageCache,
   isStripPage,
+  leftPlace,
   samePlace,
   keyStep,
   nearPages,
@@ -222,5 +223,17 @@ describe("clampPan", () => {
     expect(clampPan(999, -999, 2, 400, 800)).toEqual({ x: 200, y: -400 });
     expect(clampPan(50, 50, 2, 400, 800)).toEqual({ x: 50, y: 50 });
     expect(clampPan(50, 50, 1, 400, 800)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("leftPlace", () => {
+  it("keeps the place of the copy being left, its first page too", () => {
+    expect(leftPlace(null, 29, 40)).toEqual({ page: 29, count: 40 });
+    expect(leftPlace({ page: 29, count: 40 }, 0, 40)).toEqual({ page: 0, count: 40 });
+  });
+
+  it("keeps the earlier place when the copy never loaded", () => {
+    expect(leftPlace({ page: 29, count: 40 }, 0, 0)).toEqual({ page: 29, count: 40 });
+    expect(leftPlace(null, 0, 0)).toBeNull();
   });
 });

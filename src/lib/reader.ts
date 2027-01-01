@@ -62,6 +62,17 @@ export function preloadIndices(index: number, count: number, ahead = 4): number[
   return out;
 }
 
+/** A page of one copy of a chapter, out of how many it has. */
+export interface Place {
+  page: number;
+  count: number;
+}
+
+/** Where to go on from when a copy is left. One that never loaded says nothing: the earlier place stays. */
+export function leftPlace(earlier: Place | null, page: number, count: number): Place | null {
+  return count > 0 ? { page, count } : earlier;
+}
+
 /** The page of another source's copy of the chapter that is about as far in. */
 export function samePlace(page: number, count: number, otherCount: number): number {
   if (count <= 1 || page <= 0) return 0;

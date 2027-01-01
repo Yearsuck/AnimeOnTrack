@@ -24,7 +24,7 @@ import {
   rowSource,
   sourceName,
 } from "../../lib/mangaChapters";
-import { samePlace } from "../../lib/reader";
+import { leftPlace, samePlace, type Place } from "../../lib/reader";
 import { loadPrefs, savePrefs } from "../../lib/readerPrefs";
 import { warmCopy } from "../../lib/warmChapter";
 import { Reader } from "../Reader";
@@ -68,7 +68,7 @@ export function MangaReader({
   /** Rows of the current chapter that gave no pages. */
   const [failed, setFailed] = useState<readonly string[]>([]);
   /** Where the reader was in the copy that was left, to go on from there in the next one. */
-  const [left, setLeft] = useState<{ page: number; count: number } | null>(null);
+  const [left, setLeft] = useState<Place | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -196,8 +196,9 @@ export function MangaReader({
         label: r.downloaded ? `${label(r)} · ${t("download.downloaded")}` : label(r),
       }))}
       sourceId={rowSource(row)}
-      onPickSource={(id) => {
+      onPickSource={(id, page, count) => {
         if (id === rowSource(row)) return;
+        setLeft((earlier) => leftPlace(earlier, page, count));
         savePrefs(localStorage, prefsKey, { ...loadPrefs(localStorage, prefsKey), source: id });
         setFailed([]);
         setPreferred(id);
@@ -206,7 +207,7 @@ export function MangaReader({
       onUnavailable={(err, page, count) => {
         console.error(`manga reader: ${source} gave no pages for chapter ${current}`, err);
         if (failed.includes(chapterId) || !rows.some((r) => r !== row && !failed.includes(r.source_chapter_id))) return false;
-        setLeft(count > 0 && page > 0 ? { page, count } : null);
+        setLeft((earlier) => leftPlace(earlier, page, count));
         setFailed([...failed, chapterId]);
         return true;
       }}
