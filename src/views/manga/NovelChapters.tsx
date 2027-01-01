@@ -46,7 +46,7 @@ export function NovelChapters({
 
   const busy = saving || !!data?.refreshing;
 
-  const load = useCallback(() => loadList().finally(() => setSaving(false)), [loadList]);
+  const load = useCallback((refresh = true) => loadList(refresh).finally(() => setSaving(false)), [loadList]);
 
   // The hook loads the first time; `version` is for changes made outside (the reader).
   const seenVersion = useRef(version);
