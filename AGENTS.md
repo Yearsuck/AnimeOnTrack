@@ -327,7 +327,7 @@ The Tauri command surface is split across **`src-tauri/src/commands/`** (`scan.r
 
 `src-tauri/src/anilist.rs` fetches AniList's public GraphQL catalog into `anilist_catalog`. The full ~22k-title catalog is crawled in **date/status partitions** (AniList hard-caps offset pagination at 5000 rows and its `total`/`lastPage` are fake — only `hasNextPage` is trustworthy), paced ~28.6 req/min. `commands::backfill_catalog_metadata` re-fetches rows stored before newer fields existed (`fetch_by_ids`); `commands::link_series_to_catalog` resolves engaged series to catalog rows locally via `matching::CatalogIndex` (exact-match only, no network). Both run fire-and-forget on startup.
 
-AniList requests have two priorities (`post_graphql_as`). The detail view's on-demand request is interactive: it never waits and fails on the first 429 (the UI offers a retry). Everything else is background: it holds while `RateGate` says so, which happens when fewer than `INTERACTIVE_RESERVE` requests are left in the window, after a 429, and for a few seconds after an interactive request.
+AniList requests have three priorities (`post_graphql_as`). The detail view's on-demand request is interactive: it never waits and fails on the first 429 (the UI offers a retry). A request someone waits for (MyAnimeList ids, a user list) does not wait either, but is tried up to three times. Everything else is background: it holds while `RateGate` says so, which happens when fewer than `INTERACTIVE_RESERVE` requests are left in the window, after a 429, and for a few seconds after an interactive request.
 
 ### Manga
 
