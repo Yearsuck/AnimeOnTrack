@@ -25,6 +25,22 @@ pub struct SignatureCounts {
     /// FNV-1a over the `settings` table minus backup bookkeeping — see
     /// `Db::settings_hash`.
     pub settings_hash: u64,
+    /// What the user wrote or changed in place, which no count sees: watch states, scores, notes
+    /// and reading progress. See `Db::user_data_hash`.
+    pub user_hash: u64,
+}
+
+/// FNV-1a over the lines, each closed by a newline. Not cryptographic and does not need to be: it
+/// only has to change when they do, and stay the same when they do not.
+fn fnv1a(lines: impl Iterator<Item = String>) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for line in lines {
+        for b in line.bytes().chain(*b"\n") {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash
 }
 
 /// Collapse a series title to a season/part-agnostic "franchise key" so
@@ -2324,6 +2340,7 @@ impl Db {
         let backlog_discarded = one("SELECT COUNT(*) FROM series WHERE backlog_status='discarded'")?;
         let anilist_linked = one("SELECT COUNT(*) FROM series WHERE anilist_id IS NOT NULL")?;
         let settings_hash = self.settings_hash()?;
+        let user_hash = self.user_data_hash()?;
         Ok(SignatureCounts {
             series,
             episodes,
@@ -2336,6 +2353,7 @@ impl Db {
             backlog_discarded,
             anilist_linked,
             settings_hash,
+            user_hash,
         })
     }
 
@@ -2347,7 +2365,10 @@ impl Db {
     /// Backup bookkeeping is excluded on purpose: `backup_*`/`gdrive_*` are
     /// written *by* a backup, so including them would make every backup change
     /// the signature and the "has anything changed?" half of
-    /// `is_auto_backup_due` would degenerate into "always yes". Hashed rather
+    /// `is_auto_backup_due` would degenerate into "always yes". The same goes
+    /// for what the app writes on its own (sync and catalog stamps, episode
+    /// search misses, notices already given, counters, one-time repairs): the
+    /// user did nothing. Hashed rather
     /// than concatenated so nothing from the settings table (which holds the
     /// Google client secret) can end up stored in `backup_signature`.
     fn settings_hash(&self) -> Result<u64> {
@@ -2355,28 +2376,52 @@ impl Db {
             "SELECT key, value FROM settings
              WHERE key NOT LIKE 'backup\\_%' ESCAPE '\\'
                AND key NOT LIKE 'gdrive\\_%' ESCAPE '\\'
+               AND key NOT LIKE 'episode\\_fallback\\_%' ESCAPE '\\'
+               AND key NOT LIKE 'new\\_season\\_notified:%' ESCAPE '\\'
+               AND key NOT IN ('sync_last_at', 'sync_last_report', 'sync_last_error', 'sync_base_file',
+                   'sync_device_id', 'sync_pairing', 'catalog_auto_sync_last_at', 'catalog_status_refreshed_at',
+                   'catalog_sync_state', 'ads_blocked', 'new_season_map', 'new_season_seeded',
+                   'downloads_to_delete', 'anilist_search_rules', 'manga_matcher_version',
+                   'episode_dedup_by_number_v1', 'sync_rollback_active_reset_v1', 'repair:synthetic_rows_v1')
              ORDER BY key",
         )?;
         let rows: Vec<(String, String)> = stmt
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        // FNV-1a over "key=value\n" pairs in key order. Not cryptographic and
-        // doesn't need to be — the only requirement is that it changes when
-        // the settings do, and stays identical when they don't.
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        let mut write = |bytes: &[u8]| {
-            for b in bytes {
-                hash ^= *b as u64;
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        };
-        for (key, value) in &rows {
-            write(key.as_bytes());
-            write(b"=");
-            write(value.as_bytes());
-            write(b"\n");
-        }
-        Ok(hash)
+        Ok(fnv1a(rows.iter().map(|(key, value)| format!("{key}={value}"))))
+    }
+
+    /// Hash of the user's own values on rows that already exist. Reading progress goes in per title:
+    /// a new page or chapter must move it, each row need not be listed.
+    fn user_data_hash(&self) -> Result<u64> {
+        let mut stmt = self.conn.prepare(
+            "SELECT 's' || id || ',' || quote(followed) || ',' || quote(watched_externally) || ','
+                    || quote(backlog_status) || ',' || quote(watch_status) || ',' || quote(user_score) || ','
+                    || quote(user_note) || ',' || quote(carried_seen_number) || ',' || quote(carried_seen_canonical)
+             FROM series
+             WHERE followed=1 OR watched_externally=1 OR backlog_status IS NOT NULL OR watch_status IS NOT NULL
+                OR user_score IS NOT NULL OR user_note IS NOT NULL OR carried_seen_number IS NOT NULL
+                OR carried_seen_canonical IS NOT NULL
+             UNION ALL
+             SELECT 'l' || manga_id || ',' || quote(source) || ',' || quote(source_manga_id) || ',' || blocked
+             FROM manga_source_links WHERE manual=1 OR blocked=1
+             UNION ALL
+             SELECT 'k' || manga_id || ',' || quote(source) || ',' || quote(source_novel_id) || ',' || blocked
+             FROM novel_source_links WHERE manual=1 OR blocked=1
+             UNION ALL
+             SELECT 'm' || id || ',' || followed || ',' || quote(reading_status) || ',' || quote(user_score) || ','
+                    || quote(user_note) || ',' || quote(novel_read) || ',' || quote(novel_unit)
+             FROM manga
+             UNION ALL
+             SELECT 'p' || manga_id || ',' || COUNT(read_at) || ',' || quote(MAX(read_at)) || ',' || quote(SUM(last_page))
+             FROM manga_progress GROUP BY manga_id
+             UNION ALL
+             SELECT 'n' || manga_id || ',' || COUNT(*) || ',' || quote(MAX(read_at))
+             FROM novel_chapter_read GROUP BY manga_id
+             ORDER BY 1",
+        )?;
+        let rows: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(fnv1a(rows.into_iter()))
     }
 
     /// Mainstream vs underground taste score — average AniList popularity of
