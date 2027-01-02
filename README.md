@@ -214,8 +214,8 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Your year in anime**: a full-screen review of the year from Statistics, page after page: hours, a calendar of every day, your day and hour, the biggest marathon, top shows, genres, the ones you scored best, the oldest and the least known, manga, and a name for the way you watch. Earlier years can be opened too, and the last page has a picture to save, for a post or a story. Worked out on your computer; episodes you marked many at a time count as history, not as watched.
 * **Yearly Activity Heatmap**: A full-year contribution-style grid with quartile-based intensity levels.
 
-### ☁️ Encrypted Google Drive Backup
-* **Zero Cloud Lock-In**: End-to-end database backups saved to a private, hidden folder in your own Google Drive (desktop only; Android has no Drive sign-in, use folder sync there).
+### ☁️ Google Drive Backup
+* **Zero Cloud Lock-In**: The database is uploaded over HTTPS to a private, hidden folder in your own Google Drive (desktop only; Android has no Drive sign-in, use folder sync there). The app does not encrypt the file itself.
 * **PKCE OAuth**: Easy one-click setup directly within Settings without custom compilation or baked-in secrets.
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
