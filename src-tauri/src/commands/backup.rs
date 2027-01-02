@@ -151,9 +151,25 @@ pub async fn disconnect_drive(state: State<'_, AppState>) -> Result<BackupStatus
     backup_status(state).await
 }
 
+/// Claim `backup_running` for a backup the user asked for, waiting for the one already uploading:
+/// two first backups at once would each create a file in Drive.
+async fn claim_backup(running: &std::sync::atomic::AtomicBool) -> Result<crate::commands::follow::RunningGuard<'_>, String> {
+    // An upload gives up after `drive::TRANSFER_TIMEOUT` (10 min), so this outlasts one.
+    for _ in 0..9000 {
+        if !running.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Ok(crate::commands::follow::RunningGuard(running));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Err("A backup is already running".to_string())
+}
+
 #[tauri::command]
 pub async fn backup_now(app: AppHandle, state: State<'_, AppState>) -> Result<BackupStatus, String> {
-    upload_backup(&app, &state, true).await?;
+    {
+        let _alone = claim_backup(&state.backup_running).await?;
+        upload_backup(&app, &state, true).await?;
+    }
     backup_status(state).await
 }
 
@@ -309,6 +325,20 @@ mod tests {
 
     use crate::commands::follow::RunningGuard;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_backup_asked_for_waits_for_the_one_that_is_running() {
+        tauri::async_runtime::block_on(async {
+            let running = AtomicBool::new(true);
+            let wait = std::time::Duration::from_millis(300);
+            assert!(tokio::time::timeout(wait, super::claim_backup(&running)).await.is_err(), "ran beside it");
+            running.store(false, Ordering::SeqCst);
+            let claimed = super::claim_backup(&running).await.unwrap();
+            assert!(running.load(Ordering::SeqCst), "the automatic one must see it taken");
+            drop(claimed);
+            assert!(!running.load(Ordering::SeqCst));
+        });
+    }
 
     /// The concurrency guard `auto_backup_if_due` now claims at its top.
     ///
