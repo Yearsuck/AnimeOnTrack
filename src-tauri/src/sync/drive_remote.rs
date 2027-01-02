@@ -15,19 +15,26 @@ use crate::sync::remote::{RemoteError, SyncRemote};
 
 pub struct DriveRemote {
     token: String,
+    /// Id of the sync file last read or created.
+    file: std::sync::Mutex<Option<String>>,
 }
 
 impl DriveRemote {
     pub fn new(token: String) -> Self {
-        Self { token }
+        Self { token, file: Default::default() }
     }
 }
 
 impl SyncRemote for DriveRemote {
+    fn identity(&self) -> Option<String> {
+        self.file.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     async fn get(&self) -> Result<Option<(Vec<u8>, String)>, RemoteError> {
         let file_id = drive::find_file(&self.token, SYNC_FILE_NAME)
             .await
             .map_err(RemoteError::Other)?;
+        *self.file.lock().unwrap_or_else(|e| e.into_inner()) = file_id.clone();
         let Some(id) = file_id else {
             return Ok(None);
         };
@@ -65,6 +72,7 @@ impl SyncRemote for DriveRemote {
                 if canonical.as_deref() != Some(&id) {
                     return Err(RemoteError::Conflict);
                 }
+                *self.file.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
                 let version = drive::file_version(&self.token, &id)
                     .await
                     .map_err(RemoteError::Other)?;
