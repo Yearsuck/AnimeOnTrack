@@ -1555,7 +1555,7 @@ impl Db {
         let mut ids: Vec<i64> = raw.iter().map(|&(id, _)| id).collect();
         ids.sort_unstable();
         ids.dedup();
-        let aligns = self.row_aligns(&ids, chrono::Utc::now().timestamp())?;
+        let aligns = self.row_aligns_as_listed(&ids, chrono::Utc::now().timestamp())?;
         let mut out: HashMap<i64, Vec<String>> = HashMap::new();
         for (series_id, number) in raw {
             let labels = out.entry(series_id).or_default();
@@ -1938,7 +1938,7 @@ impl Db {
         let mut ids: Vec<i64> = raw_rows.iter().map(|r| r.series_id).collect();
         ids.sort_unstable();
         ids.dedup();
-        let aligns = self.row_aligns(&ids, now)?;
+        let aligns = self.row_aligns_as_listed(&ids, now)?;
 
         let mut deduped: HashMap<(String, String), DeduplicatedSeenEpisode> = HashMap::new();
         for r in raw_rows {

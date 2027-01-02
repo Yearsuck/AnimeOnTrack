@@ -4594,3 +4594,44 @@ fn a_cumulative_site_beside_split_seasons_counts_each_episode_once() {
     db.conn.execute("UPDATE episodes SET seen_at=datetime('now', '-' || id || ' seconds') WHERE seen=1", []).unwrap();
     assert_eq!(db.year_recap(chrono::Local::now().year()).unwrap().finished, 2);
 }
+
+// The same rows read weeks later, when more of the season has aired, and with a second site
+// beside them: the count stays what was watched.
+#[test]
+fn the_watched_total_does_not_depend_on_when_it_is_read_or_on_a_second_site() {
+    let now = chrono::Utc::now().timestamp();
+    let cases = [(1, 12, 1), (1, 12, 4), (1, 12, 12), (2, 12, 4), (1, 24, 4), (1, 24, 16), (2, 24, 8)];
+    for (earlier, length, watched) in cases {
+        for weeks_later in [0, 5, 9, 20, 60] {
+            for (cumulative, split) in [(true, false), (true, true), (false, true), (false, false)] {
+                let case = format!("{earlier} earlier, {watched}/{length}, +{weeks_later}w, {cumulative} {split}");
+                let db = Db::open(":memory:").unwrap();
+                let a = db.upsert_source("A", "https://a", "animeytx").unwrap();
+                let b = db.upsert_source("B", "https://b", "tioanime").unwrap();
+                let offset = earlier * 12;
+                let scanned = now - weeks_later * 7 * DAY;
+                let current = 400 + earlier;
+                // The scan ran a day after episode `watched` aired.
+                map_season(&db, current, offset, length, scanned - DAY - (watched - 1) * 7 * DAY);
+                let title = |n: i64| if n == 0 { "Show".to_string() } else { format!("Show Season {}", n + 1) };
+                let (number, listed) = if cumulative { (offset + watched, offset + watched) } else { (watched, watched) };
+                let site_b = listed_row(&db, b, "b", &title(earlier), current, listed, scanned);
+                db.set_seen_cascade(site_b, &number.to_string(), true).unwrap();
+                db.set_followed(site_b, true).unwrap();
+                if split {
+                    for n in 0..earlier {
+                        map_season(&db, 400 + n, n * 12, 12, now - 2000 * DAY + n * 200 * DAY);
+                        let id = listed_row(&db, a, &format!("a{n}"), &title(n), 400 + n, 12, scanned);
+                        db.set_seen_cascade(id, "12", true).unwrap();
+                    }
+                    let id = listed_row(&db, a, "a-now", &title(earlier), current, watched, scanned);
+                    db.set_seen_cascade(id, &watched.to_string(), true).unwrap();
+                }
+
+                // A site that restarts at 1 and is alone knows nothing of the earlier seasons.
+                let expected = if cumulative || split { offset + watched } else { watched };
+                assert_eq!(db.get_watch_summary().unwrap().episodes_watched, expected, "{case}");
+            }
+        }
+    }
+}

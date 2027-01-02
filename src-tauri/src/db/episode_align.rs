@@ -212,6 +212,47 @@ impl Db {
             .collect())
     }
 
+    /// `row_aligns` for the statistics: each row is decided against the episodes aired when its
+    /// highest one was added, not today. A row that stopped growing keeps its numbers while more
+    /// episodes air, so a decision of today would count the same marks anew weeks later.
+    ///
+    /// Only for reading. `added_at` is of this computer, so two of them may decide differently:
+    /// used for the progress sync, one could un-mark what was seen on the other.
+    pub(crate) fn row_aligns_as_listed(
+        &self,
+        series_ids: &[i64],
+        now: i64,
+    ) -> Result<std::collections::HashMap<i64, RowAlign>> {
+        let mut aligns = self.row_aligns(series_ids, now)?;
+        let mut listed = self.conn.prepare(
+            "SELECT number, CAST(strftime('%s', added_at) AS INTEGER) FROM episodes WHERE series_id = ?1",
+        )?;
+        let mut aired = self.conn.prepare(
+            "SELECT COUNT(*), COUNT(CASE WHEN m.air_at <= ?2 THEN 1 END)
+             FROM anilist_episode_map m JOIN series s ON s.anilist_id = m.anilist_id
+             WHERE s.id = ?1 AND m.air_at IS NOT NULL",
+        )?;
+        // Only a later season is ever decided by its numbers.
+        for (id, align) in aligns.iter_mut().filter(|(_, align)| align.offset > 0) {
+            let mut highest: Option<(f64, Option<i64>)> = None;
+            let rows = listed.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))?;
+            for row in rows {
+                let (number, added) = row?;
+                let Some(number) = crate::db::episodes::parse_ep_number(&number) else { continue };
+                if highest.is_none_or(|(best, _)| number > best) {
+                    highest = Some((number, added));
+                }
+            }
+            let Some((number, Some(added))) = highest else { continue };
+            let (dated, aired): (i64, i64) =
+                aired.query_row([*id, added.min(now)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            // At least one: a site can post an episode hours before its air time.
+            let aired = (dated > 0).then_some(aired.max(1));
+            *align = RowAlign::decide(align.offset, aired, Some(number));
+        }
+        Ok(aligns)
+    }
+
     /// Batched equivalent of `episode_offset` + the aired-count query of
     /// `row_align` for every id in `anilist_ids`.
     pub(crate) fn align_preload(&self, anilist_ids: &[i64], now: i64) -> Result<AlignPreload> {
