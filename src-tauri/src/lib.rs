@@ -322,6 +322,11 @@ pub fn run() {
             commands::spawn_pairing(app.handle().clone());
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
+            // Asked before the line below drops them from what waits.
+            let interrupted = app
+                .state::<AppState>()
+                .with_db(|db| Ok(commands::still_wanted(db, interrupted)))
+                .unwrap_or_default();
             // Seen episodes whose files were still waiting for the Undo to pass.
             commands::delete_marked_downloads(app.handle(), None);
             commands::resume_downloads(app.handle().clone(), interrupted);
