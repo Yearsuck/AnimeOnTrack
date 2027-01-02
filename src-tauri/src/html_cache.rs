@@ -20,7 +20,7 @@ pub struct HtmlCache {
 impl HtmlCache {
     /// The cached HTML for `url` if it was stored less than
     /// `HTML_CACHE_TTL` ago (relative to `now`). Expired entries are
-    /// dropped on access rather than by a sweeper.
+    /// dropped here and by the next `put`, so no sweeper is needed.
     pub fn get(&mut self, url: &str, now: Instant) -> Option<String> {
         match self.entries.get(url) {
             Some((stored_at, html))
@@ -40,6 +40,8 @@ impl HtmlCache {
     /// cache is at capacity (simple bound, not LRU — good enough for 64
     /// entries of page HTML).
     pub fn put(&mut self, url: &str, html: String, now: Instant) {
+        // Most pages are never asked for again, so `get` alone would keep them all session.
+        self.entries.retain(|_, (stored_at, _)| now.saturating_duration_since(*stored_at) < HTML_CACHE_TTL);
         if !self.entries.contains_key(url) && self.entries.len() >= HTML_CACHE_MAX_ENTRIES {
             if let Some(oldest) = self
                 .entries
@@ -78,6 +80,15 @@ mod tests {
         assert_eq!(c.get("https://a/", just_after), None);
         // And the expired entry was dropped, not kept around.
         assert!(c.entries.is_empty());
+    }
+
+    #[test]
+    fn a_new_page_drops_the_expired_ones() {
+        let mut c = HtmlCache::default();
+        let t0 = Instant::now();
+        c.put("https://a/", "a".into(), t0);
+        c.put("https://b/", "b".into(), t0 + HTML_CACHE_TTL);
+        assert_eq!(c.entries.len(), 1);
     }
 
     #[test]
