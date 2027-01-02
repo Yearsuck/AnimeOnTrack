@@ -152,7 +152,7 @@ impl Db {
                     COALESCE(MAX(CAST(e.number AS INTEGER)), 0) AS max_ep,
                     c.status AS catalog_status,
                     c.next_episode AS catalog_next_episode,
-                    s.watched_externally
+                    s.watched_externally, s.watch_status
              FROM series s
              LEFT JOIN sources src ON src.id = s.source_id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
@@ -172,6 +172,7 @@ impl Db {
             catalog_status: Option<String>,
             catalog_next_episode: Option<i64>,
             watched_ext: bool,
+            watch_status: Option<String>,
         }
         let rows = stmt.query_map([], |r| Ok(Row {
             id: r.get(0)?,
@@ -186,6 +187,7 @@ impl Db {
             catalog_status: r.get(9)?,
             catalog_next_episode: r.get(10)?,
             watched_ext: r.get::<_, i64>(11)? != 0,
+            watch_status: r.get(12)?,
         }))?.collect::<rusqlite::Result<Vec<_>>>()?;
 
         let mut groups: std::collections::HashMap<String, Vec<Row>> = std::collections::HashMap::new();
@@ -221,6 +223,14 @@ impl Db {
             }
             if group.iter().any(|r| r.watched_ext) {
                 continue; // Watched externally
+            }
+            // `refresh` skips these, so they fall behind AniList by choice.
+            let explicit = group.iter().filter(|r| r.watch_status.is_some()).min_by_key(|r| r.id);
+            let state = super::watch_state::effective_status(
+                [explicit.and_then(|r| r.watch_status.as_deref())], true, false, false,
+            );
+            if matches!(state.as_deref(), Some("paused" | "dropped" | "planned")) {
+                continue;
             }
             if self.has_recent_episode_fallback_miss(&key, now)? {
                 continue; // Fresh miss marker
