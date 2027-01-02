@@ -475,6 +475,7 @@ export function AiringGrid({
             <button
               type="button"
               className={`seg-btn${sort === "release" ? " active" : ""}`}
+              aria-pressed={sort === "release"}
               onClick={() => setSort("release")}
             >
               {t("airing.sortRelease")}
@@ -482,6 +483,7 @@ export function AiringGrid({
             <button
               type="button"
               className={`seg-btn${sort === "score" ? " active" : ""}`}
+              aria-pressed={sort === "score"}
               onClick={() => setSort("score")}
             >
               {t("airing.sortScore")}
