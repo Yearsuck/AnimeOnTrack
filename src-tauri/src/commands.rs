@@ -660,6 +660,7 @@ pub async fn restore_latest(app: AppHandle, state: State<'_, AppState>) -> Resul
     };
     let token =
         crate::commands::backup::access_token_or_disconnect(&state, &client, &refresh).await?;
+    let file_id = crate::commands::backup::live_file_id(&state, &token, file_id).await?;
     // Falling back to a lookup by name is what makes "restore onto a new
     // machine" — the whole point of the feature — actually work: a fresh
     // install has an empty settings table, so `gdrive_file_id` is only ever

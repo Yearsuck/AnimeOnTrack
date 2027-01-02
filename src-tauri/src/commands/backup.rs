@@ -21,14 +21,27 @@ pub(crate) fn connected_token(db: &crate::db::Db) -> Option<String> {
 /// succeed again. Only ever called for `invalid_grant` — a network blip or a
 /// Drive outage must not cost the user their connection.
 ///
-/// `gdrive_file_id` is deliberately left alone: it names a file in the user's
-/// Drive that is still there, and keeping it means reconnecting the same
-/// account updates that backup instead of creating a second one.
+/// `gdrive_file_id` is deliberately left alone: reconnecting the same account
+/// updates that backup instead of creating a second one. For another account,
+/// `live_file_id` finds out it is not there.
 fn forget_rejected_grant(state: &AppState) {
     let _ = state.with_db(|db| {
         db.delete_setting("gdrive_refresh_token").ok();
         Ok(())
     });
+}
+
+/// The remembered file while Drive still has it. Deleted there, or of another account, the id is
+/// forgotten so the backup is looked up by name again instead of failing for ever.
+pub(crate) async fn live_file_id(state: &AppState, token: &str, known: Option<String>) -> Result<Option<String>, String> {
+    let Some(id) = known else { return Ok(None) };
+    match backup::drive::get_metadata(token, &id).await {
+        Err(e) if backup::drive::is_file_gone(&e) => {
+            state.with_db(|db| Ok(backup::drive::forget_gone_file(db, &id)?))?;
+            Ok(None)
+        }
+        _ => Ok(Some(id)),
+    }
 }
 
 /// `backup::access_token`, plus the cleanup that turns a permanently-dead
@@ -170,6 +183,7 @@ async fn upload_backup(app: &AppHandle, state: &AppState, asked: bool) -> Result
     })?;
     let token = access_token_or_disconnect(state, &client, &refresh).await?;
     let (known, last) = state.with_db(|db| Ok((db.get_setting("gdrive_file_id")?, db.get_setting("gdrive_last_file_id")?)))?;
+    let known = live_file_id(state, &token, known).await?;
     // Same reason as `restore_latest`: without the by-name lookup, backing up
     // from a second machine (or after a restore, which replaces the settings
     // table with the snapshot's) would upload a *second* file into

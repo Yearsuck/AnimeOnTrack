@@ -115,6 +115,21 @@ pub async fn download_backup(token: &str, file_id: &str) -> Result<Vec<u8>, Stri
 }
 
 
+/// True when Drive answered that there is no such file: it was deleted there, or the id belongs to
+/// another account. Anything else (network, quota, permissions) says nothing about the file.
+pub fn is_file_gone(error: &str) -> bool {
+    error.contains("status client error (404 Not Found)")
+}
+
+/// Forget `gone`, the file Drive no longer has.
+pub fn forget_gone_file(db: &crate::db::Db, gone: &str) -> anyhow::Result<()> {
+    // Restoring does not wait for a backup: another id may have been stored meanwhile.
+    if db.get_setting("gdrive_file_id")?.as_deref() == Some(gone) {
+        db.delete_setting("gdrive_file_id")?;
+    }
+    Ok(())
+}
+
 /// Choose deterministically when multiple files share the same name:
 /// oldest `createdTime` (ascending), tie-break lowest `id` (ascending).
 pub fn pick_deterministic_file<I>(files: I) -> Option<String>
@@ -230,6 +245,18 @@ mod tests {
         assert_eq!(TRANSFER_TIMEOUT.as_secs(), 600);
     }
 
+    /// A restore may store another id while the lookup is on its way: that one stays.
+    #[test]
+    fn only_the_id_that_was_not_found_is_forgotten() {
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let stored = || db.get_setting("gdrive_file_id").unwrap();
+        db.set_setting("gdrive_file_id", "restored").unwrap();
+        forget_gone_file(&db, "old").unwrap();
+        assert_eq!(stored().as_deref(), Some("restored"));
+        forget_gone_file(&db, "restored").unwrap();
+        assert_eq!(stored(), None);
+    }
+
     #[test]
     fn deterministic_file_selection() {
         assert_eq!(pick_deterministic_file(Vec::<(String, Option<String>)>::new()), None);
@@ -259,5 +286,14 @@ mod tests {
             ("id_with_time".into(), Some("2026-01-01T00:00:00Z".into())),
         ];
         assert_eq!(pick_deterministic_file(mixed), Some("id_with_time".into()));
+    }
+
+    #[test]
+    fn only_a_404_says_the_file_is_gone() {
+        let status = |s: &str| format!("meta status: HTTP status client error ({s}) for url (https://www.googleapis.com/drive/v3/files/a404b)");
+        assert!(is_file_gone(&status("404 Not Found")));
+        assert!(!is_file_gone(&status("403 Forbidden")));
+        assert!(!is_file_gone(&status("401 Unauthorized")));
+        assert!(!is_file_gone("meta: error sending request for url (https://www.googleapis.com/drive/v3/files/a404b)"));
     }
 }
