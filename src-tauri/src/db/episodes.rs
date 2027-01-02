@@ -929,14 +929,15 @@ impl Db {
         Ok(rows)
     }
 
-    /// Mark every episode of `series_id` seen via the existing gap-free
-    /// `set_seen_cascade`, targeting whichever episode number sorts highest
+    /// Mark every episode of `series_id` seen via the gap-free
+    /// `set_seen_undated`, targeting whichever episode number sorts highest
     /// by `parse_ep_number` — used when a catalog title decided `Seen`
     /// (`watched_externally=1`) gets linked to a real site series and its
     /// episode list is scraped in for the first time. Reusing the cascade
     /// (rather than a blanket `UPDATE ... SET seen=1`) keeps this consistent
     /// with the same season/episode-aware ordering the rest of the app's
-    /// watch-tracking relies on. A series with no episodes yet is a silent
+    /// watch-tracking relies on. Undated: they were watched at some unknown
+    /// time, not when their list happened to be scraped. A series with no episodes yet is a silent
     /// no-op, not an error.
     pub fn mark_all_episodes_seen(&self, series_id: i64) -> Result<()> {
         let mut stmt = self.conn.prepare("SELECT number FROM episodes WHERE series_id=?1")?;
@@ -949,7 +950,7 @@ impl Db {
             av.partial_cmp(&bv).unwrap_or(std::cmp::Ordering::Equal)
         });
         if let Some(number) = highest {
-            self.set_seen_cascade(series_id, number, true)?;
+            self.set_seen_undated(series_id, number)?;
         }
         Ok(())
     }

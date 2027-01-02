@@ -323,10 +323,10 @@ impl Db {
                 // mark the episodes aired so far seen, so it shows in the airing
                 // grid as caught-up instead of a false pending pile. We do NOT
                 // set watched_externally on an airing row (the airing view hides
-                // that), and future episodes arrive unseen as normal.
+                // that), and future episodes arrive unseen as normal. No date:
+                // they were not watched today.
                 tx.execute(
-                    "UPDATE episodes SET seen=1, seen_at=COALESCE(seen_at, datetime('now'))
-                     WHERE series_id=?1 AND seen=0",
+                    "UPDATE episodes SET seen=1 WHERE series_id=?1 AND seen=0",
                     [c.id],
                 )?;
                 changed += 1;
@@ -1094,6 +1094,8 @@ mod tests {
         assert_eq!(db.reconcile_completion_across_sites().unwrap(), 1);
         let eps = db.list_series_episodes(ob).unwrap();
         assert!(eps.iter().all(|e| e.seen), "aired episodes marked caught-up");
+        let dated: i64 = db.conn.query_row("SELECT COUNT(*) FROM episodes WHERE seen_at IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(dated, 0, "watched elsewhere, not today");
         // Stays visible in the airing grid (not flagged watched_externally).
         let airing = db.list_airing().unwrap();
         assert!(airing.iter().any(|s| s.id == ob), "still in the airing grid");

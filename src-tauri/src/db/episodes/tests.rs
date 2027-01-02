@@ -829,6 +829,9 @@ fn mark_all_episodes_seen_marks_every_episode_via_cascade() {
     let eps = db.list_series_episodes(sid).unwrap();
     assert_eq!(eps.len(), 3);
     assert!(eps.iter().all(|e| e.seen), "every episode must be marked seen");
+    // Watched some other time: a date would count them all as today's watching.
+    let dated: i64 = db.conn.query_row("SELECT COUNT(*) FROM episodes WHERE seen_at IS NOT NULL", [], |r| r.get(0)).unwrap();
+    assert_eq!(dated, 0);
 }
 
 #[test]
