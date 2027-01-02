@@ -1799,14 +1799,16 @@ impl Db {
         // airing/finished funnel so the two screens can't disagree — see
         // `followed_airing_split`.
         let (airing_followed, _) = self.followed_airing_split()?;
-        // A "Ya lo vi" row is claimed as watched, so its unseen scraped
-        // episodes are not pending — the same exclusion `list_pending`
-        // applies, or this counter reports shows the Pendientes screen hides.
-        let pending_to_watch = self.distinct_canon_count(
+        // A "Ya lo vi" row is claimed as watched, and a paused, dropped or completed
+        // show is shelved: neither has episodes pending — the same exclusions
+        // `list_pending` applies, or this counter reports shows Pendientes hides.
+        let pending_to_watch = self.distinct_canon_count(&format!(
             "SELECT DISTINCT s.anilist_id, s.title FROM series s
              JOIN episodes e ON e.series_id = s.id
-             WHERE s.followed=1 AND s.watched_externally=0 AND e.seen=0",
-        )?;
+             WHERE s.followed=1 AND s.watched_externally=0 AND e.seen=0
+               AND {} = 'watching'",
+            super::watch_state::EFFECTIVE_STATUS_SQL
+        ))?;
         // Distinct animes = distinct franchises with actual watch evidence —
         // watched-externally (a "Ya lo vi" swipe) OR at least one real seen
         // episode — so seasons/arcs of the same show count once. A followed
@@ -1991,17 +1993,21 @@ impl Db {
         // reducing to MAX per franchise in Rust, then filtering, we correctly
         // answer "has the user engaged with this franchise recently on ANY
         // site, in ANY season".
-        let mut stmt = self.conn.prepare(
+        // The state is tested inside `has_unseen` and not in the WHERE: a completed
+        // season still says when the franchise was last watched.
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT s.anilist_id, s.title,
                     MAX(CASE WHEN e.seen=1 AND e.seen_at IS NOT NULL
                              THEN DATE(e.seen_at, 'localtime') END) AS last_seen,
-                    MAX(CASE WHEN e.seen=0 AND s.watched_externally=0 THEN 1 ELSE 0 END)
+                    MAX(CASE WHEN e.seen=0 AND s.watched_externally=0
+                              AND {} = 'watching' THEN 1 ELSE 0 END)
                       * MAX(e.seen) AS has_unseen
              FROM series s
              JOIN episodes e ON e.series_id = s.id
              WHERE s.followed=1
              GROUP BY s.id",
-        )?;
+            super::watch_state::EFFECTIVE_STATUS_SQL
+        ))?;
         struct Row {
             anilist_id: Option<i64>,
             title: String,

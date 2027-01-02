@@ -4470,3 +4470,52 @@ fn every_graph_node_carries_the_id_the_library_shows_that_series_under() {
         assert_eq!(Some(&node.id), library.get(&node.title), "{}", node.title);
     }
 }
+
+// Pendientes hides a show that is dropped, paused or marked completed while it stays followed.
+#[test]
+fn a_show_pendientes_hides_is_not_counted_as_waiting() {
+    for state in ["dropped", "paused", "completed"] {
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("A", "https://a", "animeytx").unwrap();
+        let id = db.upsert_series(src, &mk_airing("x", "Shelved", None)).unwrap();
+        db.set_followed(id, true).unwrap();
+        insert_eps_seen_up_to(&db, id, 10, 3);
+        db.conn.execute("UPDATE episodes SET seen_at=datetime('now','-200 days') WHERE seen=1", []).unwrap();
+        assert_eq!(db.get_dusty_watchlist().unwrap().len(), 1);
+
+        db.set_watch_status_canonical(id, Some(state)).unwrap();
+        assert_eq!(db.get_watch_summary().unwrap().pending_to_watch, 0, "{state}");
+        assert!(db.get_dusty_watchlist().unwrap().is_empty(), "{state}");
+        let insights = db.get_watch_insights().unwrap();
+        assert_eq!((insights.backlog_episodes, insights.backlog_minutes), (0, 0), "{state}");
+    }
+}
+
+// A finished season still counts as time spent on the franchise, and what was seen on a site that
+// is not followed still counts against the backlog.
+#[test]
+fn shelved_rows_add_nothing_to_the_backlog_but_keep_what_was_seen() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("A", "https://a", "animeytx").unwrap();
+    let b = db.upsert_source("B", "https://b", "tioanime").unwrap();
+    let add = |src: i64, slug: &str, title: &str, total: i64, seen: i64| {
+        let id = db.upsert_series(src, &mk_airing(slug, title, None)).unwrap();
+        insert_eps_seen_up_to(&db, id, total, seen);
+        id
+    };
+    let old = add(a, "s1", "Long Show", 12, 12);
+    db.conn.execute("UPDATE episodes SET seen_at=datetime('now','-200 days') WHERE series_id=?1", [old]).unwrap();
+    db.set_followed(old, true).unwrap();
+    let next = add(a, "s2", "Long Show Season 2", 20, 0);
+    db.set_followed(next, true).unwrap();
+    // A recent mark on the completed season keeps the franchise out of the dusty list.
+    db.conn.execute("UPDATE episodes SET seen_at=datetime('now') WHERE series_id=?1 AND number='12'", [old]).unwrap();
+    db.set_watch_status_canonical(old, Some("completed")).unwrap();
+    assert!(db.get_dusty_watchlist().unwrap().is_empty());
+
+    let id = add(a, "y", "Twin", 10, 0);
+    db.set_followed(id, true).unwrap();
+    add(b, "y-b", "Twin", 10, 6);
+    // 20 of season 2 and 4 of the twin.
+    assert_eq!(db.get_watch_insights().unwrap().backlog_episodes, 24);
+}
