@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { computeMenuPosition, nextMenuIndex } from "../lib/menuPlacement";
+import { computeMenuPosition, entryMenuIndex, nextMenuIndex } from "../lib/menuPlacement";
 import { useBackLayer } from "../lib/backStack";
 
 export interface MenuItem {
@@ -79,11 +79,16 @@ export function Menu({
   };
 
   const placed = pos !== null;
+  // By entry, not by place: one arriving above must not take over the focused button.
+  const keys = items.map((it) => it.id ?? `${it.label} ${it.hint ?? ""}`);
+  // An entry that changes while open takes the focused button with it: the focus must go back in.
+  const entries = keys.join("\n");
   useEffect(() => {
-    if (open && placed && mounted) {
-      listRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    }
-  }, [open, placed, mounted, items.length]);
+    if (!open || !placed || !mounted) return;
+    const els = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    const first = entryMenuIndex(els.indexOf(document.activeElement as HTMLElement), els.length);
+    if (first !== null) els[first].focus();
+  }, [open, placed, mounted, entries]);
 
   // Safety net: if the exit animation never reports (e.g. animations
   // disabled), unmount anyway.
@@ -125,7 +130,8 @@ export function Menu({
       return;
     }
     if (e.key === "Tab") {
-      close(false);
+      // The list hangs from the body: Tab has to go on from the button, not from the end of the page.
+      close(true);
       return;
     }
     const els = Array.from(
@@ -195,7 +201,7 @@ export function Menu({
             onKeyDown={onListKeyDown}
           >
             {items.map((it, i) => (
-              <Fragment key={i}>
+              <Fragment key={keys[i]}>
                 {/* What destroys sits apart from the rest. */}
                 {it.danger && i > 0 && !items[i - 1].danger && <div className="menu-sep" role="separator" />}
                 <button

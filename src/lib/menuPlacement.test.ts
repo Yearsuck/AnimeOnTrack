@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeMenuPosition, nextMenuIndex } from "./menuPlacement";
+import { computeMenuPosition, entryMenuIndex, nextMenuIndex } from "./menuPlacement";
 
 const viewport = { width: 1000, height: 800 };
 const menu = { width: 170, height: 100 };
@@ -39,5 +39,13 @@ describe("nextMenuIndex", () => {
     expect(nextMenuIndex("End", 0, 3)).toBe(2);
     expect(nextMenuIndex("a", 0, 3)).toBeNull();
     expect(nextMenuIndex("ArrowDown", 0, 0)).toBeNull();
+  });
+});
+
+describe("entryMenuIndex", () => {
+  it("takes the focus in only: an item that arrives later does not move it", () => {
+    expect(entryMenuIndex(-1, 3)).toBe(0);
+    expect(entryMenuIndex(2, 4)).toBeNull();
+    expect(entryMenuIndex(-1, 0), "nothing yet").toBeNull();
   });
 });
