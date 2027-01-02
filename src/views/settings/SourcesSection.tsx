@@ -93,6 +93,8 @@ export function SourcesSection({ onSiteChanged }: SourcesSectionProps) {
       // The backend is already on the new site: align the local state first so
       // a failing scan cannot leave Settings showing the old one.
       setActiveSiteState(result.site);
+      // "Scan" under Advanced would otherwise save the old site's address as a mirror of this one.
+      setFirstUrl(result.site.default_base_url);
       setPendingSiteId(null);
       try {
         await loadMirrors();
