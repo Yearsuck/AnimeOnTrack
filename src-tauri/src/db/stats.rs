@@ -733,6 +733,8 @@ impl RollupBuilder {
 /// `Db::group_followed_canonically` — the descriptive-stats counterpart to
 /// `FranchiseRollup` (which handles the numeric watch totals).
 struct CanonicalFollowed {
+    /// `canon_key` of the show.
+    key: String,
     member_ids: Vec<i64>,
     display_title: String,
     kind: Option<String>,
@@ -1236,11 +1238,13 @@ impl Db {
     /// Followed shows with their genres (unioned across sites) and kind, for
     /// the 3D relationship graph, canonical across sites — one node per show,
     /// not per site's `series` row (see `group_followed_canonically`). The
-    /// node's `id` is one representative member's `series.id`; it only needs
-    /// to be a stable per-node key for the graph, not a specific site's row.
+    /// node's `id` is the row the library lists the show under
+    /// (`library_row_ids`): the screen matches the two to open it and to count
+    /// what was watched.
     pub fn get_stats_graph_data(&self) -> Result<Vec<crate::models::SeriesGraphNode>> {
         let groups = self.group_followed_canonically()?;
         let genres_by_id = self.stats_genres_for_groups(groups.iter().map(|g| &g.member_ids))?;
+        let library_ids = self.library_row_ids()?;
         let mut nodes: Vec<crate::models::SeriesGraphNode> = groups
             .into_iter()
             .map(|g| {
@@ -1251,7 +1255,7 @@ impl Db {
                 let mut genres: Vec<String> = genres.into_iter().collect();
                 genres.sort();
                 Ok(crate::models::SeriesGraphNode {
-                    id: g.member_ids[0],
+                    id: library_ids.get(&g.key).copied().unwrap_or(g.member_ids[0]),
                     title: g.display_title,
                     cover_url: g.cover_url,
                     genres,
@@ -1261,6 +1265,45 @@ impl Db {
             .collect::<Result<Vec<_>>>()?;
         nodes.sort_by(|a, b| a.title.cmp(&b.title));
         Ok(nodes)
+    }
+
+    /// `canon_key` -> the row `list_library` shows that series under: the best by `row_rank` of
+    /// the rows that are in the library on their own account.
+    fn library_row_ids(&self) -> Result<HashMap<String, i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.anilist_id, COALESCE(c.title, s.title), s.slug, s.followed,
+                    COALESCE(c.cover_url, s.cover_url),
+                    (SELECT COUNT(*) FROM episodes e WHERE e.series_id = s.id)
+             FROM series s
+             LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
+             WHERE s.followed=1 OR s.watched_externally=1 OR s.watch_status IS NOT NULL",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                let series = crate::models::Series {
+                    id: r.get(0)?,
+                    slug: r.get(3)?,
+                    title: r.get(2)?,
+                    url: String::new(),
+                    cover_url: r.get(5)?,
+                    is_airing: false,
+                    followed: r.get::<_, i64>(4)? != 0,
+                    next_episode_at: None,
+                    site_episode_count: None,
+                    next_episode_estimated: false,
+                };
+                let anilist_id: Option<i64> = r.get(1)?;
+                Ok((super::library::canon_key(anilist_id, &series.title), series, r.get::<_, i64>(6)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut best: HashMap<&str, (&crate::models::Series, i64)> = HashMap::new();
+        for (key, series, episodes) in &rows {
+            let kept = best.entry(key).or_insert((series, *episodes));
+            if super::series::row_rank(series, *episodes) < super::series::row_rank(kept.0, kept.1) {
+                *kept = (series, *episodes);
+            }
+        }
+        Ok(best.into_iter().map(|(key, (series, _))| (key.to_string(), series.id)).collect())
     }
 
     /// One canonical followed show, grouped from every `series` row (any
@@ -1313,7 +1356,8 @@ impl Db {
         let mut grouped: HashMap<String, CanonicalFollowed> = HashMap::new();
         for row in rows {
             let key = super::library::canon_key(row.anilist_id, &row.title);
-            let entry = grouped.entry(key).or_insert_with(|| CanonicalFollowed {
+            let entry = grouped.entry(key.clone()).or_insert_with(|| CanonicalFollowed {
+                key,
                 member_ids: Vec::new(),
                 display_title: row.title.clone(),
                 kind: None,

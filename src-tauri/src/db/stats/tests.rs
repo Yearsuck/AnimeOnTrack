@@ -4430,3 +4430,43 @@ fn affinity_labels_come_from_anilist_else_the_site_and_the_first_scored_row_wins
         .collect();
     assert_eq!(got, want);
 }
+
+// The graph's node and the library's card stand for one show with the same row, or "Open" finds
+// nothing and the node reads as unwatched.
+#[test]
+fn every_graph_node_carries_the_id_the_library_shows_that_series_under() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("A", "https://a", "animeytx").unwrap();
+    let b = db.upsert_source("B", "https://b", "tioanime").unwrap();
+    let c = db.upsert_source("C", "https://c", "animeflv").unwrap();
+    let add = |src: i64, slug: &str, title: &str, episodes: i64| {
+        let id = db.upsert_series(src, &mk_airing(slug, title, None)).unwrap();
+        insert_eps_seen_up_to(&db, id, episodes, 0);
+        id
+    };
+    // The newer row has more episodes.
+    for (src, slug, n) in [(a, "x", 10), (b, "x-b", 12)] {
+        let id = add(src, slug, "Two Sites", n);
+        db.set_followed(id, true).unwrap();
+    }
+    // A "Ya lo vi" row that is not followed stands for the show.
+    let id = add(a, "y", "Seen Elsewhere", 2);
+    db.set_followed(id, true).unwrap();
+    let id = add(b, "y-b", "Seen Elsewhere", 24);
+    db.set_watched_externally(id, true).unwrap();
+    // A row that is only there for what was seen on it never does.
+    let id = add(a, "z", "Only Marks", 2);
+    db.set_followed(id, true).unwrap();
+    db.set_anilist_id(id, 5).unwrap();
+    let id = add(c, "z-c", "Only Marks", 30);
+    db.set_anilist_id(id, 5).unwrap();
+    db.set_seen_cascade(id, "1", true).unwrap();
+
+    let library: HashMap<String, i64> =
+        db.list_library().unwrap().into_iter().map(|i| (i.series.title, i.series.id)).collect();
+    let nodes = db.get_stats_graph_data().unwrap();
+    assert_eq!(nodes.len(), 3);
+    for node in nodes {
+        assert_eq!(Some(&node.id), library.get(&node.title), "{}", node.title);
+    }
+}
