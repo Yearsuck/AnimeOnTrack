@@ -571,6 +571,7 @@ export const ca: Messages = {
   "discover.seenTitle": "Ja l'he vist (↑)",
   "discover.undoTitle": "Desfés (Ctrl+Z)",
   "discover.undone": "«{title}» torna a ser entre les targetes.",
+  "discover.returnKept": "«{title}» es queda: des d'aleshores l'has seguit, vist o puntuat.",
   "discover.searching": "Buscant {title} a la web…",
   "discover.linked": "Trobat ({count} {count|episodi|episodis})",
   "discover.noMatch": "No és a la web: {title}",

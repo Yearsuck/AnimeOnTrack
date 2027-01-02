@@ -699,14 +699,19 @@ export function SwipeView() {
   const returnToDeck = useCallback(
     async (item: SwipeHistoryItem) => {
       setCanUndo(false);
-      await undoSwipeEntry(item.series_id);
+      if (!(await undoSwipeEntry(item.series_id))) {
+        setUndoneMessage(t("discover.returnKept", { title: item.title }));
+        if (undoneMessageTimerRef.current) clearTimeout(undoneMessageTimerRef.current);
+        undoneMessageTimerRef.current = setTimeout(() => setUndoneMessage(null), 5000);
+        return;
+      }
       // Same as undo(): the row is hard-deleted, so fillQueue must be
       // allowed to serve this url again.
       decidedUrlsRef.current.delete(item.url);
       if (lastDecidedUrlRef.current === item.url) lastDecidedUrlRef.current = null;
       refreshHistory();
     },
-    [refreshHistory]
+    [refreshHistory, t]
   );
 
   useEffect(() => {
