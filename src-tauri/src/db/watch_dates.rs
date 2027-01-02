@@ -6,7 +6,7 @@
 //! episode as soon as that exists. When two computers disagree the earliest date wins.
 
 use super::episode_align::RowAlign;
-use super::stats::canonical_episode_label;
+use super::stats::{canonical_episode_label, EARLIER_SEASON};
 use super::Db;
 use anyhow::Result;
 use rusqlite::params;
@@ -68,7 +68,10 @@ impl Db {
         let mut out: HashMap<i64, WatchDates> = HashMap::new();
         for (sid, number, mark) in rows {
             let align = aligns.get(&sid).copied().unwrap_or(RowAlign { offset: 0, cumulative: false });
-            keep_earliest(out.entry(sid).or_default(), &canonical_episode_label(align, &number), mark);
+            let label = canonical_episode_label(align, &number);
+            if !label.starts_with(EARLIER_SEASON) {
+                keep_earliest(out.entry(sid).or_default(), &label, mark);
+            }
         }
         let mut stmt = self.conn.prepare("SELECT series_id, episode, seen_at, live FROM carried_dates")?;
         let waiting = stmt.query_map([], |r| {

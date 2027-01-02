@@ -1558,9 +1558,12 @@ impl Db {
         let aligns = self.row_aligns(&ids, chrono::Utc::now().timestamp())?;
         let mut out: HashMap<i64, Vec<String>> = HashMap::new();
         for (series_id, number) in raw {
-            out.entry(series_id)
-                .or_default()
-                .push(canonical_episode_label(aligns[&series_id], &number));
+            let labels = out.entry(series_id).or_default();
+            // An earlier season's episodes still count for the row's site (`seen_count`).
+            let label = canonical_episode_label(aligns[&series_id], &number);
+            if !label.starts_with(EARLIER_SEASON) {
+                labels.push(label);
+            }
         }
         Ok(out)
     }
@@ -1833,17 +1836,23 @@ impl Db {
 
 /// One episode's number in its canonical (cross-site) space, as the dedupe
 /// key both `deduplicated_seen_episodes` and the roll-up's distinct-episode
-/// count use: mapped through the row's `RowAlign`, the raw number when the
-/// mapping has no answer, the raw text when it isn't numeric.
+/// count use: mapped through the row's `RowAlign`, the raw text when it isn't
+/// numeric. A number the mapping has no answer for (an earlier season, on a row
+/// that numbers them straight through) gets a key of its own (`pre:4`): it is not
+/// this season's episode 4.
 pub(crate) fn canonical_episode_label(align: super::episode_align::RowAlign, number: &str) -> String {
     match crate::db::episodes::parse_ep_number(number) {
         Some(n) => match align.to_canonical(n) {
             Some(c) => crate::db::episode_align::format_ep_number(c),
-            None => crate::db::episode_align::format_ep_number(n),
+            None => format!("{EARLIER_SEASON}{}", crate::db::episode_align::format_ep_number(n)),
         },
         None => number.to_string(),
     }
 }
+
+/// Prefix of the `canonical_episode_label` of an earlier season's episode. Such a label
+/// is no episode of the show: it is not counted against it nor sent to another computer.
+pub(crate) const EARLIER_SEASON: &str = "pre:";
 
 #[derive(Debug, Clone)]
 pub(crate) struct DeduplicatedSeenEpisode {

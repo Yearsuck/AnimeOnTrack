@@ -4519,3 +4519,78 @@ fn shelved_rows_add_nothing_to_the_backlog_but_keep_what_was_seen() {
     // 20 of season 2 and 4 of the twin.
     assert_eq!(db.get_watch_insights().unwrap().backlog_episodes, 24);
 }
+
+const DAY: i64 = 86_400;
+
+/// The map of one season, numbered from `offset + 1` across the franchise, airing weekly from
+/// `first_air`.
+fn map_season(db: &Db, al: i64, offset: i64, episodes: i64, first_air: i64) {
+    let entries: Vec<crate::anizip::MapEntry> = (1..=episodes)
+        .map(|e| crate::anizip::MapEntry {
+            episode: e,
+            season: 1,
+            absolute: Some(offset + e),
+            air_at: Some(first_air + (e - 1) * 7 * DAY),
+        })
+        .collect();
+    db.replace_episode_map(al, &entries, first_air).unwrap();
+    db.upsert_catalog_anime(&catalog_anime_full(al, &format!("Entry {al}"), &[], "TV", Some(episodes), None), al)
+        .unwrap();
+}
+
+/// A row linked to `al` listing `1..=listed`, all found by the scan at `added_at`.
+fn listed_row(db: &Db, src: i64, slug: &str, title: &str, al: i64, listed: i64, added_at: i64) -> i64 {
+    let id = db.upsert_series(src, &mk_airing(slug, title, None)).unwrap();
+    db.set_anilist_id(id, al).unwrap();
+    insert_eps_seen_up_to(db, id, listed, 0);
+    db.conn
+        .execute("UPDATE episodes SET added_at=datetime(?1, 'unixepoch') WHERE series_id=?2", [added_at, id])
+        .unwrap();
+    id
+}
+
+// A site that numbers a second season from 4 on lists its episode 1 under the raw number 1 too:
+// those are different episodes.
+#[test]
+fn an_earlier_season_number_never_hides_an_episode_of_this_one() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a", "tioanime").unwrap();
+    let now = chrono::Utc::now().timestamp();
+    map_season(&db, 200, 3, 12, now - 15 * DAY);
+    let id = listed_row(&db, src, "s2", "Show Season 2", 200, 6, now);
+    db.set_seen_cascade(id, "3", true).unwrap();
+    db.conn.execute("UPDATE episodes SET seen_at='2026-03-01 12:00:00' WHERE seen=1", []).unwrap();
+    db.set_seen_cascade(id, "4", true).unwrap();
+    db.conn
+        .execute("UPDATE episodes SET seen_at='2026-03-02 12:00:00' WHERE seen=1 AND number='4'", [])
+        .unwrap();
+
+    let marks = db.deduplicated_seen_episodes().unwrap();
+    let on = |day: &str| marks.iter().filter(|m| m.local_day == day).count();
+    assert_eq!((on("2026-03-01"), on("2026-03-02")), (3, 1));
+    // Only episode 1 of this season has a number that means anything to another computer.
+    let dates = db.watch_dates_by_series().unwrap();
+    assert_eq!(dates[&id].keys().collect::<Vec<_>>(), ["1"]);
+}
+
+/// Three seasons of 12: one row each on site A, and site B numbering 1-28 straight through.
+#[test]
+fn a_cumulative_site_beside_split_seasons_counts_each_episode_once() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("A", "https://a", "animeytx").unwrap();
+    let b = db.upsert_source("B", "https://b", "tioanime").unwrap();
+    let now = chrono::Utc::now().timestamp();
+    for (n, title, listed) in [(1, "Show", 12), (2, "Show Season 2", 12), (3, "Show Season 3", 4)] {
+        let al = 300 + n;
+        map_season(&db, al, (n - 1) * 12, 12, now - (500 - 100 * n) * DAY);
+        let id = listed_row(&db, a, &format!("a{n}"), title, al, listed, now);
+        db.set_seen_cascade(id, &listed.to_string(), true).unwrap();
+    }
+    assert_eq!(db.get_watch_summary().unwrap().episodes_watched, 28);
+    let id = listed_row(&db, b, "b3", "Show Season 3", 303, 28, now);
+    db.set_seen_cascade(id, "28", true).unwrap();
+    assert_eq!(db.get_watch_summary().unwrap().episodes_watched, 28);
+    // Raw 12 of the long numbering is not the last episode of the third season.
+    db.conn.execute("UPDATE episodes SET seen_at=datetime('now', '-' || id || ' seconds') WHERE seen=1", []).unwrap();
+    assert_eq!(db.year_recap(chrono::Local::now().year()).unwrap().finished, 2);
+}
