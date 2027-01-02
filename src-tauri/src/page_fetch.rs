@@ -334,14 +334,17 @@ async fn episode_list(html: &str, page: &url::Url, cookies: &str) -> Result<Opti
                 json_of(CLIENT.post(format!("{prefix}{n}")).form(&form), page, cookies)
             };
             let first = fetch(1).await?;
-            let last = first["last_page"].as_u64().unwrap_or(1).min(MAX_EPISODE_PAGES);
+            let Some(last) = jkanime_last_page(&first) else {
+                return Ok(None);
+            };
+            let last = last.min(MAX_EPISODE_PAGES);
             let mut all = vec![first];
             if last > 1 {
                 all.extend(all_pages(2..=last, fetch).await?);
             }
             let slug = page.path().trim_matches('/');
             let origin = page.origin().ascii_serialization();
-            Ok(Some(serde_json::Value::Array(jkanime_items(all, &origin, slug)).to_string()))
+            Ok(Some(serde_json::Value::Array(jkanime_items(all, &origin, slug)?).to_string()))
         }
         Some(EpisodeApi::Aniwaves { url, id }) => {
             let fetch = |n: u64| {
@@ -402,18 +405,20 @@ async fn episode_list(html: &str, page: &url::Url, cookies: &str) -> Result<Opti
                 json_of(CLIENT.get(url), page, cookies)
             })
             .await?;
-            let caps: Vec<serde_json::Value> =
-                all.into_iter().filter_map(|mut p| Some(std::mem::take(p["caps"].as_array_mut()?))).flatten().collect();
+            let caps = monoschinos_caps(all)?;
             Ok(Some(serde_json::json!({ "caps": caps }).to_string()))
         }
     }
 }
 
 /// The items of every page, each with its episode URL, as the in-page script builds them.
-fn jkanime_items(pages: Vec<serde_json::Value>, origin: &str, slug: &str) -> Vec<serde_json::Value> {
+fn jkanime_items(pages: Vec<serde_json::Value>, origin: &str, slug: &str) -> Result<Vec<serde_json::Value>> {
     let mut items = Vec::new();
     for mut page in pages {
-        for mut item in page["data"].as_array_mut().map(std::mem::take).unwrap_or_default() {
+        let Some(list) = page["data"].as_array_mut() else {
+            bail!("a page of the episode list has no episodes");
+        };
+        for mut item in std::mem::take(list) {
             let number = match &item["number"] {
                 serde_json::Value::String(s) => s.clone(),
                 other => other.to_string(),
@@ -424,7 +429,24 @@ fn jkanime_items(pages: Vec<serde_json::Value>, origin: &str, slug: &str) -> Vec
             items.push(item);
         }
     }
-    items
+    Ok(items)
+}
+
+/// How many pages the list has. An answer without it cannot be told apart from a partial list,
+/// so it is not read as a single page.
+fn jkanime_last_page(first: &serde_json::Value) -> Option<u64> {
+    first["last_page"].as_u64()
+}
+
+fn monoschinos_caps(pages: Vec<serde_json::Value>) -> Result<Vec<serde_json::Value>> {
+    let mut caps = Vec::new();
+    for mut page in pages {
+        match page["caps"].as_array_mut() {
+            Some(list) => caps.append(list),
+            None => bail!("a page of the episode list has no episodes"),
+        }
+    }
+    Ok(caps)
 }
 
 #[cfg(test)]
@@ -517,9 +539,20 @@ mod tests {
     #[test]
     fn jkanime_items_get_their_episode_url() {
         let pages = vec![serde_json::json!({ "data": [{ "number": 1 }] }), serde_json::json!({ "data": [{ "number": "2" }] })];
-        let items = jkanime_items(pages, "https://jkanime.net", "x");
+        let items = jkanime_items(pages, "https://jkanime.net", "x").unwrap();
         assert_eq!(items[0]["url"], "https://jkanime.net/x/1/");
         assert_eq!(items[1]["url"], "https://jkanime.net/x/2/");
+    }
+
+    #[test]
+    fn a_page_without_its_list_fails_the_whole_episode_list() {
+        let page = || serde_json::json!({ "data": [{ "number": 1 }], "caps": [{ "episodio": 1 }] });
+        let bad = || serde_json::json!({ "message": "slow down" });
+        assert!(jkanime_items(vec![page(), bad()], "https://jkanime.net", "x").is_err());
+        assert!(monoschinos_caps(vec![page(), bad()]).is_err());
+        assert_eq!(monoschinos_caps(vec![page(), page()]).unwrap().len(), 2);
+        assert_eq!(jkanime_last_page(&serde_json::json!({ "last_page": 3 })), Some(3));
+        assert_eq!(jkanime_last_page(&page()), None);
     }
 
     #[tokio::test]

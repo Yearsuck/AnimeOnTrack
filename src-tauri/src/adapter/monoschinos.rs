@@ -75,7 +75,8 @@ pub const SITE: SiteInfo = SiteInfo {
 //   2. Performs synchronous GET -> JSON with `paginate_url`, `perpage`, `eps`.
 //   3. Loops page = 1..ceil(eps.length / perpage) (hard-capped at 200 pages),
 //      GETting `{paginate_url}?p={page}` and collecting every `caps` entry.
-//   4. Returns `JSON.stringify({caps: [...]})` or `{caps: []}` on failure.
+//   4. Returns `JSON.stringify({caps: [...]})`, or `{}` when a request fails:
+//      `parse_series` rejects it, so the mirror counts as failed.
 //   `parse_series` deserializes this JSON (tolerating single-page p1/p2
 //   fixtures as well as malformed/HTML inputs without panicking), formats
 //   `episodio` into a clean string (preserving decimals for fractional
@@ -97,14 +98,18 @@ const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
         var xhr = new XMLHttpRequest();
         xhr.open('GET', ajaxUrl, false);
         xhr.send(null);
-        if (xhr.status !== 200) return JSON.stringify({caps: []});
+        // A failed request gives '{}', which is not a list: neither an empty
+        // show nor the pages already read.
+        if (xhr.status !== 200) return '{}';
 
         var pagination = JSON.parse(xhr.responseText);
         var paginateUrl = pagination.paginate_url;
         var perpage = pagination.perpage;
         var eps = pagination.eps;
+        // No episodes yet, whatever the paging fields say.
+        if (Array.isArray(eps) && eps.length === 0) return JSON.stringify({caps: []});
         if (!paginateUrl || !perpage || !eps || !Array.isArray(eps) || perpage <= 0) {
-            return JSON.stringify({caps: []});
+            return '{}';
         }
 
         var totalPages = Math.ceil(eps.length / perpage);
@@ -115,17 +120,16 @@ const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
             var pxhr = new XMLHttpRequest();
             pxhr.open('GET', paginateUrl + '?p=' + p, false);
             pxhr.send(null);
-            if (pxhr.status !== 200) break;
+            if (pxhr.status !== 200) return '{}';
             var pdata = JSON.parse(pxhr.responseText);
-            if (pdata && Array.isArray(pdata.caps)) {
-                for (var j = 0; j < pdata.caps.length; j++) {
-                    allCaps.push(pdata.caps[j]);
-                }
+            if (!pdata || !Array.isArray(pdata.caps)) return '{}';
+            for (var j = 0; j < pdata.caps.length; j++) {
+                allCaps.push(pdata.caps[j]);
             }
         }
         return JSON.stringify({caps: allCaps});
     } catch (e) {
-        return JSON.stringify({caps: []});
+        return '{}';
     }
 })()"#;
 
@@ -252,7 +256,8 @@ impl SiteAdapter for MonoschinosAdapter {
         };
 
         let Some(caps) = parsed.get("caps").and_then(|c| c.as_array()) else {
-            return Ok(Vec::new());
+            // Valid JSON without the list is a failed read, not a show without episodes.
+            return Err(anyhow!("episode JSON has no `caps` list"));
         };
 
         let mut out = Vec::new();
@@ -401,6 +406,24 @@ impl SiteAdapter for MonoschinosAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_episode_page_is_an_error_not_a_partial_or_empty_list() {
+        let script = MonoschinosAdapter.episode_fetch_script().unwrap();
+        let paging = script.split_once("for (var p = 1").unwrap().1;
+        assert!(!paging.contains("break"), "a failed page must not keep the pages already read");
+        assert_eq!(paging.matches("return '{}'").count(), 3);
+        assert!(MonoschinosAdapter.parse_series("{}").is_err());
+        assert!(MonoschinosAdapter.parse_series("{\"caps\":[]}").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_show_with_no_episodes_is_an_empty_list_and_not_a_failure() {
+        let script = MonoschinosAdapter.episode_fetch_script().unwrap();
+        let empty = script.find("eps.length === 0) return JSON.stringify({caps: []})");
+        assert!(empty.is_some_and(|at| at < script.find("!paginateUrl").unwrap()));
+    }
+
     #[test]
     fn parse_airing_rejects_unrecognizable_and_accepts_empty_listing() {
         assert!(MonoschinosAdapter.parse_airing("<html><body>error</body></html>").is_err());

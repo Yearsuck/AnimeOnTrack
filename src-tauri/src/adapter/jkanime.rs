@@ -137,20 +137,23 @@ const EPISODE_FETCH_SCRIPT: &str = r#"(function(){
         xhr.open('POST', urlPrefix + page, false);
         xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
         xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        // A failed page gives up on the whole list ('{}' does not parse): the pages
+        // already read would be taken for all the episodes there are.
         try {
             xhr.send('_token=' + encodeURIComponent(token));
         } catch (e) {
-            break;
+            return '{}';
         }
-        if (xhr.status !== 200) break;
+        if (xhr.status !== 200) return '{}';
         var data;
         try {
             data = JSON.parse(xhr.responseText);
         } catch (e) {
-            break;
+            return '{}';
         }
-        lastPage = data.last_page || 1;
-        var items = data.data || [];
+        if (!data || !Array.isArray(data.data) || !data.last_page) return '{}';
+        lastPage = data.last_page;
+        var items = data.data;
         for (var j = 0; j < items.length; j++) {
             var ep = items[j];
             ep.url = origin + '/' + slug + '/' + ep.number + '/';
@@ -387,6 +390,18 @@ impl SiteAdapter for JkanimeAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_episode_page_is_an_error_not_a_partial_or_empty_list() {
+        let script = JkanimeAdapter.episode_fetch_script().unwrap();
+        let paging = script.split_once("do {").unwrap().1;
+        assert!(!paging.contains("break"), "a failed page must not keep the pages already read");
+        assert_eq!(paging.matches("return '{}'").count(), 4);
+        assert!(JkanimeAdapter.parse_series("{}").is_err());
+        assert!(JkanimeAdapter.parse_series("[]").unwrap().is_empty());
+        // A page that does not say how many there are is no list either.
+        assert!(paging.contains("!data.last_page) return '{}'"));
+    }
 
     #[test]
     fn airing_url_uses_the_estado_query_param() {
