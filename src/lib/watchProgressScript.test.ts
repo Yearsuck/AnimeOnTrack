@@ -395,6 +395,31 @@ describe("the script of the viewer windows", () => {
     expect(page.card, "answered").toBeUndefined();
   });
 
+  it("lets the credits with a scene after them be skipped before it asks", () => {
+    const credits = [{ kind: "ed", start: 1300, end: 1380, length: 1400 }];
+    const open = (auto: boolean, segments = credits) => {
+      const page = openPage(null);
+      page.run(4);
+      page.offer(auto, segments);
+      page.ending(null);
+      page.video.currentTime = 1305;
+      page.run(3);
+      return page;
+    };
+    const byHand = open(false);
+    expect([byHand.card, byHand.button.textContent, byHand.button.look.opacity]).toEqual([undefined, "Skip credits (S)", "1"]);
+    byHand.click();
+    byHand.run(1);
+    expect(byHand.video.currentTime).toBeGreaterThanOrEqual(1380);
+    expect(byHand.card, "asks over the scene").toBeDefined();
+    const alone = open(true);
+    expect(alone.video.currentTime).toBeGreaterThanOrEqual(1380);
+    expect(alone.card).toBeDefined();
+    const last = open(true, [{ ...credits[0], end: 1400 }]);
+    expect(last.card, "nothing follows them").toBeDefined();
+    expect(open(false, [{ ...credits[0], end: 1393 }]).card, "seven seconds are no scene").toBeDefined();
+  });
+
   it("goes to the next one by itself after a countdown, unless the viewer stops it", () => {
     const page = openPage(null);
     page.run(4);

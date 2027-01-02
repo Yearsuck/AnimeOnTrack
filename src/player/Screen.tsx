@@ -9,7 +9,7 @@ import type { Prefs } from "./Player";
 import { EndCard } from "./EndCard";
 import { Icon } from "./Icon";
 import { SeekBar } from "./SeekBar";
-import { RATES, actionOf, clamp, endOf, rateAfter, resumeAt, skipAt, type SkipKind } from "./logic";
+import { RATES, actionOf, cardShows, clamp, endOf, rateAfter, resumeAt, skipAt, type SkipKind } from "./logic";
 
 const SAVE_EVERY_MS = 5000;
 const IDLE_MS = 2500;
@@ -134,8 +134,9 @@ export function Screen({ id, info, prefs, setPrefs, full, setFull, onNext, onBro
   const [jumped, setJumped] = useState(false);
   const [undo, setUndo] = useState<number | null>(null);
   const byItself = useRef(new Set<SkipKind>());
-  const card = ask && info.end !== "off";
-  const skip = duration && !card ? skipAt(times, duration, time, jumped) : null;
+  const found = duration ? skipAt(times, duration, time, jumped) : null;
+  const card = cardShows(ask, info.end, found, duration);
+  const skip = card ? null : found;
   const auto = skip !== null && playing && times?.skip === "auto" && skip.sure && !skip.mixed;
   useEffect(() => {
     if (!auto || !skip || byItself.current.has(skip.kind)) return;

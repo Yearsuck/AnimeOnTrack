@@ -53,6 +53,13 @@ export function skipAt(times: PlayerTimes | null, duration: number, t: number, j
   return null;
 }
 
+/** Whether the question at the end shows. Credits with a scene after them are offered first: the
+ *  card takes the place of the skip button, and there would be no way to skip them. Less than 10
+ *  seconds is no scene: there the next episode counts down from the credits (`auto_next_from`). */
+export function cardShows(ask: boolean, end: PlayerEpisode["end"], skip: Skip | null, duration: number): boolean {
+  return ask && end !== "off" && !(skip?.kind === "ed" && skip.to <= duration - 10);
+}
+
 /** Where the episode is over but for its credits. */
 export function endOf(times: PlayerTimes | null, duration: number): number {
   return times?.credits ?? duration * FINISHED;

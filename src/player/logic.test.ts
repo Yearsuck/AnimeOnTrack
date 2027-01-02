@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerTimes, SkipSegment } from "../types";
-import { actionOf, endOf, lacksDecoders, nextIn, rateAfter, resumeAt, skipAt, spanOf } from "./logic";
+import { actionOf, cardShows, endOf, lacksDecoders, nextIn, rateAfter, resumeAt, skipAt, spanOf } from "./logic";
 
 const seg = (kind: SkipSegment["kind"], start: number, end: number, length = 1420, mixed = false): SkipSegment => ({
   kind, start, end, length, mixed,
@@ -67,6 +67,19 @@ describe("skipAt", () => {
     expect(skipAt(times(), 1420, 700, false)).toBeNull();
     expect(skipAt({ ...times(), skip: "off" }, 1420, 60, false)).toBeNull();
     expect(skipAt(null, 1420, 60, false), "not known yet").toBeNull();
+  });
+});
+
+describe("cardShows", () => {
+  it("waits while credits with a scene after them can be skipped", () => {
+    const followed = skipAt(times(seg("ed", 1300, 1380)), 1420, 1305, false);
+    expect(cardShows(true, "button", followed, 1420)).toBe(false);
+    const last = skipAt(times(seg("ed", 1330, 1420)), 1420, 1350, false);
+    expect(cardShows(true, "button", last, 1420), "nothing follows them").toBe(true);
+    const almostLast = skipAt(times(seg("ed", 1325, 1412)), 1420, 1330, false);
+    expect(almostLast?.kind).toBe("ed");
+    expect(cardShows(true, "auto", almostLast, 1420), "the countdown starts with these").toBe(true);
+    expect([cardShows(true, "off", null, 1420), cardShows(false, "auto", null, 1420)]).toEqual([false, false]);
   });
 });
 
