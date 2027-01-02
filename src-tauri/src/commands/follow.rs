@@ -529,6 +529,19 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
     }
 }
 
+/// The library's progress on a row just linked to this site. Those episodes were watched some
+/// other time, so they get no date of today; the dates known on other sites are copied.
+fn replay_watermark(db: &Db, series_id: i64, watermark: f64) -> Result<(), AppError> {
+    if watermark > 0.0 {
+        let now = chrono::Utc::now().timestamp();
+        let align = db.row_align(series_id, now)?;
+        let row_number = crate::db::episode_align::format_ep_number(align.to_row(watermark));
+        db.set_seen_undated(series_id, &row_number)?;
+        db.date_from_twins(series_id, &db.canonical_series_ids(series_id)?)?;
+    }
+    Ok(())
+}
+
 /// One pass over what is missing on the active site. Takes an
 /// owned `AppHandle` (not a `State`) so it can run detached in a spawned task;
 /// resolves the managed `AppState` internally, exactly like
@@ -610,13 +623,7 @@ async fn library_import_pass(app: AppHandle) -> Result<crate::models::LibraryImp
                 state.with_db(|db| {
                     db.set_followed_canonical(target_id, true)?;
                     db.set_backlog_status(target_id, None)?;
-                    if entry.seen_watermark > 0.0 {
-                        let now = chrono::Utc::now().timestamp();
-                        let align = db.row_align(target_id, now)?;
-                        let row_number =
-                            crate::db::episode_align::format_ep_number(align.to_row(entry.seen_watermark));
-                        db.set_seen_cascade(target_id, &row_number, true)?;
-                    }
+                    replay_watermark(db, target_id, entry.seen_watermark)?;
                     Ok(())
                 })?;
                 linked += 1;
@@ -1036,6 +1043,28 @@ mod tests {
             cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         db.upsert_series(src, &s).unwrap()
+    }
+
+    #[test]
+    fn replayed_library_progress_is_not_dated_today() {
+        use crate::db::test_support::*;
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+        let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+        let old = db.upsert_series(a, &mk_airing("show", "Show", None)).unwrap();
+        db.set_anilist_id(old, 7).unwrap();
+        insert_eps_seen_up_to(&db, old, 3, 1);
+        db.conn.execute("UPDATE episodes SET seen_at='2020-01-02 03:04:05' WHERE series_id=?1 AND number='1'", [old]).unwrap();
+        let new = db.upsert_series(b, &mk_airing("show", "Show", None)).unwrap();
+        db.set_anilist_id(new, 7).unwrap();
+        insert_eps_seen_up_to(&db, new, 3, 0);
+
+        replay_watermark(&db, new, 2.0).unwrap();
+
+        let mut stmt = db.conn.prepare("SELECT seen, seen_at FROM episodes WHERE series_id=?1 ORDER BY id").unwrap();
+        let got: Vec<(bool, Option<String>)> =
+            stmt.query_map([new], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(got, [(true, Some("2020-01-02 03:04:05".to_string())), (true, None), (false, None)]);
     }
 
     /// Watching -> None ("Dejar de seguir"): `followed` clears and no
