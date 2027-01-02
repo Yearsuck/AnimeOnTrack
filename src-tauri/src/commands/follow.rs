@@ -45,11 +45,11 @@ fn seasons_conflict(a: &str, b: &str) -> bool {
 /// seasons are skipped (`seasons_conflict`) so that a followed Season 1 watermark is not
 /// carried onto a lone Season 4 row on the new site. Pairs that are not the same AniList id
 /// are also skipped, unless the followed show has none.
-pub fn plan_carryover(
+pub fn plan_carryover<W: Copy>(
     new_site_series: &[Series],
     new_site_anilist: &[Option<i64>],
-    followed_elsewhere: &[(String, i64, Option<i64>)],
-) -> Vec<(usize, i64)> {
+    followed_elsewhere: &[(String, W, Option<i64>)],
+) -> Vec<(usize, W)> {
     if followed_elsewhere.is_empty() {
         return Vec::new();
     }
@@ -89,13 +89,14 @@ pub fn plan_carryover(
             }
         }
     }
-    let mut out: Vec<(usize, i64)> = best_per_followed
+    let mut out: Vec<(usize, W)> = best_per_followed
         .into_iter()
         .map(|(followed_idx, (series_idx, _))| (series_idx, followed_elsewhere[followed_idx].1))
         .collect();
     // HashMap iteration order is not stable; sort so the plan (and therefore
     // the order `carry_follow` is applied in) is reproducible.
-    out.sort_unstable();
+    // One entry per new-site row, so the row index alone orders them.
+    out.sort_unstable_by_key(|p| p.0);
     out
 }
 
@@ -529,6 +530,19 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
     }
 }
 
+/// The library's progress on a row just linked to this site. Those episodes were watched some
+/// other time, so they get no date of today; the dates known on other sites are copied.
+fn replay_watermark(db: &Db, series_id: i64, watermark: f64) -> Result<(), AppError> {
+    if watermark > 0.0 {
+        let now = chrono::Utc::now().timestamp();
+        let align = db.row_align(series_id, now)?;
+        let row_number = crate::db::episode_align::format_ep_number(align.to_row(watermark));
+        db.set_seen_undated(series_id, &row_number)?;
+        db.date_from_twins(series_id, &db.canonical_series_ids(series_id)?)?;
+    }
+    Ok(())
+}
+
 /// One pass over what is missing on the active site. Takes an
 /// owned `AppHandle` (not a `State`) so it can run detached in a spawned task;
 /// resolves the managed `AppState` internally, exactly like
@@ -610,13 +624,7 @@ async fn library_import_pass(app: AppHandle) -> Result<crate::models::LibraryImp
                 state.with_db(|db| {
                     db.set_followed_canonical(target_id, true)?;
                     db.set_backlog_status(target_id, None)?;
-                    if entry.seen_watermark > 0.0 {
-                        let now = chrono::Utc::now().timestamp();
-                        let align = db.row_align(target_id, now)?;
-                        let row_number =
-                            crate::db::episode_align::format_ep_number(align.to_row(entry.seen_watermark));
-                        db.set_seen_cascade(target_id, &row_number, true)?;
-                    }
+                    replay_watermark(db, target_id, entry.seen_watermark)?;
                     Ok(())
                 })?;
                 linked += 1;
@@ -1036,6 +1044,28 @@ mod tests {
             cover_url: None, is_airing: false, followed: false, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
         };
         db.upsert_series(src, &s).unwrap()
+    }
+
+    #[test]
+    fn replayed_library_progress_is_not_dated_today() {
+        use crate::db::test_support::*;
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("AnimeYT", "a", "animeytx").unwrap();
+        let b = db.upsert_source("TioAnime", "b", "tioanime").unwrap();
+        let old = db.upsert_series(a, &mk_airing("show", "Show", None)).unwrap();
+        db.set_anilist_id(old, 7).unwrap();
+        insert_eps_seen_up_to(&db, old, 3, 1);
+        db.conn.execute("UPDATE episodes SET seen_at='2020-01-02 03:04:05' WHERE series_id=?1 AND number='1'", [old]).unwrap();
+        let new = db.upsert_series(b, &mk_airing("show", "Show", None)).unwrap();
+        db.set_anilist_id(new, 7).unwrap();
+        insert_eps_seen_up_to(&db, new, 3, 0);
+
+        replay_watermark(&db, new, 2.0).unwrap();
+
+        let mut stmt = db.conn.prepare("SELECT seen, seen_at FROM episodes WHERE series_id=?1 ORDER BY id").unwrap();
+        let got: Vec<(bool, Option<String>)> =
+            stmt.query_map([new], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(got, [(true, Some("2020-01-02 03:04:05".to_string())), (true, None), (false, None)]);
     }
 
     /// Watching -> None ("Dejar de seguir"): `followed` clears and no
@@ -1464,7 +1494,7 @@ mod tests {
     #[test]
     fn plan_carryover_empty_when_nothing_followed_elsewhere() {
         let new_site = vec![scanned("Anything")];
-        assert!(plan_carryover(&new_site, &vec![None; new_site.len()], &[]).is_empty());
+        assert!(plan_carryover(&new_site, &vec![None; new_site.len()], &[] as &[(String, i64, Option<i64>)]).is_empty());
     }
 
     #[test]
@@ -1516,7 +1546,7 @@ mod tests {
 
         let followed = db.followed_titles_with_watermark(b).unwrap();
         let plan = plan_carryover(&scanned, &linked[..2], &followed);
-        assert_eq!(plan, [(1, 0)], "season 1 does not take the follow of season 3");
+        assert_eq!(plan, [(1, crate::db::Carried::Row(0))], "season 1 does not take the follow of season 3");
         for (at, seen) in plan {
             db.carry_follow(ids[at], seen).unwrap();
         }

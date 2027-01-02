@@ -458,6 +458,192 @@ fn carried_watermark_marks_episodes_seen_via_cascade() {
     assert_eq!(db.take_carried_seen_number(sid).unwrap(), None);
 }
 
+/// Season 2 of a show (12 episodes before it), followed on a row numbering `source` and seen up to
+/// `seen`, then carried to a row of another site numbering `dest`. Answers what is seen there.
+fn carry_season_two(source: std::ops::RangeInclusive<i64>, seen: i64, dest: std::ops::RangeInclusive<i64>) -> Vec<String> {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("A", "a", "animeytx").unwrap();
+    let b = db.upsert_source("B", "b", "tioanime").unwrap();
+    for e in 1..=12 {
+        db.conn.execute(
+            "INSERT INTO anilist_episode_map (anilist_id, episode, season, absolute, air_at) VALUES (7, ?1, 2, ?1 + 12, 100)",
+            [e],
+        ).unwrap();
+    }
+    let fill = |sid: i64, numbers: std::ops::RangeInclusive<i64>| {
+        for n in numbers {
+            db.insert_episode(&crate::models::Episode {
+                id: 0, series_id: sid, number: n.to_string(), title: None,
+                url: format!("https://site/{sid}-{n}"), released_at: None, seen: false,
+                download_path: None, download_status: None,
+            }).unwrap();
+        }
+    };
+    let from = db.upsert_series(a, &mk_airing("x", "X", None)).unwrap();
+    db.set_followed(from, true).unwrap();
+    db.set_anilist_id(from, 7).unwrap();
+    fill(from, source);
+    db.set_seen_cascade(from, &seen.to_string(), true).unwrap();
+    let to = db.upsert_series(b, &mk_airing("x", "X", None)).unwrap();
+    db.set_anilist_id(to, 7).unwrap();
+
+    let (_, carried, _) = db.followed_titles_with_watermark(b).unwrap().remove(0);
+    db.carry_follow(to, carried).unwrap();
+    fill(to, dest);
+    db.apply_carried_seen(to).unwrap();
+
+    db.list_series_episodes(to).unwrap().into_iter().filter(|e| e.seen).map(|e| e.number).collect()
+}
+
+#[test]
+fn carried_watermark_of_a_cumulative_row_counts_within_the_season() {
+    assert_eq!(carry_season_two(13..=24, 14, 1..=12), ["1", "2"]);
+}
+
+#[test]
+fn carried_watermark_reaches_the_same_episode_of_a_cumulative_row() {
+    // The row that counts on from season 1 has seasons 1 and 2 in one list.
+    let seen = carry_season_two(1..=12, 2, 1..=24);
+    assert_eq!(seen.last().map(String::as_str), Some("14"));
+}
+
+#[test]
+fn carried_watermark_short_of_the_season_still_marks_a_cumulative_row() {
+    // Seen only into the earlier season (1..=12), and up to its very end.
+    for seen in [10, 12] {
+        let got = carry_season_two(1..=24, seen, 1..=24);
+        assert_eq!(got, (1..=seen).map(|n| n.to_string()).collect::<Vec<_>>(), "seen={seen}");
+        assert!(carry_season_two(1..=24, seen, 1..=12).is_empty(), "nothing of season 2, seen={seen}");
+    }
+    assert!(carry_season_two(1..=12, 0, 1..=24).is_empty(), "nothing seen is nothing to mark");
+}
+
+fn pending_carry(db: &Db, sid: i64) -> (Option<i64>, Option<i64>) {
+    db.conn
+        .query_row("SELECT carried_seen_number, carried_seen_canonical FROM series WHERE id=?1", [sid], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_carry_from_before_the_season_survives_a_merge_and_counts_as_no_progress() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("B", "b", "tioanime").unwrap();
+    for number in [-2, 0] {
+        let survivor = db.upsert_series(src, &mk_airing(&format!("s{number}"), &format!("S {number}"), None)).unwrap();
+        let synthetic = db.upsert_series(src, &mk_airing(&format!("p{number}"), &format!("P {number}"), None)).unwrap();
+        db.carry_follow(synthetic, Carried::Canonical(number)).unwrap();
+        db.merge_series_into(survivor, synthetic).unwrap();
+        assert_eq!(pending_carry(&db, survivor), (None, Some(number)));
+    }
+    db.sync_library_from_series().unwrap();
+    assert!(db.list_library_entries().unwrap().iter().all(|e| e.seen_watermark == 0.0));
+    assert!(db.export_library().unwrap().anime.iter().all(|a| a.highest_seen_episode == 0.0));
+}
+
+#[test]
+fn carry_follow_never_lowers_what_already_waits() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("B", "b", "tioanime").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("x", "X", None)).unwrap();
+    let carry = |c: Carried| {
+        db.set_followed(sid, false).unwrap();
+        db.carry_follow(sid, c).unwrap();
+        pending_carry(&db, sid)
+    };
+    assert_eq!(carry(Carried::Canonical(-5)), (None, Some(-5)));
+    assert_eq!(carry(Carried::Canonical(-2)), (None, Some(-2)));
+    assert_eq!(carry(Carried::Canonical(-7)), (None, Some(-2)));
+    assert_eq!(carry(Carried::Row(9)), (Some(9), Some(-2)));
+    assert_eq!(carry(Carried::Row(4)), (Some(9), Some(-2)));
+}
+
+#[test]
+fn progress_still_waiting_on_the_source_row_is_carried_on() {
+    let db = Db::open(":memory:").unwrap();
+    let a = db.upsert_source("A", "a", "animeytx").unwrap();
+    let b = db.upsert_source("B", "b", "tioanime").unwrap();
+    let row = |slug: &str, set: &str| {
+        let sid = db.upsert_series(a, &mk_airing(slug, slug, None)).unwrap();
+        db.set_followed(sid, true).unwrap();
+        db.conn.execute(&format!("UPDATE series SET {set} WHERE id=?1"), [sid]).unwrap();
+        sid
+    };
+    row("a-number", "carried_seen_number=7");
+    row("b-season", "carried_seen_canonical=-3");
+    let listed = row("c-listed", "carried_seen_number=5");
+    insert_eps_seen_up_to(&db, listed, 6, 2);
+
+    let got: Vec<Carried> = db.followed_titles_with_watermark(b).unwrap().into_iter().map(|r| r.1).collect();
+    assert_eq!(got, [Carried::Row(7), Carried::Canonical(-3), Carried::Row(5)]);
+}
+
+#[test]
+fn unfollow_reaches_the_twin_not_linked_yet_from_either_row() {
+    for from_linked in [true, false] {
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("A", "a", "animeytx").unwrap();
+        let b = db.upsert_source("B", "b", "tioanime").unwrap();
+        let linked = db.upsert_series(a, &mk_airing("x", "X", None)).unwrap();
+        db.set_anilist_id(linked, 5).unwrap();
+        let unlinked = db.upsert_series(b, &mk_airing("x", "X", None)).unwrap();
+        db.set_followed(linked, true).unwrap();
+        db.set_followed(unlinked, true).unwrap();
+        insert_eps_seen_up_to(&db, unlinked, 1, 0);
+
+        db.set_followed_canonical(if from_linked { linked } else { unlinked }, false).unwrap();
+
+        assert!(db.list_followed(a).unwrap().is_empty(), "from_linked={from_linked}");
+        assert!(db.list_followed(b).unwrap().is_empty(), "from_linked={from_linked}");
+        assert_eq!(db.pending_count(&[]).unwrap(), 0, "from_linked={from_linked}");
+    }
+}
+
+#[test]
+fn following_a_show_that_does_not_exist_is_an_error() {
+    let db = Db::open(":memory:").unwrap();
+    assert!(db.set_followed_canonical(999, true).is_err());
+}
+
+#[test]
+fn unfollow_leaves_the_unlinked_row_of_another_season_alone() {
+    for from_second in [false, true] {
+        let db = Db::open(":memory:").unwrap();
+        let row = |site: &str, slug: &str| {
+            let src = db.upsert_source(site, site, site).unwrap();
+            let sid = db.upsert_series(src, &mk_airing(slug, "Show", None)).unwrap();
+            db.set_followed(sid, true).unwrap();
+            sid
+        };
+        let linked = row("animeytx", "show");
+        db.set_anilist_id(linked, 5).unwrap();
+        let twin = row("tioanime", "show");
+        let second = row("animeflv", "show-2nd-season");
+
+        db.set_followed_canonical(if from_second { second } else { linked }, false).unwrap();
+
+        let followed = |sid: i64| -> bool {
+            db.conn.query_row("SELECT followed FROM series WHERE id=?1", [sid], |r| r.get(0)).unwrap()
+        };
+        let got = [followed(linked), followed(twin), followed(second)];
+        let want = if from_second { [true, true, false] } else { [false, false, true] };
+        assert_eq!(got, want, "from_second={from_second}");
+    }
+}
+
+#[test]
+fn progress_carried_within_the_season_counts_while_it_waits() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("B", "b", "tioanime").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("x", "X", None)).unwrap();
+    db.carry_follow(sid, Carried::Canonical(2)).unwrap();
+
+    db.sync_library_from_series().unwrap();
+    assert_eq!(db.list_library_entries().unwrap()[0].seen_watermark, 2.0);
+    assert_eq!(db.export_library().unwrap().anime[0].highest_seen_episode, 2.0);
+}
+
 #[test]
 fn unfollowed_watched_externally_series_with_real_seen_episodes_credits_the_remainder() {
     // followed=0, watched_externally=1, 3 real seen episodes, ALSO linked
@@ -1114,8 +1300,8 @@ fn followed_titles_with_watermark_returns_anilist_id_and_anilist_ids_for_series(
     assert_eq!(
         got,
         vec![
-            ("Show One".to_string(), 2, Some(100)),
-            ("Show Two".to_string(), 0, None),
+            ("Show One".to_string(), Carried::Row(2), Some(100)),
+            ("Show Two".to_string(), Carried::Row(0), None),
         ]
     );
 

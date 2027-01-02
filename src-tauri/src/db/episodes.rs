@@ -348,11 +348,13 @@ impl Db {
         title: Option<&str>,
         released_at: Option<&str>,
     ) -> Result<()> {
-        self.conn.execute(
+        // A refresh brings the whole list and nearly all of it is unchanged: rewrite only what is not.
+        self.conn.prepare_cached(
             "UPDATE episodes SET url=?3, title=?4, released_at=?5
-             WHERE series_id=?1 AND number=?2",
-            (series_id, number, url, title, released_at),
-        )?;
+             WHERE series_id=?1 AND number=?2
+               AND (url IS NOT ?3 OR title IS NOT ?4 OR released_at IS NOT ?5)",
+        )?
+        .execute((series_id, number, url, title, released_at))?;
         Ok(())
     }
 
@@ -422,10 +424,10 @@ impl Db {
         let Some(target) = parse_ep_number(number) else {
             // No leading digits at all: ordering is meaningless, so just
             // toggle the exact-matching episode(s) rather than cascade.
-            // COALESCE: don't reset an
-            // already-seen episode's watch date to today.
+            // Only an episode that turns seen gets a date: one seen already keeps
+            // its own, or none.
             self.conn.execute(
-                &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
+                &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=0 THEN NULL WHEN seen=1 THEN seen_at ELSE {now} END
                  WHERE series_id=?2 AND number=?3"),
                 (seen as i64, series_id, number),
             )?;
@@ -450,8 +452,8 @@ impl Db {
                 // seen_at cascades along with seen — every row the cascade
                 // touches gets the same stamped/cleared treatment as the
                 // one the user explicitly clicked, not just that one.
-                // COALESCE preserves the real watch date of a row the
-                // cascade re-touches that was *already* seen (e.g. marking
+                // A row the cascade re-touches that was *already* seen keeps
+                // its watch date as it is, none included (e.g. marking
                 // episode 12 seen also re-touches 1-11, which likely have
                 // their own earlier seen_at from being watched over time) —
                 // without it, every mark-seen click flattened the whole
@@ -459,7 +461,7 @@ impl Db {
                 // date-bucketed stat (30-day heatmap, yearly activity,
                 // hourly distribution, dusty-watchlist ranges).
                 self.conn.execute(
-                    &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
+                    &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=0 THEN NULL WHEN seen=1 THEN seen_at ELSE {now} END
                      WHERE id=?2"),
                     (seen as i64, id),
                 )?;
@@ -493,8 +495,8 @@ impl Db {
         Ok(marks)
     }
 
-    /// Leaves the marks as `seen_marks` found them, each with the date it had, or none: marking
-    /// dates an earlier episode that was seen without one.
+    /// Leaves the marks as `seen_marks` found them, each with the date it had, or none: what was
+    /// not seen then is not seen again.
     pub fn restore_seen_marks(&self, marks: &SeenMarks) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let before: std::collections::HashSet<i64> = marks.episodes.iter().map(|e| e.1).collect();
@@ -929,14 +931,15 @@ impl Db {
         Ok(rows)
     }
 
-    /// Mark every episode of `series_id` seen via the existing gap-free
-    /// `set_seen_cascade`, targeting whichever episode number sorts highest
+    /// Mark every episode of `series_id` seen via the gap-free
+    /// `set_seen_undated`, targeting whichever episode number sorts highest
     /// by `parse_ep_number` — used when a catalog title decided `Seen`
     /// (`watched_externally=1`) gets linked to a real site series and its
     /// episode list is scraped in for the first time. Reusing the cascade
     /// (rather than a blanket `UPDATE ... SET seen=1`) keeps this consistent
     /// with the same season/episode-aware ordering the rest of the app's
-    /// watch-tracking relies on. A series with no episodes yet is a silent
+    /// watch-tracking relies on. Undated: they were watched at some unknown
+    /// time, not when their list happened to be scraped. A series with no episodes yet is a silent
     /// no-op, not an error.
     pub fn mark_all_episodes_seen(&self, series_id: i64) -> Result<()> {
         let mut stmt = self.conn.prepare("SELECT number FROM episodes WHERE series_id=?1")?;
@@ -949,7 +952,7 @@ impl Db {
             av.partial_cmp(&bv).unwrap_or(std::cmp::Ordering::Equal)
         });
         if let Some(number) = highest {
-            self.set_seen_cascade(series_id, number, true)?;
+            self.set_seen_undated(series_id, number)?;
         }
         Ok(())
     }
@@ -982,17 +985,20 @@ impl Db {
     /// The followed, still unseen episode at `url` and the one after it on the same site.
     /// `window` is left empty for the caller.
     pub fn finished_episode(&self, url: &str) -> Result<Option<crate::watch_progress::FinishedEpisode>> {
-        let id: Option<i64> = self
+        // Whose address it is comes first (the slug it names, as in `canonical_episode_at`): filtering
+        // on seen and followed before that asks about another show when the right one is seen.
+        let owner: Option<(i64, bool)> = self
             .conn
             .query_row(
-                "SELECT e.id FROM episodes e JOIN series s ON s.id = e.series_id
-                 WHERE e.url = ?1 AND e.seen = 0 AND s.followed = 1
-                 ORDER BY e.id LIMIT 1",
+                "SELECT e.id, e.seen = 0 AND s.followed = 1 AS asks
+                 FROM episodes e JOIN series s ON s.id = e.series_id
+                 WHERE e.url = ?1
+                 ORDER BY (instr(e.url, s.slug) > 0) * length(s.slug) DESC, asks DESC, e.id LIMIT 1",
                 [url],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let Some(id) = id else { return Ok(None) };
+        let Some((id, true)) = owner else { return Ok(None) };
         Ok(self.watched_episode(id)?.map(|w| w.episode))
     }
 
@@ -1223,7 +1229,13 @@ impl Db {
     pub fn same_episode_elsewhere(&self, url: &str) -> Result<Vec<String>> {
         let id: Option<i64> = self
             .conn
-            .query_row("SELECT id FROM episodes WHERE url = ?1 ORDER BY id LIMIT 1", [url], |r| r.get(0))
+            .query_row(
+                "SELECT e.id FROM episodes e JOIN series s ON s.id = e.series_id
+                 WHERE e.url = ?1
+                 ORDER BY (instr(e.url, s.slug) > 0) * length(s.slug) DESC, e.id LIMIT 1",
+                [url],
+                |r| r.get(0),
+            )
             .optional()?;
         let Some(id) = id else { return Ok(Vec::new()) };
         Ok(self.sibling_episodes(id)?.into_iter().map(|s| s.url).collect())

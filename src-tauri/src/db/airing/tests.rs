@@ -2288,3 +2288,24 @@ fn an_unlinked_show_without_a_date_is_not_airing_once_the_catalogue_is_known() {
     db.set_followed(old, true).unwrap();
     assert_eq!(titles(&db), ["Known Show", "Nobody Knows It", "Some Old Show"], "followed shows always stay");
 }
+
+#[test]
+fn shows_needing_episode_source_leaves_out_what_is_paused_dropped_or_planned() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a", "animeytx").unwrap();
+    // Followed, airing and on no site: a candidate, unless the user shelved it.
+    for (id, status) in [(1, None), (2, Some("paused")), (3, Some("dropped")), (4, Some("planned")), (5, Some("completed"))] {
+        let title = format!("Show {id}");
+        let mut anime = catalog_anime(id, &title, &[]);
+        anime.status = Some("RELEASING".into());
+        db.upsert_catalog_anime(&anime, 0).unwrap();
+        let sid = db.upsert_series(src, &mk_airing(&format!("show-{id}"), &title, None)).unwrap();
+        db.set_anilist_id(sid, id).unwrap();
+        db.set_followed(sid, true).unwrap();
+        db.conn.execute("UPDATE series SET watch_status=?2 WHERE id=?1", (sid, status)).unwrap();
+    }
+
+    let candidates = db.shows_needing_episode_source(chrono::Utc::now().timestamp()).unwrap();
+    let titles: Vec<&str> = candidates.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, ["Show 1", "Show 5"]);
+}

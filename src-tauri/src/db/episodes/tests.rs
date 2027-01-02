@@ -829,6 +829,9 @@ fn mark_all_episodes_seen_marks_every_episode_via_cascade() {
     let eps = db.list_series_episodes(sid).unwrap();
     assert_eq!(eps.len(), 3);
     assert!(eps.iter().all(|e| e.seen), "every episode must be marked seen");
+    // Watched some other time: a date would count them all as today's watching.
+    let dated: i64 = db.conn.query_row("SELECT COUNT(*) FROM episodes WHERE seen_at IS NOT NULL", [], |r| r.get(0)).unwrap();
+    assert_eq!(dated, 0);
 }
 
 #[test]
@@ -1933,4 +1936,91 @@ fn a_mark_can_be_undone_with_the_dates_it_took() {
     db.restore_seen_marks(&one).unwrap();
     assert_eq!(db.seen_marks(&[sid]).unwrap().changed_since(&one), 0);
     assert_eq!(all(&db)[1..].iter().filter(|e| e.1 == 0 && e.2.is_none() && e.3.is_none()).count(), 3);
+}
+
+#[test]
+fn a_refresh_with_nothing_new_rewrites_no_episode_and_finds_them_by_number() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &crate::db::test_support::mk_airing("x", "X", None)).unwrap();
+    let scraped: Vec<crate::models::Episode> = (1..=3)
+        .map(|n| crate::models::Episode {
+            id: 0, series_id: sid, number: n.to_string(), title: None,
+            url: format!("e{n}"), released_at: None, seen: false, download_path: None, download_status: None,
+        })
+        .collect();
+    db.apply_episode_diff(sid, None, &scraped).unwrap();
+
+    let before = db.conn.total_changes();
+    db.apply_episode_diff(sid, None, &scraped).unwrap();
+    assert_eq!(db.conn.total_changes() - before, 1, "only last_checked_at");
+
+    let plan: String = db
+        .conn
+        .query_row(
+            "EXPLAIN QUERY PLAN UPDATE episodes SET url='u' WHERE series_id=1 AND number='1'",
+            [],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("idx_episodes_series_number"), "{plan}");
+}
+
+#[test]
+fn an_address_stored_under_two_rows_belongs_to_the_one_whose_slug_it_names() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a.example", "animeflv").unwrap();
+    let url = "https://a.example/show-2/1";
+    let row = |slug: &str| {
+        let sid = db.upsert_series(src, &crate::db::test_support::mk_airing(slug, slug, None)).unwrap();
+        db.set_followed(sid, true).unwrap();
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: "1".into(), title: None,
+            url: url.into(), released_at: None, seen: false, download_path: None, download_status: None,
+        }).unwrap();
+        sid
+    };
+    // The wrong row first, so it has the lower id.
+    let wrong = row("show");
+    let right = row("show-2");
+
+    assert_eq!(db.finished_episode(url).unwrap().unwrap().series_id, right);
+    db.set_seen_cascade(right, "1", true).unwrap();
+    assert!(db.finished_episode(url).unwrap().is_none(), "seen already: nothing to ask about {wrong}");
+
+    // The other sites' addresses are those of the right show too.
+    let other = db.upsert_source("B", "https://b.example", "tioanime").unwrap();
+    let twin = db.upsert_series(other, &crate::db::test_support::mk_airing("show-2", "show-2", None)).unwrap();
+    db.insert_episode(&crate::models::Episode {
+        id: 0, series_id: twin, number: "1".into(), title: None,
+        url: "https://b.example/1".into(), released_at: None, seen: false, download_path: None, download_status: None,
+    }).unwrap();
+    assert_eq!(db.same_episode_elsewhere(url).unwrap(), ["https://b.example/1"]);
+}
+
+#[test]
+fn a_later_mark_does_not_date_the_episodes_seen_without_a_date() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a.example", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &crate::db::test_support::mk_airing("x", "X", None)).unwrap();
+    for n in ["1", "2", "3", "OVA"] {
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: n.into(), title: None,
+            url: format!("e{n}"), released_at: None, seen: false, download_path: None, download_status: None,
+        }).unwrap();
+    }
+    let dated = || -> Vec<String> {
+        let mut stmt = db.conn.prepare("SELECT number FROM episodes WHERE seen_at IS NOT NULL ORDER BY id").unwrap();
+        stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    db.set_seen_undated(sid, "2").unwrap();
+    db.set_seen_undated(sid, "OVA").unwrap();
+
+    // The clicked one was seen already too: it keeps having no date.
+    db.set_seen_cascade(sid, "2", true).unwrap();
+    db.set_seen_cascade(sid, "OVA", true).unwrap();
+    assert!(dated().is_empty(), "{:?}", dated());
+
+    db.set_seen_cascade(sid, "3", true).unwrap();
+    assert_eq!(dated(), ["3"]);
 }

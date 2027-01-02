@@ -258,7 +258,8 @@ impl Db {
         // is a few milliseconds.
         self.conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_series_anilist_id ON series(anilist_id);
-             CREATE INDEX IF NOT EXISTS idx_episodes_url ON episodes(url);",
+             CREATE INDEX IF NOT EXISTS idx_episodes_url ON episodes(url);
+             CREATE INDEX IF NOT EXISTS idx_episodes_series_number ON episodes(series_id, number);",
         )?;
         // watched_externally: set by decide_catalog_card's "seen" decision —
         // "I've watched this outside the app, don't show it to me again,
@@ -294,6 +295,10 @@ impl Db {
         // `set_seen_cascade`) the first time the new site's episodes are
         // fetched, then clears it back to NULL — so it never re-forces "seen".
         ensure_column(&self.conn, "series", "carried_seen_number", "INTEGER")?;
+        // The same, counted within the season (`Carried::Canonical`), for a follow carried from
+        // a row that numbers on from earlier seasons. Apart from the column above, whose stored
+        // values are row numbers and stay so.
+        ensure_column(&self.conn, "series", "carried_seen_canonical", "INTEGER")?;
         // episodes.seen_at: ISO 8601 timestamp set by
         // `set_seen_cascade` when an episode is marked seen, cleared (NULL)
         // when un-marked — including every row a cascade touches, not just
@@ -943,6 +948,8 @@ pub(crate) mod episode_align;
 pub mod sync_state;
 
 pub use series::SwipeHistoryRow;
+#[cfg(test)]
+pub use series::Carried;
 pub use catalog::{CatalogAiringMeta, CatalogFilter, SeriesBannerScore};
 pub use episodes::{SearchContext, SeenMarks};
 pub use airing::{EpisodeSourceCandidate, PendingSort};
@@ -1379,7 +1386,7 @@ https://other.example")
         got.sort();
         assert_eq!(
             got,
-            vec![("Bocchi the Rock!".to_string(), 0, None), ("Frieren".to_string(), 3, None)]
+            vec![("Bocchi the Rock!".to_string(), Carried::Row(0), None), ("Frieren".to_string(), Carried::Row(3), None)]
         );
     }
 

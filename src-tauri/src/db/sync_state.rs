@@ -242,6 +242,13 @@ impl Db {
                  SELECT CAST(carried_seen_number AS TEXT) FROM series WHERE id=?1 AND carried_seen_number IS NOT NULL",
             )?;
             let numbers = stmt.query_map([sid], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            // Already counted within the season.
+            let waiting: Option<i64> = self.conn.query_row(
+                "SELECT MAX(carried_seen_canonical) FROM series WHERE id=?1",
+                [sid],
+                |r| r.get(0),
+            )?;
+            watermark = watermark.max(waiting.unwrap_or(0) as f64);
             if numbers.is_empty() {
                 continue;
             }
@@ -426,9 +433,7 @@ impl Db {
                         cur != Some(*v)
                     });
                     // Update ALL member rows, not just the first.
-                    for &sid in &members {
-                        self.set_followed_canonical(sid, *v)?;
-                    }
+                    self.set_followed_rows(&members, *v)?;
                     if any_diff {
                         changed = true;
                     }

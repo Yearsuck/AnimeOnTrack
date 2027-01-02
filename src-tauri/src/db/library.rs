@@ -93,7 +93,7 @@ impl Db {
 
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.anilist_id, s.title, s.followed, s.watched_externally, s.backlog_status,
-                    s.carried_seen_number
+                    s.carried_seen_number, s.carried_seen_canonical
              FROM series s
              WHERE s.followed=1 OR s.watched_externally=1 OR s.backlog_status='want'",
         )?;
@@ -105,6 +105,7 @@ impl Db {
             watched_externally: bool,
             backlog_status: Option<String>,
             carried: Option<i64>,
+            carried_canonical: Option<i64>,
         }
         let rows: Vec<BaseRow> = stmt
             .query_map([], |r| {
@@ -117,6 +118,7 @@ impl Db {
                     watched_externally: r.get::<_, i64>(4)? != 0,
                     backlog_status: r.get(5)?,
                     carried: r.get(6)?,
+                    carried_canonical: r.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -159,7 +161,8 @@ impl Db {
             // Progress still waiting for this row's episodes counts: the library import
             // replays this watermark when it links the show to another site.
             let mut row_watermark =
-                row.carried.and_then(|n| align.to_canonical(n as f64)).unwrap_or(0.0);
+                row.carried.and_then(|n| align.to_canonical(n as f64)).unwrap_or(0.0)
+                    .max(row.carried_canonical.unwrap_or(0) as f64);
             if let Some(nums) = seen_numbers_by_series.get(&row.id) {
                 for num_str in nums {
                     if let Some(parsed) = crate::db::episodes::parse_ep_number(num_str) {
@@ -323,10 +326,10 @@ impl Db {
                 // mark the episodes aired so far seen, so it shows in the airing
                 // grid as caught-up instead of a false pending pile. We do NOT
                 // set watched_externally on an airing row (the airing view hides
-                // that), and future episodes arrive unseen as normal.
+                // that), and future episodes arrive unseen as normal. No date:
+                // they were not watched today.
                 tx.execute(
-                    "UPDATE episodes SET seen=1, seen_at=COALESCE(seen_at, datetime('now'))
-                     WHERE series_id=?1 AND seen=0",
+                    "UPDATE episodes SET seen=1 WHERE series_id=?1 AND seen=0",
                     [c.id],
                 )?;
                 changed += 1;
@@ -1094,6 +1097,8 @@ mod tests {
         assert_eq!(db.reconcile_completion_across_sites().unwrap(), 1);
         let eps = db.list_series_episodes(ob).unwrap();
         assert!(eps.iter().all(|e| e.seen), "aired episodes marked caught-up");
+        let dated: i64 = db.conn.query_row("SELECT COUNT(*) FROM episodes WHERE seen_at IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(dated, 0, "watched elsewhere, not today");
         // Stays visible in the airing grid (not flagged watched_externally).
         let airing = db.list_airing().unwrap();
         assert!(airing.iter().any(|s| s.id == ob), "still in the airing grid");

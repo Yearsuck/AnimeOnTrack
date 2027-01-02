@@ -76,13 +76,14 @@ impl Db {
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.anilist_id, s.title, src.site_id, s.followed, s.watched_externally,
                     s.backlog_status, c.title, c.episodes,
-                    s.carried_seen_number, s.watch_status, s.user_score, s.user_note
+                    NULLIF(MAX(COALESCE(s.carried_seen_number, 0), COALESCE(s.carried_seen_canonical, 0)), 0),
+                    s.watch_status, s.user_score, s.user_note
              FROM series s
              JOIN sources src ON src.id = s.source_id
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
              WHERE s.followed=1 OR s.watched_externally=1 OR s.backlog_status IS NOT NULL
                 OR s.watch_status IS NOT NULL OR s.user_score IS NOT NULL OR s.user_note IS NOT NULL
-                OR s.carried_seen_number IS NOT NULL
+                OR s.carried_seen_number IS NOT NULL OR s.carried_seen_canonical IS NOT NULL
                 OR EXISTS (SELECT 1 FROM episodes e WHERE e.series_id=s.id AND e.seen=1)
              ORDER BY s.id",
         )?;
