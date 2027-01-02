@@ -418,6 +418,21 @@ async fn fetch_html_with_script_inner(
 #[cfg(not(target_os = "android"))]
 type PageFailure = std::sync::Arc<Mutex<Option<String>>>;
 
+/// A JSON endpoint (the `/api/...` urls of animoratv) has no markup to size: the browser shows
+/// the text in a bare `<pre>`, and a one- or two-result answer is far below the 3000-char body
+/// floor, so it was never "ready" and cost the full 40 s. A document the browser typed as
+/// application/json with some text in it is the answer itself (a Cloudflare challenge is
+/// always text/html).
+#[cfg(not(target_os = "android"))]
+const PROBE: &str = "JSON.stringify({\
+ready: (document.readyState==='interactive' || document.readyState==='complete') \
+&& !!document.body \
+&& (document.body.innerHTML.length>3000 || (document.contentType==='application/json' && document.body.innerText.trim().length>1)) \
+&& !/just a moment|un momento|checking your browser|verificando|bad gateway|gateway time-?out|service unavailable|temporarily unavailable/i.test(document.title),\
+readyState: document.readyState,\
+title: document.title,\
+len: document.body ? document.body.innerHTML.length : -1})";
+
 /// Poll until the page is past any Cloudflare interstitial and has rendered
 /// real content, then extract the full HTML. Condition-based waiting rather
 /// than a fixed sleep, because the challenge clears in a variable amount of
@@ -443,20 +458,6 @@ async fn extract_when_ready(
     // "ready" previously meant extracting an error page as if it were real
     // content, which parses to zero results and cascades into trying every
     // configured mirror (even unrelated ones) for nothing.
-    //
-    // A JSON endpoint (the `/api/...` urls of animoratv) has no markup to size: the browser shows
-    // the text in a bare `<pre>`, and a one- or two-result answer is far below the 3000-char body
-    // floor, so it was never "ready" and cost the full 40 s. A document the browser typed as
-    // application/json with some text in it is the answer itself (a Cloudflare challenge is
-    // always text/html).
-    const PROBE: &str = "JSON.stringify({\
-ready: (document.readyState==='interactive' || document.readyState==='complete') \
-&& !!document.body \
-&& (document.body.innerHTML.length>3000 || (document.contentType==='application/json' && document.body.innerText.trim().length>1)) \
-&& !/just a moment|un momento|checking your browser|verificando|502|503|504|bad gateway|gateway time-out|service unavailable/i.test(document.title),\
-readyState: document.readyState,\
-title: document.title,\
-len: document.body ? document.body.innerHTML.length : -1})";
 
     emit_stage(app, "verifying");
     // eval() introspects the already-loaded page's DOM via WebView2's script
@@ -798,6 +799,15 @@ fn uuid_like() -> u128 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_episode_number_in_the_title_is_not_taken_for_a_gateway_error() {
+        let titles = super::PROBE.split_once("!/").unwrap().1.split_once("/i.test").unwrap().0;
+        assert!(!titles.split('|').any(|alt| alt.chars().all(|c| c.is_ascii_digit())), "{titles}");
+        for page in ["bad gateway", "gateway time-?out", "service unavailable", "temporarily unavailable"] {
+            assert!(titles.split('|').any(|alt| alt == page), "{page}");
+        }
+    }
+
     use super::*;
 
     /// The activity ring is process-global and `cargo test` runs tests in
