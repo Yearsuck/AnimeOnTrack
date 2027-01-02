@@ -277,6 +277,11 @@ export const en: Messages = {
   "settings.backupNever": "No backup yet.",
   "settings.backupSize": "Size: {size}",
   "settings.backupError": "Couldn't make the backup. {msg}",
+  "settings.backupStatusError": "Couldn't check the backup. {msg}",
+  "settings.backupCredentialsError": "Couldn't save these values. {msg}",
+  "settings.backupConnectError": "Couldn't connect to Google Drive. {msg}",
+  "settings.backupDisconnectError": "Couldn't disconnect. {msg}",
+  "settings.backupRestoreError": "Couldn't restore the backup. {msg}",
   "settings.syncHeading": "The same on all your devices",
   "settings.syncDesc":
     "Takes the shows you follow, the episodes you watched, “Already seen” and your lists from one device to another. Settings, downloads and passwords stay where they are.",

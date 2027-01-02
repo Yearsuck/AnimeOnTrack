@@ -290,6 +290,11 @@ export const es = {
   "settings.backupNever": "Todavía no hay ninguna copia.",
   "settings.backupSize": "Tamaño: {size}",
   "settings.backupError": "No se ha podido hacer la copia. {msg}",
+  "settings.backupStatusError": "No se ha podido comprobar la copia. {msg}",
+  "settings.backupCredentialsError": "No se han podido guardar estos datos. {msg}",
+  "settings.backupConnectError": "No se ha podido conectar con Google Drive. {msg}",
+  "settings.backupDisconnectError": "No se ha podido desconectar. {msg}",
+  "settings.backupRestoreError": "No se ha podido recuperar la copia. {msg}",
   "settings.syncHeading": "Lo mismo en todos tus dispositivos",
   "settings.syncDesc":
     "Lleva de un dispositivo a otro las series que sigues, los episodios vistos, «Ya lo vi» y tus listas. No se llevan los ajustes, las descargas ni las contraseñas.",

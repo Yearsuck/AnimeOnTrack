@@ -286,6 +286,11 @@ export const ca: Messages = {
   "settings.backupNever": "Encara no hi ha cap còpia.",
   "settings.backupSize": "Mida: {size}",
   "settings.backupError": "No s'ha pogut fer la còpia. {msg}",
+  "settings.backupStatusError": "No s'ha pogut comprovar la còpia. {msg}",
+  "settings.backupCredentialsError": "No s'han pogut desar aquestes dades. {msg}",
+  "settings.backupConnectError": "No s'ha pogut connectar amb Google Drive. {msg}",
+  "settings.backupDisconnectError": "No s'ha pogut desconnectar. {msg}",
+  "settings.backupRestoreError": "No s'ha pogut recuperar la còpia. {msg}",
   "settings.syncHeading": "El mateix a tots els teus dispositius",
   "settings.syncDesc":
     "Porta d'un dispositiu a l'altre les sèries que segueixes, els episodis vistos, «Ja l'he vist» i les teves llistes. No es porten els ajustos, les descàrregues ni les contrasenyes.",
