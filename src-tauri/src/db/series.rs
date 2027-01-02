@@ -185,6 +185,15 @@ impl From<i64> for Carried {
     }
 }
 
+/// True once a cover URL that failed may be tried again: 6 h, doubling per consecutive
+/// failure, capped at 7 days (`record_cover_failure`).
+const COVER_BACKOFF_OVER: &str = "(
+    cover_failed_url IS NULL OR cover_failed_at IS NULL
+    OR cover_failed_url <> COALESCE(cover_url, url)
+    OR strftime('%s','now') - strftime('%s', cover_failed_at)
+        >= MIN(21600 * (1 << MIN(MAX(cover_fail_count, 1) - 1, 5)), 604800)
+)";
+
 impl Db {
     /// Persist a scraped airing listing in ONE transaction: every row lands or
     /// none does (a failure on row N used to leave rows 1..N-1 committed).
@@ -916,30 +925,32 @@ impl Db {
         limit: i64,
         null_cover_source: Option<i64>,
     ) -> Result<Vec<AiringCoverRow>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT id, title, cover_url, source_id, url FROM series
              WHERE is_airing=1 AND anilist_id IS NULL
                AND ((cover_url IS NULL AND source_id = ?2)
                  OR (cover_url NOT LIKE 'data:%'
                      AND cover_url NOT LIKE 'file:%'
                      AND cover_url NOT LIKE 'asset:%'))
-               -- Back off a URL that already failed: 6 h, doubling per
-               -- consecutive failure, capped at 7 days (`record_cover_failure`).
-               AND (
-                 cover_failed_url IS NULL OR cover_failed_at IS NULL
-                 OR cover_failed_url <> COALESCE(cover_url, url)
-                 OR strftime('%s','now') - strftime('%s', cover_failed_at)
-                     >= MIN(21600 * (1 << MIN(MAX(cover_fail_count, 1) - 1, 5)), 604800)
-               )
+               AND {COVER_BACKOFF_OVER}
              ORDER BY RANDOM()
-             LIMIT ?1",
-        )?;
+             LIMIT ?1"
+        ))?;
         let rows = stmt
             .query_map(rusqlite::params![limit, null_cover_source], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Whether this row's cover may be asked for again, or its last failure is still too recent.
+    pub fn cover_due(&self, series_id: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM series WHERE id = ?1 AND {COVER_BACKOFF_OVER})"),
+            [series_id],
+            |r| r.get(0),
+        )?)
     }
 
     /// Store a cover URL found on the series page for a row that had none, so the
@@ -954,8 +965,8 @@ impl Db {
 
     /// Remember that fetching `url` as this series' cover failed (direct
     /// download and, where tried, the WebView2 fallback). Consecutive
-    /// failures of the same URL grow the backoff applied by
-    /// `airing_series_needing_cover_fetch`; a different URL starts over.
+    /// failures of the same URL grow the backoff of `COVER_BACKOFF_OVER`; a
+    /// different URL starts over.
     pub fn record_cover_failure(&self, series_id: i64, url: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE series SET
@@ -1120,7 +1131,7 @@ impl Db {
             }
         }
         self.conn.execute(
-            "UPDATE series SET cover_url=?1 WHERE id=?2",
+            "UPDATE series SET cover_url=?1, cover_failed_url=NULL, cover_failed_at=NULL, cover_fail_count=0 WHERE id=?2",
             (cover_url, series_id),
         )?;
         Ok(())
