@@ -153,7 +153,16 @@ const SECOND_ROUND_AFTER: Duration = Duration::from_secs(90);
 
 /// Whether trying again in a while may work: a busy or unreachable host, not a deleted file.
 fn may_pass(error: &str) -> bool {
-    ["HTTP 429", "HTTP 5", "error sending request", "stalled", "ended early", "limit was reached"]
+    [
+        "HTTP 429",
+        "HTTP 5",
+        "error sending request",
+        // What reqwest says when the connection drops in the middle of a body.
+        "error decoding response body",
+        "stalled",
+        "ended early",
+        "limit was reached",
+    ]
         .iter()
         .any(|sign| error.contains(sign))
 }
@@ -987,7 +996,7 @@ mod tests {
 
     #[test]
     fn a_second_round_is_for_what_may_pass() {
-        for e in ["HTTP 503 Service Unavailable", "the transfer stalled", "error sending request for url (x)", "Mega's limit was reached, try later"] {
+        for e in ["HTTP 503 Service Unavailable", "the transfer stalled", "error sending request for url (x)", "Mega's limit was reached, try later", "network error: error decoding response body"] {
             assert!(may_pass(e), "{e}");
         }
         for e in ["HTTP 404 Not Found", "show not found", "no downloadable file", "the file is no longer there"] {
