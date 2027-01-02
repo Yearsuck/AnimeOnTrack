@@ -680,4 +680,87 @@ mod tests {
             }
         });
     }
+
+    /// A show first seen here already unfollowed left nothing on this device, so following it again
+    /// elsewhere is not something this device "deleted".
+    #[test]
+    fn a_show_first_seen_unfollowed_arrives_when_it_is_followed_again() {
+        let dir = TestDir::new("refollow");
+        let remote = LocalFolderRemote::new(&dir.path);
+        let db_a = make_db();
+        let db_b = make_db();
+        let (src_a, sid) = {
+            let d = db_a.lock().unwrap();
+            let src = setup_source(&d);
+            let sid = insert_series_with_anilist(&d, src, 1, "Show One", 12, 0);
+            d.set_followed_canonical(sid, true).unwrap();
+            (src, sid)
+        };
+        let src_b = setup_source(&db_b.lock().unwrap());
+
+        tauri::async_runtime::block_on(async {
+            sync_once(&db_a, src_a, &remote, 1000).await.unwrap();
+            db_a.lock().unwrap().set_followed_canonical(sid, false).unwrap();
+            sync_once(&db_a, src_a, &remote, 2000).await.unwrap();
+            assert_eq!(sync_once(&db_b, src_b, &remote, 3000).await.unwrap().materialized, 0);
+            db_a.lock().unwrap().set_followed_canonical(sid, true).unwrap();
+            sync_once(&db_a, src_a, &remote, 4000).await.unwrap();
+
+            // The base B holds here is the one every released version saved: all default.
+            let report = sync_once(&db_b, src_b, &remote, 5000).await.unwrap();
+            assert_eq!(report.materialized, 1);
+            // And both agree: nothing goes back and forth.
+            let a = sync_once(&db_a, src_a, &remote, 6000).await.unwrap();
+            let b = sync_once(&db_b, src_b, &remote, 7000).await.unwrap();
+            assert_eq!((a.local_changes, a.remote_changes, b.local_changes, b.remote_changes), (0, 0, 0, 0));
+        });
+    }
+
+    /// A show with no AniList id cannot be taken in here: it is tried once, not counted on every sync.
+    #[test]
+    fn a_show_that_cannot_be_taken_in_is_not_counted_again() {
+        let dir = TestDir::new("no_anilist_id");
+        let remote = LocalFolderRemote::new(&dir.path);
+        std::fs::write(
+            remote.file_path(),
+            r#"{"schema":2,"shows":{"t:show":{"title":"Show","followed":{"v":true,"at":500,"dev":"old"}}}}"#,
+        )
+        .unwrap();
+        let db = make_db();
+        let src = setup_source(&db.lock().unwrap());
+
+        tauri::async_runtime::block_on(async {
+            assert_eq!(sync_once(&db, src, &remote, 1000).await.unwrap().skipped, 1);
+            let again = sync_once(&db, src, &remote, 2000).await.unwrap();
+            assert_eq!((again.remote_changes, again.skipped), (0, 0));
+        });
+    }
+
+    /// Documents as released versions write them: no dates, and schema 1 before scores and notes.
+    #[test]
+    fn a_document_of_a_released_version_is_taken_in_and_settles() {
+        for schema in [1, 2] {
+            let dir = TestDir::new(&format!("released_{schema}"));
+            let remote = LocalFolderRemote::new(&dir.path);
+            let stamp = r#""at":500,"dev":"old""#;
+            std::fs::write(
+                remote.file_path(),
+                format!(
+                    r#"{{"schema":{schema},"updated_at":500,"updated_by":"old","shows":{{"al:1":{{"anilist_id":1,"title":"Show One","followed":{{"v":true,{stamp}}}}}}}}}"#
+                ),
+            )
+            .unwrap();
+            let db = make_db();
+            let src = setup_source(&db.lock().unwrap());
+
+            tauri::async_runtime::block_on(async {
+                assert_eq!(sync_once(&db, src, &remote, 1000).await.unwrap().materialized, 1);
+                let again = sync_once(&db, src, &remote, 2000).await.unwrap();
+                assert_eq!((again.local_changes, again.remote_changes), (0, 0));
+            });
+            let doc = crate::sync::doc::parse_doc(&std::fs::read(remote.file_path()).unwrap()).unwrap();
+            assert_eq!(doc.schema, 2);
+            assert_eq!(doc.shows["al:1"].followed.as_ref().unwrap().at, 500, "kept as the other wrote it");
+        }
+    }
 }

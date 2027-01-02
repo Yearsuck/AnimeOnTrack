@@ -150,7 +150,7 @@ fn merge_field<T: Clone>(
     observed: &T,
     base_stamp: Option<&Stamp<T>>,
     remote_stamp: Option<&Stamp<T>>,
-    key_in_base: bool,
+    had_here: bool,
     device: &str,
     now: i64,
 ) -> FieldOutcome<T> {
@@ -198,10 +198,10 @@ fn merge_field<T: Clone>(
     let apply = match (local, &out) {
         // Also re-applies a value an earlier sync could not apply (shortfall).
         (Some(l), Some(s)) if !(rules.same)(&s.v, l) => Some(s.v.clone()),
-        // Unknown locally AND never seen in a previous sync (key_in_base is false):
-        // materialise only engaged remote values. When key_in_base is true the user
-        // deleted the series on this device — do not resurrect it.
-        (None, Some(s)) if remote_stamp.is_some() && !key_in_base && (rules.engaged)(&s.v) => Some(s.v.clone()),
+        // Unknown locally and never held here (had_here is false): materialise only
+        // engaged remote values. When had_here is true the user deleted the series on
+        // this device — do not resurrect it.
+        (None, Some(s)) if remote_stamp.is_some() && !had_here && (rules.engaged)(&s.v) => Some(s.v.clone()),
         _ => None,
     };
     FieldOutcome { out, local_won, apply }
@@ -241,12 +241,15 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
         let remote = input.remote.shows.get(key);
         let observed = base.map(|b| &b.observed).unwrap_or(&default_observed);
         let merged = base.map(|b| &b.merged);
-        let key_in_base = base.is_some();
 
         let anilist_id = local
             .and_then(|s| s.anilist_id)
             .or_else(|| remote.and_then(|s| s.anilist_id))
             .or_else(|| merged.and_then(|m| m.anilist_id));
+        // A base entry alone is not enough: every key of the document gets one, also shows this
+        // device never took in because there was nothing to take. One without an AniList id cannot
+        // be taken in at all, so it is tried once.
+        let had_here = base.is_some_and(|b| anilist_id.is_none() || b.observed.holds_decision());
         let title = [local.map(|s| &s.title), remote.map(|s| &s.title), merged.map(|m| &m.title)]
             .into_iter()
             .flatten()
@@ -270,7 +273,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             &observed.followed,
             merged.and_then(|m| m.followed.as_ref()),
             remote.and_then(|r| r.followed.as_ref()),
-            key_in_base,
+            had_here,
             input.device,
             input.now,
         );
@@ -281,7 +284,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             &observed.watched,
             merged.and_then(|m| m.watched.as_ref()),
             remote.and_then(|r| r.watched.as_ref()),
-            key_in_base,
+            had_here,
             input.device,
             input.now,
         );
@@ -292,7 +295,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             &observed.backlog,
             merged.and_then(|m| m.backlog.as_ref()),
             remote.and_then(|r| r.backlog.as_ref()),
-            key_in_base,
+            had_here,
             input.device,
             input.now,
         );
@@ -310,7 +313,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             still_behind.as_ref().unwrap_or(&observed.watermark),
             merged.and_then(|m| m.watermark.as_ref()),
             remote.and_then(|r| r.watermark.as_ref()),
-            key_in_base,
+            had_here,
             input.device,
             input.now,
         );
@@ -321,7 +324,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             &observed.status,
             merged.and_then(|m| m.status.as_ref()),
             remote.and_then(|r| r.status.as_ref()),
-            key_in_base,
+            had_here,
             input.device,
             input.now,
         );
@@ -332,7 +335,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             &observed.score,
             merged.and_then(|m| m.score.as_ref()),
             remote.and_then(|r| r.score.as_ref()),
-            key_in_base,
+            had_here,
             input.device,
             input.now,
         );
@@ -343,7 +346,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
             &observed.note,
             merged.and_then(|m| m.note.as_ref()),
             remote.and_then(|r| r.note.as_ref()),
-            key_in_base,
+            had_here,
             input.device,
             input.now,
         );
@@ -352,7 +355,7 @@ pub fn merge(input: &MergeInput) -> MergeOutput {
         let dates = merge_dates(local, remote, m.out.as_ref().map_or(0.0, |s| s.v));
         // A show this device never had arrives with its dates; one it deleted does not come back.
         let news: WatchDates = match local {
-            None if key_in_base => WatchDates::new(),
+            None if had_here => WatchDates::new(),
             _ => dates
                 .iter()
                 .filter(|(ep, date)| local.and_then(|l| l.dates.get(*ep)) != Some(*date))
