@@ -852,7 +852,7 @@ async fn read_series_episodes(app: &AppHandle, series_id: i64) -> Result<i64, St
                 ))
             },
         )?;
-        let mirrors = load_mirrors(db, &row.1).map_err(AppError::Other)?;
+        let mirrors = fallback::mirrors_of_site(db, &row.1);
         Ok((row.0, row.1, mirrors))
     })?;
     let (s, site_id, mirrors) = found;

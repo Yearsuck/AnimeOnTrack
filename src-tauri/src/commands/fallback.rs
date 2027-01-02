@@ -648,6 +648,13 @@ pub(crate) fn mirrors_or_default(loaded: Result<Vec<String>, String>, default_ur
     }
 }
 
+/// The addresses to read a page of `site_id` from. Only the main site and a switched-to one save
+/// theirs; a show linked on another site is read from that site's default.
+pub(crate) fn mirrors_of_site(db: &Db, site_id: &str) -> Vec<String> {
+    let info = crate::adapter::all_sites().iter().find(|s| s.id == site_id);
+    mirrors_or_default(crate::commands::mirrors::load_mirrors(db, site_id), info.map_or("", |s| s.default_base_url))
+}
+
 pub(crate) fn rows_to_refresh(
     known_rows: &[(i64, String, String)],
     priority: &[String],
@@ -735,6 +742,12 @@ fn expected_episode_for_candidate(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_site_that_never_saved_mirrors_is_read_from_its_default_address() {
+        let db = crate::db::Db::open(":memory:").unwrap();
+        assert_eq!(super::mirrors_of_site(&db, "monoschinos"), ["https://monoschinos.st"]);
+    }
+
     use super::*;
     use crate::adapter::SiteInfo;
 
