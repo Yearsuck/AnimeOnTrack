@@ -170,6 +170,21 @@ impl SiteFacts {
     }
 }
 
+/// Progress carried to a row of another site, in the numbering it is known in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Carried {
+    /// An episode number applied as it is.
+    Row(i64),
+    /// An episode number within the season, which each site's row maps to its own.
+    Canonical(i64),
+}
+
+impl From<i64> for Carried {
+    fn from(number: i64) -> Self {
+        Carried::Row(number)
+    }
+}
+
 impl Db {
     /// Persist a scraped airing listing in ONE transaction: every row lands or
     /// none does (a failure on row N used to leave rows 1..N-1 committed).
@@ -460,7 +475,11 @@ impl Db {
                 user_score = COALESCE(user_score, (SELECT user_score FROM series WHERE id=?7)),
                 user_note = COALESCE(user_note, (SELECT user_note FROM series WHERE id=?7)),
                 carried_seen_number = NULLIF(MAX(COALESCE(carried_seen_number, 0),
-                    COALESCE((SELECT carried_seen_number FROM series WHERE id=?7), 0)), 0)
+                    COALESCE((SELECT carried_seen_number FROM series WHERE id=?7), 0)), 0),
+                carried_seen_canonical = COALESCE(
+                    MAX(carried_seen_canonical, (SELECT carried_seen_canonical FROM series WHERE id=?7)),
+                    carried_seen_canonical,
+                    (SELECT carried_seen_canonical FROM series WHERE id=?7))
              WHERE id=?6",
             (followed, watched_externally, &backlog_status, &synthetic_cover, synthetic_anilist_id, existing_id, synthetic_id),
         )?;
@@ -690,11 +709,11 @@ impl Db {
     pub(crate) fn followed_titles_with_watermark(
         &self,
         exclude_source_id: i64,
-    ) -> Result<Vec<(String, i64, Option<i64>)>> {
+    ) -> Result<Vec<(String, Carried, Option<i64>)>> {
         let mut stmt = self.conn.prepare(
-            "SELECT s.title,
+            "SELECT s.id, s.title,
                     COALESCE(MAX(CASE WHEN e.seen=1 THEN CAST(e.number AS INTEGER) END), 0) AS watermark,
-                    s.anilist_id
+                    s.anilist_id, s.carried_seen_number, s.carried_seen_canonical, COUNT(e.id)
              FROM series s
              LEFT JOIN episodes e ON e.series_id = s.id
              WHERE s.followed=1 AND s.source_id <> ?1
@@ -704,13 +723,60 @@ impl Db {
         let rows = stmt
             .query_map([exclude_source_id], |r| {
                 Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
+                    r.get::<_, i64>(6)? > 0,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+
+        // A row of a later season may count on from the earlier ones: its number means nothing
+        // to a site that starts the season at 1, so it is carried as the number within the season.
+        let now = chrono::Utc::now().timestamp();
+        let anilist_ids: Vec<i64> = rows.iter().filter_map(|r| r.3).collect();
+        let preload = self.align_preload(&anilist_ids, now)?;
+        let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
+        let aligns = self.row_aligns(&ids, now)?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, title, seen, anilist_id, waiting_row, waiting_season, listed)| {
+                let align = aligns[&id];
+                // Without the aired count nothing tells how the row counts.
+                let known = align.offset > 0 && anilist_id.is_some_and(|al| preload.aired(al).is_some());
+                // Below 1 when only earlier seasons were seen: a row that counts on from them
+                // still needs it, one that starts at 1 marks nothing with it.
+                let classify = |n: i64| {
+                    if align.cumulative {
+                        Carried::Canonical(n - align.offset)
+                    } else if known && n > 0 {
+                        Carried::Canonical(n)
+                    } else {
+                        Carried::Row(n)
+                    }
+                };
+                // What still waits on the row is progress too.
+                let carried = match (listed, waiting_row, waiting_season) {
+                    (true, row, season) => match (classify(seen.max(row.unwrap_or(0))), season) {
+                        (Carried::Canonical(a), Some(b)) => Carried::Canonical(a.max(b)),
+                        // Both count alike only without an offset; otherwise the row number could mark too much.
+                        (Carried::Row(a), Some(b)) => Carried::Canonical(if a > 0 && align.offset == 0 { a.max(b) } else { b }),
+                        (carried, None) => carried,
+                    },
+                    // No episodes: a waiting row number goes on as it is, and is added to a
+                    // season number only where both count alike.
+                    (false, row, Some(season)) => {
+                        let row = row.filter(|_| align.offset == 0).unwrap_or(season);
+                        Carried::Canonical(season.max(row))
+                    }
+                    (false, row, None) => Carried::Row(row.unwrap_or(seen)),
+                };
+                (title, carried, anilist_id)
+            })
+            .collect())
     }
 
     /// Look up the optional `anilist_id` for each series id in order.
@@ -732,7 +798,11 @@ impl Db {
     /// it never overrides an existing follow (or its real progress) — a series
     /// the user already follows on this site is left completely untouched.
     /// Returns true if a row was actually carried.
-    pub fn carry_follow(&self, series_id: i64, watermark: i64) -> Result<bool> {
+    pub fn carry_follow(&self, series_id: i64, watermark: impl Into<Carried>) -> Result<bool> {
+        let (row, canonical) = match watermark.into() {
+            Carried::Row(n) => (Some(n), None),
+            Carried::Canonical(n) => (None, Some(n)),
+        };
         // `follow_declined_at IS NULL`: never re-follow a row the user just
         // explicitly unfollowed — see that column's doc comment. Without
         // this, a fuzzy title match (score()'s season-blind same_franchise
@@ -741,9 +811,12 @@ impl Db {
         // re-marked-seen the exact row the user un-followed, on the very
         // next airing rescan.
         let n = self.conn.execute(
-            "UPDATE series SET followed=1, carried_seen_number=?2
+            // Never lower what already waits. MAX of two is NULL if either is.
+            "UPDATE series SET followed=1,
+                    carried_seen_number=COALESCE(MAX(carried_seen_number, ?2), carried_seen_number, ?2),
+                    carried_seen_canonical=COALESCE(MAX(carried_seen_canonical, ?3), carried_seen_canonical, ?3)
              WHERE id=?1 AND followed=0 AND follow_declined_at IS NULL",
-            (series_id, watermark),
+            (series_id, row, canonical),
         )?;
         Ok(n > 0)
     }
@@ -751,19 +824,31 @@ impl Db {
     /// Read and clear a series' pending carry-over watermark (apply-once). The
     /// clear happens whether or not the caller ends up cascading, so a series
     /// with no episodes yet doesn't get stuck re-applying every refresh.
+    /// The answer is this row's own number, so call it once the row has episodes: they say how
+    /// it counts.
     pub fn take_carried_seen_number(&self, series_id: i64) -> Result<Option<i64>> {
-        let v: Option<i64> = self.conn.query_row(
-            "SELECT carried_seen_number FROM series WHERE id=?1",
+        let (row, canonical): (Option<i64>, Option<i64>) = self.conn.query_row(
+            "SELECT carried_seen_number, carried_seen_canonical FROM series WHERE id=?1",
             [series_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        if v.is_some() {
-            self.conn.execute(
-                "UPDATE series SET carried_seen_number=NULL WHERE id=?1",
-                [series_id],
-            )?;
+        if row.is_none() && canonical.is_none() {
+            return Ok(None);
         }
-        Ok(v)
+        // A season number of 0 or less lands on the earlier seasons of a row that has them, and
+        // on nothing in one that starts at 1.
+        let mapped = match canonical {
+            Some(c) => {
+                let align = self.row_align(series_id, chrono::Utc::now().timestamp())?;
+                Some(align.to_row(c as f64) as i64).filter(|&n| n > 0)
+            }
+            None => None,
+        };
+        self.conn.execute(
+            "UPDATE series SET carried_seen_number=NULL, carried_seen_canonical=NULL WHERE id=?1",
+            [series_id],
+        )?;
+        Ok(row.max(mapped))
     }
 
     /// Apply a pending carry-over watermark once the row has episodes; it stays pending

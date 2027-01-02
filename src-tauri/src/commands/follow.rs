@@ -45,11 +45,11 @@ fn seasons_conflict(a: &str, b: &str) -> bool {
 /// seasons are skipped (`seasons_conflict`) so that a followed Season 1 watermark is not
 /// carried onto a lone Season 4 row on the new site. Pairs that are not the same AniList id
 /// are also skipped, unless the followed show has none.
-pub fn plan_carryover(
+pub fn plan_carryover<W: Copy>(
     new_site_series: &[Series],
     new_site_anilist: &[Option<i64>],
-    followed_elsewhere: &[(String, i64, Option<i64>)],
-) -> Vec<(usize, i64)> {
+    followed_elsewhere: &[(String, W, Option<i64>)],
+) -> Vec<(usize, W)> {
     if followed_elsewhere.is_empty() {
         return Vec::new();
     }
@@ -89,13 +89,14 @@ pub fn plan_carryover(
             }
         }
     }
-    let mut out: Vec<(usize, i64)> = best_per_followed
+    let mut out: Vec<(usize, W)> = best_per_followed
         .into_iter()
         .map(|(followed_idx, (series_idx, _))| (series_idx, followed_elsewhere[followed_idx].1))
         .collect();
     // HashMap iteration order is not stable; sort so the plan (and therefore
     // the order `carry_follow` is applied in) is reproducible.
-    out.sort_unstable();
+    // One entry per new-site row, so the row index alone orders them.
+    out.sort_unstable_by_key(|p| p.0);
     out
 }
 
@@ -1493,7 +1494,7 @@ mod tests {
     #[test]
     fn plan_carryover_empty_when_nothing_followed_elsewhere() {
         let new_site = vec![scanned("Anything")];
-        assert!(plan_carryover(&new_site, &vec![None; new_site.len()], &[]).is_empty());
+        assert!(plan_carryover(&new_site, &vec![None; new_site.len()], &[] as &[(String, i64, Option<i64>)]).is_empty());
     }
 
     #[test]
@@ -1545,7 +1546,7 @@ mod tests {
 
         let followed = db.followed_titles_with_watermark(b).unwrap();
         let plan = plan_carryover(&scanned, &linked[..2], &followed);
-        assert_eq!(plan, [(1, 0)], "season 1 does not take the follow of season 3");
+        assert_eq!(plan, [(1, crate::db::Carried::Row(0))], "season 1 does not take the follow of season 3");
         for (at, seen) in plan {
             db.carry_follow(ids[at], seen).unwrap();
         }

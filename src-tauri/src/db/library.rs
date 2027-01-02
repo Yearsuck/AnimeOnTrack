@@ -93,7 +93,7 @@ impl Db {
 
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.anilist_id, s.title, s.followed, s.watched_externally, s.backlog_status,
-                    s.carried_seen_number
+                    s.carried_seen_number, s.carried_seen_canonical
              FROM series s
              WHERE s.followed=1 OR s.watched_externally=1 OR s.backlog_status='want'",
         )?;
@@ -105,6 +105,7 @@ impl Db {
             watched_externally: bool,
             backlog_status: Option<String>,
             carried: Option<i64>,
+            carried_canonical: Option<i64>,
         }
         let rows: Vec<BaseRow> = stmt
             .query_map([], |r| {
@@ -117,6 +118,7 @@ impl Db {
                     watched_externally: r.get::<_, i64>(4)? != 0,
                     backlog_status: r.get(5)?,
                     carried: r.get(6)?,
+                    carried_canonical: r.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -159,7 +161,8 @@ impl Db {
             // Progress still waiting for this row's episodes counts: the library import
             // replays this watermark when it links the show to another site.
             let mut row_watermark =
-                row.carried.and_then(|n| align.to_canonical(n as f64)).unwrap_or(0.0);
+                row.carried.and_then(|n| align.to_canonical(n as f64)).unwrap_or(0.0)
+                    .max(row.carried_canonical.unwrap_or(0) as f64);
             if let Some(nums) = seen_numbers_by_series.get(&row.id) {
                 for num_str in nums {
                     if let Some(parsed) = crate::db::episodes::parse_ep_number(num_str) {
