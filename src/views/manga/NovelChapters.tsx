@@ -43,10 +43,12 @@ export function NovelChapters({
   const [pickResults, setPickResults] = useState<NovelCandidate[] | null>(null);
   const [pickBusy, setPickBusy] = useState(false);
   const pickRun = useRef(0);
+  /** Why the last change of a source was refused. */
+  const [sourceError, setSourceError] = useState<string | null>(null);
 
   const busy = saving || !!data?.refreshing;
 
-  const load = useCallback(() => loadList().finally(() => setSaving(false)), [loadList]);
+  const load = useCallback((refresh = true) => loadList(refresh).finally(() => setSaving(false)), [loadList]);
 
   // The hook loads the first time; `version` is for changes made outside (the reader).
   const seenVersion = useRef(version);
@@ -75,10 +77,12 @@ export function NovelChapters({
 
   async function relink(state: NovelSourceState) {
     setSaving(true);
+    setSourceError(null);
     try {
       await novelSetSource(manga.id, state.source, state.blocked);
     } catch (err) {
       console.error("novel source not saved", err);
+      setSourceError(String(err));
     }
     await load();
   }
@@ -116,10 +120,12 @@ export function NovelChapters({
     setPickFor(null);
     setPickResults(null);
     setSaving(true);
+    setSourceError(null);
     try {
       await novelSetSourceMatch(manga.id, source, candidate.id);
     } catch (err) {
       console.error("novel source match failed", err);
+      setSourceError(String(err));
     }
     await load();
   }
@@ -166,6 +172,11 @@ export function NovelChapters({
       {showSources && (
         <div className="novel-sources">
           <span className="manga-meta">{t("novel.sourcesTitle")}</span>
+          {sourceError && (
+            <p className="settings-error" role="alert">
+              {sourceError}
+            </p>
+          )}
           {!sources.length && <p className="manga-meta">{t("novel.sourcesNone")}</p>}
           <ul className="manga-rows manga-sources">
             {sources.map((state) => {

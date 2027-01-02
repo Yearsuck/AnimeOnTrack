@@ -4,6 +4,7 @@ import { PendingBlock, type PendingTile } from "../../components/PendingBlock";
 import { UndoToast } from "../../components/UndoToast";
 import { useT } from "../../i18n";
 import { novelDone, novelProgressText } from "../../lib/mangaNovel";
+import { reloadAsks } from "../../lib/novelChapterFeed";
 import { chapterHeading } from "../../lib/novelChapters";
 import { useNovelChapters } from "../../lib/useNovelChapters";
 import { ChapterDownloadTag, ChapterTileActions, type Download, type TitleChapters } from "./ChapterDownloads";
@@ -32,12 +33,13 @@ function NovelBlock({
   const { manga, progress } = item;
   const { entries, language, load } = useNovelChapters(manga.id);
   // A chapter read elsewhere or the counter: the marks are read again, the list stays meanwhile.
-  const shown = useRef(`${version}:${progress.read}`);
+  const shown = useRef({ version, read: progress.read });
   useEffect(() => {
-    const now = `${version}:${progress.read}`;
-    if (shown.current === now) return;
+    const now = { version, read: progress.read };
+    const asks = reloadAsks(shown.current, now);
+    if (asks === null) return;
     shown.current = now;
-    void load();
+    void load(asks);
   }, [version, progress.read, load]);
   const unread = entries.filter((e) => !e.read);
   useEffect(() => {

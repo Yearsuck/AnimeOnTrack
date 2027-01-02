@@ -88,7 +88,7 @@ export function NovelReader({
     seenVersion.current = version;
     // What was taken back can be marked again.
     sent.current.clear();
-    void reloadList();
+    void reloadList(false);
   }, [version, reloadList]);
 
   // Depends on the chapter, not on the list object: marking read replaces the list.

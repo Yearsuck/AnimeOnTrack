@@ -89,9 +89,9 @@ export function shortcutFor(e: {
   return null;
 }
 
-/** No shortcut acts before the app shell is on screen: the first load and the onboarding. */
-export function shortcutsReady(view: string): boolean {
-  return view !== "loading" && view !== "onboarding";
+/** No shortcut acts before the app shell is on screen (the first load, the onboarding) nor behind a reader. */
+export function shortcutsReady(view: string, reading = false): boolean {
+  return !reading && view !== "loading" && view !== "onboarding";
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { novelChapters, type NovelChapterList } from "../api";
+import { followNovelChapters } from "./novelChapterFeed";
 import { novelEntries, novelLanguage, novelLanguages } from "./novelChapters";
 import { browserStore, loadNovelLanguage, saveNovelLanguage } from "./novelReaderPrefs";
 
@@ -11,11 +12,12 @@ export function useNovelChapters(mangaId: number) {
   const [chosen, setChosen] = useState(() => loadNovelLanguage(browserStore(), mangaId));
   const latest = useRef(0);
 
-  const load = useCallback(async () => {
+  /** `refresh: false` only reads what is stored: no source is asked. */
+  const load = useCallback(async (refresh = true) => {
     const mine = ++latest.current;
     setFailed(false);
     try {
-      const data = await novelChapters(mangaId);
+      const data = await novelChapters(mangaId, refresh);
       if (mine === latest.current) setList(data);
     } catch (err) {
       console.error("novel chapters failed", err);
@@ -26,13 +28,14 @@ export function useNovelChapters(mangaId: number) {
   useEffect(() => {
     setChosen(loadNovelLanguage(browserStore(), mangaId));
     setList(null);
-    void load();
-    const unlisten = listen<number>("novel-chapters", (e) => {
-      if (e.payload === mangaId) void load();
-    });
+    const stop = followNovelChapters(
+      mangaId,
+      (refresh) => void load(refresh),
+      (on) => listen<number>("novel-chapters", (e) => on(e.payload))
+    );
     return () => {
       latest.current++;
-      unlisten.then((off) => off()).catch(() => {});
+      stop();
     };
   }, [mangaId, load]);
 

@@ -1007,9 +1007,12 @@ export const novelSources = (mangaId: number) =>
 export const novelSetSource = (mangaId: number, source: string, enabled: boolean) =>
   invoke<void>("novel_set_source", { mangaId, source, enabled });
 
-/** The stored list, at once; the sources are asked in the background (at most every 5 minutes per title). */
-export const novelChapters = (mangaId: number) =>
-  invoke<NovelChapterList>("novel_chapters", { mangaId });
+/**
+ * The stored list, at once. With `refresh` the sources are also asked in the background
+ * (at most every 5 minutes per title that some source answered).
+ */
+export const novelChapters = (mangaId: number, refresh: boolean) =>
+  invoke<NovelChapterList>("novel_chapters", { mangaId, refresh });
 
 export const novelChapterText = (mangaId: number, chapterId: string) =>
   invoke<NovelChapterText>("novel_chapter_text", { mangaId, chapterId });

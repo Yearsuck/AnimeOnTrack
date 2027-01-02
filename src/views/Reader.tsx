@@ -52,7 +52,8 @@ export interface ReaderProps {
   /** The chapter's sources, when there is more than one to pick from. */
   sources?: { id: string; label: string }[];
   sourceId?: string;
-  onPickSource?: (id: string) => void;
+  /** `page` and `count` are where the reader is in the copy on screen; 0 of 0 before it loads. */
+  onPickSource?: (id: string, page: number, count: number) => void;
   /** This copy gives no pages. Returns true when another one takes over. `page` is where the reader was. */
   onUnavailable?: (error: unknown, page: number, count: number) => boolean;
   /** The reader is close to the end: get the next chapter ready. */
@@ -763,7 +764,7 @@ function ChapterReader(props: ReaderProps) {
                       aria-pressed={source.id === props.sourceId}
                       onClick={() => {
                         setSettings(false);
-                        props.onPickSource?.(source.id);
+                        props.onPickSource?.(source.id, current, count ?? 0);
                       }}
                     >
                       {source.label}

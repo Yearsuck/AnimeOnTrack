@@ -391,18 +391,35 @@ pub async fn novel_set_source(
     Ok(())
 }
 
+/// A round for the title when `refresh` asks for one and none is throttled. A reload that
+/// follows a round's own event must pass `false`: a round nobody answered keeps no stamp,
+/// so it would start another one, forever.
+fn start_round(manga_id: i64, refresh: bool) -> Option<RefreshGuard> {
+    if refresh {
+        begin_refresh(manga_id)
+    } else {
+        None
+    }
+}
+
 /// The stored list, at once: per language the chapters of the first source that has any,
-/// one row per number, in reading order, languages in the reader's order. The sources are
-/// asked in the background (at most every 5 minutes per title); [`CHAPTERS_EVENT`] is
-/// emitted as each one answers.
+/// one row per number, in reading order, languages in the reader's order. With `refresh`
+/// the sources are asked in the background (at most every 5 minutes per title);
+/// [`CHAPTERS_EVENT`] is emitted as each one answers.
 #[tauri::command]
 pub async fn novel_chapters(
     app: AppHandle,
     state: State<'_, AppState>,
     manga_id: i64,
+    refresh: bool,
 ) -> Result<NovelChapterList, String> {
-    let manga = load_complete_novel(&state, manga_id).await?;
-    if let Some(guard) = begin_refresh(manga_id) {
+    // A reload never asks AniList either.
+    let manga = if refresh {
+        load_complete_novel(&state, manga_id).await?
+    } else {
+        load_novel(&state, manga_id)?
+    };
+    if let Some(guard) = start_round(manga_id, refresh) {
         tauri::async_runtime::spawn(refresh_all(app, manga, guard));
     }
     chapter_list(&state, manga_id)
@@ -666,6 +683,15 @@ mod tests {
             std::mem::forget(begin_refresh(9_100_000 + n));
         }
         assert!(LAST_REFRESH.lock().unwrap().len() <= MAX_STAMPS);
+    }
+
+    #[test]
+    fn a_reload_after_an_unanswered_round_starts_no_other() {
+        use Outcome::*;
+        let id = 9_000_002;
+        start_round(id, true).unwrap().finish(&[Skipped, Skipped, Skipped]);
+        assert!(start_round(id, false).is_none(), "the reload after the round's event");
+        assert!(start_round(id, true).is_some(), "Refresh still works");
     }
 
     #[test]

@@ -481,9 +481,14 @@ export default function App() {
       });
 
       if (!action) return;
-      if (!shortcutsReady(view)) {
+      if (!shortcutsReady(view, readingRef.current)) {
         // Ctrl K stays ours: the webview has its own use for it.
         if (action.kind === "quick") e.preventDefault();
+        // The readers keep their own Escape; this one comes from a screen still loading or failed.
+        if (action.kind === "escape" && readingRef.current) {
+          e.preventDefault();
+          closeReader();
+        }
         return;
       }
 
@@ -512,7 +517,7 @@ export default function App() {
           break;
         case "quick":
           e.preventDefault();
-          if (!tutorialOpenRef.current && !readingRef.current) {
+          if (!tutorialOpenRef.current) {
             setShortcutsOpen(false);
             setQuickOpen((prev) => !prev);
           }
@@ -540,7 +545,7 @@ export default function App() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [view, refreshing, shortcutsOpen, selected, catalogSection, closeSeries, kind, mangaId, mangaBack]);
+  }, [view, refreshing, shortcutsOpen, selected, catalogSection, closeSeries, kind, mangaId, mangaBack, closeReader]);
 
   const toastAdded = (report: LibraryImportReport) => setToast({ id: Date.now(), message: addedMessage(report, t) });
 
