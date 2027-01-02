@@ -170,9 +170,54 @@ fn only_app_windows<R: tauri::Runtime>(
     }
 }
 
+/// What the main window needs each time it is created.
+fn prepare_main_window(main_win: &tauri::WebviewWindow) {
+    window_fit::fit_window_to_work_area(main_win);
+    #[cfg(windows)]
+    idle_memory::watch(main_win);
+    #[cfg(target_os = "linux")]
+    viewer_guard::deny_downloads(main_win);
+}
+
+/// The app was launched again: its window comes to the front. It may have been closed while the
+/// player or a viewer window kept the process alive, and then it is created again.
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+    // Still starting: `setup` has the window on the way.
+    if app.try_state::<AppState>().is_none() {
+        return;
+    }
+    let app = app.clone();
+    // A build cannot be waited for on the main thread, where this runs.
+    std::thread::spawn(move || {
+        let builder_app = app.clone();
+        let built = window_build::build_window(&app, move || {
+            let config = builder_app.config().app.windows.first().ok_or_else(|| anyhow::anyhow!("no window configured"))?;
+            Ok(tauri::WebviewWindowBuilder::from_config(&builder_app, config)?.build()?)
+        });
+        match built {
+            Ok(win) => prepare_main_window(&win),
+            Err(e) => file_log::warn(&format!("could not open the main window again: {e}")),
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
+    #[cfg(desktop)]
+    ui_watchdog::wait_for_relaunching_parent();
+    let builder = tauri::Builder::default();
+    // First: a second launch ends here, before it resets the running downloads, deletes their
+    // `.part` files or opens the database that the first one is writing.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_main_window(app)));
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init());
     // Updater and process-restart exist only on desktop.
@@ -284,11 +329,7 @@ pub fn run() {
             // Adjust initial main-window size and position if it sits behind
             // the Windows taskbar or off-screen on the current display.
             if let Some(main_win) = app.get_webview_window("main") {
-                window_fit::fit_window_to_work_area(&main_win);
-                #[cfg(windows)]
-                idle_memory::watch(&main_win);
-                #[cfg(target_os = "linux")]
-                viewer_guard::deny_downloads(&main_win);
+                prepare_main_window(&main_win);
             }
 
             // Start the main-thread liveness watchdog. It posts a tiny

@@ -26,7 +26,8 @@
 //!    killed.
 //! 2. If the main thread is *still* silent after 60 s, the app relaunches
 //!    itself: a fresh copy of the process is spawned (detached, no waiting) and
-//!    the current process exits. The relaunch is bounded by a persisted
+//!    the current process exits; the copy starts up only once it has
+//!    (`wait_for_relaunching_parent`), or the single-instance lock would close it. The relaunch is bounded by a persisted
 //!    history (`hang-relaunch.marker`, one unix timestamp per line): at least
 //!    120 s apart and at most 2 in 10 minutes, so a stall that happens at
 //!    every start can never turn into an endless restart loop — later stalls
@@ -319,15 +320,40 @@ fn append_to_log(path: &std::path::Path, line: &str) {
     }
 }
 
+/// Set in the copy the watchdog starts: it waits for the process that started it to end.
+const AFTER_PARENT: &str = "AOT_AFTER_PARENT";
+
+/// The wait after the old process has ended, for what it left to let go: a second launch that was
+/// waiting for its answer holds the instance lock while it looks for the window, up to 1 s.
+const PARENT_SETTLE: Duration = Duration::from_millis(1500);
+
+/// A copy of the app with a pipe as its input, which ends when this process does.
+fn relaunch_command(exe: &std::path::Path) -> std::process::Command {
+    let mut command = std::process::Command::new(exe);
+    command.env(AFTER_PARENT, "1").stdin(std::process::Stdio::piped());
+    command
+}
+
+/// For the copy the watchdog starts, before anything else: the single-instance lock is still held
+/// by the process being replaced, and a copy that found it would close itself.
+pub(crate) fn wait_for_relaunching_parent() {
+    if std::env::var_os(AFTER_PARENT).is_none() {
+        return;
+    }
+    // Not handed on to a later restart of this copy, which has no such pipe.
+    std::env::remove_var(AFTER_PARENT);
+    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    std::thread::sleep(PARENT_SETTLE);
+}
+
 /// Spawn a fresh copy of the current executable and terminate this process.
 ///
 /// `std::process::Command` detaches on Windows because we call neither
 /// `.wait()` nor `.wait_with_output()` — the child process is created with
 /// its own process group and lives independently of the parent.
 fn spawn_and_exit() {
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = std::process::Command::new(exe).spawn();
-    }
+    // Kept until the exit: dropping it would close the pipe the copy waits on.
+    let _copy = std::env::current_exe().ok().and_then(|exe| relaunch_command(&exe).spawn().ok());
     std::process::exit(0);
 }
 
@@ -460,6 +486,38 @@ mod tests {
         // An unwritable location is an error, so the caller will not relaunch.
         assert!(record_relaunch(&dir.join("no-such-dir").join("marker"), 1).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ── relaunch ──────────────────────────────────────────────────────────────
+
+    /// The copy in the test below. Does nothing in a normal run.
+    #[test]
+    fn relaunched_copy() {
+        let Some(mark) = std::env::var_os("AOT_TEST_MARK") else { return };
+        wait_for_relaunching_parent();
+        std::fs::write(mark, b"started").unwrap();
+    }
+
+    /// Started at once, the copy would find the instance lock of the process that is ending, and
+    /// would close itself.
+    #[test]
+    fn a_relaunched_copy_starts_only_once_the_old_process_has_ended() {
+        let mark = std::env::temp_dir().join(format!("aot-relaunch-{}", std::process::id()));
+        let _ = std::fs::remove_file(&mark);
+        let mut copy = relaunch_command(&std::env::current_exe().unwrap())
+            .args(["--exact", "ui_watchdog::tests::relaunched_copy"])
+            .env("AOT_TEST_MARK", &mark)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // Held open, as by a process that has not ended yet.
+        let alive = copy.stdin.take();
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!mark.exists(), "the copy did not wait");
+        drop(alive);
+        assert!(copy.wait().unwrap().success());
+        assert!(mark.exists());
+        let _ = std::fs::remove_file(&mark);
     }
 
     // ── format_hang_line ──────────────────────────────────────────────────────

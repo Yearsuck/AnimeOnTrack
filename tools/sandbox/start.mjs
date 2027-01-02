@@ -30,11 +30,13 @@ const REAL_ID = 'com.animeontrack.app';
 const LINUX = process.platform === 'linux';
 const NAME = process.env.SANDBOX_NAME ?? '';
 const VITE_PORT = process.env.VITE_PORT ?? '1420';
+// The app runs once per identifier, which on Linux is held on the session bus: named sandboxes need their own.
+const INSTANCE_ID = LINUX && NAME ? `${SANDBOX_ID}-${NAME}` : SANDBOX_ID;
 const realHome = LINUX ? (process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share')) : process.env.APPDATA;
 if (!realHome) { console.error('APPDATA is not set.'); process.exit(1); }
 const dataHome = LINUX ? join(realHome, `aot-sandbox${NAME && `-${NAME}`}`) : realHome;
 
-const sandboxDir = join(dataHome, SANDBOX_ID);
+const sandboxDir = join(dataHome, INSTANCE_ID);
 const realDb = join(realHome, REAL_ID, 'animeontrack.sqlite');
 const sandboxDb = join(sandboxDir, 'animeontrack.sqlite');
 
@@ -94,7 +96,7 @@ const configPath = join(sandboxDir, 'tauri-sandbox-config.json');
 // Only the identifier is overridden: `$APPDATA` in the asset-protocol scope of tauri.conf.json already
 // resolves to <Roaming>/<identifier>, so the sandbox's covers dir is covered by the very same scope.
 writeFileSync(configPath, JSON.stringify({
-  identifier: SANDBOX_ID,
+  identifier: INSTANCE_ID,
   ...(VITE_PORT === '1420' ? {} : { build: { devUrl: `http://localhost:${VITE_PORT}`, beforeDevCommand: `npm run dev -- --port ${VITE_PORT}` } }),
 }));
 

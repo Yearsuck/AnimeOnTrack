@@ -60,6 +60,7 @@ if-addrs = "0.13"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "~2.14.1"
 tauri-plugin-process = "~2.4.0"
+tauri-plugin-single-instance = "~2.5.5"
 
 # Android-only: the scraper's backend there (an off-screen android.webkit.WebView driven
 # from Kotlin), since Android cannot open hidden windows. Local plugin crate.
