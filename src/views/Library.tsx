@@ -114,6 +114,11 @@ export function isAiring(it: LibraryItem): boolean {
   return it.series.is_airing;
 }
 
+/** The airing/finished filter, by the same notion of airing as the tabs (`isAiring`). */
+export function byAiring(items: LibraryItem[], filter: AiringFilter): LibraryItem[] {
+  return filter === "all" ? items : items.filter((it) => (filter === "airing") === isAiring(it));
+}
+
 export function effectiveTotal(it: LibraryItem): number {
   return Math.max(it.total_episodes, it.catalog_episodes ?? 0);
 }
@@ -535,13 +540,7 @@ export function Library({
   }, [items, debouncedQuery, typeFilter, genres, studioFilter]);
 
   // The airing/finished filter (under "Más filtros") applies to every tab.
-  const scoped = useMemo(
-    () =>
-      airingFilter === "all"
-        ? filtered
-        : filtered.filter((it) => (airingFilter === "airing") === it.series.is_airing),
-    [filtered, airingFilter]
-  );
+  const scoped = useMemo(() => byAiring(filtered, airingFilter), [filtered, airingFilter]);
 
   // Tab counts follow the other filters, so a tab never promises rows the
   // grid will not show.
