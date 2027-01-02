@@ -563,6 +563,19 @@ pub(crate) fn forget_deletion(db: &crate::db::Db, episode_id: i64) {
     }
 }
 
+/// Of the downloads cut off by closing the app, those to go on with: not one whose file was waiting
+/// to be deleted. Asked before `delete_due`, which forgets an episode with no file.
+pub(crate) fn still_wanted(db: &crate::db::Db, interrupted: Vec<i64>) -> Vec<i64> {
+    if !db.get_auto_delete_seen_downloads().unwrap_or(true) {
+        return interrupted;
+    }
+    let waiting = waiting(db);
+    interrupted
+        .into_iter()
+        .filter(|id| !(waiting.iter().any(|(marked, _)| marked == id) && db.get_episode(*id).is_ok_and(|e| e.seen)))
+        .collect()
+}
+
 /// Deletes what waits for `mark` or was left by an earlier one (`None`: all, at startup) and is still
 /// seen. Answers the episodes left without their file.
 fn delete_due(db: &crate::db::Db, mark: Option<u64>, dir: Option<&std::path::Path>) -> Vec<i64> {
@@ -778,6 +791,26 @@ mod tests {
         assert_eq!(delete_due(&db, None, Some(&root)), [files[1].0]);
         assert!(files[0].1.exists() && !files[1].1.exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_download_marked_seen_and_cut_off_is_not_started_again() {
+        let db = Db::open(":memory:").unwrap();
+        let src = db.upsert_source("s", "b", "animeytx").unwrap();
+        let sid = db.upsert_series(src, &series_stub()).unwrap();
+        let ids = insert_episodes(&db, sid, 3);
+        // Watched before and asked for again on purpose.
+        db.set_seen_cascade(sid, "1", true).unwrap();
+        for id in [ids[0], ids[1], ids[2]] {
+            db.set_download_status(id, "downloading", None).unwrap();
+        }
+        mark(&db, sid, "2", 1);
+        // The app closes here, and the next start does this in order.
+        let interrupted = db.clear_interrupted_downloads().unwrap();
+        assert_eq!(still_wanted(&db, interrupted.clone()), [ids[0], ids[2]]);
+        // With the setting off a marked episode keeps its file, so it goes on.
+        db.set_auto_delete_seen_downloads(false).unwrap();
+        assert_eq!(still_wanted(&db, interrupted.clone()), interrupted);
     }
 
     #[test]

@@ -16,3 +16,16 @@ export function isDownloadOver(event: Pick<DownloadEvent, "status">): boolean {
 export function isDownloading(groups: { episodes: Pick<Episode, "download_status">[] }[]): boolean {
   return groups.some((g) => g.episodes.some((e) => e.download_status === "downloading"));
 }
+
+/** Calls `reload` once for downloads that end together: stopping a whole queue ends them all at once. */
+export function onDownloadsEnd(reload: () => void): { event: (e: DownloadEvent) => void; stop: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    event: (e) => {
+      if (!isDownloadOver(e)) return;
+      clearTimeout(timer);
+      timer = setTimeout(reload, 150);
+    },
+    stop: () => clearTimeout(timer),
+  };
+}

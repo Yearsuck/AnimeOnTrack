@@ -48,20 +48,28 @@ fn leave(app: &AppHandle, next: Option<i64>) {
         let state = app.state::<AppState>();
         let downloads = app.path().app_data_dir().ok().map(|d| d.join("downloads"));
         let watched = state.with_db(|db| {
-            // Unmarked again in the meantime: it stays.
-            if left.delete {
-                let seen = db.get_episode(left.episode_id)?.seen;
-                // One that could not be deleted stays listed, to be tried again.
-                if !seen || !cleanup_downloads(db, &[left.episode_id], downloads.as_deref()).is_empty() {
-                    forget_deletion(db, left.episode_id);
-                }
-            }
-            Ok(db.watched_episode(left.episode_id)?)
+            let gone = if left.delete { delete_left(db, left.episode_id, downloads.as_deref())? } else { Vec::new() };
+            Ok((db.watched_episode(left.episode_id)?, gone))
         });
-        if let Some(WatchedEpisode { episode, .. }) = watched.ok().flatten().filter(|w| left.ask && w.asks) {
+        let (watched, gone) = watched.unwrap_or_default();
+        // The screens still show it as downloaded.
+        gone.into_iter().for_each(|id| super::download::announce_gone(&app, id));
+        if let Some(WatchedEpisode { episode, .. }) = watched.filter(|w| left.ask && w.asks) {
             let _ = app.emit("episode-finished", episode);
         }
     });
+}
+
+/// Deletes the file of the episode just left, if it still counts as watched. Answers what went.
+fn delete_left(db: &crate::db::Db, episode_id: i64, downloads: Option<&std::path::Path>) -> anyhow::Result<Vec<i64>> {
+    // Unmarked again in the meantime: it stays.
+    let seen = db.get_episode(episode_id)?.seen;
+    let gone = if seen { cleanup_downloads(db, &[episode_id], downloads) } else { Vec::new() };
+    // One that could not be deleted stays listed, to be tried again.
+    if !seen || !gone.is_empty() {
+        forget_deletion(db, episode_id);
+    }
+    Ok(gone)
 }
 
 /// WebView2 has no MPEG-TS (what a download in pieces leaves): on Windows it goes straight to the
@@ -258,5 +266,29 @@ mod tests {
         assert_eq!(hold(vec![1, 2]), [1]);
         assert!(OPEN.lock_or_recover().unwrap().delete);
         *OPEN.lock_or_recover() = None;
+    }
+
+    #[test]
+    fn leaving_an_episode_answers_the_file_it_deleted() {
+        let file = std::env::temp_dir().join(format!("aot-left-{}.mp4", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let source = db.upsert_source("s", "b", "animeytx").unwrap();
+        let series = crate::models::Series {
+            id: 0, slug: "t".into(), title: "T".into(), url: "u1".into(), cover_url: None, is_airing: false,
+            followed: true, next_episode_at: None, site_episode_count: None, next_episode_estimated: false,
+        };
+        let series_id = db.upsert_series(source, &series).unwrap();
+        let episode = crate::models::Episode {
+            id: 0, series_id, number: "1".into(), title: None, url: "u/1".into(),
+            released_at: None, seen: false, download_path: None, download_status: None,
+        };
+        let id = db.insert_episode(&episode).unwrap().0;
+        db.set_download_status(id, "downloaded", Some(&file.to_string_lossy())).unwrap();
+
+        assert!(delete_left(&db, id, None).unwrap().is_empty(), "not seen: it stays");
+        db.set_seen_cascade(series_id, "1", true).unwrap();
+        assert_eq!(delete_left(&db, id, None).unwrap(), [id]);
+        assert!(!file.exists());
     }
 }

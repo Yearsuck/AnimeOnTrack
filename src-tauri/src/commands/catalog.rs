@@ -424,6 +424,11 @@ pub fn should_refresh_catalog_status(last_at: Option<&str>, now: chrono::DateTim
     }
 }
 
+/// The status refresh is background catalog sync: not on metered data without the opt-in.
+fn status_refresh_due(may_use_network: bool, last_at: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> bool {
+    may_use_network && should_refresh_catalog_status(last_at, now)
+}
+
 /// Keep AniList catalog `status` fresh for shows the user cares about (airing,
 /// releasing, or recently finished). Batches candidate ids (from `db.stale_status_ids()`)
 /// through AniList's GraphQL API, preserving existing `sort_order`, with ~2100ms
@@ -432,7 +437,7 @@ pub fn should_refresh_catalog_status(last_at: Option<&str>, now: chrono::DateTim
 /// `sync_status_from_catalog()` so linked series have their `is_airing`
 /// flag corrected when AniList reports them as finished.
 #[tauri::command]
-pub async fn refresh_catalog_status(state: State<'_, AppState>) -> Result<Option<i64>, String> {
+pub async fn refresh_catalog_status(app: AppHandle, state: State<'_, AppState>) -> Result<Option<i64>, String> {
     static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return Ok(None);
@@ -442,7 +447,8 @@ pub async fn refresh_catalog_status(state: State<'_, AppState>) -> Result<Option
     const PACED_SLEEP: std::time::Duration = std::time::Duration::from_millis(2100);
 
     let last_at = state.with_db(|db| Ok(db.get_setting("catalog_status_refreshed_at")?))?;
-    if !should_refresh_catalog_status(last_at.as_deref(), chrono::Utc::now()) {
+    let may_use_network = crate::metered_data::should_run_background_heavy_work(&app);
+    if !status_refresh_due(may_use_network, last_at.as_deref(), chrono::Utc::now()) {
         return Ok(None);
     }
     // The throttle timestamp is written only after a full pass, so a failing
@@ -458,6 +464,11 @@ pub async fn refresh_catalog_status(state: State<'_, AppState>) -> Result<Option
     let mut done = 0i64;
     let _quiet = QuietJob(&state);
     for batch in stale_ids.chunks(crate::anilist::MAX_IDS_PER_REQUEST * crate::anilist::PAGES_PER_REQUEST as usize) {
+        // Re-checked per batch, as in the backfill. No timestamp is written, so the rest stays due.
+        if !crate::metered_data::should_run_background_heavy_work(&app) {
+            state.with_db(|db| Ok(db.sync_status_from_catalog()?))?;
+            return Ok(Some(done));
+        }
         let started = std::time::Instant::now();
         let fetched = crate::anilist::fetch_by_ids_multi(batch).await.map_err(|e| e.to_string())?;
         state.with_db(|db| {
@@ -899,6 +910,13 @@ mod auto_sync_tests {
 mod status_refresh_tests {
     use super::should_refresh_catalog_status;
     use chrono::{Duration, Utc};
+
+    #[test]
+    fn no_status_refresh_on_metered_data_without_the_opt_in() {
+        let now = chrono::Utc::now();
+        assert!(super::status_refresh_due(true, None, now));
+        assert!(!super::status_refresh_due(false, None, now));
+    }
 
     #[test]
     fn never_refreshed_should_run() {

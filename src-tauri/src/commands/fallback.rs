@@ -27,7 +27,7 @@ pub(crate) fn decide_show_miss(outcomes: &[SiteOutcome]) -> bool {
 pub fn spawn_episode_fallback(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = run_episode_fallback(app).await {
-            eprintln!("[fallback] episode fallback failed: {e}");
+            crate::file_log::warn(&format!("[fallback] episode fallback failed: {e}"));
         }
     });
 }
@@ -356,7 +356,7 @@ async fn find_on_site(
                     Ok(status.as_deref() == Some("RELEASING") || status.as_deref() == Some("HIATUS"))
                 })
                 .unwrap_or_else(|e| {
-                    eprintln!("[fallback] releasing-status lookup skipped: {e}");
+                    crate::file_log::warn(&format!("[fallback] releasing-status lookup skipped: {e}"));
                     false
                 })
         } else { false };
@@ -380,7 +380,7 @@ async fn find_on_site(
             Ok(Ok(res)) => res,
             Ok(Err(_)) => return SiteOutcome::TransientError,
             Err(e) => {
-                eprintln!("[fallback] resolver DB step skipped: {e}");
+                crate::file_log::warn(&format!("[fallback] resolver DB step skipped: {e}"));
                 return SiteOutcome::TransientError;
             }
         };
@@ -399,7 +399,7 @@ async fn find_on_site(
                 let _ = db.sync_seen_progress_across_sites();
                 Ok(())
             }) {
-                eprintln!("[fallback] carried-seen step skipped: {e}");
+                crate::file_log::warn(&format!("[fallback] carried-seen step skipped: {e}"));
             }
             return SiteOutcome::FoundEpisodes;
         }

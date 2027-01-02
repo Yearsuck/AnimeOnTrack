@@ -17,15 +17,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-/// Up to two episode transfers may run concurrently when they target distinct
-/// CDN hosts; `HOST_GATE` below serialises transfers that hit the same host so
-/// parallel multi-hundred-MB downloads from one mirror never throttle each other.
-static SLOT: LazyLock<Arc<tokio::sync::Semaphore>> =
-    LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
-/// Per-host serialisation gate paired with `SLOT(2)`: two downloads from the
-/// same CDN host never run simultaneously (the second waits until the first
-/// finishes its network transfer, before post-download Defender scanning).
-static HOST_GATE: LazyLock<HostGate> = LazyLock::new(HostGate::default);
+/// Up to two episode downloads work at once, and their transfers run concurrently when they target
+/// distinct CDN hosts: the host gate serialises those of the same host, so that parallel
+/// multi-hundred-MB downloads from one mirror never throttle each other (the second waits until the
+/// first finishes its network transfer, before post-download Defender scanning).
+static QUEUE: LazyLock<Queue> = LazyLock::new(Queue::new);
 
 #[derive(Default)]
 struct HostGate {
@@ -48,6 +44,57 @@ impl HostGate {
     ) -> Result<tokio::sync::OwnedSemaphorePermit, DlError> {
         let sem = self.semaphore_for(host);
         acquire_permit_or_cancel(sem, cancel).await
+    }
+}
+
+/// Who goes next: a slot to work in, then the host's gate to transfer.
+struct Queue {
+    slots: Arc<tokio::sync::Semaphore>,
+    /// One new claim at a time waits for a slot, so that a download coming back for its own is at
+    /// most second in line and not behind the whole list.
+    door: Arc<tokio::sync::Semaphore>,
+    /// The one download that may wait for its host without a slot. With no limit, a long list on
+    /// one host would have all its episodes searched at once.
+    parked: Arc<tokio::sync::Semaphore>,
+    hosts: HostGate,
+}
+
+impl Queue {
+    fn new() -> Self {
+        let semaphore = |permits| Arc::new(tokio::sync::Semaphore::new(permits));
+        Queue { slots: semaphore(2), door: semaphore(1), parked: semaphore(1), hosts: HostGate::default() }
+    }
+
+    async fn slot(&self, cancel: &AtomicBool) -> Result<tokio::sync::OwnedSemaphorePermit, DlError> {
+        let _door = acquire_permit_or_cancel(self.door.clone(), cancel).await?;
+        acquire_permit_or_cancel(self.slots.clone(), cancel).await
+    }
+
+    /// The host's gate, for a download that holds a slot, and holds one again on return. While the
+    /// gate is busy the slot goes to another download. It is never waited for with the gate in
+    /// hand: whoever holds the slots may be waiting for that gate.
+    async fn host(
+        &self,
+        host: &str,
+        slot: &mut Option<tokio::sync::OwnedSemaphorePermit>,
+        cancel: &AtomicBool,
+        waiting: impl FnOnce(),
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, DlError> {
+        if let Ok(gate) = self.hosts.semaphore_for(host).try_acquire_owned() {
+            return Ok(gate);
+        }
+        waiting();
+        if let Ok(_parked) = self.parked.clone().try_acquire_owned() {
+            *slot = None;
+            let gate = self.hosts.acquire(host, cancel).await?;
+            if let Ok(free) = self.slots.clone().try_acquire_owned() {
+                *slot = Some(free);
+                return Ok(gate);
+            }
+            drop(gate);
+            *slot = Some(acquire_permit_or_cancel(self.slots.clone(), cancel).await?);
+        }
+        self.hosts.acquire(host, cancel).await
     }
 }
 
@@ -153,7 +200,16 @@ const SECOND_ROUND_AFTER: Duration = Duration::from_secs(90);
 
 /// Whether trying again in a while may work: a busy or unreachable host, not a deleted file.
 fn may_pass(error: &str) -> bool {
-    ["HTTP 429", "HTTP 5", "error sending request", "stalled", "ended early", "limit was reached"]
+    [
+        "HTTP 429",
+        "HTTP 5",
+        "error sending request",
+        // What reqwest says when the connection drops in the middle of a body.
+        "error decoding response body",
+        "stalled",
+        "ended early",
+        "limit was reached",
+    ]
         .iter()
         .any(|sign| error.contains(sign))
 }
@@ -266,7 +322,7 @@ fn ends_it_all(e: &DlError) -> bool {
 }
 
 pub(super) async fn run_download(app: &AppHandle, episode_id: i64, cancel: &Arc<AtomicBool>) -> Result<String, DlError> {
-    let slot = Some(acquire_permit_or_cancel(SLOT.clone(), cancel).await?);
+    let slot = Some(QUEUE.slot(cancel).await?);
     // Queued on Wi-Fi, started later: the network may be metered by now.
     if !crate::metered_data::should_run_background_heavy_work(app) {
         return Err(DlError::Metered);
@@ -342,7 +398,7 @@ impl Run {
     async fn hold_slot(&mut self) -> Result<(), DlError> {
         if self.slot.is_none() {
             self.stage(Stage::Queued, None);
-            self.slot = Some(acquire_permit_or_cancel(SLOT.clone(), &self.cancel).await?);
+            self.slot = Some(QUEUE.slot(&self.cancel).await?);
         }
         Ok(())
     }
@@ -444,7 +500,8 @@ impl Run {
 
     async fn transfer(&mut self, media: &Media) -> Result<String, DlError> {
         self.hold_slot().await?;
-        let host_permit = HOST_GATE.acquire(&host_key_for_media(media), &self.cancel).await?;
+        let queued = || note(&self.app, self.episode_id, &self.cancel, Stage::Queued, None);
+        let host_permit = QUEUE.host(&host_key_for_media(media), &mut self.slot, &self.cancel, queued).await?;
         // After the waits, right before the bytes: also stops a fallback to another
         // source when the transfer failed because Wi-Fi dropped.
         if !crate::metered_data::should_run_background_heavy_work(&self.app) {
@@ -987,7 +1044,7 @@ mod tests {
 
     #[test]
     fn a_second_round_is_for_what_may_pass() {
-        for e in ["HTTP 503 Service Unavailable", "the transfer stalled", "error sending request for url (x)", "Mega's limit was reached, try later"] {
+        for e in ["HTTP 503 Service Unavailable", "the transfer stalled", "error sending request for url (x)", "Mega's limit was reached, try later", "network error: error decoding response body"] {
             assert!(may_pass(e), "{e}");
         }
         for e in ["HTTP 404 Not Found", "show not found", "no downloadable file", "the file is no longer there"] {
@@ -1281,6 +1338,51 @@ mod tests {
     }
 
     type BoxProbe<T, E> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, E>> + Send>>;
+
+    #[test]
+    fn a_download_waiting_for_its_host_leaves_its_slot_to_another() {
+        tauri::async_runtime::block_on(async {
+            let queue = Arc::new(Queue::new());
+            let cancel = Arc::new(AtomicBool::new(false));
+            // The first one transfers from the host and the second finds it busy.
+            let first = (queue.slot(&cancel).await.unwrap(), queue.hosts.acquire("a", &cancel).await.unwrap());
+            let mut slot = Some(queue.slot(&cancel).await.unwrap());
+            let (q, c) = (queue.clone(), cancel.clone());
+            let second = tauri::async_runtime::spawn(async move {
+                let gate = q.host("a", &mut slot, &c, || {}).await.unwrap();
+                (gate, slot)
+            });
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(queue.slots.available_permits(), 1, "the third cannot start");
+            let third = queue.slot(&cancel).await.unwrap();
+            drop(first);
+            let (_gate, slot) = second.await.unwrap();
+            assert!(slot.is_some(), "a transfer holds a slot");
+            drop(third);
+        });
+    }
+
+    #[test]
+    fn only_one_download_waits_for_a_host_without_a_slot() {
+        tauri::async_runtime::block_on(async {
+            let queue = Arc::new(Queue::new());
+            let cancel = Arc::new(AtomicBool::new(false));
+            let _busy = queue.hosts.acquire("a", &cancel).await.unwrap();
+            let waiter = || {
+                let (q, c) = (queue.clone(), cancel.clone());
+                tauri::async_runtime::spawn(async move {
+                    let mut slot = Some(q.slot(&c).await.unwrap());
+                    q.host("a", &mut slot, &c, || {}).await.map(|_| ())
+                })
+            };
+            // Without the limit a long list of one host's episodes would all be searched at once.
+            let (second, third) = (waiter(), waiter());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(queue.slots.available_permits(), 1);
+            cancel.store(true, Ordering::SeqCst);
+            assert!(second.await.unwrap().is_err() && third.await.unwrap().is_err());
+        });
+    }
 
     #[tokio::test]
     async fn host_gate_serialises_same_host_and_allows_different_hosts() {

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { isDownloadOver, isDownloading } from "./downloadEvents";
+import { describe, expect, it, vi } from "vitest";
+import { isDownloadOver, isDownloading, onDownloadsEnd } from "./downloadEvents";
 
 describe("isDownloadOver", () => {
   it("is false for the progress of a running download", () => {
@@ -19,5 +19,24 @@ describe("isDownloading", () => {
     expect(isDownloading([done])).toBe(false);
     expect(isDownloading([done, { episodes: [{ download_status: "downloading" as const }] }])).toBe(true);
     expect(isDownloading([])).toBe(false);
+  });
+});
+
+describe("onDownloadsEnd", () => {
+  const end = { episode_id: 1, status: "cancelled" as const, percent: null };
+
+  it("reads once for many downloads ending together, and not after it is stopped", () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    const ends = onDownloadsEnd(reload);
+    for (let i = 0; i < 20; i++) ends.event(end);
+    ends.event({ ...end, status: "downloading" });
+    vi.runAllTimers();
+    expect(reload).toHaveBeenCalledTimes(1);
+    ends.event(end);
+    ends.stop();
+    vi.runAllTimers();
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 });

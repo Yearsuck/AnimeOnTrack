@@ -36,7 +36,7 @@ import { aniListTarget, seasonOf, sitePageUrl } from "../lib/anilistLinks";
 import { isUnlinkedCatalogRow } from "../lib/catalogLink";
 import { WatchStateChips } from "../components/WatchStateChips";
 import { DownloadBar, DownloadControl, DownloadIcon, downloadRowClass } from "../components/downloads/DownloadControl";
-import { isDownloadOver, type DownloadEvent } from "../lib/downloadEvents";
+import { onDownloadsEnd, type DownloadEvent } from "../lib/downloadEvents";
 import { useEpisodeDownload } from "../lib/episodeDownloads";
 import { DownloadPanel } from "../components/downloads/DownloadPanel";
 import { summarizeDownloads } from "../lib/downloadSummary";
@@ -326,11 +326,13 @@ export function SeriesDetail({
   // Each episode shows how its own download goes; the list is read again when one ends.
   useEffect(() => {
     let cancelled = false;
+    const ends = onDownloadsEnd(() => load().catch(() => {}));
     const unlisten = listen<DownloadEvent>("download-progress", ({ payload }) => {
-      if (!cancelled && isDownloadOver(payload)) load().catch(() => {});
+      if (!cancelled) ends.event(payload);
     });
     return () => {
       cancelled = true;
+      ends.stop();
       unlisten.then((off) => off()).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

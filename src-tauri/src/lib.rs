@@ -95,7 +95,7 @@ fn migrate_legacy_app_data(new_dir: &std::path::Path) {
         Ok(bytes) => eprintln!("[migrate] carried {bytes} bytes over from {LEGACY_APP_DATA_DIR}"),
         // Non-fatal: the app still opens, just with an empty library, and
         // the legacy file is still sitting there to retry or recover from.
-        Err(e) => eprintln!("[migrate] could not carry over the legacy database: {e}"),
+        Err(e) => file_log::warn(&format!("[migrate] could not carry over the legacy database: {e}")),
     }
 }
 
@@ -170,9 +170,54 @@ fn only_app_windows<R: tauri::Runtime>(
     }
 }
 
+/// What the main window needs each time it is created.
+fn prepare_main_window(main_win: &tauri::WebviewWindow) {
+    window_fit::fit_window_to_work_area(main_win);
+    #[cfg(windows)]
+    idle_memory::watch(main_win);
+    #[cfg(target_os = "linux")]
+    viewer_guard::deny_downloads(main_win);
+}
+
+/// The app was launched again: its window comes to the front. It may have been closed while the
+/// player or a viewer window kept the process alive, and then it is created again.
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+    // Still starting: `setup` has the window on the way.
+    if app.try_state::<AppState>().is_none() {
+        return;
+    }
+    let app = app.clone();
+    // A build cannot be waited for on the main thread, where this runs.
+    std::thread::spawn(move || {
+        let builder_app = app.clone();
+        let built = window_build::build_window(&app, move || {
+            let config = builder_app.config().app.windows.first().ok_or_else(|| anyhow::anyhow!("no window configured"))?;
+            Ok(tauri::WebviewWindowBuilder::from_config(&builder_app, config)?.build()?)
+        });
+        match built {
+            Ok(win) => prepare_main_window(&win),
+            Err(e) => file_log::warn(&format!("could not open the main window again: {e}")),
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
+    #[cfg(desktop)]
+    ui_watchdog::wait_for_relaunching_parent();
+    let builder = tauri::Builder::default();
+    // First: a second launch ends here, before it resets the running downloads, deletes their
+    // `.part` files or opens the database that the first one is writing.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_main_window(app)));
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init());
     // Updater and process-restart exist only on desktop.
@@ -284,11 +329,7 @@ pub fn run() {
             // Adjust initial main-window size and position if it sits behind
             // the Windows taskbar or off-screen on the current display.
             if let Some(main_win) = app.get_webview_window("main") {
-                window_fit::fit_window_to_work_area(&main_win);
-                #[cfg(windows)]
-                idle_memory::watch(&main_win);
-                #[cfg(target_os = "linux")]
-                viewer_guard::deny_downloads(&main_win);
+                prepare_main_window(&main_win);
             }
 
             // Start the main-thread liveness watchdog. It posts a tiny
@@ -322,6 +363,11 @@ pub fn run() {
             commands::spawn_pairing(app.handle().clone());
             anizip::spawn_sync(app.handle().clone());
             commands::spawn_reading_downloads(app.handle().clone());
+            // Asked before the line below drops them from what waits.
+            let interrupted = app
+                .state::<AppState>()
+                .with_db(|db| Ok(commands::still_wanted(db, interrupted)))
+                .unwrap_or_default();
             // Seen episodes whose files were still waiting for the Undo to pass.
             commands::delete_marked_downloads(app.handle(), None);
             commands::resume_downloads(app.handle().clone(), interrupted);
@@ -548,5 +594,26 @@ mod rendering_tests {
         assert!(!with("WEBKIT_DISABLE_DMABUF_RENDERER", "0"));
         assert!(!with("WEBKIT_DISABLE_DMABUF_RENDERER", ""));
         assert!(!with("OTHER", "1"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A release build has no console: what is not in `aot.log` is lost.
+    #[test]
+    fn a_failed_legacy_copy_is_written_to_the_log() {
+        let root = std::env::temp_dir().join(format!("aot-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // A folder where the old database should be: it exists and cannot be copied.
+        std::fs::create_dir_all(root.join(LEGACY_APP_DATA_DIR).join("animeontrack.sqlite")).unwrap();
+        std::fs::create_dir_all(root.join("new")).unwrap();
+        // The one test that starts the log, which is global: other tests may add lines to it.
+        file_log::init(&root);
+        migrate_legacy_app_data(&root.join("new"));
+        let log = std::fs::read_to_string(root.join("aot.log")).unwrap_or_default();
+        assert!(log.contains("WARN [migrate] could not carry over"), "{log}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
