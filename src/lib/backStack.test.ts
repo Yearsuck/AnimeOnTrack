@@ -39,7 +39,10 @@ function fakeHistory(initialState: unknown = null, goDelayMs = 0) {
   };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 5));
+// Several turns: a traversal is a chain of timers, and on a busy computer they come late.
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 2));
+};
 
 describe("backStack", () => {
   it("pushes one history entry per open layer and none for an empty stack", async () => {
