@@ -985,17 +985,20 @@ impl Db {
     /// The followed, still unseen episode at `url` and the one after it on the same site.
     /// `window` is left empty for the caller.
     pub fn finished_episode(&self, url: &str) -> Result<Option<crate::watch_progress::FinishedEpisode>> {
-        let id: Option<i64> = self
+        // Whose address it is comes first (the slug it names, as in `canonical_episode_at`): filtering
+        // on seen and followed before that asks about another show when the right one is seen.
+        let owner: Option<(i64, bool)> = self
             .conn
             .query_row(
-                "SELECT e.id FROM episodes e JOIN series s ON s.id = e.series_id
-                 WHERE e.url = ?1 AND e.seen = 0 AND s.followed = 1
-                 ORDER BY e.id LIMIT 1",
+                "SELECT e.id, e.seen = 0 AND s.followed = 1 AS asks
+                 FROM episodes e JOIN series s ON s.id = e.series_id
+                 WHERE e.url = ?1
+                 ORDER BY (instr(e.url, s.slug) > 0) * length(s.slug) DESC, asks DESC, e.id LIMIT 1",
                 [url],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let Some(id) = id else { return Ok(None) };
+        let Some((id, true)) = owner else { return Ok(None) };
         Ok(self.watched_episode(id)?.map(|w| w.episode))
     }
 
@@ -1226,7 +1229,13 @@ impl Db {
     pub fn same_episode_elsewhere(&self, url: &str) -> Result<Vec<String>> {
         let id: Option<i64> = self
             .conn
-            .query_row("SELECT id FROM episodes WHERE url = ?1 ORDER BY id LIMIT 1", [url], |r| r.get(0))
+            .query_row(
+                "SELECT e.id FROM episodes e JOIN series s ON s.id = e.series_id
+                 WHERE e.url = ?1
+                 ORDER BY (instr(e.url, s.slug) > 0) * length(s.slug) DESC, e.id LIMIT 1",
+                [url],
+                |r| r.get(0),
+            )
             .optional()?;
         let Some(id) = id else { return Ok(Vec::new()) };
         Ok(self.sibling_episodes(id)?.into_iter().map(|s| s.url).collect())

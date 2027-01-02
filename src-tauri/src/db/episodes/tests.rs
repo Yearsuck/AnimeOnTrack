@@ -1965,3 +1965,35 @@ fn a_refresh_with_nothing_new_rewrites_no_episode_and_finds_them_by_number() {
         .unwrap();
     assert!(plan.contains("idx_episodes_series_number"), "{plan}");
 }
+
+#[test]
+fn an_address_stored_under_two_rows_belongs_to_the_one_whose_slug_it_names() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a.example", "animeflv").unwrap();
+    let url = "https://a.example/show-2/1";
+    let row = |slug: &str| {
+        let sid = db.upsert_series(src, &crate::db::test_support::mk_airing(slug, slug, None)).unwrap();
+        db.set_followed(sid, true).unwrap();
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: "1".into(), title: None,
+            url: url.into(), released_at: None, seen: false, download_path: None, download_status: None,
+        }).unwrap();
+        sid
+    };
+    // The wrong row first, so it has the lower id.
+    let wrong = row("show");
+    let right = row("show-2");
+
+    assert_eq!(db.finished_episode(url).unwrap().unwrap().series_id, right);
+    db.set_seen_cascade(right, "1", true).unwrap();
+    assert!(db.finished_episode(url).unwrap().is_none(), "seen already: nothing to ask about {wrong}");
+
+    // The other sites' addresses are those of the right show too.
+    let other = db.upsert_source("B", "https://b.example", "tioanime").unwrap();
+    let twin = db.upsert_series(other, &crate::db::test_support::mk_airing("show-2", "show-2", None)).unwrap();
+    db.insert_episode(&crate::models::Episode {
+        id: 0, series_id: twin, number: "1".into(), title: None,
+        url: "https://b.example/1".into(), released_at: None, seen: false, download_path: None, download_status: None,
+    }).unwrap();
+    assert_eq!(db.same_episode_elsewhere(url).unwrap(), ["https://b.example/1"]);
+}
