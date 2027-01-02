@@ -127,6 +127,19 @@ pub struct ShowState {
     pub dates: WatchDates,
 }
 
+impl ShowState {
+    /// True when any field holds something the user decided.
+    pub fn holds_decision(&self) -> bool {
+        self.followed
+            || self.watched
+            || self.backlog.is_some()
+            || self.watermark > 1e-9
+            || self.status.is_some()
+            || self.score.is_some()
+            || self.note.as_deref().is_some_and(|n| !n.is_empty())
+    }
+}
+
 /// What this device remembers about one key from its last successful sync:
 /// the record as it was published (`merged`) and this device's own state right
 /// after applying it (`observed`). A local change is "current state differs from

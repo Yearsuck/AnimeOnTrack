@@ -50,6 +50,11 @@ pub trait SyncRemote {
     /// etag is still that one. `None`: create; fail with `Conflict` if it already exists.
     /// Returns the new etag.
     async fn put(&self, bytes: &[u8], if_match: Option<&str>) -> Result<String, RemoteError>;
+    /// Which document the last `get` or `put` reached, when the place can change under the same
+    /// transport (another Drive account). `None`: it cannot, or there is no document.
+    fn identity(&self) -> Option<String> {
+        None
+    }
 }
 
 pub struct LocalFolderRemote {

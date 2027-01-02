@@ -257,8 +257,17 @@ fn build_manga(
         }
     }
     let mut seen_ids = BTreeSet::new();
+    let logged: BTreeSet<i64> = novel_log.keys().copied().collect();
     rows.into_iter()
-        .filter(|m| m.followed || read.contains_key(&m.id))
+        // Unfollowing only clears the flag: what the user wrote or counted is still theirs.
+        .filter(|m| {
+            m.followed
+                || read.contains_key(&m.id)
+                || m.user_score.is_some()
+                || m.user_note.is_some()
+                || m.novel_read.unwrap_or(0) > 0
+                || logged.contains(&m.id)
+        })
         .filter(|m| seen_ids.insert(m.anilist_id))
         .map(|m| {
             let (hi, at) = read.get(&m.id).cloned().unwrap_or((0.0, None));
@@ -365,6 +374,24 @@ mod tests {
         assert_eq!((plain.novel_read, plain.novel_volumes), (None, None));
         let json = crate::library_export::render_json(&lib, "t").unwrap().0;
         assert!(json.contains("novel_read") && json.matches("novel_read").count() == 1);
+    }
+
+    #[test]
+    fn an_unfollowed_manga_with_a_score_note_or_novel_progress_is_exported() {
+        let db = Db::open(":memory:").unwrap();
+        let ids: Vec<i64> = (1..=5).map(|n| novel(&db, n, "NOVEL")).collect();
+        for id in &ids {
+            db.set_manga_followed(*id, false).unwrap();
+        }
+        db.conn.execute("UPDATE manga SET user_score=8 WHERE id=?1", [ids[0]]).unwrap();
+        db.conn.execute("UPDATE manga SET user_note='good' WHERE id=?1", [ids[1]]).unwrap();
+        db.conn.execute("UPDATE manga SET novel_read=5 WHERE id=?1", [ids[2]]).unwrap();
+        db.conn
+            .execute("INSERT INTO manga_novel_log (manga_id, at, delta) VALUES (?1, '2026-01-01 00:00:00', 1)", [ids[3]])
+            .unwrap();
+        let mut got: Vec<i64> = db.export_library().unwrap().manga.iter().map(|m| m.anilist_id).collect();
+        got.sort();
+        assert_eq!(got, vec![1, 2, 3, 4], "only the untouched one stays out");
     }
 
     #[test]

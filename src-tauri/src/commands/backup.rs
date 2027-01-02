@@ -21,14 +21,27 @@ pub(crate) fn connected_token(db: &crate::db::Db) -> Option<String> {
 /// succeed again. Only ever called for `invalid_grant` — a network blip or a
 /// Drive outage must not cost the user their connection.
 ///
-/// `gdrive_file_id` is deliberately left alone: it names a file in the user's
-/// Drive that is still there, and keeping it means reconnecting the same
-/// account updates that backup instead of creating a second one.
+/// `gdrive_file_id` is deliberately left alone: reconnecting the same account
+/// updates that backup instead of creating a second one. For another account,
+/// `live_file_id` finds out it is not there.
 fn forget_rejected_grant(state: &AppState) {
     let _ = state.with_db(|db| {
         db.delete_setting("gdrive_refresh_token").ok();
         Ok(())
     });
+}
+
+/// The remembered file while Drive still has it. Deleted there, or of another account, the id is
+/// forgotten so the backup is looked up by name again instead of failing for ever.
+pub(crate) async fn live_file_id(state: &AppState, token: &str, known: Option<String>) -> Result<Option<String>, String> {
+    let Some(id) = known else { return Ok(None) };
+    match backup::drive::get_metadata(token, &id).await {
+        Err(e) if backup::drive::is_file_gone(&e) => {
+            state.with_db(|db| Ok(backup::drive::forget_gone_file(db, &id)?))?;
+            Ok(None)
+        }
+        _ => Ok(Some(id)),
+    }
 }
 
 /// `backup::access_token`, plus the cleanup that turns a permanently-dead
@@ -138,9 +151,25 @@ pub async fn disconnect_drive(state: State<'_, AppState>) -> Result<BackupStatus
     backup_status(state).await
 }
 
+/// Claim `backup_running` for a backup the user asked for, waiting for the one already uploading:
+/// two first backups at once would each create a file in Drive.
+async fn claim_backup(running: &std::sync::atomic::AtomicBool) -> Result<crate::commands::follow::RunningGuard<'_>, String> {
+    // An upload gives up after `drive::TRANSFER_TIMEOUT` (10 min), so this outlasts one.
+    for _ in 0..9000 {
+        if !running.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Ok(crate::commands::follow::RunningGuard(running));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Err("A backup is already running".to_string())
+}
+
 #[tauri::command]
 pub async fn backup_now(app: AppHandle, state: State<'_, AppState>) -> Result<BackupStatus, String> {
-    upload_backup(&app, &state, true).await?;
+    {
+        let _alone = claim_backup(&state.backup_running).await?;
+        upload_backup(&app, &state, true).await?;
+    }
     backup_status(state).await
 }
 
@@ -170,6 +199,7 @@ async fn upload_backup(app: &AppHandle, state: &AppState, asked: bool) -> Result
     })?;
     let token = access_token_or_disconnect(state, &client, &refresh).await?;
     let (known, last) = state.with_db(|db| Ok((db.get_setting("gdrive_file_id")?, db.get_setting("gdrive_last_file_id")?)))?;
+    let known = live_file_id(state, &token, known).await?;
     // Same reason as `restore_latest`: without the by-name lookup, backing up
     // from a second machine (or after a restore, which replaces the settings
     // table with the snapshot's) would upload a *second* file into
@@ -295,6 +325,20 @@ mod tests {
 
     use crate::commands::follow::RunningGuard;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_backup_asked_for_waits_for_the_one_that_is_running() {
+        tauri::async_runtime::block_on(async {
+            let running = AtomicBool::new(true);
+            let wait = std::time::Duration::from_millis(300);
+            assert!(tokio::time::timeout(wait, super::claim_backup(&running)).await.is_err(), "ran beside it");
+            running.store(false, Ordering::SeqCst);
+            let claimed = super::claim_backup(&running).await.unwrap();
+            assert!(running.load(Ordering::SeqCst), "the automatic one must see it taken");
+            drop(claimed);
+            assert!(!running.load(Ordering::SeqCst));
+        });
+    }
 
     /// The concurrency guard `auto_backup_if_due` now claims at its top.
     ///

@@ -18,6 +18,10 @@ on:
     branches: [main, develop]
     paths-ignore: ["**.md"]
 
+# The jobs only read the code.
+permissions:
+  contents: read
+
 # Cancel an in-progress run when a newer commit is pushed to the same ref.
 concurrency:
   group: ci-${{ github.ref }}
@@ -41,6 +45,8 @@ jobs:
         check: [clippy, test]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # The runner image brings a recent stable Rust with clippy. Installing the very
       # latest over it took 20 to 25 s on Windows.
@@ -87,6 +93,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

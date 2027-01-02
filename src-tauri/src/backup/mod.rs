@@ -62,7 +62,7 @@ pub fn validate_restore_bytes(bytes: &[u8]) -> Result<(), String> {
 /// to fail in: one redundant upload beats never uploading again.
 pub fn signature_string(c: crate::db::SignatureCounts) -> String {
     format!(
-        "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
         c.series,
         c.episodes,
         c.max_episode_id,
@@ -74,6 +74,7 @@ pub fn signature_string(c: crate::db::SignatureCounts) -> String {
         c.backlog_discarded,
         c.anilist_linked,
         c.settings_hash,
+        c.user_hash,
     )
 }
 
@@ -392,6 +393,7 @@ mod tests {
             backlog_discarded: 0,
             anilist_linked: 0,
             settings_hash: 0,
+            user_hash: 0,
         }
     }
 
@@ -445,6 +447,136 @@ mod tests {
         let mut c = counts();
         c.settings_hash = 42;
         assert_ne!(signature_string(c), base, "settings_hash");
+        let mut c = counts();
+        c.user_hash = 42;
+        assert_ne!(signature_string(c), base, "user_hash");
+    }
+
+    #[test]
+    fn the_signature_moves_with_what_the_user_does_and_not_with_the_apps_bookkeeping() {
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+        let series = db.upsert_series(src, &crate::db::test_support::mk_airing("x", "X", None)).unwrap();
+        let manga = db
+            .upsert_manga(&crate::db::manga::NewManga {
+                anilist_id: 5,
+                title: "Berserk".into(),
+                title_native: None,
+                cover_url: None,
+                country: None,
+                status: None,
+            })
+            .unwrap();
+        let sig = || signature_string(db.signature_counts().unwrap());
+
+        let before = sig();
+        for key in [
+            "sync_last_at",
+            "sync_last_report",
+            "sync_last_error",
+            "sync_base_file",
+            "catalog_auto_sync_last_at",
+            "catalog_status_refreshed_at",
+            "catalog_sync_state",
+            "episode_fallback_miss:al:1",
+            "sync_device_id",
+            "sync_pairing",
+            "ads_blocked",
+            "new_season_map",
+            "new_season_notified:7",
+            "new_season_seeded",
+            "downloads_to_delete",
+            "anilist_search_rules",
+            "manga_matcher_version",
+            "episode_dedup_by_number_v1",
+            "sync_rollback_active_reset_v1",
+            "repair:synthetic_rows_v1",
+        ] {
+            db.set_setting(key, "1").unwrap();
+        }
+        assert_eq!(sig(), before, "written by the app on its own");
+
+        let mut last = before;
+        let mut moved = |what: &str| {
+            let now = sig();
+            assert_ne!(now, last, "{what}");
+            last = now;
+        };
+        db.set_watch_status_canonical(series, Some("paused")).unwrap();
+        moved("watch status");
+        db.set_series_score(series, Some(7.0)).unwrap();
+        moved("series score");
+        db.set_series_score(series, Some(8.0)).unwrap();
+        moved("series score changed");
+        db.set_series_note(series, Some("slow".into())).unwrap();
+        moved("series note");
+        db.set_manga_followed(manga, true).unwrap();
+        moved("manga followed");
+        db.set_manga_status(manga, "paused").unwrap();
+        moved("manga status");
+        db.set_manga_score(manga, Some(9.0)).unwrap();
+        moved("manga score");
+        db.set_manga_note(manga, Some("good".into())).unwrap();
+        moved("manga note");
+        db.set_manga_read_cascade(manga, "3", true).unwrap();
+        moved("chapter read");
+        db.set_manga_read_cascade(manga, "3", false).unwrap();
+        moved("chapter unread");
+        db.set_novel_read(manga, 2).unwrap();
+        moved("novel progress");
+    }
+
+    #[test]
+    fn the_signature_tells_which_rows_hold_the_users_marks_and_links() {
+        let db = crate::db::Db::open(":memory:").unwrap();
+        let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+        let show = |slug: &str| db.upsert_series(src, &crate::db::test_support::mk_airing(slug, slug, None)).unwrap();
+        let (a, b) = (show("a"), show("b"));
+        let manga = db
+            .upsert_manga(&crate::db::manga::NewManga {
+                anilist_id: 5,
+                title: "Berserk".into(),
+                title_native: None,
+                cover_url: None,
+                country: None,
+                status: None,
+            })
+            .unwrap();
+        let run = |sql: &str| db.conn.execute(sql, []).unwrap();
+        let mut last = String::new();
+        let mut moved = |what: &str| {
+            let now = signature_string(db.signature_counts().unwrap());
+            assert_ne!(now, last, "{what}");
+            last = now;
+        };
+        // Every step leaves all the counts as they were.
+        for column in ["followed", "watched_externally"] {
+            run(&format!("UPDATE series SET {column}=(id={a})"));
+            moved(column);
+            run(&format!("UPDATE series SET {column}=(id={b})"));
+            moved(column);
+        }
+        run(&format!("UPDATE series SET backlog_status=CASE id WHEN {a} THEN 'want' END"));
+        moved("backlog");
+        run(&format!("UPDATE series SET backlog_status=CASE id WHEN {b} THEN 'want' END"));
+        moved("backlog on another show");
+        for column in ["carried_seen_number", "carried_seen_canonical"] {
+            run(&format!("UPDATE series SET {column}=3 WHERE id={a}"));
+            moved(column);
+        }
+        for table in ["manga", "novel"] {
+            let links = format!("{table}_source_links");
+            run(&format!("INSERT INTO {links} (manga_id, source, source_{table}_id) VALUES ({manga}, 's', 'one')"));
+            let found_by_the_app = signature_string(db.signature_counts().unwrap());
+            run(&format!("UPDATE {links} SET source_{table}_id='two'"));
+            assert_eq!(signature_string(db.signature_counts().unwrap()), found_by_the_app, "not a choice");
+            run(&format!("UPDATE {links} SET manual=1"));
+            moved("picked by hand");
+            run(&format!("UPDATE {links} SET source_{table}_id='three'"));
+            moved("picked again");
+            run(&format!("UPDATE {links} SET manual=0, blocked=1"));
+            moved("unlinked");
+        }
     }
 
     /// Bytes of a real, freshly-created AnimeOnTrack database — what

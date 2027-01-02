@@ -12,6 +12,9 @@ use crate::sync::doc::{BaseEntry, FieldChange, ShowRecord, ShowState};
 use crate::sync::merge::{merge, MergeInput};
 use crate::sync::remote::{run_cycle, SyncRemote};
 
+/// Which document the saved base was built against (`SyncRemote::identity`).
+const BASE_FILE: &str = "sync_base_file";
+
 /// Everything the merge needs, read under one short DB lock.
 pub struct SyncInputs {
     pub local: BTreeMap<String, ShowState>,
@@ -28,6 +31,38 @@ pub fn read_inputs(db: &Db) -> anyhow::Result<SyncInputs> {
     Ok(SyncInputs { local, base, device })
 }
 
+/// What of a base still holds against another document: the stamps of score, note and status, so
+/// the newest of each wins there too. Nothing else, so follows, marks and watched episodes of both
+/// sides are joined. Only for shows this device still has: any other is taken in as new.
+fn base_for_another_file(
+    old: &BTreeMap<String, BaseEntry>,
+    local: &BTreeMap<String, ShowState>,
+) -> BTreeMap<String, BaseEntry> {
+    old.iter()
+        .filter(|(key, _)| local.contains_key(*key))
+        .map(|(key, entry)| {
+            let (merged, observed) = (&entry.merged, &entry.observed);
+            let kept = BaseEntry {
+                merged: ShowRecord {
+                    anilist_id: merged.anilist_id,
+                    title: merged.title.clone(),
+                    status: merged.status.clone(),
+                    score: merged.score.clone(),
+                    note: merged.note.clone(),
+                    ..Default::default()
+                },
+                observed: ShowState {
+                    status: observed.status.clone(),
+                    score: observed.score,
+                    note: observed.note.clone(),
+                    ..Default::default()
+                },
+            };
+            (key.clone(), kept)
+        })
+        .collect()
+}
+
 /// Full cycle against `remote`. Locks `db` only around the reads and the
 /// writes, never across awaits.
 pub async fn sync_once<R: SyncRemote>(
@@ -37,9 +72,10 @@ pub async fn sync_once<R: SyncRemote>(
     now: i64,
 ) -> Result<SyncReport, String> {
     // --- read phase (lock, release) ---
-    let inputs = {
+    let (inputs, base_file) = {
         let db = crate::lock_util::lock_or_err(db)?;
-        read_inputs(&db).map_err(|e| e.to_string())?
+        let inputs = read_inputs(&db).map_err(|e| e.to_string())?;
+        (inputs, db.get_setting(BASE_FILE).map_err(|e| e.to_string())?)
     };
 
     let local = inputs.local;
@@ -47,16 +83,22 @@ pub async fn sync_once<R: SyncRemote>(
     let device = inputs.device;
 
     // --- network phase (no lock held) ---
+    // A base says what was last agreed with one document. Against another one (a different Drive
+    // account) its newer stamps would overrule that document, so the two are joined instead.
+    let joining = base_for_another_file(&old_base, &local);
+    let mut other_file = false;
     let outcome = run_cycle(remote, |doc| {
+        other_file = matches!((&base_file, remote.identity()), (Some(then), Some(found)) if *then != found);
         merge(&MergeInput {
             local: &local,
-            base: &old_base,
+            base: if other_file { &joining } else { &old_base },
             remote: doc,
             device: &device,
             now,
         })
     })
     .await?;
+    let old_base = if other_file { joining } else { old_base };
 
     // --- write phase (lock, release) ---
     let report = {
@@ -208,6 +250,10 @@ pub async fn sync_once<R: SyncRemote>(
         }
 
         db.save_sync_base(&new_base).map_err(|e| e.to_string())?;
+        // After the base: stopped in between, the old id makes the next sync join again.
+        if let Some(file) = remote.identity() {
+            db.set_setting(BASE_FILE, &file).map_err(|e| e.to_string())?;
+        }
 
         SyncReport {
             local_changes: outcome.output.local_changes,
@@ -679,5 +725,234 @@ mod tests {
                 assert!(base["al:1"].observed.followed);
             }
         });
+    }
+
+    /// A show first seen here already unfollowed left nothing on this device, so following it again
+    /// elsewhere is not something this device "deleted".
+    #[test]
+    fn a_show_first_seen_unfollowed_arrives_when_it_is_followed_again() {
+        let dir = TestDir::new("refollow");
+        let remote = LocalFolderRemote::new(&dir.path);
+        let db_a = make_db();
+        let db_b = make_db();
+        let (src_a, sid) = {
+            let d = db_a.lock().unwrap();
+            let src = setup_source(&d);
+            let sid = insert_series_with_anilist(&d, src, 1, "Show One", 12, 0);
+            d.set_followed_canonical(sid, true).unwrap();
+            (src, sid)
+        };
+        let src_b = setup_source(&db_b.lock().unwrap());
+
+        tauri::async_runtime::block_on(async {
+            sync_once(&db_a, src_a, &remote, 1000).await.unwrap();
+            db_a.lock().unwrap().set_followed_canonical(sid, false).unwrap();
+            sync_once(&db_a, src_a, &remote, 2000).await.unwrap();
+            assert_eq!(sync_once(&db_b, src_b, &remote, 3000).await.unwrap().materialized, 0);
+            db_a.lock().unwrap().set_followed_canonical(sid, true).unwrap();
+            sync_once(&db_a, src_a, &remote, 4000).await.unwrap();
+
+            // The base B holds here is the one every released version saved: all default.
+            let report = sync_once(&db_b, src_b, &remote, 5000).await.unwrap();
+            assert_eq!(report.materialized, 1);
+            // And both agree: nothing goes back and forth.
+            let a = sync_once(&db_a, src_a, &remote, 6000).await.unwrap();
+            let b = sync_once(&db_b, src_b, &remote, 7000).await.unwrap();
+            assert_eq!((a.local_changes, a.remote_changes, b.local_changes, b.remote_changes), (0, 0, 0, 0));
+        });
+    }
+
+    /// A show with no AniList id cannot be taken in here: it is tried once, not counted on every sync.
+    #[test]
+    fn a_show_that_cannot_be_taken_in_is_not_counted_again() {
+        let dir = TestDir::new("no_anilist_id");
+        let remote = LocalFolderRemote::new(&dir.path);
+        std::fs::write(
+            remote.file_path(),
+            r#"{"schema":2,"shows":{"t:show":{"title":"Show","followed":{"v":true,"at":500,"dev":"old"}}}}"#,
+        )
+        .unwrap();
+        let db = make_db();
+        let src = setup_source(&db.lock().unwrap());
+
+        tauri::async_runtime::block_on(async {
+            assert_eq!(sync_once(&db, src, &remote, 1000).await.unwrap().skipped, 1);
+            let again = sync_once(&db, src, &remote, 2000).await.unwrap();
+            assert_eq!((again.remote_changes, again.skipped), (0, 0));
+        });
+    }
+
+    /// Documents as released versions write them: no dates, and schema 1 before scores and notes.
+    #[test]
+    fn a_document_of_a_released_version_is_taken_in_and_settles() {
+        for schema in [1, 2] {
+            let dir = TestDir::new(&format!("released_{schema}"));
+            let remote = LocalFolderRemote::new(&dir.path);
+            let stamp = r#""at":500,"dev":"old""#;
+            std::fs::write(
+                remote.file_path(),
+                format!(
+                    r#"{{"schema":{schema},"updated_at":500,"updated_by":"old","shows":{{"al:1":{{"anilist_id":1,"title":"Show One","followed":{{"v":true,{stamp}}}}}}}}}"#
+                ),
+            )
+            .unwrap();
+            let db = make_db();
+            let src = setup_source(&db.lock().unwrap());
+
+            tauri::async_runtime::block_on(async {
+                assert_eq!(sync_once(&db, src, &remote, 1000).await.unwrap().materialized, 1);
+                let again = sync_once(&db, src, &remote, 2000).await.unwrap();
+                assert_eq!((again.local_changes, again.remote_changes), (0, 0));
+            });
+            let doc = crate::sync::doc::parse_doc(&std::fs::read(remote.file_path()).unwrap()).unwrap();
+            assert_eq!(doc.schema, 2);
+            assert_eq!(doc.shows["al:1"].followed.as_ref().unwrap().at, 500, "kept as the other wrote it");
+        }
+    }
+
+    /// A Drive account: the same transport, and an id that tells one account's file from another's.
+    struct Account(LocalFolderRemote, &'static str);
+
+    impl SyncRemote for Account {
+        async fn get(&self) -> Result<Option<(Vec<u8>, String)>, RemoteError> {
+            self.0.get().await
+        }
+        async fn put(&self, bytes: &[u8], if_match: Option<&str>) -> Result<String, RemoteError> {
+            self.0.put(bytes, if_match).await
+        }
+        fn identity(&self) -> Option<String> {
+            self.0.file_path().exists().then(|| self.1.to_string())
+        }
+    }
+
+    fn one_show(seen: i64) -> (Mutex<Db>, i64, i64) {
+        let db = make_db();
+        let (src, sid) = {
+            let d = db.lock().unwrap();
+            let src = setup_source(&d);
+            let sid = insert_series_with_anilist(&d, src, 1, "Show One", 30, seen);
+            d.set_followed_canonical(sid, true).unwrap();
+            (src, sid)
+        };
+        (db, src, sid)
+    }
+
+    fn seen_up_to(db: &Mutex<Db>) -> i64 {
+        db.lock()
+            .unwrap()
+            .conn
+            .query_row("SELECT COUNT(*) FROM episodes WHERE seen=1", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn the_base_of_one_account_does_not_overrule_the_file_of_another() {
+        let (dir_1, dir_2) = (TestDir::new("account_1"), TestDir::new("account_2"));
+        let first = Account(LocalFolderRemote::new(&dir_1.path), "file-1");
+        let second = Account(LocalFolderRemote::new(&dir_2.path), "file-2");
+        let (db_a, src_a, _) = one_show(5);
+        let (db_b, src_b, _) = one_show(20);
+
+        tauri::async_runtime::block_on(async {
+            // The other account's stamps are older than this device's.
+            sync_once(&db_b, src_b, &second, 1000).await.unwrap();
+            sync_once(&db_a, src_a, &first, 2000).await.unwrap();
+
+            sync_once(&db_a, src_a, &second, 3000).await.unwrap();
+            assert_eq!(seen_up_to(&db_a), 20);
+            sync_once(&db_b, src_b, &second, 4000).await.unwrap();
+            assert_eq!(seen_up_to(&db_b), 20, "nothing was un-marked on the device of that account");
+        });
+    }
+
+    #[test]
+    fn joining_another_account_does_not_overrule_its_newer_score_note_and_status() {
+        // Whichever account was written last: the second one, then the first.
+        for (first_at, second_at) in [(1000, 2000), (2500, 2000)] {
+            let (dir_1, dir_2) = (TestDir::new(&format!("stamps_1_{first_at}")), TestDir::new(&format!("stamps_2_{first_at}")));
+            let first = Account(LocalFolderRemote::new(&dir_1.path), "file-1");
+            let second = Account(LocalFolderRemote::new(&dir_2.path), "file-2");
+            let (db_a, src_a, sid_a) = one_show(5);
+            let (db_b, src_b, sid_b) = one_show(20);
+            let write = |db: &Mutex<Db>, sid: i64, score: f64, note: &str, status: &str| {
+                let d = db.lock().unwrap();
+                d.set_series_score(sid, Some(score)).unwrap();
+                d.set_series_note(sid, Some(note.into())).unwrap();
+                d.set_watch_status_canonical(sid, Some(status)).unwrap();
+            };
+            let read = |db: &Mutex<Db>, sid: i64| -> (f64, String, String) {
+                db.lock()
+                    .unwrap()
+                    .conn
+                    .query_row("SELECT user_score, user_note, watch_status FROM series WHERE id=?1", [sid], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                    })
+                    .unwrap()
+            };
+            write(&db_a, sid_a, 5.0, "of a", "paused");
+            write(&db_b, sid_b, 9.0, "of b", "dropped");
+            let newest = match first_at > second_at {
+                true => (5.0, "of a".to_string(), "paused".to_string()),
+                false => (9.0, "of b".to_string(), "dropped".to_string()),
+            };
+
+            tauri::async_runtime::block_on(async {
+                sync_once(&db_a, src_a, &first, first_at).await.unwrap();
+                sync_once(&db_b, src_b, &second, second_at).await.unwrap();
+
+                sync_once(&db_a, src_a, &second, 3000).await.unwrap();
+                assert_eq!(read(&db_a, sid_a), newest);
+                sync_once(&db_b, src_b, &second, 4000).await.unwrap();
+                assert_eq!(read(&db_b, sid_b), newest);
+                assert_eq!(seen_up_to(&db_a), 20, "the rest is still joined");
+                let a = sync_once(&db_a, src_a, &second, 5000).await.unwrap();
+                let b = sync_once(&db_b, src_b, &second, 6000).await.unwrap();
+                assert_eq!((a.local_changes, a.remote_changes, b.local_changes, b.remote_changes), (0, 0, 0, 0));
+            });
+        }
+    }
+
+    /// A released version saved a base without saying which file it was built against: it stays,
+    /// or an unfollow made before the update would come back.
+    #[test]
+    fn a_base_saved_before_files_were_remembered_is_kept() {
+        let dir = TestDir::new("old_base");
+        let folder = LocalFolderRemote::new(&dir.path);
+        let account = Account(LocalFolderRemote::new(&dir.path), "file-1");
+        let (db_a, src_a, sid) = one_show(0);
+
+        tauri::async_runtime::block_on(async {
+            sync_once(&db_a, src_a, &folder, 1000).await.unwrap();
+            db_a.lock().unwrap().set_followed_canonical(sid, false).unwrap();
+            let report = sync_once(&db_a, src_a, &account, 2000).await.unwrap();
+            assert_eq!((report.local_changes > 0, report.remote_changes), (true, 0));
+            let doc = crate::sync::doc::parse_doc(&std::fs::read(folder.file_path()).unwrap()).unwrap();
+            assert!(!doc.shows["al:1"].followed.as_ref().unwrap().v);
+        });
+    }
+
+    /// The other device of that account does not remember files (a released version): both end
+    /// with the same, whichever of the two was ahead, and stop sending changes to each other.
+    #[test]
+    fn a_device_joining_another_account_settles_with_one_that_does_not_remember_files() {
+        for (mine, theirs) in [(5, 20), (20, 5)] {
+            let (dir_1, dir_2) = (TestDir::new(&format!("join_1_{mine}")), TestDir::new(&format!("join_2_{mine}")));
+            let first = Account(LocalFolderRemote::new(&dir_1.path), "file-1");
+            let second = Account(LocalFolderRemote::new(&dir_2.path), "file-2");
+            let plain = LocalFolderRemote::new(&dir_2.path);
+            let (db_a, src_a, _) = one_show(mine);
+            let (db_b, src_b, _) = one_show(theirs);
+
+            tauri::async_runtime::block_on(async {
+                sync_once(&db_b, src_b, &plain, 1000).await.unwrap();
+                sync_once(&db_a, src_a, &first, 2000).await.unwrap();
+                sync_once(&db_a, src_a, &second, 3000).await.unwrap();
+                sync_once(&db_b, src_b, &plain, 4000).await.unwrap();
+                let a = sync_once(&db_a, src_a, &second, 5000).await.unwrap();
+                let b = sync_once(&db_b, src_b, &plain, 6000).await.unwrap();
+                assert_eq!((a.local_changes, a.remote_changes, b.local_changes, b.remote_changes), (0, 0, 0, 0));
+                assert_eq!((seen_up_to(&db_a), seen_up_to(&db_b)), (20, 20));
+            });
+        }
     }
 }

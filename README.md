@@ -118,9 +118,9 @@
 
 ### The Premise
 
-Streaming sites host almost every title currently airing, but their catalogs and release schedules sit behind Cloudflare anti-bot verification. Standard HTTP clients hit `403 Forbidden` because passing the Turnstile/JavaScript challenge requires a real, modern rendering engine.
+Streaming sites host almost every title currently airing, but their catalogs and release schedules sit behind Cloudflare anti-bot verification. A plain HTTP client gets `403 Forbidden` from a page that asks for the Turnstile/JavaScript challenge, which takes a real, modern rendering engine to pass.
 
-**AnimeOnTrack** embeds a hidden WebView2 browser instance to transparently solve challenges, parses the rendered DOM inside native Rust, and alerts you the instant an episode drops for any series in your library. You decide what to watch; the app handles the tracking.
+**AnimeOnTrack** asks for a page over plain HTTP first and, when that is not enough, embeds a hidden WebView2 browser instance to transparently solve challenges, parses the rendered DOM inside native Rust, and alerts you the instant an episode drops for any series in your library. You decide what to watch; the app handles the tracking.
 
 Crucially, the app maintains an **offline mirror of the AniList catalog (~22,000 titles)** inside an embedded SQLite database. Browsing, filtering, franchise aggregation, and deck discovery run locally at sub-millisecond speeds — the streaming site is only queried when strictly required.
 
@@ -186,7 +186,7 @@ Each followed title has a reading state: Reading, Planned, Completed, On hold or
 ### ⚡ Intelligent Airing Detection
 * **Sub-2-Second Quiet Scans**: Release schedule heuristics skip titles that cannot have updated yet, cutting refresh cycles from ~510s down to ~1.5s.
 * **AniList-Driven Next-Episode Timing**: Airing schedule dates and next-episode countdowns synchronize directly from AniList, auto-refreshed periodically with focus-aware prioritization.
-* **App-Wide Semaphore**: Scraper requests are capped to 4 concurrent permits, eliminating bot-detection triggers and WebView2 IPC stalls.
+* **App-Wide Limits**: At most 6 plain HTTP requests and 4 browser windows at once, eliminating bot-detection triggers and WebView2 IPC stalls.
 
 ### 🔗 Canonical Tracking Across 10 Streaming Sites
 * **Undo that gives everything back**: one mark can take many episodes with it. For ten seconds Undo puts them back as they were, with the dates they were watched.
@@ -214,8 +214,8 @@ by your own score instead of treating every followed show alike. Scores stay on 
 * **Your year in anime**: a full-screen review of the year from Statistics, page after page: hours, a calendar of every day, your day and hour, the biggest marathon, top shows, genres, the ones you scored best, the oldest and the least known, manga, and a name for the way you watch. Earlier years can be opened too, and the last page has a picture to save, for a post or a story. Worked out on your computer; episodes you marked many at a time count as history, not as watched.
 * **Yearly Activity Heatmap**: A full-year contribution-style grid with quartile-based intensity levels.
 
-### ☁️ Encrypted Google Drive Backup
-* **Zero Cloud Lock-In**: End-to-end database backups saved to a private, hidden folder in your own Google Drive (desktop only; Android has no Drive sign-in, use folder sync there).
+### ☁️ Google Drive Backup
+* **Zero Cloud Lock-In**: The database is uploaded over HTTPS to a private, hidden folder in your own Google Drive (desktop only; Android has no Drive sign-in, use folder sync there). The app does not encrypt the file itself.
 * **PKCE OAuth**: Easy one-click setup directly within Settings without custom compilation or baked-in secrets.
 * **Cross-Machine Migration**: Restoring on a fresh installation detects your snapshot and stages it safely.
 
@@ -360,7 +360,7 @@ flowchart TD
 
     subgraph Core ["Tauri IPC & Rust Engine"]
         Commands["Tauri Commands Layer"]
-        Limiter["Concurrency Semaphore (4 Permits)"]
+        Limiter["Concurrency Semaphore (4 Windows)"]
         Engine["Scraper Engine (WebView2)"]
         Downloader["Offline Downloader (Auto-Delete)"]
         AniList["AniList GraphQL Client"]
@@ -384,8 +384,8 @@ flowchart TD
     Engine --> DB
 ```
 
-* **WebView2 vs. `reqwest`**: Cloudflare Turnstile blocks spoofed User-Agents. AnimeOnTrack instantiates a hidden WebView2 window, lets the challenge execute legitimately, and harvests rendered HTML back into Rust.
-* **Global Concurrency Semaphore**: All scraping tasks share a single 4-permit semaphore. This prevents rate-limiting IP bans and avoids IPC deadlocks.
+* **WebView2 vs. `reqwest`**: Pages are tried with `reqwest` first. Where Cloudflare Turnstile blocks it, AnimeOnTrack instantiates a hidden WebView2 window, lets the challenge execute legitimately, and harvests rendered HTML back into Rust.
+* **Global Concurrency Semaphores**: Browser windows share a 4-permit semaphore and plain HTTP requests a 6-permit one. This prevents rate-limiting IP bans and avoids IPC deadlocks.
 * **Strict Gap-Free Progression**: Marking episode 12 as seen automatically marks episodes 1 through 11; un-marking episode 12 cascades forward. Numbering parsers gracefully handle notations like `1x05`, `12.5`, and multi-part specials.
 * **Smart Airing Skip Predicate**: Refreshes skip series that cannot mathematically have updated based on their broadcast schedule, speeding up typical background checks to ~1.5s.
 * **Local-First SQLite Database**: The application database lives locally at `%APPDATA%\com.animeontrack.app\animeontrack.sqlite`. No telemetry or mandatory cloud connections.

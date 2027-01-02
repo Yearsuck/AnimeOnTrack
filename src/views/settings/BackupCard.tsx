@@ -7,8 +7,9 @@ import {
   restoreLatest,
   setGoogleCredentials,
 } from "../../api";
-import { useT } from "../../i18n";
+import { useLang, useT } from "../../i18n";
 import { driveAvailable } from "../../lib/platform";
+import { BACKUP_ERROR_KEY, formatBackupTime } from "../../lib/backupText";
 import type { BackupStatus } from "../../types";
 
 /// Setup form for Google OAuth client credentials.
@@ -66,7 +67,7 @@ function GoogleCredentialsForm({ onConfigured }: { onConfigured: (s: BackupStatu
       </div>
       {error && (
         <p className="muted text-sm text-danger">
-          {t("settings.backupError", { msg: error })}
+          {t(BACKUP_ERROR_KEY.credentials, { msg: error })}
         </p>
       )}
     </div>
@@ -77,10 +78,11 @@ function GoogleCredentialsForm({ onConfigured }: { onConfigured: (s: BackupStatu
 /// restore the latest backup. Self-contained so it drops into Settings cleanly.
 export function BackupCard() {
   const t = useT();
+  const { lang } = useLang();
   const [status, setStatus] = useState<BackupStatus | null>(null);
   type BusyKind = "connect" | "disconnect" | "backup" | "restore";
   const [busy, setBusy] = useState<null | BusyKind>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ kind: BusyKind | "status"; msg: string } | null>(null);
   const [googleOpen, setGoogleOpen] = useState(false);
 
   useEffect(() => {
@@ -91,7 +93,7 @@ export function BackupCard() {
           setGoogleOpen(true);
         }
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError({ kind: "status", msg: String(e) }));
   }, []);
 
   const run = async (kind: BusyKind, fn: () => Promise<unknown>) => {
@@ -101,7 +103,7 @@ export function BackupCard() {
       const r = await fn();
       if (kind !== "restore") setStatus(r as BackupStatus);
     } catch (e) {
-      setError(String(e));
+      setError({ kind, msg: String(e) });
     } finally {
       setBusy(null);
     }
@@ -137,7 +139,7 @@ export function BackupCard() {
             <>
               <p className="muted">{t("settings.backupConnected")}</p>
               <p className="muted text-sm">
-                {status.last_at ? t("settings.backupLast", { when: status.last_at }) : t("settings.backupNever")}
+                {status.last_at ? t("settings.backupLast", { when: formatBackupTime(status.last_at, lang) }) : t("settings.backupNever")}
                 {status.size_bytes
                   ? ` · ${t("settings.backupSize", { size: `${Math.round(status.size_bytes / 1024)} KB` })}`
                   : ""}
@@ -193,7 +195,7 @@ export function BackupCard() {
 
       {error && (
         <p className="muted text-sm text-danger">
-          {t("settings.backupError", { msg: error })}
+          {t(BACKUP_ERROR_KEY[error.kind], { msg: error.msg })}
         </p>
       )}
     </div>
