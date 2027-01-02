@@ -688,7 +688,7 @@ pub(crate) fn extract_season_number_from_title(title: &str) -> Option<u32> {
 /// The "franchise base" of a normalized title: the same title with any
 /// trailing season/part markers stripped — see `strip_season_markers`. Input
 /// is already normalized, so tokens are tested as-is (identity closure).
-fn franchise_base(norm: &str) -> String {
+pub(crate) fn franchise_base(norm: &str) -> String {
     strip_season_markers(norm.split_whitespace().collect(), |t| t.to_string()).join(" ")
 }
 
@@ -939,7 +939,8 @@ fn score_pair_season_aware(query_norm: &str, candidate_norm: &str) -> f64 {
 /// 1. VETO: skips candidates whose `extract_season_number` differs from the query when either
 ///    is >= 2 (so query "haikyuu 2nd season" never takes candidate "haikyuu", and query
 ///    "haikyuu" never takes candidate "haikyuu second season"). Also vetoes a "Final Season"
-///    candidate against an unmarked / season-1 query (and vice-versa).
+///    candidate against an unmarked / season-1 query (and vice-versa). A trailing bare digit
+///    ("konosuba 2") counts as the season when the other side names one of 2 or higher.
 /// 2. Romanization folding: collapses duplicate letters and maps "ou" -> "o", taking the
 ///    better of the plain and folded score.
 /// 3. Squash: compares titles with whitespace stripped and candidate `movie` tokens ignored
@@ -964,8 +965,21 @@ pub fn best_match_season_aware(
 
         for q in &normalized_queries {
             // Season VETO:
-            let q_season = extract_season_number(q);
-            let c_season = extract_season_number(&candidate_norm);
+            let mut q_season = extract_season_number(q);
+            let mut c_season = extract_season_number(&candidate_norm);
+            // "Konosuba 2" is a second season too, when the other side says so in words. Alone,
+            // a trailing number may be part of the name.
+            let later = |season: Option<u32>| season.is_some_and(|n| n >= 2);
+            // "Movie 2" counts films, not seasons.
+            let bare = |t: &str| {
+                let before = t.split_whitespace().rev().nth(1);
+                trailing_bare_digit_season(t).filter(|_| !matches!(before, Some("movie" | "film" | "ova" | "oad" | "special")))
+            };
+            if q_season == Some(1) && later(c_season) {
+                q_season = bare(q).or(q_season);
+            } else if c_season == Some(1) && later(q_season) {
+                c_season = bare(&candidate_norm).or(c_season);
+            }
 
             if let (Some(qn), Some(cn)) = (q_season, c_season) {
                 if (qn >= 2 || cn >= 2) && qn != cn {

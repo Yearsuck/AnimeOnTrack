@@ -852,7 +852,7 @@ async fn read_series_episodes(app: &AppHandle, series_id: i64) -> Result<i64, St
                 ))
             },
         )?;
-        let mirrors = load_mirrors(db, &row.1).map_err(AppError::Other)?;
+        let mirrors = fallback::mirrors_of_site(db, &row.1);
         Ok((row.0, row.1, mirrors))
     })?;
     let (s, site_id, mirrors) = found;
@@ -1181,21 +1181,23 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
             // bulk, never concurrent with another cover fetch (this inner
             // loop is sequential). Skip once it's already a fetched data:
             // URI or local file: path; a failure here just leaves the remote
-            // (broken) url in place to retry next time, it never blocks episode updates.
+            // (broken) url in place to retry after its backoff, it never blocks episode updates.
             // AniList-linked series are also skipped: the catalog cover always
             // wins for them, so fetching site covers is wasted work.
             // fetch_cover_image itself is timeout-bounded end to end — see
             // its doc comment — so this can never stall the whole cycle.
             if !linked_ids.contains(&s.id) {
                 if let Some(remote) = &s.cover_url {
-                    if !crate::db::is_csp_displayable_cover(Some(remote)) {
+                    if !crate::db::is_csp_displayable_cover(Some(remote)) && state.with_db(|db| Ok(db.cover_due(s.id).unwrap_or(true)))? {
                         cover_attempted.insert(s.id);
-                        if let Some(cover) = fetch_single_cover_with_fallback(&app, remote, s.id, &s.title, "followed").await {
-                            state.with_db(|db| {
-                                let _ = db.update_series_cover(s.id, &cover);
-                                Ok(())
-                            })?;
-                        }
+                        let cover = fetch_single_cover_with_fallback(&app, remote, s.id, &s.title, "followed").await;
+                        state.with_db(|db| {
+                            let _ = match &cover {
+                                Some(cover) => db.update_series_cover(s.id, cover),
+                                None => db.record_cover_failure(s.id, remote),
+                            };
+                            Ok(())
+                        })?;
                     }
                 }
             }
@@ -1229,18 +1231,24 @@ pub async fn refresh(app: AppHandle, state: State<'_, AppState>, force: bool) ->
     // this only ever does real work for series that still need it (a large
     // one-time pass right after upgrading past the readiness-check bug that
     // made every cover fetch fail, then near-zero on every refresh after).
+    // A cover that just failed waits out its backoff instead of costing a timeout every refresh.
+    let cover_backlog = state.with_db(|db| {
+        Ok(cover_backlog.into_iter().filter(|s| db.cover_due(s.id).unwrap_or(true)).collect::<Vec<_>>())
+    })?;
     let backlog_total = cover_backlog.len();
     for (i, s) in cover_backlog.iter().enumerate() {
         RefreshProgress::covers(i, backlog_total, &s.title).emit(&app);
         if let Some(remote) = &s.cover_url {
             if !crate::db::is_csp_displayable_cover(Some(remote)) {
                 cover_attempted.insert(s.id);
-                if let Some(cover) = fetch_single_cover_with_fallback(&app, remote, s.id, &s.title, "backlog").await {
-                    state.with_db(|db| {
-                        let _ = db.update_series_cover(s.id, &cover);
-                        Ok(())
-                    })?;
-                }
+                let cover = fetch_single_cover_with_fallback(&app, remote, s.id, &s.title, "backlog").await;
+                state.with_db(|db| {
+                    let _ = match &cover {
+                        Some(cover) => db.update_series_cover(s.id, cover),
+                        None => db.record_cover_failure(s.id, remote),
+                    };
+                    Ok(())
+                })?;
             }
         }
     }

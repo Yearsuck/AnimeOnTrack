@@ -207,8 +207,8 @@ pub fn request_type_for_context(ctx: i32) -> &'static str {
         4 => "media",
         5 => "font",
         6 => "script",
-        7 => "xhr",
-        8 => "fetch",
+        // The engine knows no "fetch" type (it would count as "other"), and the lists' $xhr covers both.
+        7 | 8 => "xhr",
         9 => "other",
         10 => "other",
         11 => "websocket",
@@ -965,7 +965,7 @@ mod tests {
         assert_eq!(request_type_for_context(5), "font");
         assert_eq!(request_type_for_context(6), "script");
         assert_eq!(request_type_for_context(7), "xhr");
-        assert_eq!(request_type_for_context(8), "fetch");
+        assert_eq!(request_type_for_context(8), "xhr");
         assert_eq!(request_type_for_context(9), "other");
         assert_eq!(request_type_for_context(10), "other");
         assert_eq!(request_type_for_context(11), "websocket");
@@ -976,6 +976,14 @@ mod tests {
         assert_eq!(request_type_for_context(16), "other");
         assert_eq!(request_type_for_context(99), "other");
         assert_eq!(request_type_for_context(-1), "other");
+    }
+
+    #[test]
+    fn a_fetch_call_is_held_to_the_xhr_rules() {
+        let engine = build_engine("||ads.example^$xhr\n||cdn.example^\n@@||cdn.example/api$xhr");
+        let blocks = |url| engine_blocks(&engine, url, "https://site.example/", request_type_for_context(8));
+        assert!(blocks("https://ads.example/ad.json"));
+        assert!(!blocks("https://cdn.example/api"));
     }
 
     #[test]

@@ -200,7 +200,7 @@ class WebFetchPlugin(private val activity: Activity) : Plugin(activity) {
         "ready: (document.readyState==='interactive' || document.readyState==='complete')" +
         " && !!document.body" +
         " && (document.body.innerHTML.length>3000 || (document.contentType==='application/json' && document.body.innerText.trim().length>1))" +
-        " && !/just a moment|un momento|checking your browser|verificando|502|503|504|bad gateway|gateway time-out|service unavailable/i.test(document.title)," +
+        " && !/just a moment|un momento|checking your browser|verificando|bad gateway|gateway time-?out|service unavailable|temporarily unavailable/i.test(document.title)," +
         "readyState: document.readyState, title: document.title," +
         "len: document.body ? document.body.innerHTML.length : -1})"
 

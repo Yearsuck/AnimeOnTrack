@@ -119,6 +119,42 @@ fn upsert_series_still_refreshes_a_remote_cover_and_accepts_a_new_data_uri() {
 }
 
 #[test]
+fn a_followed_cover_is_not_due_while_its_failure_backs_off() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    // Followed and off the air: only the refresh's own cover pass asks for it.
+    let mut dead = mk_airing("dead", "Dead Cover", None);
+    dead.cover_url = Some("https://dead.example/a.jpg".into());
+    dead.is_airing = false;
+    let sid = db.upsert_series(src, &dead).unwrap();
+    assert!(db.cover_due(sid).unwrap());
+
+    db.record_cover_failure(sid, "https://dead.example/a.jpg").unwrap();
+    assert!(!db.cover_due(sid).unwrap(), "just failed");
+
+    db.conn.execute("UPDATE series SET cover_failed_at=datetime('now','-7 hours') WHERE id=?1", [sid]).unwrap();
+    assert!(db.cover_due(sid).unwrap(), "6 h passed");
+
+    db.record_cover_failure(sid, "https://dead.example/a.jpg").unwrap();
+    db.conn.execute("UPDATE series SET cover_url='https://cdn.example/new.jpg' WHERE id=?1", [sid]).unwrap();
+    assert!(db.cover_due(sid).unwrap(), "a new url starts over");
+}
+
+#[test]
+fn a_cover_that_arrives_forgets_its_failures() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &mk_airing("ok", "Ok Cover", None)).unwrap();
+    db.record_cover_failure(sid, "https://flaky.example/a.jpg").unwrap();
+    db.update_series_cover(sid, "file:C:/covers/a.jpg").unwrap();
+    let left: (Option<String>, i64) = db
+        .conn
+        .query_row("SELECT cover_failed_url, cover_fail_count FROM series WHERE id=?1", [sid], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert_eq!(left, (None, 0));
+}
+
+#[test]
 fn a_failed_airing_cover_backs_off_until_its_url_changes_or_time_passes() {
     let db = Db::open(":memory:").unwrap();
     let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();

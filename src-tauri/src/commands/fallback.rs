@@ -257,6 +257,45 @@ async fn try_site(
     Some(find_on_site(app, candidate, site, titles, a, &mirrors).await)
 }
 
+/// The card of a search that is this show: by what was searched for, and failing that by its
+/// other titles. When any of them names a later part, one that does not must not bring the first
+/// season back: it only counts for a card that carries it word for word and that extends the
+/// show's name ("X: Subtitle" for "X 2nd Season").
+fn pick_card(cards: &[crate::matching::TitleCandidate], query: &str, others: &[&str]) -> Option<crate::matching::MatchResult> {
+    use crate::matching::{fold_romanization, franchise_base, normalize_title, season_from_slug};
+    let titles = || std::iter::once(query).chain(others.iter().copied());
+    fn later_season(t: &str) -> Option<u32> {
+        crate::matching::extract_season_number_from_title(t).filter(|n| *n >= 2)
+    }
+    let seasons: Vec<u32> = titles().filter_map(later_season).collect();
+    let names_a_later_part = |t: &&str| {
+        later_season(t).is_some()
+            // "X 2" next to "X Season 2". With no title to repeat it, a number may be part of the name.
+            || crate::matching::trailing_bare_digit_season(t).is_some_and(|n| seasons.contains(&n))
+            || normalize_title(t).split_whitespace().any(|w| w == "final")
+    };
+    let (later, unmarked): (Vec<&str>, Vec<&str>) = titles().partition(names_a_later_part);
+    let tried = if later.is_empty() { &unmarked } else { &later };
+    if let Some(found) = tried.iter().find_map(|t| crate::matching::best_match_season_aware(&[t], cards)) {
+        return Some(found);
+    }
+    // Folded, as the show's titles may not be romanized alike ("Haikyuu", "Haikyu").
+    let bases: Vec<String> = later.iter().map(|t| fold_romanization(&franchise_base(&normalize_title(t)))).collect();
+    let extends_a_base = |name: &str| {
+        let name = fold_romanization(name);
+        bases.iter().any(|base| name.strip_prefix(base.as_str()).is_some_and(|tail| tail.starts_with(' ')))
+    };
+    unmarked
+        .iter()
+        .map(|t| normalize_title(t))
+        .filter(|name| extends_a_base(name))
+        .find_map(|name| {
+            let named = || cards.iter().enumerate().filter(|(_, c)| normalize_title(c.title) == name);
+            named().find(|(_, c)| season_from_slug(c.url).is_some_and(|n| seasons.contains(&n))).or_else(|| named().next())
+        })
+        .map(|(index, _)| crate::matching::MatchResult { index, score: 1.0 })
+}
+
 async fn find_on_site(
     app: &AppHandle,
     candidate: &crate::db::EpisodeSourceCandidate,
@@ -274,14 +313,15 @@ async fn find_on_site(
         Err(_) => return SiteOutcome::TransientError,
     };
 
-    let mut best = crate::matching::best_match(&[primary_query], &to_candidates(&cards));
+    let others: Vec<&str> = [Some(title), romaji.as_ref(), english.as_ref()].into_iter().flatten().map(String::as_str).collect();
+    let mut best = pick_card(&to_candidates(&cards), primary_query, &others);
     if best.is_none() {
         if let Some(eng) = english {
             if !eng.eq_ignore_ascii_case(primary_query) {
                 tokio::time::sleep(FALLBACK_PACED).await;
                 if let Ok(c) = search_site(app, mirrors, eng, a).await {
                     cards = c;
-                    best = crate::matching::best_match(&[eng], &to_candidates(&cards));
+                    best = pick_card(&to_candidates(&cards), primary_query, &others);
                 }
             }
         }
@@ -648,6 +688,13 @@ pub(crate) fn mirrors_or_default(loaded: Result<Vec<String>, String>, default_ur
     }
 }
 
+/// The addresses to read a page of `site_id` from. Only the main site and a switched-to one save
+/// theirs; a show linked on another site is read from that site's default.
+pub(crate) fn mirrors_of_site(db: &Db, site_id: &str) -> Vec<String> {
+    let info = crate::adapter::all_sites().iter().find(|s| s.id == site_id);
+    mirrors_or_default(crate::commands::mirrors::load_mirrors(db, site_id), info.map_or("", |s| s.default_base_url))
+}
+
 pub(crate) fn rows_to_refresh(
     known_rows: &[(i64, String, String)],
     priority: &[String],
@@ -735,6 +782,77 @@ fn expected_episode_for_candidate(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sequel_query_picks_the_sequel_card_and_not_the_first_season() {
+        let card = |title| crate::matching::TitleCandidate { title, url: "" };
+        let pick = |cards: &[_], query, others: &[&str]| super::pick_card(cards, query, others).map(|m| m.index);
+        let both = [card("Jigokuraku"), card("Jigokuraku Season 2")];
+        assert_eq!(pick(&both, "Jigokuraku 2nd Season", &[]), Some(1));
+        // Only another of the show's titles names the season.
+        let third = [card("Jigokuraku Season 3")];
+        assert_eq!(pick(&third, "Jigokuraku", &["Jigokuraku Season 3"]), Some(0));
+        // A title without the season must not bring the first one back.
+        assert_eq!(pick(&[card("Jigokuraku")], "Jigokuraku 2nd Season", &["Jigokuraku"]), None);
+    }
+
+    #[test]
+    fn a_bare_number_in_the_query_is_the_season_the_card_names() {
+        let pick = |title, url, query| super::pick_card(&[crate::matching::TitleCandidate { title, url }], query, &[]).map(|m| m.index);
+        let query = "Kono Subarashii Sekai ni Shukufuku wo! 2";
+        assert_eq!(pick("Kono Subarashii Sekai ni Shukufuku wo! Season 2", "", query), Some(0));
+        assert_eq!(pick("Kono Subarashii Sekai ni Shukufuku wo! Temporada 2", "", query), Some(0));
+        let url = "https://x.test/kono-subarashii-sekai-ni-shukufuku-wo-temporada-2";
+        assert_eq!(pick(query, url, query), Some(0));
+        assert_eq!(pick("Kono Subarashii Sekai ni Shukufuku wo! Season 3", "", query), None);
+        // A number that is part of the name is no season.
+        assert_eq!(pick("Mob Psycho 100 Season 2", "", "Mob Psycho 100"), None);
+        assert_eq!(pick("Steins;Gate Season 2", "", "Steins;Gate 0"), None);
+        assert_eq!(pick("Kono Subarashii Sekai ni Shukufuku wo! Season 2", "", "Kono Subarashii Sekai ni Shukufuku wo! Movie 2"), None);
+    }
+
+    #[test]
+    fn a_number_that_repeats_the_named_season_is_that_season_too() {
+        let card = |title| crate::matching::TitleCandidate { title, url: "" };
+        let pick = |cards: &[_]| {
+            super::pick_card(cards, "Boku no Hero Academia 2", &["My Hero Academia Season 2"]).map(|m| m.index)
+        };
+        assert_eq!(pick(&[card("Boku no Hero Academia"), card("Boku no Hero Academia 2")]), Some(1));
+        assert_eq!(pick(&[card("Boku no Hero Academia Temporada 2")]), Some(0));
+        assert_eq!(pick(&[card("Boku no Hero Academia")]), None);
+    }
+
+    #[test]
+    fn a_title_that_names_the_season_goes_before_the_one_that_does_not() {
+        let card = |title| crate::matching::TitleCandidate { title, url: "" };
+        let pick = |cards: &[_], query, others: &[&str]| super::pick_card(cards, query, others).map(|m| m.index);
+        let both = [card("Jigokuraku"), card("Jigokuraku Season 3")];
+        assert_eq!(pick(&both, "Jigokuraku", &["Jigokuraku Season 3"]), Some(1));
+        assert_eq!(pick(&both[..1], "Jigokuraku", &["Jigokuraku Season 3"]), None);
+    }
+
+    #[test]
+    fn a_name_of_its_own_is_accepted_when_a_card_carries_it_exactly() {
+        let card = |title| crate::matching::TitleCandidate { title, url: "" };
+        let pick = |cards: &[_], query, others: &[&str]| super::pick_card(cards, query, others).map(|m| m.index);
+        let cards = [card("Jigokuraku"), card("Jigokuraku: Paradise")];
+        assert_eq!(pick(&cards, "Jigokuraku 2nd Season", &["Jigokuraku: Paradise"]), Some(1));
+        // Another name altogether may just as well be the first season's.
+        assert_eq!(pick(&[card("Hell's Paradise")], "Jigokuraku 2nd Season", &["Hell's Paradise"]), None);
+        // The two names may be romanized in different ways.
+        let koukou = "Haikyuu!!: Karasuno Koukou VS Shiratorizawa Gakuen Koukou";
+        assert_eq!(pick(&[card("Haikyuu!!"), card(koukou)], koukou, &["HAIKYU!! 3rd Season"]), Some(1));
+        // Of two cards with that name, the one whose address is of the season.
+        let same = |url| crate::matching::TitleCandidate { title: "Jigokuraku: Paradise", url };
+        let two = [same("https://x.test/jigokuraku-paradise"), same("https://x.test/jigokuraku-paradise-temporada-2")];
+        assert_eq!(pick(&two, "Jigokuraku 2nd Season", &["Jigokuraku: Paradise"]), Some(1));
+    }
+
+    #[test]
+    fn a_site_that_never_saved_mirrors_is_read_from_its_default_address() {
+        let db = crate::db::Db::open(":memory:").unwrap();
+        assert_eq!(super::mirrors_of_site(&db, "monoschinos"), ["https://monoschinos.st"]);
+    }
+
     use super::*;
     use crate::adapter::SiteInfo;
 

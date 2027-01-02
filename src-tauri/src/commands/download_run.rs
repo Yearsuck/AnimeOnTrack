@@ -552,16 +552,12 @@ impl Run {
                     let page = fetch_page(&app, &url, a.episode_fetch_script(), |page| has_episodes(a, page))
                         .await
                         .map_err(|e| e.to_string())?;
-                    a.parse_series(page.extra.as_deref().unwrap_or(&page.html)).map_err(|e| e.to_string())
+                    Ok::<_, String>(a.parse_series(page.extra.as_deref().unwrap_or(&page.html)).map_err(|e| e.to_string()))
                 })
                 .await?;
-            let episodes = match read {
-                Ok(episodes) => {
-                    crate::domain_breaker::record_success(&row.url);
-                    episodes
-                }
+            let episodes = match note_list_read(&row.url, read) {
+                Ok(episodes) => episodes,
                 Err(e) => {
-                    crate::domain_breaker::record_failure(&row.url);
                     self.missed(&row.site_id, format!("could not load the episode list: {e}"));
                     continue;
                 }
@@ -990,9 +986,36 @@ where
     (won, failed)
 }
 
+/// The episodes of a page read again. The outer error is the page not loading, the only one that
+/// counts against its host (see `domain_breaker`).
+fn note_list_read(url: &str, read: Result<Result<Vec<crate::models::Episode>, String>, String>) -> Result<Vec<crate::models::Episode>, String> {
+    match read {
+        Ok(parsed) => {
+            crate::domain_breaker::record_success(url);
+            parsed
+        }
+        Err(e) => {
+            crate::domain_breaker::record_failure(url);
+            Err(e)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_page_that_did_not_load_counts_against_its_host() {
+        let parse = "https://parse-error.test/a";
+        let fetch = "https://fetch-error.test/a";
+        for _ in 0..3 {
+            assert!(note_list_read(parse, Ok(Err("no list".into()))).is_err());
+            assert!(note_list_read(fetch, Err("timeout".into())).is_err());
+        }
+        assert!(!crate::domain_breaker::is_open(parse));
+        assert!(crate::domain_breaker::is_open(fetch));
+    }
 
     fn id_of(url: &str) -> Option<&'static str> {
         site_of(url).map(|(id, _)| id)
