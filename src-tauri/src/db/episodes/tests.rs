@@ -1937,3 +1937,31 @@ fn a_mark_can_be_undone_with_the_dates_it_took() {
     assert_eq!(db.seen_marks(&[sid]).unwrap().changed_since(&one), 0);
     assert_eq!(all(&db)[1..].iter().filter(|e| e.1 == 0 && e.2.is_none() && e.3.is_none()).count(), 3);
 }
+
+#[test]
+fn a_refresh_with_nothing_new_rewrites_no_episode_and_finds_them_by_number() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("AnimeYT", "b", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &crate::db::test_support::mk_airing("x", "X", None)).unwrap();
+    let scraped: Vec<crate::models::Episode> = (1..=3)
+        .map(|n| crate::models::Episode {
+            id: 0, series_id: sid, number: n.to_string(), title: None,
+            url: format!("e{n}"), released_at: None, seen: false, download_path: None, download_status: None,
+        })
+        .collect();
+    db.apply_episode_diff(sid, None, &scraped).unwrap();
+
+    let before = db.conn.total_changes();
+    db.apply_episode_diff(sid, None, &scraped).unwrap();
+    assert_eq!(db.conn.total_changes() - before, 1, "only last_checked_at");
+
+    let plan: String = db
+        .conn
+        .query_row(
+            "EXPLAIN QUERY PLAN UPDATE episodes SET url='u' WHERE series_id=1 AND number='1'",
+            [],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("idx_episodes_series_number"), "{plan}");
+}

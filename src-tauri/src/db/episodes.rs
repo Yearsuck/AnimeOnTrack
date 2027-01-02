@@ -348,11 +348,13 @@ impl Db {
         title: Option<&str>,
         released_at: Option<&str>,
     ) -> Result<()> {
-        self.conn.execute(
+        // A refresh brings the whole list and nearly all of it is unchanged: rewrite only what is not.
+        self.conn.prepare_cached(
             "UPDATE episodes SET url=?3, title=?4, released_at=?5
-             WHERE series_id=?1 AND number=?2",
-            (series_id, number, url, title, released_at),
-        )?;
+             WHERE series_id=?1 AND number=?2
+               AND (url IS NOT ?3 OR title IS NOT ?4 OR released_at IS NOT ?5)",
+        )?
+        .execute((series_id, number, url, title, released_at))?;
         Ok(())
     }
 
