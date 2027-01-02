@@ -91,20 +91,32 @@ fn is_shown_by(reported: &str, window: &str) -> bool {
     same_page(reported, window) && origin(reported) == origin(window)
 }
 
-/// Notes a position: a finished episode starts from the beginning next time.
-fn note(positions: &mut HashMap<String, Position>, url: &str, position: Position, finished: bool) {
-    if finished {
-        positions.remove(url);
-    } else if position.t >= STARTED_SECONDS {
-        positions.insert(url.to_string(), position);
-    }
-    while positions.len() > MAX_ENTRIES {
-        let Some(oldest) = positions.iter().min_by_key(|(_, p)| p.at).map(|(url, _)| url.clone()) else { break };
-        positions.remove(&oldest);
+impl Position {
+    /// A finished (or restarted) address keeps a mark at 0: forgetting it would bring back an
+    /// older minute of the same episode on another site.
+    pub fn is_over(&self) -> bool {
+        self.t == 0.0
     }
 }
 
-/// The unfinished ones, last watched first.
+/// Notes a position: a finished episode starts from the beginning next time.
+fn note(positions: &mut HashMap<String, Position>, url: &str, position: Position, finished: bool) {
+    if finished {
+        positions.insert(url.to_string(), Position { t: 0.0, ..position });
+    } else if position.t >= STARTED_SECONDS {
+        positions.insert(url.to_string(), position);
+    }
+    // Counted apart: finished episodes must not push out the ones left halfway.
+    for over in [false, true] {
+        while positions.values().filter(|p| p.is_over() == over).count() > MAX_ENTRIES {
+            let oldest = positions.iter().filter(|(_, p)| p.is_over() == over).min_by_key(|(_, p)| p.at);
+            let Some(oldest) = oldest.map(|(url, _)| url.clone()) else { break };
+            positions.remove(&oldest);
+        }
+    }
+}
+
+/// Last watched first, the finished ones too (`is_over`): they stand for older minutes elsewhere.
 pub fn recent(data_dir: &Path, limit: usize) -> Vec<(String, Position)> {
     let mut all: Vec<_> = with_positions(data_dir, |p| p.iter().map(|(u, p)| (u.clone(), p.clone())).collect());
     all.sort_by_key(|(_, p): &(String, Position)| std::cmp::Reverse(p.at));
@@ -125,7 +137,8 @@ pub fn script_for(data_dir: &Path, url: &str, same_episode: &[String], play: boo
 /// Where the episode was left, on whatever of its addresses it was watched last.
 pub fn saved(data_dir: &Path, url: &str, same_episode: &[String]) -> Option<Position> {
     with_positions(data_dir, |p| {
-        same_episode.iter().map(String::as_str).chain([url]).filter_map(|u| p.get(key_of(u))).max_by_key(|p| p.at).cloned()
+        let all = same_episode.iter().map(String::as_str).chain([url]).filter_map(|u| p.get(key_of(u)));
+        all.max_by_key(|p| p.at).filter(|p| !p.is_over()).cloned()
     })
 }
 
@@ -135,6 +148,10 @@ pub fn store(data_dir: &Path, url: &str, seconds: f64, duration: f64, finished: 
     // The player resumes before it plays, so being near the start means someone went back to it.
     let from_the_start = position.t < STARTED_SECONDS;
     with_positions(data_dir, |positions| {
+        // A look at the start of a copy never watched says nothing of the minute left elsewhere.
+        if from_the_start && !finished && !positions.contains_key(key_of(url)) {
+            return Ok(());
+        }
         note(positions, key_of(url), position, finished || from_the_start);
         write(data_dir, positions)
     })
@@ -489,7 +506,7 @@ mod tests {
         assert!(!at(1280.0, 3).is_finished(None) && at(1290.0, 3).is_finished(None));
         assert!(at(1280.0, 3).is_finished(Some(1270.0)) && !at(1320.0, 3).is_finished(Some(1330.0)));
         note(&mut p, "u", at(1310.0, 3), true);
-        assert!(p.is_empty(), "finished: the next time starts over");
+        assert!(p["u"].is_over(), "finished: the next time starts over");
     }
 
     #[test]
@@ -500,6 +517,11 @@ mod tests {
         }
         assert_eq!(p.len(), MAX_ENTRIES);
         assert!(!p.contains_key("u4") && p.contains_key("u5"));
+        for i in 0..MAX_ENTRIES as i64 + 5 {
+            note(&mut p, &format!("done{i}"), at(1390.0, 1000 + i), true);
+        }
+        assert_eq!(p.len(), 2 * MAX_ENTRIES);
+        assert!(p.contains_key("u5") && !p.contains_key("done4"), "finished ones do not push out the others");
     }
 
     #[test]
@@ -565,6 +587,16 @@ mod tests {
         store(&dir, "https://a.example/ep/3", 500.0, 1400.0, false).unwrap();
         store(&dir, "https://a.example/ep/3", 1390.0, 1400.0, true).unwrap();
         assert!(super::saved(&dir, "https://a.example/ep/3", &[]).is_none(), "finished");
+        // Left halfway on one site, then finished on another: the older minute is over too.
+        let elsewhere = ["https://a.example/ep/4".to_string()];
+        store(&dir, &elsewhere[0], 700.0, 1400.0, false).unwrap();
+        store(&dir, "https://b.example/4", 1390.0, 1400.0, true).unwrap();
+        assert_eq!(super::saved(&dir, "https://b.example/4", &elsewhere), None, "finished elsewhere");
+        // A few seconds of another copy leave it alone.
+        let first = ["https://a.example/ep/5".to_string()];
+        store(&dir, &first[0], 700.0, 1400.0, false).unwrap();
+        store(&dir, "https://b.example/5", 10.0, 1300.0, false).unwrap();
+        assert_eq!(super::saved(&dir, "https://b.example/5", &first).map(|p| p.t), Some(700.0));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
