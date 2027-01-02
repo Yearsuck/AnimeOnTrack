@@ -95,7 +95,7 @@ fn migrate_legacy_app_data(new_dir: &std::path::Path) {
         Ok(bytes) => eprintln!("[migrate] carried {bytes} bytes over from {LEGACY_APP_DATA_DIR}"),
         // Non-fatal: the app still opens, just with an empty library, and
         // the legacy file is still sitting there to retry or recover from.
-        Err(e) => eprintln!("[migrate] could not carry over the legacy database: {e}"),
+        Err(e) => file_log::warn(&format!("[migrate] could not carry over the legacy database: {e}")),
     }
 }
 
@@ -594,5 +594,26 @@ mod rendering_tests {
         assert!(!with("WEBKIT_DISABLE_DMABUF_RENDERER", "0"));
         assert!(!with("WEBKIT_DISABLE_DMABUF_RENDERER", ""));
         assert!(!with("OTHER", "1"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A release build has no console: what is not in `aot.log` is lost.
+    #[test]
+    fn a_failed_legacy_copy_is_written_to_the_log() {
+        let root = std::env::temp_dir().join(format!("aot-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // A folder where the old database should be: it exists and cannot be copied.
+        std::fs::create_dir_all(root.join(LEGACY_APP_DATA_DIR).join("animeontrack.sqlite")).unwrap();
+        std::fs::create_dir_all(root.join("new")).unwrap();
+        // The one test that starts the log, which is global: other tests may add lines to it.
+        file_log::init(&root);
+        migrate_legacy_app_data(&root.join("new"));
+        let log = std::fs::read_to_string(root.join("aot.log")).unwrap_or_default();
+        assert!(log.contains("WARN [migrate] could not carry over"), "{log}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

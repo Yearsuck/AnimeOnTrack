@@ -497,7 +497,7 @@ pub async fn import_library_to_active_site(
 pub fn spawn_library_import(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = run_library_import(app).await {
-            eprintln!("[library] auto-import after scan failed: {e}");
+            crate::file_log::warn(&format!("[library] auto-import after scan failed: {e}"));
         }
     });
 }
@@ -524,7 +524,7 @@ async fn run_library_import(app: AppHandle) -> Result<crate::models::LibraryImpo
         }
         match pass {
             Ok(done) => sum = add(sum, done),
-            Err(e) => eprintln!("[library] import pass failed, starting the next: {e}"),
+            Err(e) => crate::file_log::warn(&format!("[library] import pass failed, starting the next: {e}")),
         }
     }
 }
@@ -638,7 +638,7 @@ async fn library_import_pass(app: AppHandle) -> Result<crate::models::LibraryImp
             // is ever deleted.
             Ok((_, None)) | Err(_) => {
                 if let Err(e) = state.with_db(|db| Ok(db.delete_orphan_synthetic_series(sid)?)) {
-                    eprintln!("[library] could not clean up failed import placeholder {sid}: {e}");
+                    crate::file_log::warn(&format!("[library] could not clean up failed import placeholder {sid}: {e}"));
                 }
                 skipped += 1;
             }

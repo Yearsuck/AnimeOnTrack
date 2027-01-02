@@ -121,7 +121,7 @@ impl Db {
         match db.repair_scraped_synthetic_rows(backup.as_deref()) {
             Ok(0) => {}
             Ok(n) => eprintln!("[db] removed {n} episodes scraped onto unlinked catalog rows (backup: {})", backup.as_deref().unwrap_or("none")),
-            Err(e) => eprintln!("[db] synthetic-row repair skipped: {e}"),
+            Err(e) => crate::file_log::warn(&format!("[db] synthetic-row repair skipped: {e}")),
         }
         Ok(db)
     }

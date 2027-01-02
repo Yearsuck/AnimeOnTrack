@@ -281,7 +281,7 @@ async fn scan_airing_via_mirrors(
         if listing_complete {
             let listed: std::collections::HashSet<&str> = series.iter().map(|s| s.slug.as_str()).collect();
             if let Err(e) = db.mark_unlisted_not_airing(src, &listed) {
-                eprintln!("[scan] mark_unlisted_not_airing failed: {e}");
+                crate::file_log::warn(&format!("[scan] mark_unlisted_not_airing failed: {e}"));
             }
         }
         // Cross-site follow carry-over: a series followed on ANOTHER site that
