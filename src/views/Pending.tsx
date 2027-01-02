@@ -313,8 +313,8 @@ export function Pending({
                 setToast({ id: ++toastId.current, message: t("watch.markFailed") });
               })
               .finally(() => {
-                void load();
-                onChanged();
+                // The list first: a count that arrives before it reads as news and reads it again.
+                void load().finally(onChanged);
               });
           },
         });
@@ -362,8 +362,8 @@ export function Pending({
               });
             })
             .finally(() => {
-              void load();
-              onChanged();
+              // The list first: a count that arrives before it reads as news and reads it again.
+              void load().finally(onChanged);
             });
         },
       });

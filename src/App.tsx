@@ -738,7 +738,7 @@ export default function App() {
             ) : (
             <Pending
               onOpenSeries={openSeries}
-              onChanged={onPendingDataChanged}
+              onChanged={refreshBadge}
               onCount={onPendingCount}
               refreshSignal={pendingRefreshSignal}
               onGoDiscover={() => goCatalogSection("swipe")}

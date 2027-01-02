@@ -64,7 +64,8 @@ export function usePendingBadge(kind: MediaKind, mangaVersion: number) {
   // The `onChanged` every view should get: the badge and the Pendientes list
   // are two views of the same data, so they always move together. Passing
   // plain `refreshBadge` anywhere that can change the pending set is what let
-  // the two drift apart.
+  // the two drift apart. The one exception is Pendientes itself: it reads its own
+  // list first, so it only needs the count (`refreshBadge`).
   const onPendingDataChanged = useCallback(async () => {
     await refreshBadge();
     setPendingRefreshSignal((n) => n + 1);
