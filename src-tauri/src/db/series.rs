@@ -649,14 +649,33 @@ impl Db {
     /// Piece on TioAnime marks the AnimeYT/AnimeFLV rows followed too, so your
     /// "seguidos" are identical whichever site is active (only the *pending
     /// episodes* differ, since those come from the active site). Members are the
-    /// rows sharing this one's canonical identity — same `anilist_id`, or (for
-    /// rows without one) the same normalized title. Returns rows changed.
+    /// rows of the canonical group (`canonical_series_ids`), so a twin not linked
+    /// to AniList yet goes along with the linked ones, as it does for the watch
+    /// state and the seen marks. Only a title bridges an unlinked row, so one of
+    /// another season (which its slug alone may name) is left out, as in
+    /// `sync_seen_progress_across_sites`. Returns rows changed.
     pub fn set_followed_canonical(&self, series_id: i64, followed: bool) -> Result<usize> {
-        let (anilist_id, title): (Option<i64>, String) = self.conn.query_row(
-            "SELECT anilist_id, title FROM series WHERE id=?1",
-            [series_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let row = |id: i64| -> Result<(bool, Option<u32>)> {
+            let (linked, title, slug): (bool, String, String) = self.conn.query_row(
+                "SELECT anilist_id IS NOT NULL, title, slug FROM series WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            Ok((linked, crate::matching::effective_season(&title, &slug)))
+        };
+        let (linked, season) = row(series_id)?;
+        let mut ids = Vec::new();
+        for id in self.canonical_series_ids(series_id)? {
+            let (other_linked, other_season) = row(id)?;
+            if id == series_id || (linked && other_linked) || season == other_season {
+                ids.push(id);
+            }
+        }
+        self.set_followed_rows(&ids, followed)
+    }
+
+    /// `set_followed_canonical` for a group the caller already resolved.
+    pub(crate) fn set_followed_rows(&self, ids: &[i64], followed: bool) -> Result<usize> {
         let f = followed as i64;
         // An explicit unfollow is remembered (`follow_declined_at` stamped)
         // so `carry_follow` won't silently re-follow this exact row from a
@@ -667,34 +686,15 @@ impl Db {
         // Unfollowing also clears the watch state: no state without a follow, except Planned,
         // which the user can set on a show they do not follow (it dies with the unfollow too).
         let declined_sql = if followed { "NULL" } else { "datetime('now'), watch_status=NULL" };
-        if let Some(aid) = anilist_id {
-            // Fast path: everything sharing the AniList id is the same show.
-            let n = self.conn.execute(
-                &format!("UPDATE series SET followed=?1, follow_declined_at={declined_sql} WHERE anilist_id=?2"),
-                (f, aid),
-            )?;
-            return Ok(n);
-        }
-        // No AniList id: match by normalized title (computed in Rust — SQL can't
-        // run `normalize_title`). Only rows that are *also* AniList-less are
-        // candidates; a row with an id belongs to a different canonical bucket.
-        let target = crate::matching::normalize_title(&title);
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, title FROM series WHERE anilist_id IS NULL")?;
-        let ids: Vec<i64> = stmt
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|(_, t)| crate::matching::normalize_title(t) == target)
-            .map(|(id, _)| id)
-            .collect();
+        let sql = format!("UPDATE series SET followed=?1, follow_declined_at={declined_sql} WHERE id=?2");
+        // All rows or none; sync apply already holds a transaction and SQLite cannot nest one.
+        let tx = if self.conn.is_autocommit() { Some(self.conn.unchecked_transaction()?) } else { None };
         let mut changed = 0;
-        for id in ids {
-            changed += self.conn.execute(
-                &format!("UPDATE series SET followed=?1, follow_declined_at={declined_sql} WHERE id=?2"),
-                (f, id),
-            )?;
+        for &id in ids {
+            changed += self.conn.execute(&sql, (f, id))?;
+        }
+        if let Some(tx) = tx {
+            tx.commit()?;
         }
         Ok(changed)
     }

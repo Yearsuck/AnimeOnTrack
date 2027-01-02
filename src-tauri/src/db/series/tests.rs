@@ -580,6 +580,59 @@ fn progress_still_waiting_on_the_source_row_is_carried_on() {
 }
 
 #[test]
+fn unfollow_reaches_the_twin_not_linked_yet_from_either_row() {
+    for from_linked in [true, false] {
+        let db = Db::open(":memory:").unwrap();
+        let a = db.upsert_source("A", "a", "animeytx").unwrap();
+        let b = db.upsert_source("B", "b", "tioanime").unwrap();
+        let linked = db.upsert_series(a, &mk_airing("x", "X", None)).unwrap();
+        db.set_anilist_id(linked, 5).unwrap();
+        let unlinked = db.upsert_series(b, &mk_airing("x", "X", None)).unwrap();
+        db.set_followed(linked, true).unwrap();
+        db.set_followed(unlinked, true).unwrap();
+        insert_eps_seen_up_to(&db, unlinked, 1, 0);
+
+        db.set_followed_canonical(if from_linked { linked } else { unlinked }, false).unwrap();
+
+        assert!(db.list_followed(a).unwrap().is_empty(), "from_linked={from_linked}");
+        assert!(db.list_followed(b).unwrap().is_empty(), "from_linked={from_linked}");
+        assert_eq!(db.pending_count(&[]).unwrap(), 0, "from_linked={from_linked}");
+    }
+}
+
+#[test]
+fn following_a_show_that_does_not_exist_is_an_error() {
+    let db = Db::open(":memory:").unwrap();
+    assert!(db.set_followed_canonical(999, true).is_err());
+}
+
+#[test]
+fn unfollow_leaves_the_unlinked_row_of_another_season_alone() {
+    for from_second in [false, true] {
+        let db = Db::open(":memory:").unwrap();
+        let row = |site: &str, slug: &str| {
+            let src = db.upsert_source(site, site, site).unwrap();
+            let sid = db.upsert_series(src, &mk_airing(slug, "Show", None)).unwrap();
+            db.set_followed(sid, true).unwrap();
+            sid
+        };
+        let linked = row("animeytx", "show");
+        db.set_anilist_id(linked, 5).unwrap();
+        let twin = row("tioanime", "show");
+        let second = row("animeflv", "show-2nd-season");
+
+        db.set_followed_canonical(if from_second { second } else { linked }, false).unwrap();
+
+        let followed = |sid: i64| -> bool {
+            db.conn.query_row("SELECT followed FROM series WHERE id=?1", [sid], |r| r.get(0)).unwrap()
+        };
+        let got = [followed(linked), followed(twin), followed(second)];
+        let want = if from_second { [true, true, false] } else { [false, false, true] };
+        assert_eq!(got, want, "from_second={from_second}");
+    }
+}
+
+#[test]
 fn progress_carried_within_the_season_counts_while_it_waits() {
     let db = Db::open(":memory:").unwrap();
     let src = db.upsert_source("B", "b", "tioanime").unwrap();

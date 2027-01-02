@@ -433,9 +433,7 @@ impl Db {
                         cur != Some(*v)
                     });
                     // Update ALL member rows, not just the first.
-                    for &sid in &members {
-                        self.set_followed_canonical(sid, *v)?;
-                    }
+                    self.set_followed_rows(&members, *v)?;
                     if any_diff {
                         changed = true;
                     }
