@@ -58,6 +58,12 @@ export function isWithinLastThreeMonths(firstEpisodeAt: number): boolean {
   return firstEpisodeAt * 1000 >= cutoff.getTime();
 }
 
+/** The week view goes by weekday, so a date further off (a show on break) would read as this
+ *  week's. Timestamps in seconds. */
+export function airsThisWeek(nextEpisodeAt: number | null, now: number): boolean {
+  return nextEpisodeAt != null && nextEpisodeAt <= now + 7 * 86_400;
+}
+
 // Weekday grouping for "week" mode. Returns 0-6 (Sun-Sat) in user's local time.
 // next_episode_at is a Unix timestamp (seconds) — multiply by 1000 for JS Date.
 function getWeekday(nextEpisodeAt: number | null): number | null {
@@ -391,7 +397,8 @@ export function AiringGrid({
         (it) => it.first_episode_at != null && isWithinLastThreeMonths(it.first_episode_at)
       );
     } else if (viewMode === "week") {
-      base = base.filter((it) => it.series.next_episode_at != null);
+      const now = Date.now() / 1000;
+      base = base.filter((it) => airsThisWeek(it.series.next_episode_at, now));
     }
     return sortAiringItems(base, sort);
   }, [items, debouncedQuery, onlyFollowed, viewMode, sort]);
@@ -468,6 +475,7 @@ export function AiringGrid({
             <button
               type="button"
               className={`seg-btn${sort === "release" ? " active" : ""}`}
+              aria-pressed={sort === "release"}
               onClick={() => setSort("release")}
             >
               {t("airing.sortRelease")}
@@ -475,6 +483,7 @@ export function AiringGrid({
             <button
               type="button"
               className={`seg-btn${sort === "score" ? " active" : ""}`}
+              aria-pressed={sort === "score"}
               onClick={() => setSort("score")}
             >
               {t("airing.sortScore")}

@@ -42,6 +42,12 @@ export function computeMenuPosition(
   return { top, left, placement };
 }
 
+/** Which item takes the focus of an open menu: the first when the focus is not on one yet, none
+ *  otherwise (`current`: the focused item, -1 when outside). */
+export function entryMenuIndex(current: number, count: number): number | null {
+  return current < 0 && count > 0 ? 0 : null;
+}
+
 /** Next focused index for ArrowUp/Down/Home/End; null when the key is not handled. */
 export function nextMenuIndex(key: string, current: number, count: number): number | null {
   if (count <= 0) return null;

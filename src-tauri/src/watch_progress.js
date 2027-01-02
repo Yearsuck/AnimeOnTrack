@@ -334,8 +334,14 @@
   function showEnd() {
     var video = asked;
     if (!question || !video || !video.isConnected || sourceOf(video) !== askedFor || answered === askedFor) return closeCard();
-    // Gone back to see something again.
-    if (video.currentTime < question.from && !video.ended) { stopped = false; startedAt = 0; return closeCard(); }
+    // Gone back to see something again, or credits with a scene after them: the button for those
+    // comes first, and the question once they are over. Under 10 seconds is no scene (`auto_next_from`).
+    var left = times && current(video);
+    if ((video.currentTime < question.from && !video.ended) || (left && left.kind === "ed" && left.to <= video.duration - 10)) {
+      stopped = false;
+      startedAt = 0;
+      return closeCard();
+    }
     if (!card) openCard();
     else if (!card.isConnected) raiseCard();
     var counting = number(question.autoFrom) && !stopped && (video.ended || (!video.paused && video.currentTime >= question.autoFrom));

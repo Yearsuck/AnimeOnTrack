@@ -29,6 +29,8 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
   const t = useT();
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [isHovering, setIsHovering] = useState(false);
+  // Keyboard focus anywhere in the banner: it must not move on from under it.
+  const [hasFocus, setHasFocus] = useState(false);
   // On-demand fetched wide banner images from AniList
   const [banners, setBanners] = useState<Record<number, string>>({});
   // If a banner image fails to load, fall back to cover poster
@@ -95,12 +97,12 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
   const goNext = useCallback(() => goTo(currentIndex + 1), [currentIndex, goTo]);
 
   useEffect(() => {
-    if (isHovering || featuredItems.length === 0) return;
+    if (isHovering || hasFocus || featuredItems.length === 0) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     // Sliding the big pictures costs power, and behind another window nobody is looking.
     const id = setInterval(() => document.hasFocus() && goNext(), 6000);
     return () => clearInterval(id);
-  }, [isHovering, goNext, featuredItems.length]);
+  }, [isHovering, hasFocus, goNext, featuredItems.length]);
 
   if (featuredItems.length === 0) return null;
 
@@ -111,6 +113,9 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
       aria-label={t("spotlight.ariaLabel")}
       onMouseEnter={() => setIsHovering(true)}
       onMouseLeave={() => setIsHovering(false)}
+      // A click focuses buttons too: only focus that shows counts, or one click would stop it.
+      onFocus={(e) => e.target.matches(":focus-visible") && setHasFocus(true)}
+      onBlur={(e) => e.currentTarget.contains(e.relatedTarget) || setHasFocus(false)}
     >
       <div
         className="spotlight-track"
@@ -119,7 +124,7 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
           transform: `translateX(-${currentIndex * (100 / featuredItems.length)}%)`,
         } as CSSProperties}
       >
-        {featuredItems.map((item) => {
+        {featuredItems.map((item, index) => {
           // Priority 1: Wide horizontal banner from AniList
           const banner = !bannerFailedIds.has(item.series.id)
             ? (banners[item.series.id] || item.banner_url)
@@ -140,7 +145,8 @@ export function AiringSpotlight({ items, onOpenSeries }: AiringSpotlightProps) {
             item.first_episode_at != null && isWithinLastThreeMonths(item.first_episode_at);
 
           return (
-            <div key={item.series.id} className="spotlight-slide">
+            // The others are off screen: focus going there would drag the box out of step.
+            <div key={item.series.id} className="spotlight-slide" inert={index !== currentIndex}>
               {/* Wide landscape banner if present */}
               {bannerSrc && (
                 <img

@@ -306,6 +306,10 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Tab still reaches it once faded: Enter must not skip from a button nobody can see. */
+.pl-skip.away:focus-visible {
+  opacity: 1;
+}
 .pl-skip kbd {
   margin-left: var(--sp-2);
   color: var(--pl-soft);

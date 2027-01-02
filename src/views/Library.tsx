@@ -9,6 +9,7 @@ import { parseWatchStatus, watchStatusKey, WATCH_STATUSES, type WatchStatus } fr
 import { PosterCard } from "../components/PosterCard";
 import { BatchBar } from "../components/BatchBar";
 import { ConfirmButton } from "../components/ConfirmButton";
+import { UndoToast, type ToastContent } from "../components/UndoToast";
 import { GradualGrid } from "../components/GradualGrid";
 import { GenreFilter } from "../components/library/GenreFilter";
 import { LibraryFilterBar, SegRow } from "../components/library/LibraryFilterBar";
@@ -113,8 +114,25 @@ export function isAiring(it: LibraryItem): boolean {
   return it.series.is_airing;
 }
 
+/** The airing/finished filter, by the same notion of airing as the tabs (`isAiring`). */
+export function byAiring(items: LibraryItem[], filter: AiringFilter): LibraryItem[] {
+  return filter === "all" ? items : items.filter((it) => (filter === "airing") === isAiring(it));
+}
+
 export function effectiveTotal(it: LibraryItem): number {
   return Math.max(it.total_episodes, it.catalog_episodes ?? 0);
+}
+
+/** What the bulk "unfollow" may touch. A title that is not followed and was marked as watched is
+ *  here only for that mark: removing it would erase the mark and drop it from the Library. */
+export function bulkRemovable(items: readonly LibraryItem[], ids: readonly number[]): number[] {
+  const kept = new Set(items.filter((it) => it.watched_externally && !it.series.followed).map((it) => it.series.id));
+  return ids.filter((id) => !kept.has(id));
+}
+
+/** A followed title marked as watched keeps the mark when it is no longer followed. */
+export function unfollowedAs(items: readonly LibraryItem[], id: number): "None" | "WatchedExternally" {
+  return items.some((it) => it.series.id === id && it.watched_externally) ? "WatchedExternally" : "None";
 }
 
 export function statusOf(it: LibraryItem): Status {
@@ -395,6 +413,7 @@ export function Library({
   }, [query, airingFilter, statusFilter, typeFilter, genres, studioFilter]);
 
   const [batching, setBatching] = useState(false);
+  const [toast, setToast] = useState<ToastContent | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const selection = useSelection<true>(batching, pageRef);
   const { selecting: selectMode, selected, toggle, clear: clearSelected, end: endSelection } = selection;
@@ -434,10 +453,14 @@ export function Library({
   async function bulkRemove() {
     if (selected.size === 0) return;
     setBatching(true);
+    const ids = [...selected.keys()];
+    const removable = bulkRemovable(items, ids);
+    const kept = ids.length - removable.length;
+    let done = 0;
     try {
-      const ids = [...selected.keys()];
-      for (const id of ids) {
-        await reclassifySeries(id, "None");
+      for (const id of removable) {
+        await reclassifySeries(id, unfollowedAs(items, id));
+        done += 1;
       }
     } catch (e) {
       console.error("Bulk remove failed:", e);
@@ -445,6 +468,14 @@ export function Library({
       endSelection();
       setBatching(false);
       load();
+      // Fewer than asked for: say so, and why.
+      if (done < ids.length) {
+        const failed = removable.length - done;
+        const parts = [t("library.bulkRemoveDone", { done })];
+        if (kept > 0) parts.push(t("library.bulkRemoveKept", { kept }));
+        if (failed > 0) parts.push(t("library.bulkRemoveFailed", { failed }));
+        setToast({ id: Date.now(), message: parts.join(" ") });
+      }
     }
   }
 
@@ -509,13 +540,7 @@ export function Library({
   }, [items, debouncedQuery, typeFilter, genres, studioFilter]);
 
   // The airing/finished filter (under "Más filtros") applies to every tab.
-  const scoped = useMemo(
-    () =>
-      airingFilter === "all"
-        ? filtered
-        : filtered.filter((it) => (airingFilter === "airing") === it.series.is_airing),
-    [filtered, airingFilter]
-  );
+  const scoped = useMemo(() => byAiring(filtered, airingFilter), [filtered, airingFilter]);
 
   // Tab counts follow the other filters, so a tab never promises rows the
   // grid will not show.
@@ -736,6 +761,7 @@ export function Library({
         </>
       )}
       {newSeasonSheet.element}
+      <UndoToast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
 }

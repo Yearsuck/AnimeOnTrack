@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { progressPct, statusOf, progressRatio, pendingCount } from "./Library";
+import { bulkRemovable, unfollowedAs, byAiring, progressPct, statusOf, progressRatio, pendingCount } from "./Library";
 import type { LibraryItem } from "../types";
 
 const item = (
@@ -66,5 +66,25 @@ describe("statusOf", () => {
     expect(statusOf(itm)).toBe("completed");
     expect(progressRatio(itm)).toBe(1);
     expect(pendingCount(itm)).toBe(0);
+  });
+});
+
+describe("bulkRemovable", () => {
+  it("leaves alone what is only there for its watched mark", () => {
+    const row = (id: number, followed: boolean, watched_externally: boolean) =>
+      ({ watched_externally, series: { id, followed } }) as unknown as LibraryItem;
+    const items = [row(1, true, false), row(2, false, true), row(3, true, true), row(4, false, false)];
+    expect(bulkRemovable(items, [1, 2, 3, 4])).toEqual([1, 3, 4]);
+    expect([1, 3, 4].map((id) => unfollowedAs(items, id))).toEqual(["None", "WatchedExternally", "None"]);
+  });
+});
+
+describe("byAiring", () => {
+  it("goes by the catalogue, like the tabs", () => {
+    const out = item(0, 0, false, null, "RELEASING");
+    const over = item(1, 1, true, 1, "FINISHED");
+    expect(byAiring([out, over], "airing")).toEqual([out]);
+    expect(byAiring([out, over], "finished")).toEqual([over]);
+    expect(byAiring([out, over], "all")).toEqual([out, over]);
   });
 });

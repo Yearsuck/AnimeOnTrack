@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { isWithinLastThreeMonths } from "./AiringGrid";
+import { airsThisWeek, isWithinLastThreeMonths } from "./AiringGrid";
 
 const sec = (d: Date) => d.getTime() / 1000;
 afterEach(() => vi.useRealTimers());
@@ -44,5 +44,19 @@ describe("sortAiringItems", () => {
   });
   it("score sorts desc, ties keep order, missing scores go last", () => {
     expect(sortAiringItems(items, "score").map((i) => i.series.id)).toEqual([3, 1, 4, 5, 2]);
+  });
+});
+
+describe("airsThisWeek", () => {
+  const now = 1_800_000_000;
+  const day = 86_400;
+  it("leaves out a show on break and one with no date", () => {
+    expect(airsThisWeek(now + 20 * day, now)).toBe(false);
+    expect(airsThisWeek(null, now)).toBe(false);
+  });
+  it("keeps a weekly show, just aired or about to", () => {
+    expect(airsThisWeek(now + 7 * day - 60, now)).toBe(true);
+    expect(airsThisWeek(now + 3600, now)).toBe(true);
+    expect(airsThisWeek(now - 3600, now)).toBe(true);
   });
 });

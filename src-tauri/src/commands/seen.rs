@@ -113,18 +113,30 @@ pub async fn watch_positions(app: AppHandle, state: State<'_, AppState>) -> Resu
     const LATEST: usize = 12;
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let (urls, positions): (Vec<_>, Vec<_>) = crate::watch_progress::recent(&data_dir, usize::MAX).into_iter().unzip();
-    let ids = state.with_db(|db| Ok(db.episode_ids_at(&urls, LATEST)?)).map_err(|e| e.to_string())?;
+    // The finished ones are looked up too, on top of those asked for.
+    let limit = LATEST + positions.iter().filter(|p| p.is_over()).count();
+    let ids = state.with_db(|db| Ok(db.episode_ids_at(&urls, limit)?)).map_err(|e| e.to_string())?;
+    Ok(halfway(ids, positions, LATEST))
+}
+
+/// `ids` and `positions` go address by address, last watched first.
+fn halfway(ids: Vec<Vec<i64>>, positions: Vec<crate::watch_progress::Position>, limit: usize) -> Vec<WatchPosition> {
     let mut out = Vec::new();
     // Watched on two sites: the last one counts, and those come first.
     let mut told = std::collections::HashSet::new();
+    let mut shown = 0;
     for (ids, position) in ids.into_iter().zip(positions) {
-        out.extend(ids.into_iter().filter(|id| told.insert(*id)).map(|episode_id| WatchPosition {
-            episode_id,
-            seconds: position.t,
-            duration: position.d,
-        }));
+        let new: Vec<i64> = ids.into_iter().filter(|id| told.insert(*id)).collect();
+        if position.is_over() || new.is_empty() {
+            continue;
+        }
+        out.extend(new.into_iter().map(|episode_id| WatchPosition { episode_id, seconds: position.t, duration: position.d }));
+        shown += 1;
+        if shown == limit {
+            break;
+        }
     }
-    Ok(out)
+    out
 }
 
 /// Lists all currently connected/available displays/monitors on the system.
@@ -641,6 +653,14 @@ pub(crate) fn cleanup_downloads(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_episode_finished_elsewhere_is_not_left_halfway() {
+        let at = |t: f64| crate::watch_progress::Position { t, d: 1400.0, at: 1 };
+        let ids = vec![vec![2, 1], vec![1, 2], vec![3], vec![4]];
+        let shown = halfway(ids, vec![at(0.0), at(700.0), at(300.0), at(200.0)], 1);
+        assert_eq!(shown.iter().map(|p| p.episode_id).collect::<Vec<_>>(), [3]);
+    }
 
     fn series_stub() -> crate::models::Series {
         crate::models::Series {
