@@ -424,10 +424,10 @@ impl Db {
         let Some(target) = parse_ep_number(number) else {
             // No leading digits at all: ordering is meaningless, so just
             // toggle the exact-matching episode(s) rather than cascade.
-            // COALESCE: don't reset an
-            // already-seen episode's watch date to today.
+            // Only an episode that turns seen gets a date: one seen already keeps
+            // its own, or none.
             self.conn.execute(
-                &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
+                &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=0 THEN NULL WHEN seen=1 THEN seen_at ELSE {now} END
                  WHERE series_id=?2 AND number=?3"),
                 (seen as i64, series_id, number),
             )?;
@@ -452,8 +452,8 @@ impl Db {
                 // seen_at cascades along with seen — every row the cascade
                 // touches gets the same stamped/cleared treatment as the
                 // one the user explicitly clicked, not just that one.
-                // COALESCE preserves the real watch date of a row the
-                // cascade re-touches that was *already* seen (e.g. marking
+                // A row the cascade re-touches that was *already* seen keeps
+                // its watch date as it is, none included (e.g. marking
                 // episode 12 seen also re-touches 1-11, which likely have
                 // their own earlier seen_at from being watched over time) —
                 // without it, every mark-seen click flattened the whole
@@ -461,7 +461,7 @@ impl Db {
                 // date-bucketed stat (30-day heatmap, yearly activity,
                 // hourly distribution, dusty-watchlist ranges).
                 self.conn.execute(
-                    &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=1 THEN COALESCE(seen_at, {now}) ELSE NULL END
+                    &format!("UPDATE episodes SET seen=?1, seen_at = CASE WHEN ?1=0 THEN NULL WHEN seen=1 THEN seen_at ELSE {now} END
                      WHERE id=?2"),
                     (seen as i64, id),
                 )?;
@@ -495,8 +495,8 @@ impl Db {
         Ok(marks)
     }
 
-    /// Leaves the marks as `seen_marks` found them, each with the date it had, or none: marking
-    /// dates an earlier episode that was seen without one.
+    /// Leaves the marks as `seen_marks` found them, each with the date it had, or none: what was
+    /// not seen then is not seen again.
     pub fn restore_seen_marks(&self, marks: &SeenMarks) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let before: std::collections::HashSet<i64> = marks.episodes.iter().map(|e| e.1).collect();

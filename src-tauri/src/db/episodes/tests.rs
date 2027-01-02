@@ -1997,3 +1997,30 @@ fn an_address_stored_under_two_rows_belongs_to_the_one_whose_slug_it_names() {
     }).unwrap();
     assert_eq!(db.same_episode_elsewhere(url).unwrap(), ["https://b.example/1"]);
 }
+
+#[test]
+fn a_later_mark_does_not_date_the_episodes_seen_without_a_date() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a.example", "animeytx").unwrap();
+    let sid = db.upsert_series(src, &crate::db::test_support::mk_airing("x", "X", None)).unwrap();
+    for n in ["1", "2", "3", "OVA"] {
+        db.insert_episode(&crate::models::Episode {
+            id: 0, series_id: sid, number: n.into(), title: None,
+            url: format!("e{n}"), released_at: None, seen: false, download_path: None, download_status: None,
+        }).unwrap();
+    }
+    let dated = || -> Vec<String> {
+        let mut stmt = db.conn.prepare("SELECT number FROM episodes WHERE seen_at IS NOT NULL ORDER BY id").unwrap();
+        stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    db.set_seen_undated(sid, "2").unwrap();
+    db.set_seen_undated(sid, "OVA").unwrap();
+
+    // The clicked one was seen already too: it keeps having no date.
+    db.set_seen_cascade(sid, "2", true).unwrap();
+    db.set_seen_cascade(sid, "OVA", true).unwrap();
+    assert!(dated().is_empty(), "{:?}", dated());
+
+    db.set_seen_cascade(sid, "3", true).unwrap();
+    assert_eq!(dated(), ["3"]);
+}
