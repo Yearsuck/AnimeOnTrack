@@ -19,7 +19,8 @@ struct EngagedRow {
     catalog_duration: Option<i64>,
     studio: Option<String>,
     start_date: Option<i64>,
-    followed: bool,
+    /// The row's effective watch state (`EFFECTIVE_STATUS_SQL`).
+    status: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -32,7 +33,7 @@ struct EngagedFranchise {
     non_movie_catalog_minutes: Option<i64>,
     estimate_minutes: i64,
     non_movie_estimate_minutes: Option<i64>,
-    any_followed: bool,
+    any_watching: bool,
     any_external: bool,
     studios: HashSet<String>,
     start_dates: Vec<i64>,
@@ -47,11 +48,15 @@ impl EngagedFranchise {
             Some("MOVIE") | Some("PELICULA") | Some("PELÍCULA") | Some("MUSIC")
         );
 
-        self.any_followed |= row.followed;
+        self.any_watching |= row.status.as_deref() == Some("watching");
         self.any_external |= row.watched_externally;
         self.studios.extend(row.studio.filter(|studio| !studio.trim().is_empty()));
         self.start_dates.extend(row.start_date);
-        self.add_site(row.source_id, row.available, row.seen_cnt);
+        // A paused, dropped, completed or planned row leaves nothing to watch. A row with no
+        // state (a site that is not followed) does count: what was seen there is seen.
+        if row.status.as_deref().is_none_or(|status| status == "watching") {
+            self.add_site(row.source_id, row.available, row.seen_cnt);
+        }
 
         // A non-positive AniList duration is missing data, not a
         // zero-minute episode (see `known_duration`).
@@ -74,7 +79,7 @@ impl EngagedFranchise {
         for (&source_id, &(available, seen)) in &child.per_site {
             self.add_site(source_id, available, seen);
         }
-        self.any_followed |= child.any_followed;
+        self.any_watching |= child.any_watching;
         self.any_external |= child.any_external;
         self.catalog_minutes = self.catalog_minutes.max(child.catalog_minutes);
         self.non_movie_catalog_minutes = self.non_movie_catalog_minutes.max(child.non_movie_catalog_minutes);
@@ -91,7 +96,7 @@ impl EngagedFranchise {
     /// roll-up's `real_seen` convention). A "Ya lo vi" franchise is
     /// claimed as watched: no backlog even if its scraped rows are unseen.
     fn backlog(&self) -> (i64, i64) {
-        if !self.any_followed || self.any_external {
+        if !self.any_watching || self.any_external {
             return (0, 0);
         }
         let most_available = self.per_site.values().map(|&(avail, _)| avail).max().unwrap_or(0);
@@ -333,15 +338,16 @@ impl Db {
     }
 
     fn engaged_rows(&self) -> Result<Vec<EngagedRow>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT s.title, s.anilist_id, s.source_id, s.watched_externally, s.kind,
                     (SELECT COUNT(*) FROM episodes e WHERE e.series_id=s.id) AS available,
                     (SELECT COUNT(*) FROM episodes e WHERE e.series_id=s.id AND e.seen=1) AS seen_cnt,
-                    c.format, c.duration, c.studio, c.start_date, s.followed
+                    c.format, c.duration, c.studio, c.start_date, {}
              FROM series s
              LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
              WHERE s.followed = 1 OR EXISTS (SELECT 1 FROM episodes e WHERE e.series_id=s.id AND e.seen=1) OR s.watched_externally=1",
-        )?;
+            super::super::watch_state::EFFECTIVE_STATUS_SQL
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok(EngagedRow {
                 title: r.get(0)?,
@@ -355,7 +361,7 @@ impl Db {
                 catalog_duration: r.get(8)?,
                 studio: r.get(9)?,
                 start_date: r.get(10)?,
-                followed: r.get::<_, i64>(11)? != 0,
+                status: r.get(11)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)

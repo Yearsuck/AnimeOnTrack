@@ -31,9 +31,18 @@ pub enum SwipeDecision {
 pub async fn undo_last_swipe(state: State<'_, AppState>) -> Result<Option<String>, String> {
     let sid = state.swipe_history.lock_or_recover().pop_front();
     let Some(sid) = sid else { return Ok(None) };
-    state
-        .with_db(|db| Ok(db.undo_swipe_decision(sid)?))
-        .map_err(String::from)
+    let (undone, kept) = state.with_db(|db| Ok(undo_or_keep(db, sid)?)).map_err(String::from)?;
+    if kept {
+        state.swipe_history.lock_or_recover().push_front(sid);
+    }
+    Ok(undone)
+}
+
+/// The undone title, and whether the row was left alone because the user has used it since.
+fn undo_or_keep(db: &crate::db::Db, sid: i64) -> anyhow::Result<(Option<String>, bool)> {
+    let undone = db.undo_swipe_decision(sid)?;
+    let kept = undone.is_none() && db.get_series_for_history(sid)?.is_some();
+    Ok((undone, kept))
 }
 
 /// One entry in the swipe-history strip — a still-live `series` row from
@@ -100,18 +109,19 @@ pub async fn list_swipe_history(state: State<'_, AppState>) -> Result<Vec<SwipeH
 /// targets an arbitrary entry in the history strip, not just the front —
 /// "undo this one" rather than "undo my last action". A no-op (not an
 /// error) if `series_id` isn't in the history or its row is already gone.
+/// Returns `false` when the row was kept because the user has used it since.
 ///
 /// Shares `db::undo_swipe_decision` with `undo_last_swipe` so a merged-away
 /// decision is reversed the same way here (the history strip can't currently
 /// show one — `list_swipe_history` skips ids whose row is gone — but the two
 /// undo paths must not diverge in how they undo).
 #[tauri::command]
-pub async fn undo_swipe_entry(state: State<'_, AppState>, series_id: i64) -> Result<(), String> {
-    state.swipe_history.lock_or_recover().retain(|&id| id != series_id);
-    state
-        .with_db(|db| Ok(db.undo_swipe_decision(series_id)?))
-        .map_err(String::from)?;
-    Ok(())
+pub async fn undo_swipe_entry(state: State<'_, AppState>, series_id: i64) -> Result<bool, String> {
+    let (_, kept) = state.with_db(|db| Ok(undo_or_keep(db, series_id)?)).map_err(String::from)?;
+    if !kept {
+        state.swipe_history.lock_or_recover().retain(|&id| id != series_id);
+    }
+    Ok(!kept)
 }
 
 /// The Descubrir deck's user-configured genre/format bans (Section B) — see

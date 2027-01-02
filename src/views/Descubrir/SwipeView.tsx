@@ -41,6 +41,7 @@ import {
 import { useAnimeSheet } from "../AnimeSheet";
 import { genreLabel } from "../../lib/genreLabel";
 import { LoadFailed } from "../../components/LoadFailed";
+import { isCovered } from "../../lib/covered";
 
 type CardTransform = { x: number; y: number; rotate: number };
 type DecideOptions = { lockHeld?: boolean; skipCssExit?: boolean };
@@ -81,6 +82,7 @@ export function SwipeView() {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const busyRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const cardElementRef = useRef<HTMLButtonElement | null>(null);
   const discardTintRef = useRef<HTMLSpanElement | null>(null);
   const wantTintRef = useRef<HTMLSpanElement | null>(null);
@@ -699,18 +701,25 @@ export function SwipeView() {
   const returnToDeck = useCallback(
     async (item: SwipeHistoryItem) => {
       setCanUndo(false);
-      await undoSwipeEntry(item.series_id);
+      if (!(await undoSwipeEntry(item.series_id))) {
+        setUndoneMessage(t("discover.returnKept", { title: item.title }));
+        if (undoneMessageTimerRef.current) clearTimeout(undoneMessageTimerRef.current);
+        undoneMessageTimerRef.current = setTimeout(() => setUndoneMessage(null), 5000);
+        return;
+      }
       // Same as undo(): the row is hard-deleted, so fillQueue must be
       // allowed to serve this url again.
       decidedUrlsRef.current.delete(item.url);
       if (lastDecidedUrlRef.current === item.url) lastDecidedUrlRef.current = null;
       refreshHistory();
     },
-    [refreshHistory]
+    [refreshHistory, t]
   );
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      // A series opened over the deck scrolls with these keys: nothing here may act on them.
+      if (isCovered(rootRef.current)) return;
       // Don't hijack arrow keys (or Ctrl+Z) while the user is focused on a
       // real form control — the filters panel's date inputs use ArrowLeft/
       // Right/Up/Down to move between day/month/year segments, and without
@@ -776,202 +785,204 @@ export function SwipeView() {
   const info = card ? deckCardInfo(card, t) : null;
 
   return (
-    <DeckPanel onBansSaved={resetQueue}>
-      {({ openSettings, activeBans }) => (
-        <>
-          {sheet.element}
-          {failed ? (
-            <LoadFailed
-              onRetry={() => {
-                setFailed(false);
-                popNext();
-              }}
-            />
-          ) : exhausted ? (
-            <div className="disc-empty">
-              <h3 className="disc-empty-title">{t("discover.exhaustedTitle")}</h3>
-              <p className="muted">
-                {activeBans > 0 ? t("discover.exhaustedFiltered", { count: activeBans }) : t("discover.exhausted")}
-              </p>
-              <div className="disc-empty-actions">
-                <button type="button" className="btn btn-primary" onClick={openSettings}>
-                  {t("discover.deckSettings")}
-                </button>
-                {discoverMode === "recommended" && (
-                  <button type="button" className="btn" onClick={() => setDiscoverMode("random")}>
-                    {t("discover.tryRandom")}
+    <div ref={rootRef} className="disc-swipe-root">
+      <DeckPanel onBansSaved={resetQueue}>
+        {({ openSettings, activeBans }) => (
+          <>
+            {sheet.element}
+            {failed ? (
+              <LoadFailed
+                onRetry={() => {
+                  setFailed(false);
+                  popNext();
+                }}
+              />
+            ) : exhausted ? (
+              <div className="disc-empty">
+                <h3 className="disc-empty-title">{t("discover.exhaustedTitle")}</h3>
+                <p className="muted">
+                  {activeBans > 0 ? t("discover.exhaustedFiltered", { count: activeBans }) : t("discover.exhausted")}
+                </p>
+                <div className="disc-empty-actions">
+                  <button type="button" className="btn btn-primary" onClick={openSettings}>
+                    {t("discover.deckSettings")}
                   </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <section className="disc-stage" aria-label={t("discover.stageAria")}>
-              <div className="disc-deck">
-                <div className="disc-ghost disc-ghost-2" aria-hidden="true" />
-                <div className="disc-ghost disc-ghost-1" aria-hidden="true" />
-                {card ? (
-                  <button
-                    key={card.url}
-                    ref={cardElementRef}
-                    type="button"
-                    className={`disc-card${interactedCardUrl === card.url ? " has-pointer-interacted" : ""}${
-                      pointerActiveCardUrl === card.url ? " is-pointer-active" : ""
-                    }${draggingCardUrl === card.url ? " is-dragging" : ""}${
-                      outDirection && !dragExitRef.current ? ` swipe-out-${outDirection}` : ""
-                    }${returned?.url === card.url ? ` back-from-${returned.side}` : ""}`}
-                    title={t("discover.openPageTitle")}
-                    onPointerDown={onCardPointerDown}
-                    onPointerMove={onCardPointerMove}
-                    onPointerUp={onCardPointerUp}
-                    onPointerCancel={onCardPointerCancel}
-                    onLostPointerCapture={onCardLostPointerCapture}
-                    onClick={(event) => {
-                      if (suppressClickRef.current && event.detail > 0) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        suppressClickRef.current = false;
-                        return;
-                      }
-                      openSheet(card);
-                    }}
-                  >
-                    {(() => {
-                      const src = resolveCoverUrl(card.poster_url);
-                      return src ? (
-                        <img src={src} alt="" draggable={false} />
-                      ) : (
-                        <span className="disc-card-fallback">{card.title}</span>
-                      );
-                    })()}
-                    {card.kind && <span className="chip">{formatLabel(t, card.kind)}</span>}
-                    {info?.score && <span className="disc-card-score">{info.score}</span>}
-                    <span ref={discardTintRef} className="disc-swipe-tint disc-swipe-tint-discard" aria-hidden="true">
-                      {t("discover.discard")}
-                    </span>
-                    <span ref={wantTintRef} className="disc-swipe-tint disc-swipe-tint-want" aria-hidden="true">
-                      {t("discover.want")}
-                    </span>
-                    <span ref={seenTintRef} className="disc-swipe-tint disc-swipe-tint-seen" aria-hidden="true">
-                      {t("discover.seen")}
-                    </span>
-                  </button>
-                ) : (
-                  <div className="disc-card disc-card-loading" aria-busy="true" />
-                )}
-              </div>
-
-              <div className="disc-info">
-                {card && info ? (
-                  <>
-                    {card.matched_genre && (
-                      <p className="disc-why">
-                        {discoverMode === "recommended"
-                          ? t("discover.whyRecommended", { genre: genreLabel(t, card.matched_genre) })
-                          : t("discover.whyRandom", { genre: genreLabel(t, card.matched_genre) })}
-                      </p>
-                    )}
-                    <h2 className="disc-title">{card.title}</h2>
-                    {info.alt && <p className="disc-alt">{info.alt}</p>}
-                    {info.facts && <p className="disc-facts">{info.facts}</p>}
-                    {info.genres.length > 0 && (
-                      <ul className="disc-genres" aria-label={t("animeSheet.genres")}>
-                        {info.genres.map((g) => (
-                          <li key={g} className="tag">
-                            {genreLabel(t, g)}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {synopsis === null ? (
-                      <div className="disc-synopsis-wait" role="status" aria-label={t("common.loading")}>
-                        <div className="skeleton" />
-                        <div className="skeleton" />
-                        <div className="skeleton" />
-                      </div>
-                    ) : (
-                      <p className="disc-synopsis">{synopsis || t("discover.noSynopsis")}</p>
-                    )}
-                    <button type="button" className="btn-text disc-more" onClick={() => openSheet(card)}>
-                      {t("discover.fullSheet")}
+                  {discoverMode === "recommended" && (
+                    <button type="button" className="btn" onClick={() => setDiscoverMode("random")}>
+                      {t("discover.tryRandom")}
                     </button>
-                  </>
-                ) : (
-                  <p className="muted">{loading ? t("common.loading") : ""}</p>
-                )}
-
-                <div className="disc-actions">
-                  <button
-                    type="button"
-                    className="disc-act disc-act-discard"
-                    onClick={() => decide("Discard", "discard")}
-                    disabled={!card}
-                  >
-                    {t("discover.discard")}
-                    <span className="disc-act-key">{t("discover.keyLeft")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="disc-act disc-act-seen"
-                    onClick={() => decide("Seen", "seen")}
-                    disabled={!card}
-                  >
-                    {t("discover.seen")}
-                    <span className="disc-act-key">{t("discover.keyUp")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="disc-act disc-act-want"
-                    onClick={() => decide("Want", "want")}
-                    disabled={!card}
-                  >
-                    {t("discover.want")}
-                    <span className="disc-act-key">{t("discover.keyRight")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="disc-act disc-act-undo"
-                    onClick={undo}
-                    disabled={!canUndo}
-                    aria-label={t("discover.undoTitle")}
-                    title={t("discover.undoTitle")}
-                  >
-                    <Icon name="undo" />
-                  </button>
+                  )}
                 </div>
               </div>
-            </section>
-          )}
-
-          {(undoneMessage || linkStatuses.length > 0) && (
-            <div className="disc-status" role="status">
-              {undoneMessage && <div className="muted text-sm text-danger">{undoneMessage}</div>}
-              {linkStatuses.map((s) => (
-                <div key={s.id} className="muted text-sm">
-                  {s.state === "searching" && t("discover.searching", { title: s.title })}
-                  {s.state === "linked" && t("discover.linked", { count: s.episodes ?? 0 })}
-                  {s.state === "nomatch" && t("discover.noMatch", { title: s.title })}
+            ) : (
+              <section className="disc-stage" aria-label={t("discover.stageAria")}>
+                <div className="disc-deck">
+                  <div className="disc-ghost disc-ghost-2" aria-hidden="true" />
+                  <div className="disc-ghost disc-ghost-1" aria-hidden="true" />
+                  {card ? (
+                    <button
+                      key={card.url}
+                      ref={cardElementRef}
+                      type="button"
+                      className={`disc-card${interactedCardUrl === card.url ? " has-pointer-interacted" : ""}${
+                        pointerActiveCardUrl === card.url ? " is-pointer-active" : ""
+                      }${draggingCardUrl === card.url ? " is-dragging" : ""}${
+                        outDirection && !dragExitRef.current ? ` swipe-out-${outDirection}` : ""
+                      }${returned?.url === card.url ? ` back-from-${returned.side}` : ""}`}
+                      title={t("discover.openPageTitle")}
+                      onPointerDown={onCardPointerDown}
+                      onPointerMove={onCardPointerMove}
+                      onPointerUp={onCardPointerUp}
+                      onPointerCancel={onCardPointerCancel}
+                      onLostPointerCapture={onCardLostPointerCapture}
+                      onClick={(event) => {
+                        if (suppressClickRef.current && event.detail > 0) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          suppressClickRef.current = false;
+                          return;
+                        }
+                        openSheet(card);
+                      }}
+                    >
+                      {(() => {
+                        const src = resolveCoverUrl(card.poster_url);
+                        return src ? (
+                          <img src={src} alt="" draggable={false} />
+                        ) : (
+                          <span className="disc-card-fallback">{card.title}</span>
+                        );
+                      })()}
+                      {card.kind && <span className="chip">{formatLabel(t, card.kind)}</span>}
+                      {info?.score && <span className="disc-card-score">{info.score}</span>}
+                      <span ref={discardTintRef} className="disc-swipe-tint disc-swipe-tint-discard" aria-hidden="true">
+                        {t("discover.discard")}
+                      </span>
+                      <span ref={wantTintRef} className="disc-swipe-tint disc-swipe-tint-want" aria-hidden="true">
+                        {t("discover.want")}
+                      </span>
+                      <span ref={seenTintRef} className="disc-swipe-tint disc-swipe-tint-seen" aria-hidden="true">
+                        {t("discover.seen")}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="disc-card disc-card-loading" aria-busy="true" />
+                  )}
                 </div>
-              ))}
-            </div>
-          )}
 
-          {history.length > 0 && (
-            <section className="disc-recent" aria-labelledby="disc-recent-title">
-              <div className="cat-shelf-head">
-                <h2 id="disc-recent-title" className="cat-shelf-title">
-                  {t("discover.historyHeading")}
-                </h2>
-                <span className="cat-shelf-hint">{t("discover.historyHint")}</span>
-              </div>
-              <div className="disc-recent-track">
-                {history.map((h) => (
-                  <HistoryRow key={h.series_id} item={h} onReclassify={reclassifyHistory} onReturn={returnToDeck} />
+                <div className="disc-info">
+                  {card && info ? (
+                    <>
+                      {card.matched_genre && (
+                        <p className="disc-why">
+                          {discoverMode === "recommended"
+                            ? t("discover.whyRecommended", { genre: genreLabel(t, card.matched_genre) })
+                            : t("discover.whyRandom", { genre: genreLabel(t, card.matched_genre) })}
+                        </p>
+                      )}
+                      <h2 className="disc-title">{card.title}</h2>
+                      {info.alt && <p className="disc-alt">{info.alt}</p>}
+                      {info.facts && <p className="disc-facts">{info.facts}</p>}
+                      {info.genres.length > 0 && (
+                        <ul className="disc-genres" aria-label={t("animeSheet.genres")}>
+                          {info.genres.map((g) => (
+                            <li key={g} className="tag">
+                              {genreLabel(t, g)}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {synopsis === null ? (
+                        <div className="disc-synopsis-wait" role="status" aria-label={t("common.loading")}>
+                          <div className="skeleton" />
+                          <div className="skeleton" />
+                          <div className="skeleton" />
+                        </div>
+                      ) : (
+                        <p className="disc-synopsis">{synopsis || t("discover.noSynopsis")}</p>
+                      )}
+                      <button type="button" className="btn-text disc-more" onClick={() => openSheet(card)}>
+                        {t("discover.fullSheet")}
+                      </button>
+                    </>
+                  ) : (
+                    <p className="muted">{loading ? t("common.loading") : ""}</p>
+                  )}
+
+                  <div className="disc-actions">
+                    <button
+                      type="button"
+                      className="disc-act disc-act-discard"
+                      onClick={() => decide("Discard", "discard")}
+                      disabled={!card}
+                    >
+                      {t("discover.discard")}
+                      <span className="disc-act-key">{t("discover.keyLeft")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="disc-act disc-act-seen"
+                      onClick={() => decide("Seen", "seen")}
+                      disabled={!card}
+                    >
+                      {t("discover.seen")}
+                      <span className="disc-act-key">{t("discover.keyUp")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="disc-act disc-act-want"
+                      onClick={() => decide("Want", "want")}
+                      disabled={!card}
+                    >
+                      {t("discover.want")}
+                      <span className="disc-act-key">{t("discover.keyRight")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="disc-act disc-act-undo"
+                      onClick={undo}
+                      disabled={!canUndo}
+                      aria-label={t("discover.undoTitle")}
+                      title={t("discover.undoTitle")}
+                    >
+                      <Icon name="undo" />
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {(undoneMessage || linkStatuses.length > 0) && (
+              <div className="disc-status" role="status">
+                {undoneMessage && <div className="muted text-sm text-danger">{undoneMessage}</div>}
+                {linkStatuses.map((s) => (
+                  <div key={s.id} className="muted text-sm">
+                    {s.state === "searching" && t("discover.searching", { title: s.title })}
+                    {s.state === "linked" && t("discover.linked", { count: s.episodes ?? 0 })}
+                    {s.state === "nomatch" && t("discover.noMatch", { title: s.title })}
+                  </div>
                 ))}
               </div>
-            </section>
-          )}
-        </>
-      )}
-    </DeckPanel>
+            )}
+
+            {history.length > 0 && (
+              <section className="disc-recent" aria-labelledby="disc-recent-title">
+                <div className="cat-shelf-head">
+                  <h2 id="disc-recent-title" className="cat-shelf-title">
+                    {t("discover.historyHeading")}
+                  </h2>
+                  <span className="cat-shelf-hint">{t("discover.historyHint")}</span>
+                </div>
+                <div className="disc-recent-track">
+                  {history.map((h) => (
+                    <HistoryRow key={h.series_id} item={h} onReclassify={reclassifyHistory} onReturn={returnToDeck} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+      </DeckPanel>
+    </div>
   );
 }

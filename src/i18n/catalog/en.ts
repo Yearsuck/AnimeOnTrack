@@ -560,6 +560,7 @@ export const en: Messages = {
   "discover.seenTitle": "Already seen (↑)",
   "discover.undoTitle": "Undo (Ctrl+Z)",
   "discover.undone": "“{title}” is back among the cards.",
+  "discover.returnKept": "“{title}” stays: you have followed, watched or rated it since.",
   "discover.searching": "Searching for {title} on the site…",
   "discover.linked": "Found ({count} {count|episode|episodes})",
   "discover.noMatch": "Not on the site: {title}",

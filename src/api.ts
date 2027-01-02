@@ -239,7 +239,7 @@ export const listSwipeHistory = () =>
   invoke<SwipeHistoryItem[]>("list_swipe_history");
 
 export const undoSwipeEntry = (seriesId: number) =>
-  invoke<void>("undo_swipe_entry", { seriesId });
+  invoke<boolean>("undo_swipe_entry", { seriesId });
 
 // Deck genre/type bans (global). Persisted in settings; the next
 // discover_catalog_card call reads them fresh.

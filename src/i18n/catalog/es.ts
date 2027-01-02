@@ -575,6 +575,7 @@ export const es = {
   "discover.seenTitle": "Ya lo vi (↑)",
   "discover.undoTitle": "Deshacer (Ctrl+Z)",
   "discover.undone": "«{title}» vuelve a estar entre las tarjetas.",
+  "discover.returnKept": "«{title}» se queda: desde entonces la has seguido, visto o puntuado.",
   "discover.searching": "Buscando {title} en la web…",
   "discover.linked": "Encontrado ({count} {count|episodio|episodios})",
   "discover.noMatch": "No está en la web: {title}",

@@ -2779,3 +2779,26 @@ fn a_later_season_waits_until_the_one_before_it_has_been_begun() {
     db.conn.execute("INSERT INTO anilist_catalog_relations VALUES (2, 3, 'PREQUEL'), (1, 4, 'PREQUEL')", []).unwrap();
     assert_eq!(later(&db), [false, false]);
 }
+
+// "Return to deck" stays on a history card after the user has started on the show.
+#[test]
+fn returning_a_card_to_the_deck_never_deletes_what_the_user_did_since() {
+    let db = Db::open(":memory:").unwrap();
+    let src = db.upsert_source("A", "https://a", "animeytx").unwrap();
+    type Touch = fn(&Db, i64);
+    let touches: [(&str, Touch); 5] = [
+        ("followed", |db, id| db.set_followed(id, true).unwrap()),
+        ("state", |db, id| { db.set_watch_status_canonical(id, Some("planned")).unwrap(); }),
+        ("seen", |db, id| db.set_seen_cascade(id, "1", true).unwrap()),
+        ("score", |db, id| db.set_series_score(id, Some(8.0)).unwrap()),
+        ("note", |db, id| db.set_series_note(id, Some("good".into())).unwrap()),
+    ];
+    for (name, touch) in touches {
+        let id = db.upsert_series(src, &mk_airing(name, name, None)).unwrap();
+        db.set_backlog_status(id, Some("want")).unwrap();
+        insert_eps_seen_up_to(&db, id, 2, 0);
+        touch(&db, id);
+        assert_eq!(db.undo_swipe_decision(id).unwrap(), None, "{name}");
+        assert_eq!(db.list_series_episodes(id).unwrap().len(), 2, "{name}");
+    }
+}

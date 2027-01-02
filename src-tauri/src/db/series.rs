@@ -540,6 +540,9 @@ impl Db {
     ///    survivor stuck at `watched_externally=1` with no way back, while the
     ///    UI showed "Deshecho".
     ///
+    /// A row the user has used since (followed, watch state, seen episodes, score
+    /// or note) is kept and reported as nothing undone.
+    ///
     /// `None` (nothing undone) is not an error — undoing with an empty history
     /// or a row someone already removed is a normal no-op. Callers use it to
     /// decide whether to claim anything happened.
@@ -549,6 +552,19 @@ impl Db {
             .query_row("SELECT title FROM series WHERE id=?1", [series_id], |r| r.get(0))
             .optional()?;
         if let Some(title) = title {
+            // The card stays in the history strip after the user has started on the show; undoing
+            // the swipe must not take that with it.
+            let used: bool = self.conn.query_row(
+                "SELECT followed=1 OR watch_status IS NOT NULL OR user_score IS NOT NULL
+                     OR user_note IS NOT NULL OR carried_seen_number IS NOT NULL OR carried_seen_canonical IS NOT NULL
+                     OR EXISTS (SELECT 1 FROM episodes e WHERE e.series_id=series.id AND e.seen=1)
+                 FROM series WHERE id=?1",
+                [series_id],
+                |r| r.get(0),
+            )?;
+            if used {
+                return Ok(None);
+            }
             self.delete_series(series_id)?;
             // A stale trail row for a reused rowid must not outlive the row it
             // no longer describes.
@@ -1598,9 +1614,9 @@ impl Db {
 
     /// Hard-delete a series and everything referencing it (episodes,
     /// genres). No `ON DELETE CASCADE` is declared on the schema, so this
-    /// deletes children first. Safe to call on any series — used both by
-    /// swipe undo (fresh row, nothing else references it yet) and "Eliminar
-    /// del todo" on discarded backlog rows (which never have episodes).
+    /// deletes children first. It does not ask whether the row holds progress:
+    /// swipe undo checks that before calling it, and "Eliminar del todo" on
+    /// discarded backlog rows is the user asking for exactly this.
     pub fn delete_series(&self, series_id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM carried_dates WHERE series_id=?1", [series_id])?;
         self.conn.execute("DELETE FROM episodes WHERE series_id=?1", [series_id])?;

@@ -496,3 +496,8 @@
     transform: none;
   }
 }
+
+/* Only there to tell whether the deck is covered: it takes no part in the layout. */
+.disc-swipe-root {
+  display: contents;
+}

@@ -733,6 +733,8 @@ impl RollupBuilder {
 /// `Db::group_followed_canonically` — the descriptive-stats counterpart to
 /// `FranchiseRollup` (which handles the numeric watch totals).
 struct CanonicalFollowed {
+    /// `canon_key` of the show.
+    key: String,
     member_ids: Vec<i64>,
     display_title: String,
     kind: Option<String>,
@@ -1236,11 +1238,13 @@ impl Db {
     /// Followed shows with their genres (unioned across sites) and kind, for
     /// the 3D relationship graph, canonical across sites — one node per show,
     /// not per site's `series` row (see `group_followed_canonically`). The
-    /// node's `id` is one representative member's `series.id`; it only needs
-    /// to be a stable per-node key for the graph, not a specific site's row.
+    /// node's `id` is the row the library lists the show under
+    /// (`library_row_ids`): the screen matches the two to open it and to count
+    /// what was watched.
     pub fn get_stats_graph_data(&self) -> Result<Vec<crate::models::SeriesGraphNode>> {
         let groups = self.group_followed_canonically()?;
         let genres_by_id = self.stats_genres_for_groups(groups.iter().map(|g| &g.member_ids))?;
+        let library_ids = self.library_row_ids()?;
         let mut nodes: Vec<crate::models::SeriesGraphNode> = groups
             .into_iter()
             .map(|g| {
@@ -1251,7 +1255,7 @@ impl Db {
                 let mut genres: Vec<String> = genres.into_iter().collect();
                 genres.sort();
                 Ok(crate::models::SeriesGraphNode {
-                    id: g.member_ids[0],
+                    id: library_ids.get(&g.key).copied().unwrap_or(g.member_ids[0]),
                     title: g.display_title,
                     cover_url: g.cover_url,
                     genres,
@@ -1261,6 +1265,45 @@ impl Db {
             .collect::<Result<Vec<_>>>()?;
         nodes.sort_by(|a, b| a.title.cmp(&b.title));
         Ok(nodes)
+    }
+
+    /// `canon_key` -> the row `list_library` shows that series under: the best by `row_rank` of
+    /// the rows that are in the library on their own account.
+    fn library_row_ids(&self) -> Result<HashMap<String, i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.anilist_id, COALESCE(c.title, s.title), s.slug, s.followed,
+                    COALESCE(c.cover_url, s.cover_url),
+                    (SELECT COUNT(*) FROM episodes e WHERE e.series_id = s.id)
+             FROM series s
+             LEFT JOIN anilist_catalog c ON c.id = s.anilist_id
+             WHERE s.followed=1 OR s.watched_externally=1 OR s.watch_status IS NOT NULL",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                let series = crate::models::Series {
+                    id: r.get(0)?,
+                    slug: r.get(3)?,
+                    title: r.get(2)?,
+                    url: String::new(),
+                    cover_url: r.get(5)?,
+                    is_airing: false,
+                    followed: r.get::<_, i64>(4)? != 0,
+                    next_episode_at: None,
+                    site_episode_count: None,
+                    next_episode_estimated: false,
+                };
+                let anilist_id: Option<i64> = r.get(1)?;
+                Ok((super::library::canon_key(anilist_id, &series.title), series, r.get::<_, i64>(6)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut best: HashMap<&str, (&crate::models::Series, i64)> = HashMap::new();
+        for (key, series, episodes) in &rows {
+            let kept = best.entry(key).or_insert((series, *episodes));
+            if super::series::row_rank(series, *episodes) < super::series::row_rank(kept.0, kept.1) {
+                *kept = (series, *episodes);
+            }
+        }
+        Ok(best.into_iter().map(|(key, (series, _))| (key.to_string(), series.id)).collect())
     }
 
     /// One canonical followed show, grouped from every `series` row (any
@@ -1313,7 +1356,8 @@ impl Db {
         let mut grouped: HashMap<String, CanonicalFollowed> = HashMap::new();
         for row in rows {
             let key = super::library::canon_key(row.anilist_id, &row.title);
-            let entry = grouped.entry(key).or_insert_with(|| CanonicalFollowed {
+            let entry = grouped.entry(key.clone()).or_insert_with(|| CanonicalFollowed {
+                key,
                 member_ids: Vec::new(),
                 display_title: row.title.clone(),
                 kind: None,
@@ -1511,12 +1555,15 @@ impl Db {
         let mut ids: Vec<i64> = raw.iter().map(|&(id, _)| id).collect();
         ids.sort_unstable();
         ids.dedup();
-        let aligns = self.row_aligns(&ids, chrono::Utc::now().timestamp())?;
+        let aligns = self.row_aligns_as_listed(&ids, chrono::Utc::now().timestamp())?;
         let mut out: HashMap<i64, Vec<String>> = HashMap::new();
         for (series_id, number) in raw {
-            out.entry(series_id)
-                .or_default()
-                .push(canonical_episode_label(aligns[&series_id], &number));
+            let labels = out.entry(series_id).or_default();
+            // An earlier season's episodes still count for the row's site (`seen_count`).
+            let label = canonical_episode_label(aligns[&series_id], &number);
+            if !label.starts_with(EARLIER_SEASON) {
+                labels.push(label);
+            }
         }
         Ok(out)
     }
@@ -1755,14 +1802,16 @@ impl Db {
         // airing/finished funnel so the two screens can't disagree — see
         // `followed_airing_split`.
         let (airing_followed, _) = self.followed_airing_split()?;
-        // A "Ya lo vi" row is claimed as watched, so its unseen scraped
-        // episodes are not pending — the same exclusion `list_pending`
-        // applies, or this counter reports shows the Pendientes screen hides.
-        let pending_to_watch = self.distinct_canon_count(
+        // A "Ya lo vi" row is claimed as watched, and a paused, dropped or completed
+        // show is shelved: neither has episodes pending — the same exclusions
+        // `list_pending` applies, or this counter reports shows Pendientes hides.
+        let pending_to_watch = self.distinct_canon_count(&format!(
             "SELECT DISTINCT s.anilist_id, s.title FROM series s
              JOIN episodes e ON e.series_id = s.id
-             WHERE s.followed=1 AND s.watched_externally=0 AND e.seen=0",
-        )?;
+             WHERE s.followed=1 AND s.watched_externally=0 AND e.seen=0
+               AND {} = 'watching'",
+            super::watch_state::EFFECTIVE_STATUS_SQL
+        ))?;
         // Distinct animes = distinct franchises with actual watch evidence —
         // watched-externally (a "Ya lo vi" swipe) OR at least one real seen
         // episode — so seasons/arcs of the same show count once. A followed
@@ -1787,17 +1836,23 @@ impl Db {
 
 /// One episode's number in its canonical (cross-site) space, as the dedupe
 /// key both `deduplicated_seen_episodes` and the roll-up's distinct-episode
-/// count use: mapped through the row's `RowAlign`, the raw number when the
-/// mapping has no answer, the raw text when it isn't numeric.
+/// count use: mapped through the row's `RowAlign`, the raw text when it isn't
+/// numeric. A number the mapping has no answer for (an earlier season, on a row
+/// that numbers them straight through) gets a key of its own (`pre:4`): it is not
+/// this season's episode 4.
 pub(crate) fn canonical_episode_label(align: super::episode_align::RowAlign, number: &str) -> String {
     match crate::db::episodes::parse_ep_number(number) {
         Some(n) => match align.to_canonical(n) {
             Some(c) => crate::db::episode_align::format_ep_number(c),
-            None => crate::db::episode_align::format_ep_number(n),
+            None => format!("{EARLIER_SEASON}{}", crate::db::episode_align::format_ep_number(n)),
         },
         None => number.to_string(),
     }
 }
+
+/// Prefix of the `canonical_episode_label` of an earlier season's episode. Such a label
+/// is no episode of the show: it is not counted against it nor sent to another computer.
+pub(crate) const EARLIER_SEASON: &str = "pre:";
 
 #[derive(Debug, Clone)]
 pub(crate) struct DeduplicatedSeenEpisode {
@@ -1883,7 +1938,7 @@ impl Db {
         let mut ids: Vec<i64> = raw_rows.iter().map(|r| r.series_id).collect();
         ids.sort_unstable();
         ids.dedup();
-        let aligns = self.row_aligns(&ids, now)?;
+        let aligns = self.row_aligns_as_listed(&ids, now)?;
 
         let mut deduped: HashMap<(String, String), DeduplicatedSeenEpisode> = HashMap::new();
         for r in raw_rows {
@@ -1947,17 +2002,21 @@ impl Db {
         // reducing to MAX per franchise in Rust, then filtering, we correctly
         // answer "has the user engaged with this franchise recently on ANY
         // site, in ANY season".
-        let mut stmt = self.conn.prepare(
+        // The state is tested inside `has_unseen` and not in the WHERE: a completed
+        // season still says when the franchise was last watched.
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT s.anilist_id, s.title,
                     MAX(CASE WHEN e.seen=1 AND e.seen_at IS NOT NULL
                              THEN DATE(e.seen_at, 'localtime') END) AS last_seen,
-                    MAX(CASE WHEN e.seen=0 AND s.watched_externally=0 THEN 1 ELSE 0 END)
+                    MAX(CASE WHEN e.seen=0 AND s.watched_externally=0
+                              AND {} = 'watching' THEN 1 ELSE 0 END)
                       * MAX(e.seen) AS has_unseen
              FROM series s
              JOIN episodes e ON e.series_id = s.id
              WHERE s.followed=1
              GROUP BY s.id",
-        )?;
+            super::watch_state::EFFECTIVE_STATUS_SQL
+        ))?;
         struct Row {
             anilist_id: Option<i64>,
             title: String,
